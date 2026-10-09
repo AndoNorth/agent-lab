@@ -1,0 +1,140 @@
+# Pinned so existing volumes (n8n-compose_*) survive the move to stacks/n8n/.
+name: n8n-compose
+
+services:
+
+  # ─────────────────────────────────────────────
+  # PostgreSQL — workflow and credential storage
+  # ─────────────────────────────────────────────
+  postgres:
+    image: postgres:16
+    restart: always
+    environment:
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
+      - POSTGRES_DB
+      - POSTGRES_NON_ROOT_USER
+      - POSTGRES_NON_ROOT_PASSWORD
+    volumes:
+      - db_storage:/var/lib/postgresql/data
+      # ── ALTERNATIVE: bind-mount postgres data to a local folder ──────────
+      # Uncomment the line below (and comment out db_storage above) to store
+      # the raw Postgres data files on disk instead of a named Docker volume.
+      # Useful for backup/restore, but files are binary — not git-friendly.
+      # - ./pgdata:/var/lib/postgresql/data
+      # ─────────────────────────────────────────────────────────────────────
+      - ./init-data.sh:/docker-entrypoint-initdb.d/init-data.sh
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h localhost -U ${POSTGRES_USER} -d ${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─────────────────────────────────────────────
+  # Traefik — reverse proxy / local HTTP router
+  #
+  # LOCAL MODE (default, no SSL):
+  #   n8n is available at  http://localhost
+  #   Traefik dashboard at http://localhost:8080
+  #
+  # PRODUCTION MODE (HTTPS + Let's Encrypt):
+  #   See the commented-out block below.
+  #   Requires a real public domain and open ports 80 + 443.
+  # ─────────────────────────────────────────────
+  traefik:
+    image: traefik:v3.6
+    restart: always
+    command:
+      # ── Dashboard ────────────────────────────────────────────────────────
+      - "--api.dashboard=true"
+      - "--api.insecure=true"        # no auth on dashboard (local dev only — remove in prod)
+
+      # ── Docker provider ──────────────────────────────────────────────────
+      # Traefik watches the Docker socket and auto-discovers services.
+      # Only services with the label `traefik.enable=true` are exposed.
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+
+      # ── Entrypoints ──────────────────────────────────────────────────────
+      # "web" listens on port 80 (HTTP).
+      - "--entrypoints.web.address=:80"
+
+      # ── PRODUCTION ONLY: uncomment to enable HTTPS with Let's Encrypt ────
+      # Requires: real domain pointed at this machine, ports 80+443 open,
+      # and SSL_EMAIL set in .env.  Also uncomment the websecure labels below.
+      # - "--entrypoints.websecure.address=:443"
+      # - "--certificatesresolvers.letsencrypt.acme.tlschallenge=true"
+      # - "--certificatesresolvers.letsencrypt.acme.email=${SSL_EMAIL}"
+      # - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      # ─────────────────────────────────────────────────────────────────────
+    ports:
+      - "80:80"           # HTTP — serves n8n at http://localhost
+      - "8080:8080"       # Traefik dashboard at http://localhost:8080
+      # - "443:443"       # PRODUCTION ONLY: uncomment for HTTPS
+    volumes:
+      - traefik_data:/letsencrypt
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lets Traefik read Docker metadata
+
+  # ─────────────────────────────────────────────
+  # n8n — workflow automation engine
+  # ─────────────────────────────────────────────
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    restart: always
+    ports:
+      # Direct access fallback — useful if Traefik is stopped or for debugging.
+      # n8n is also reachable via Traefik at http://localhost (port 80).
+      - "127.0.0.1:5678:5678"
+    links:
+      - postgres
+    labels:
+      # ── LOCAL HTTP routing via Traefik ────────────────────────────────────
+      - "traefik.enable=true"
+      # Route all requests to localhost → this container
+      - "traefik.http.routers.n8n.rule=Host(`localhost`)"
+      - "traefik.http.routers.n8n.entrypoints=web"
+      # Tell Traefik which port n8n listens on inside the container
+      - "traefik.http.services.n8n.loadbalancer.server.port=5678"
+
+      # ── PRODUCTION ONLY: uncomment for HTTPS ─────────────────────────────
+      # Replace the web labels above with these when using a real domain.
+      # - "traefik.http.routers.n8n.rule=Host(`${SUBDOMAIN}.${DOMAIN_NAME}`)"
+      # - "traefik.http.routers.n8n.entrypoints=websecure"
+      # - "traefik.http.routers.n8n.tls=true"
+      # - "traefik.http.routers.n8n.tls.certresolver=letsencrypt"
+      # ─────────────────────────────────────────────────────────────────────
+    environment:
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY}
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - N8N_RUNNERS_ENABLED=true
+      - NODE_ENV=development
+      - WEBHOOK_URL=http://localhost/
+      - GENERIC_TIMEZONE=${GENERIC_TIMEZONE}
+      - TZ=${GENERIC_TIMEZONE}
+      # Database — connects to the postgres service above
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=postgres
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=${POSTGRES_DB}
+      - DB_POSTGRESDB_USER=${POSTGRES_NON_ROOT_USER}
+      - DB_POSTGRESDB_PASSWORD=${POSTGRES_NON_ROOT_PASSWORD}
+      - NODES_EXCLUDE="[]"
+      # PRODUCTION ONLY: set N8N_HOST and WEBHOOK_URL to your real domain
+      # - N8N_HOST=${SUBDOMAIN}.${DOMAIN_NAME}
+      # - N8N_PROTOCOL=https
+      # - WEBHOOK_URL=https://${SUBDOMAIN}.${DOMAIN_NAME}/
+    volumes:
+      - n8n_data:/home/node/.n8n              # n8n internal data (encryption keys, etc.)
+      - ./local-files:/files                  # scratch space accessible inside workflows
+      - ../../workflows:/home/node/workflows     # workflow JSON export/import directory
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  n8n_data:
+  traefik_data:
+  db_storage:

@@ -1,0 +1,18 @@
+# n8n local files (scratch space, not for version control)
+stacks/n8n/local-files/
+local-files/
+
+# Postgres bind-mount data (binary, not git-friendly)
+stacks/n8n/pgdata/
+
+# Environment files contain credentials — never commit these
+stacks/n8n/.env
+
+# Python
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+# Skills are restored from skills-lock.json by scripts/install-skills.sh
+.claude/skills/
+.agents/
