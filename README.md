@@ -20,116 +20,9 @@ Workflows are version-controlled as JSON files so they can be shared with client
 
 ---
 
-## Prerequisites
+## Getting started
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose v2)
-- [uv](https://docs.astral.sh/uv/) — for the Python workspace in `python/`
-- [Node.js 18+](https://nodejs.org/) — for `npx` (skills restore and the community MCP server)
-- [Claude Code](https://claude.ai/code) — for AI-assisted workflow development
-
----
-
-## Quick Start
-
-### 1. Copy and configure the environment file
-
-```bash
-cp stacks/n8n/.env.example stacks/n8n/.env
-```
-
-Edit `stacks/n8n/.env`:
-- Set `GENERIC_TIMEZONE` to your timezone (e.g. `Europe/London`)
-- Set `N8N_ENCRYPTION_KEY` to a random secret: `openssl rand -hex 32`
-- Leave everything else as-is for now; you'll add the API key in step 4
-
-### 2. Start the stack
-
-```bash
-docker compose -f stacks/n8n/compose.yaml up -d
-```
-
-All three services start: PostgreSQL, Traefik, and n8n.
-n8n waits for PostgreSQL to be healthy before starting.
-
-### 3. Open n8n and complete setup
-
-Open **http://localhost** and follow the setup wizard to create your account.
-
-> **Direct access fallback:** n8n is also available at `http://localhost:5678`
-> if Traefik is stopped or you need to bypass the proxy.
-
-### 4. Set up the MCP servers
-
-Follow [MCP Setup](#mcp-setup) below, then restart Claude Code.
-
-### 5. Install n8n-skills
-
-```bash
-./scripts/install-skills.sh
-```
-
-This restores the skills pinned in `skills-lock.json` (from
-[czlonkowski/n8n-skills](https://github.com/czlonkowski/n8n-skills)) into `.claude/skills/`.
-They give Claude deep knowledge of n8n expression syntax, node configuration,
-workflow patterns, and validation.
-The installed skills are not tracked in git.
-To add or update one, run `npx skills add <owner/repo> --skill <name> --full-depth -a claude-code -y`
-and commit the updated `skills-lock.json`.
-
----
-
-## MCP Setup
-
-Two MCP servers are configured side by side in `.mcp.json`.
-Use `n8n-mcp` day to day; add `n8n-community` for node docs, templates and deeper validation.
-
-| Server          | What it is                                             | Auth                       |
-|-----------------|--------------------------------------------------------|----------------------------|
-| `n8n-mcp`       | n8n's built-in instance MCP server (primary)           | MCP access token           |
-| `n8n-community` | [czlonkowski/n8n-mcp](https://github.com/czlonkowski/n8n-mcp), run with `npx` | n8n REST API key           |
-
-The n8n skills in `.claude/skills/` target the `n8n-community` tool names (`n8n_*`).
-
-### 1. Config files
-
-- `.mcp.json` (committed) defines both servers and reads secrets from environment variables.
-  It contains no secrets.
-- `.claude/settings.json` (committed) pre-approves both servers.
-- `.claude/settings.local.json` (gitignored) holds your secrets in an `env` block.
-  Claude Code applies it at startup, so `.mcp.json` picks the values up.
-
-Create `.claude/settings.local.json` with the two variables you will fill in below:
-
-```json
-{
-  "env": {
-    "N8N_MCP_TOKEN": "<built-in MCP access token>",
-    "N8N_API_KEY": "<n8n REST API key>"
-  }
-}
-```
-
-### 2. Built-in server: `n8n-mcp`
-
-1. In n8n, go to **Settings → Instance-level MCP** and enable MCP access
-2. Copy the access token into `N8N_MCP_TOKEN` (the token only, without a `Bearer ` prefix)
-
-The server is served at `http://localhost/mcp-server/http` through Traefik, so the stack must be running.
-Tools include `search_workflows`, `create_workflow_from_code`, `validate_workflow`, `test_workflow`, `publish_workflow` and `create_agent`.
-
-### 3. Community server: `n8n-community`
-
-1. In n8n, go to **Settings → n8n API** and create an API key
-2. Put it in `N8N_API_KEY`
-
-It talks to n8n directly at `http://localhost:5678/api/v1` and needs Node.js 18+ for `npx`.
-`N8N_API_KEY` is optional: without it the server still serves node documentation and validation, but the `n8n_*` management tools fail.
-Tools include `search_nodes`, `get_node`, `validate_workflow`, `search_templates`, `n8n_create_workflow` and `n8n_update_partial_workflow`.
-
-### 4. Restart and verify
-
-Restart Claude Code. The servers are pre-approved by the committed `.claude/settings.json`; if prompted, approve both.
-Run `claude mcp list` - `n8n-mcp` and `n8n-community` should both show `Connected`.
+See [docs/dev-environment-setup.md](docs/dev-environment-setup.md): prerequisites, bringing up the n8n and Temporal stacks, restoring skills, MCP setup, and gotchas.
 
 ---
 
@@ -149,6 +42,7 @@ Run `claude mcp list` - `n8n-mcp` and `n8n-community` should both show `Connecte
 ├── workflows/               # Exported n8n workflow JSON - commit these
 ├── scripts/                 # export/import workflows, restore skills
 ├── docs/
+│   ├── dev-environment-setup.md  # Bring-up, MCP setup, gotchas
 │   └── agent-servers/
 │       └── openhands/       # Setup guides for the OpenHands agent server and Canvas
 ├── .mcp.json                # MCP servers (n8n-mcp, n8n-community); secrets come from env vars
@@ -224,7 +118,7 @@ are human-readable and diff-friendly — you can review changes with `git diff`.
 
 ## Using Claude to Build Workflows
 
-With the MCP servers connected (see [MCP Setup](#mcp-setup)) and n8n-skills installed, Claude can:
+With the MCP servers connected (see [MCP setup](docs/dev-environment-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
 
 - Search for nodes by capability and validate configs (`search_nodes`, `validate_node_config`)
 - Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`) on `n8n-mcp`
@@ -257,42 +151,3 @@ JIRA API tokens: https://id.atlassian.com/manage-profile/security/api-tokens
 GitLab PATs: Profile → Access Tokens → create with `api` scope
 
 ---
-
-## Common Commands
-
-```bash
-# Start
-docker compose -f stacks/n8n/compose.yaml up -d
-
-# Stop
-docker compose -f stacks/n8n/compose.yaml down
-
-# Restart n8n only
-docker compose -f stacks/n8n/compose.yaml restart n8n
-
-# Follow n8n logs
-docker compose -f stacks/n8n/compose.yaml logs -f n8n
-
-# Export workflows to git
-./scripts/export-workflows.sh
-
-# Import workflows from git
-./scripts/import-workflows.sh
-```
-
-### Temporal
-
-```bash
-# Start the dev server (gRPC on localhost:7233, UI on http://localhost:8233)
-docker compose -f stacks/temporal/compose.yaml up -d
-
-# Stop (data persists in the temporal_data volume)
-docker compose -f stacks/temporal/compose.yaml down
-
-# Stop and wipe all Temporal data
-docker compose -f stacks/temporal/compose.yaml down -v
-```
-
-The Temporal stack is independent of n8n: start either, both, or neither.
-It runs `temporal server start-dev` with an embedded SQLite database, for local development only.
-Workers and clients connect to `localhost:7233` in the `default` namespace.
