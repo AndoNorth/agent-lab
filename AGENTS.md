@@ -29,7 +29,8 @@ http://localhost:8233     ← Temporal UI
 Config lives in `stacks/n8n/` and `stacks/temporal/`. Credentials and secrets are in `stacks/n8n/.env`
 (gitignored — never commit this file).
 
-Bring-up, MCP setup and gotchas: [docs/dev-env-setup.md](docs/dev-env-setup.md).
+Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) then
+[docs/dev-env-setup.md](docs/dev-env-setup.md) (stacks up, MCP connected, gotchas).
 
 ---
 
@@ -60,7 +61,7 @@ on n8n workflows (expression syntax, node configuration, workflow patterns, vali
 Code node JS/Python, agents, error handling, subworkflows, and more).
 They are not tracked in git: `skills-lock.json` is the manifest.
 
-Restore after a fresh checkout:
+Restore after a fresh checkout (see [docs/repo-setup.md](docs/repo-setup.md#skills)):
 ```
 ./scripts/install-skills.sh
 ```

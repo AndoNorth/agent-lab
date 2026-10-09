@@ -1,7 +1,7 @@
 # n8n reference
 
 n8n-specific notes: routing through Traefik, workflow export and import, building workflows with Claude, and credentials.
-Bring-up and MCP setup live in [dev-env-setup.md](../dev-env-setup.md).
+Setup lives in [repo-setup.md](../repo-setup.md); bring-up and MCP in [dev-env-setup.md](../dev-env-setup.md).
 
 ---
 

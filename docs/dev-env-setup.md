@@ -1,15 +1,9 @@
 # Dev environment setup
 
+> Bring up the local stacks and connect MCP, ready for the Python SDK work.
 > Scope: local Docker Compose stacks only (`stacks/n8n`, `stacks/temporal`).
-> Follow top to bottom the first time; skip what is already done.
+> Needs [repo-setup.md](repo-setup.md) done first (prerequisites, `stacks/n8n/.env`, skills).
 > Check [Gotchas](#gotchas) before assuming something is broken.
-
-## Prerequisites
-
-- Docker with Compose v2
-- [Node.js 18+](https://nodejs.org/) - `npx` restores skills and runs the community MCP server
-- [uv](https://docs.astral.sh/uv/) - for `python/`
-- [Claude Code](https://claude.ai/code)
 
 ## 0. Check for a running stack
 
@@ -22,18 +16,10 @@ Both stacks are independent; start only what you need.
 ## 1. n8n stack
 
 ```bash
-cp stacks/n8n/.env.example stacks/n8n/.env
-```
-
-Edit `stacks/n8n/.env`:
-- `GENERIC_TIMEZONE` - your timezone, e.g. `Europe/London`
-- `N8N_ENCRYPTION_KEY` - `openssl rand -hex 32`. Set it before storing any credentials and never change it afterwards, or saved credentials become unreadable.
-
-```bash
 docker compose -f stacks/n8n/compose.yaml up -d
 ```
 
-Open http://localhost and create your account.
+Open http://localhost and create your account on first run.
 Direct access without Traefik: http://localhost:5678.
 
 ## 2. Temporal stack
@@ -44,15 +30,6 @@ docker compose -f stacks/temporal/compose.yaml up -d
 
 gRPC on `localhost:7233`, UI on http://localhost:8233, namespace `default`.
 SQLite-backed dev server, data persists in the `temporal_data` volume.
-
-## 3. Skills
-
-```bash
-./scripts/install-skills.sh
-```
-
-Restores the skills in `skills-lock.json` into `.claude/skills/` (gitignored).
-Add or update one with `npx skills add <owner/repo> --skill <name> --full-depth -a claude-code -y`, then commit `skills-lock.json`.
 
 ## MCP Setup
 
@@ -78,10 +55,19 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
    }
    ```
 
-4. Restart Claude Code, then check `claude mcp list` - both servers should show `Connected`.
+4. Restart Claude Code.
 
 The skills in `.claude/skills/` use the `n8n-community` tool names (`n8n_*`).
 Use `n8n-mcp` to build and run workflows, `n8n-community` for node docs and autofix.
+
+## Ready check
+
+```bash
+curl -s http://localhost:5678/healthz                   # {"status":"ok"}
+docker compose -f stacks/temporal/compose.yaml exec -T temporal \
+  temporal operator cluster health --address localhost:7233   # SERVING
+claude mcp list | grep n8n                              # both: Connected
+```
 
 ## Daily commands
 

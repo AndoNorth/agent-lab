@@ -16,13 +16,14 @@ Workflows are version-controlled as JSON files so they can be shared with client
 | **Traefik**       | Reverse proxy - serves n8n at `http://localhost` (port 80)    | [Traefik](docs/n8n/README.md#traefik-explained) |
 | **Temporal**      | Dev server for durable workflows, UI at `http://localhost:8233` | [stacks/temporal](stacks/temporal/compose.yaml) |
 | **n8n MCP**       | Built-in and community MCP servers giving Claude access to n8n | [MCP Setup](docs/dev-env-setup.md#mcp-setup) |
-| **n8n-skills**    | Claude Code skills for n8n expression syntax, node config, etc | [Skills](docs/dev-env-setup.md#3-skills) |
+| **n8n-skills**    | Claude Code skills for n8n expression syntax, node config, etc | [Skills](docs/repo-setup.md#skills) |
 
 ---
 
 ## Getting started
 
-See [docs/dev-env-setup.md](docs/dev-env-setup.md): prerequisites, bringing up the n8n and Temporal stacks, restoring skills, MCP setup, and gotchas.
+1. [docs/repo-setup.md](docs/repo-setup.md) - one-time: prerequisites, stack config, skills
+2. [docs/dev-env-setup.md](docs/dev-env-setup.md) - bring up the n8n and Temporal stacks, connect MCP, gotchas
 
 ---
 
@@ -42,7 +43,8 @@ See [docs/dev-env-setup.md](docs/dev-env-setup.md): prerequisites, bringing up t
 ├── workflows/               # Exported n8n workflow JSON - commit these
 ├── scripts/                 # export/import workflows, restore skills
 ├── docs/
-│   ├── dev-env-setup.md     # Bring-up, MCP setup, gotchas
+│   ├── repo-setup.md        # One-time: prerequisites, stack config, skills
+│   ├── dev-env-setup.md     # Stacks up, MCP connected, gotchas
 │   ├── n8n/                 # Traefik, export/import, building workflows, credentials
 │   └── agent-servers/
 │       └── openhands/       # Setup guides for the OpenHands agent server and Canvas
