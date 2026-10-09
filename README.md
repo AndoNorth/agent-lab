@@ -139,10 +139,10 @@ Run `claude mcp list` - `n8n-mcp` and `n8n-community` should both show `Connecte
 .
 ├── stacks/
 │   ├── n8n/
-│       ├── compose.yaml     # Docker Compose - n8n, PostgreSQL, Traefik
-│       ├── .env             # Your local secrets (gitignored)
-│       ├── .env.example     # Template - copy to .env
-│       └── init-data.sh     # Creates the n8n PostgreSQL user on first run
+│   │   ├── compose.yaml     # Docker Compose - n8n, PostgreSQL, Traefik
+│   │   ├── .env             # Your local secrets (gitignored)
+│   │   ├── .env.example     # Template - copy to .env
+│   │   └── init-data.sh     # Creates the n8n PostgreSQL user on first run
 │   └── temporal/
 │       └── compose.yaml     # Temporal dev server (gRPC :7233, UI :8233)
 ├── python/                  # uv-managed Python workspace (Temporal SDK, n8n client)
