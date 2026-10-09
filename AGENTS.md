@@ -29,7 +29,7 @@ http://localhost:8233     ← Temporal UI
 Config lives in `stacks/n8n/` and `stacks/temporal/`. Credentials and secrets are in `stacks/n8n/.env`
 (gitignored — never commit this file).
 
-Bring-up, MCP setup and gotchas: [docs/dev-environment-setup.md](docs/dev-environment-setup.md).
+Bring-up, MCP setup and gotchas: [docs/dev-env-setup.md](docs/dev-env-setup.md).
 
 ---
 
@@ -38,7 +38,7 @@ Bring-up, MCP setup and gotchas: [docs/dev-environment-setup.md](docs/dev-enviro
 ### n8n MCP Servers
 Two servers are configured in `.mcp.json`, with secrets read from the gitignored
 `.claude/settings.local.json` `env` block. Setup steps live in
-[docs/dev-environment-setup.md - MCP Setup](docs/dev-environment-setup.md#mcp-setup).
+[docs/dev-env-setup.md - MCP Setup](docs/dev-env-setup.md#mcp-setup).
 
 - `n8n-mcp` (primary): n8n's built-in instance MCP server at `http://localhost/mcp-server/http`.
   Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`), then

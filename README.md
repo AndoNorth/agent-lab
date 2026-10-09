@@ -22,7 +22,7 @@ Workflows are version-controlled as JSON files so they can be shared with client
 
 ## Getting started
 
-See [docs/dev-environment-setup.md](docs/dev-environment-setup.md): prerequisites, bringing up the n8n and Temporal stacks, restoring skills, MCP setup, and gotchas.
+See [docs/dev-env-setup.md](docs/dev-env-setup.md): prerequisites, bringing up the n8n and Temporal stacks, restoring skills, MCP setup, and gotchas.
 
 ---
 
@@ -42,7 +42,7 @@ See [docs/dev-environment-setup.md](docs/dev-environment-setup.md): prerequisite
 ├── workflows/               # Exported n8n workflow JSON - commit these
 ├── scripts/                 # export/import workflows, restore skills
 ├── docs/
-│   ├── dev-environment-setup.md  # Bring-up, MCP setup, gotchas
+│   ├── dev-env-setup.md  # Bring-up, MCP setup, gotchas
 │   └── agent-servers/
 │       └── openhands/       # Setup guides for the OpenHands agent server and Canvas
 ├── .mcp.json                # MCP servers (n8n-mcp, n8n-community); secrets come from env vars
@@ -118,7 +118,7 @@ are human-readable and diff-friendly — you can review changes with `git diff`.
 
 ## Using Claude to Build Workflows
 
-With the MCP servers connected (see [MCP setup](docs/dev-environment-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
+With the MCP servers connected (see [MCP setup](docs/dev-env-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
 
 - Search for nodes by capability and validate configs (`search_nodes`, `validate_node_config`)
 - Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`) on `n8n-mcp`
