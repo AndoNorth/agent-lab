@@ -14,6 +14,7 @@ Workflows are version-controlled as JSON files so they can be shared with client
 | **n8n**           | Workflow automation engine + UI                               |
 | **PostgreSQL 16** | Persistent storage for workflows, credentials, and executions |
 | **Traefik**       | Reverse proxy — serves n8n at `http://localhost` (port 80)   |
+| **Temporal**      | Dev server (`stacks/temporal/`) for durable workflows, UI at `http://localhost:8233` |
 | **n8n MCP**       | Built-in and community MCP servers giving Claude access to n8n |
 | **n8n-skills**    | Claude Code skills for n8n expression syntax, node config, etc|
 
@@ -137,11 +138,13 @@ Run `claude mcp list` - `n8n-mcp` and `n8n-community` should both show `Connecte
 ```
 .
 ├── stacks/
-│   └── n8n/
+│   ├── n8n/
 │       ├── compose.yaml     # Docker Compose - n8n, PostgreSQL, Traefik
 │       ├── .env             # Your local secrets (gitignored)
 │       ├── .env.example     # Template - copy to .env
 │       └── init-data.sh     # Creates the n8n PostgreSQL user on first run
+│   └── temporal/
+│       └── compose.yaml     # Temporal dev server (gRPC :7233, UI :8233)
 ├── python/                  # uv-managed Python workspace (Temporal SDK, n8n client)
 ├── workflows/               # Exported n8n workflow JSON - commit these
 ├── scripts/                 # export/import workflows, restore skills
@@ -276,3 +279,20 @@ docker compose -f stacks/n8n/compose.yaml logs -f n8n
 # Import workflows from git
 ./scripts/import-workflows.sh
 ```
+
+### Temporal
+
+```bash
+# Start the dev server (gRPC on localhost:7233, UI on http://localhost:8233)
+docker compose -f stacks/temporal/compose.yaml up -d
+
+# Stop (data persists in the temporal_data volume)
+docker compose -f stacks/temporal/compose.yaml down
+
+# Stop and wipe all Temporal data
+docker compose -f stacks/temporal/compose.yaml down -v
+```
+
+The Temporal stack is independent of n8n: start either, both, or neither.
+It runs `temporal server start-dev` with an embedded SQLite database, for local development only.
+Workers and clients connect to `localhost:7233` in the `default` namespace.

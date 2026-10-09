@@ -15,6 +15,8 @@ as JSON files in the `workflows/` directory.
 http://localhost          ← Traefik (port 80) → n8n UI and webhooks
 http://localhost:8080     ← Traefik dashboard (inspect routing)
 http://localhost:5678     ← n8n direct access (fallback)
+localhost:7233            ← Temporal gRPC (stacks/temporal, independent of n8n)
+http://localhost:8233     ← Temporal UI
 ```
 
 | Component   | Image           | Purpose                              |
@@ -22,8 +24,9 @@ http://localhost:5678     ← n8n direct access (fallback)
 | n8n         | n8nio/n8n       | Workflow engine, UI, webhook server  |
 | PostgreSQL  | postgres:16     | Persistent workflow + credential DB  |
 | Traefik     | traefik:v3.6    | Reverse proxy, routes port 80 → n8n  |
+| Temporal    | temporalio/temporal | Dev server (SQLite), durable workflows |
 
-Config lives in `stacks/n8n/`. Credentials and secrets are in `stacks/n8n/.env`
+Config lives in `stacks/n8n/` and `stacks/temporal/`. Credentials and secrets are in `stacks/n8n/.env`
 (gitignored — never commit this file).
 
 ---
@@ -125,6 +128,9 @@ docker compose -f stacks/n8n/compose.yaml up -d
 
 # Stop the stack
 docker compose -f stacks/n8n/compose.yaml down
+
+# Temporal dev server (gRPC :7233, UI :8233)
+docker compose -f stacks/temporal/compose.yaml up -d
 
 # View logs
 docker compose -f stacks/n8n/compose.yaml logs -f n8n
