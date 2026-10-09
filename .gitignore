@@ -13,6 +13,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Skills are restored from skills-lock.json by scripts/install-skills.sh
-.claude/skills/
+# n8n skills are restored from skills-lock.json by scripts/install-skills.sh; repo-owned skills are tracked
+.claude/skills/*
+!.claude/skills/pr-format/
 .agents/

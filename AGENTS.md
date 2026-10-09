@@ -34,6 +34,13 @@ Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) th
 
 ---
 
+## Git and PRs
+
+Branch, worktree and commit conventions: `.claude/rules/git-conventions.md`.
+PR title and body format: `.claude/skills/pr-format/SKILL.md` (use it before any `gh pr create`).
+
+---
+
 ## Claude + n8n Integration
 
 ### n8n MCP Servers

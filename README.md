@@ -54,6 +54,7 @@ Workflows are version-controlled as JSON files so they can be shared with client
 └── .claude/
     ├── CLAUDE.md            # Symlink to ../AGENTS.md
     ├── settings.json        # Pre-approves the MCP servers
+    ├── rules/               # Git conventions
     ├── settings.local.json  # Your secrets in an env block (gitignored)
-    └── skills/              # Installed n8n skills (gitignored, restored from skills-lock.json)
+    └── skills/              # pr-format (tracked) + installed n8n skills (gitignored, restored from skills-lock.json)
 ```
