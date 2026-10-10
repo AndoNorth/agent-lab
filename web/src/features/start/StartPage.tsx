@@ -53,6 +53,7 @@ export function StartPage() {
                     name="ticket"
                     value={ticket.key}
                     checked={ticketKey === ticket.key}
+                    disabled={start.isPending}
                     onChange={() => {
                       setTicketKey(ticket.key)
                       start.reset()
@@ -88,6 +89,7 @@ export function StartPage() {
                     name="preset"
                     value={key}
                     checked={preset === key}
+                    disabled={start.isPending}
                     onChange={() => {
                       setPreset(key)
                       start.reset()

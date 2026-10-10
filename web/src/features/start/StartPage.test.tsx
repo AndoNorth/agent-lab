@@ -67,6 +67,24 @@ describe('StartPage', () => {
     expect(await screen.findByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
   })
 
+  it('locks the selection while the start request is in flight, then opens the run', async () => {
+    const user = userEvent.setup()
+    let resolveStart: (value: { run_id: string }) => void = () => {}
+    vi.mocked(api.startRun).mockReturnValue(new Promise((resolve) => (resolveStart = resolve)))
+    vi.mocked(api.run).mockResolvedValue(runView())
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    expect(screen.getByRole('radio', { name: /BILL-203/ })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: /25k/ })).toBeDisabled()
+
+    resolveStart({ run_id: 'run-HOOK-102-aaaaaaaa' })
+    expect(await screen.findByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
+  })
+
   it('keeps the selection and shows the error when starting fails', async () => {
     const user = userEvent.setup()
     vi.mocked(api.startRun).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
