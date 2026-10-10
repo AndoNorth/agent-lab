@@ -39,24 +39,28 @@ export function StartPage() {
               Could not load tickets: {errorMessage(tickets.error)}
             </p>
           ) : null}
+          {tickets.isSuccess && groups.length === 0 ? <p className="text-muted-foreground">No tickets available.</p> : null}
           {groups.map(([project, items]) => (
             <fieldset key={project} aria-label={project} className="flex flex-col gap-1">
               <legend className="label mb-1">{project}</legend>
               {items.map((ticket) => (
                 <label
                   key={ticket.key}
-                  className="grid cursor-pointer grid-cols-[16px_88px_minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-transparent px-2 py-1.5 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted"
+                  className="grid cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md border border-transparent px-2 py-1.5 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring md:grid-cols-[16px_88px_minmax(0,1fr)_auto]"
                 >
                   <input
                     type="radio"
                     name="ticket"
                     value={ticket.key}
                     checked={ticketKey === ticket.key}
-                    onChange={() => setTicketKey(ticket.key)}
+                    onChange={() => {
+                      setTicketKey(ticket.key)
+                      start.reset()
+                    }}
                     className="accent-primary"
                   />
                   <span className="font-semibold">{ticket.key}</span>
-                  <span className="truncate">{ticket.summary}</span>
+                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">{ticket.summary}</span>
                   <span className="text-[11px] text-muted-foreground">
                     {ticket.type} · {ticket.priority}
                   </span>
@@ -76,7 +80,7 @@ export function StartPage() {
             {(Object.keys(PRESETS) as Preset[]).map((key) => (
               <label
                 key={key}
-                className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-border px-3 py-2 hover:bg-muted has-[:checked]:border-primary"
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-border px-3 py-2 hover:bg-muted has-[:checked]:border-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
               >
                 <span className="flex items-center gap-2">
                   <input
@@ -84,7 +88,10 @@ export function StartPage() {
                     name="preset"
                     value={key}
                     checked={preset === key}
-                    onChange={() => setPreset(key)}
+                    onChange={() => {
+                      setPreset(key)
+                      start.reset()
+                    }}
                     className="accent-primary"
                   />
                   {key} tokens
@@ -94,8 +101,9 @@ export function StartPage() {
           </fieldset>
           {preset ? (
             <p className="text-[11px] text-muted-foreground">
-              Total {PRESETS[preset].total.toLocaleString()} · Plan {PRESETS[preset].plan.toLocaleString()} · Implement{' '}
-              {PRESETS[preset].implement.toLocaleString()}
+              <span className="whitespace-nowrap">Total {PRESETS[preset].total.toLocaleString('en-US')}</span> ·{' '}
+              <span className="whitespace-nowrap">Plan {PRESETS[preset].plan.toLocaleString('en-US')}</span> ·{' '}
+              <span className="whitespace-nowrap">Implement {PRESETS[preset].implement.toLocaleString('en-US')}</span>
             </p>
           ) : (
             <p className="text-[11px] text-muted-foreground">Choose a budget to enable Start.</p>

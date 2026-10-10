@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '@/lib/api'
-import { isTerminal } from '@/lib/queries'
+import { isTerminal, retryNetworkErrors } from '@/lib/queries'
 import { runView, stepRow } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
@@ -91,5 +91,16 @@ describe('isTerminal', () => {
     ['UNKNOWN', false],
   ] as const)('%s is %s', (state, expected) => {
     expect(isTerminal(state)).toBe(expected)
+  })
+})
+
+describe('retryNetworkErrors', () => {
+  it('does not retry API errors', () => {
+    expect(retryNetworkErrors(0, new ApiError(503, { error: 'worker_unavailable' }))).toBe(false)
+  })
+
+  it('retries network failures a couple of times', () => {
+    expect(retryNetworkErrors(0, new TypeError('fetch failed'))).toBe(true)
+    expect(retryNetworkErrors(2, new TypeError('fetch failed'))).toBe(false)
   })
 })

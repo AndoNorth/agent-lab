@@ -17,7 +17,7 @@ export function RunPage() {
   if (run.isError) {
     const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
-      <p role="alert" className="text-s-fail">
+      <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
         {notFound ? `Run ${id} was not found.` : `Could not load the run: ${errorMessage(run.error)}`}
       </p>
     )

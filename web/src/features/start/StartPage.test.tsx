@@ -81,6 +81,28 @@ describe('StartPage', () => {
     expect(screen.getByRole('radio', { name: /50k/ })).toBeChecked()
   })
 
+  it('clears a stale start error when the selection changes', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.startRun).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+    await screen.findByRole('alert')
+
+    await user.click(screen.getByRole('radio', { name: /BILL-203/ }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says when there are no tickets', async () => {
+    vi.mocked(api.tickets).mockResolvedValue([])
+    renderAt('/')
+
+    expect(await screen.findByText('No tickets available.')).toBeInTheDocument()
+  })
+
   it('explains when the tickets cannot be loaded', async () => {
     vi.mocked(api.tickets).mockRejectedValue(new ApiError(502, { error: 'upstream_unreachable' }))
     renderAt('/')
