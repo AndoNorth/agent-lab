@@ -17,3 +17,4 @@ __pycache__/
 .claude/skills/*
 !.claude/skills/pr-format/
 .agents/
+stacks/ticket-agent/.env

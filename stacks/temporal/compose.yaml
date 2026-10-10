@@ -10,6 +10,9 @@ services:
     ports:
       - "127.0.0.1:7233:7233"   # gRPC frontend (SDK clients and workers)
       - "127.0.0.1:8233:8233"   # Web UI
+    networks:
+      - default
+      - ai-atm
     volumes:
       - temporal_data:/home/temporal
     healthcheck:
@@ -17,6 +20,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+networks:
+  # Shared with stacks/n8n and stacks/ticket-agent (docker network create ai-atm).
+  ai-atm:
+    external: true
 
 volumes:
   temporal_data:
