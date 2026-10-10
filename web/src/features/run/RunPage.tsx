@@ -14,7 +14,7 @@ export function RunPage() {
 
   if (run.isPending) return <p className="text-muted-foreground">Loading run...</p>
 
-  if (run.isError) {
+  if (run.isError && !run.data) {
     const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
       <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
@@ -28,13 +28,20 @@ export function RunPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      {run.isError ? (
+        <p role="status" className="rounded-lg border border-s-retry bg-s-retry/10 p-3 text-s-retry">
+          Could not refresh, showing the last known state.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[15px] font-bold">{view.ticket?.key ?? 'Starting...'}</h1>
             <StateBadge state={view.state} retrying={retrying} />
           </div>
-          <p className="truncate">{view.ticket?.summary}</p>
+          <p className="truncate" title={view.ticket?.summary}>
+            {view.ticket?.summary}
+          </p>
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
         </div>
         <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
@@ -60,7 +67,7 @@ export function RunPage() {
             </div>
           ) : null}
 
-          {view.result ? (
+          {view.result && /^https?:\/\//.test(view.result.mr_url) ? (
             <Card>
               <CardHeader>
                 <CardTitle>Result</CardTitle>

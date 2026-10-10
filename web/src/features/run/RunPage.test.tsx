@@ -67,6 +67,29 @@ describe('RunPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('worker_unavailable')
   })
 
+  it('keeps the last known state and shows a note when a refresh fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run).mockResolvedValue(runView())
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    await screen.findByText('Completed')
+
+    vi.mocked(api.run).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
+    await user.click(screen.getByRole('button', { name: /refresh/i }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not refresh')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Tokens' })).toBeInTheDocument()
+  })
+
+  it('only links the merge request when it is an http(s) url', async () => {
+    vi.mocked(api.run).mockResolvedValue(runView({ result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' } }))
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    await screen.findByText('Completed')
+
+    expect(screen.queryByRole('link', { name: /merge request/i })).not.toBeInTheDocument()
+  })
+
   it('refreshes on demand', async () => {
     const user = userEvent.setup()
     vi.mocked(api.run).mockResolvedValue(runView())
