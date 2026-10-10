@@ -1,7 +1,7 @@
 # Dev environment setup
 
 > Bring up the local stacks and connect MCP, ready for the Python SDK work.
-> Scope: local Docker Compose stacks only (`stacks/n8n`, `stacks/temporal`).
+> Scope: local Docker Compose stacks only (`stacks/n8n`, `stacks/temporal`, `stacks/ticket-agent`).
 > Needs [repo-setup.md](repo-setup.md) done first (prerequisites, `stacks/n8n/.env`, skills).
 > Check [Gotchas](#gotchas) before assuming something is broken.
 
@@ -11,7 +11,15 @@
 docker ps --format '{{.Names}}' | grep -E 'n8n|temporal'
 ```
 
-Both stacks are independent; start only what you need.
+All stacks share the `ai-atm` Docker network, and n8n must be running before `./scripts/deploy-workflows.sh`.
+Create the network once, and set the shared integration key before the first start:
+
+```bash
+docker network create ai-atm
+openssl rand -hex 24    # put this as INTEGRATION_KEY in stacks/n8n/.env
+```
+
+Use the same value as `INTEGRATION_KEY` in `stacks/ticket-agent/.env` (section 3).
 
 ## 1. n8n stack
 
@@ -30,6 +38,33 @@ docker compose -f stacks/temporal/compose.yaml up -d
 
 gRPC on `localhost:7233`, UI on http://localhost:8233, namespace `default`.
 SQLite-backed dev server, data persists in the `temporal_data` volume.
+
+## 3. Ticket-agent stack
+
+Runs the mock APIs, the Temporal worker and the wrapper API.
+It needs the shared network and an `INTEGRATION_KEY` that matches `stacks/n8n/.env`.
+
+```bash
+cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # then set INTEGRATION_KEY
+docker compose -f stacks/ticket-agent/compose.yaml up -d --build
+./scripts/deploy-workflows.sh                      # n8n workflows from workflows/
+./scripts/check-ticket-agent.sh                    # end-to-end check through n8n
+```
+
+The deploy script creates the `Integration Key` credential once and finds it again through the workflows that reference it.
+To rotate the key, delete the credential and the workflows that reference it, then rerun the deploy script.
+Alternatively, change the credential value in the n8n editor.
+Deleting only the credential is not enough, because the script would still find the old id on the deployed workflows.
+A failed first deploy can leave a duplicate credential, so delete the extras in the n8n editor.
+
+## 4. Web app
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:5173, proxies /webhook to http://localhost
+npm test
+```
 
 ## MCP Setup
 
@@ -60,6 +95,8 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 The skills in `.claude/skills/` use the `n8n-community` tool names (`n8n_*`).
 Use `n8n-mcp` to build and run workflows, `n8n-community` for node docs and autofix.
 
+Step-by-step agent setup, a smoke test script and troubleshooting are in [agent-setup.md](agent-setup.md).
+
 ## Ready check
 
 ```bash
@@ -67,6 +104,7 @@ curl -s http://localhost:5678/healthz                   # {"status":"ok"}
 docker compose -f stacks/temporal/compose.yaml exec -T temporal \
   temporal operator cluster health --address localhost:7233   # SERVING
 claude mcp list | grep n8n                              # both: Connected
+./scripts/check-ticket-agent.sh                         # All checks passed.
 ```
 
 ## Daily commands
@@ -76,6 +114,11 @@ docker compose -f stacks/n8n/compose.yaml logs -f n8n   # follow n8n logs
 ./scripts/export-workflows.sh                           # n8n -> workflows/
 ./scripts/import-workflows.sh                           # workflows/ -> n8n
 ```
+
+Do not use export or import for the ticket-agent workflows (`api-*`, `int-*`, `lib-*`).
+Export writes `<id>.json` files with resolved ids next to the placeholder files.
+Import would load the `__CRED_INTEGRATION_KEY__` placeholder files as broken duplicates.
+Copy editor changes back into `workflows/*.json` by hand, with the placeholders restored, and deploy with `./scripts/deploy-workflows.sh`.
 
 ## Gotchas
 

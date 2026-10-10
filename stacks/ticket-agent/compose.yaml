@@ -1,0 +1,46 @@
+name: ticket-agent
+
+# Wrapper API, Temporal worker and mock external APIs for the ticket-to-MR PoC.
+# Needs the shared network: docker network create ai-atm
+x-python: &python
+  build:
+    context: ../../python
+  restart: unless-stopped
+  networks:
+    - ai-atm
+
+services:
+  wrapper:
+    <<: *python
+    command: uvicorn ticket_agent.api:create_app --factory --host 0.0.0.0 --port 8100
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - RATE_CAP_PER_HOUR=${RATE_CAP_PER_HOUR:-5}
+    ports:
+      - "127.0.0.1:8100:8100"   # direct access for debugging
+
+  worker:
+    <<: *python
+    command: python -m ticket_agent.worker
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - N8N_BASE_URL=http://n8n:5678
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+
+  mock-apis:
+    <<: *python
+    command: uvicorn mock_apis.app:create_app --factory --host 0.0.0.0 --port 8000
+    volumes:
+      - mock_data:/data
+    environment:
+      - MOCK_DB_PATH=/data/mock.db
+    ports:
+      - "127.0.0.1:8000:8000"   # direct access for debugging
+
+networks:
+  ai-atm:
+    external: true
+
+volumes:
+  mock_data:

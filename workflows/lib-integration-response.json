@@ -1,0 +1,25 @@
+{
+  "name": "lib-integration-response",
+  "nodes": [
+    {
+      "id": "t1",
+      "name": "Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0],
+      "parameters": { "inputSource": "passthrough" }
+    },
+    {
+      "id": "c1",
+      "name": "Shape",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0],
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst status = Number(r.statusCode) || 504;\nif (status < 400) {\n  return [{ json: { status: 200, body: r.mapped } }];\n}\nconst h = r.headers || {};\nconst retryAfter = Number(h['retry-after']);\nconst b = r.body || {};\nconst message = (b.errorMessages && b.errorMessages[0]) || b.message || (b.error && b.error.message) || (typeof r.error === 'string' ? r.error : '') || 'upstream error';\nconst error = { status, retryable: status === 408 || status === 429 || status >= 500, message: String(message) };\nif (retryAfter > 0) error.retry_after_s = retryAfter;\nreturn [{ json: { status, body: { error } } }];"
+      }
+    }
+  ],
+  "connections": { "Trigger": { "main": [[{ "node": "Shape", "type": "main", "index": 0 }]] } },
+  "settings": { "executionOrder": "v1" }
+}

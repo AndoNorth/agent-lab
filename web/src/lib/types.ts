@@ -1,0 +1,77 @@
+export type RunState =
+  | 'RUNNING' | 'AWAITING_PLAN_APPROVAL' | 'AWAITING_MR_REVIEW' | 'PAUSED'
+  | 'BUDGET_EXCEEDED' | 'FAILED' | 'CANCELLED' | 'COMPLETED' | 'UNKNOWN'
+
+export type Step =
+  | 'fetch_ticket' | 'plan' | 'approve_plan' | 'implement' | 'open_mr' | 'review_mr' | 'comment'
+
+export type StepStatus = 'pending' | 'running' | 'retrying' | 'waiting' | 'done' | 'failed'
+
+export interface StepRow {
+  step: Step
+  iteration: number
+  status: StepStatus
+  attempts: number
+  started_at: string | null
+  duration_ms: number | null
+  tokens: number
+  cost_usd: number
+  last_error: string | null
+}
+
+export interface PhaseBudget { allowance: number; spent: number }
+
+export interface Budget {
+  preset: string
+  total_tokens: number
+  spent_tokens: number
+  cost_usd: number
+  phases: { plan: PhaseBudget; implement: PhaseBudget }
+}
+
+export interface RunView {
+  run_id: string
+  state: RunState
+  budget: Budget
+  ticket: { key: string; summary: string; type: string; priority: string } | null
+  current_step: Step | null
+  pause_requested: boolean
+  pause: { reason: 'user' | 'rate_limit'; resume_after?: string } | null
+  steps: StepRow[]
+  gate: Record<string, unknown> | null
+  retry: { step: Step; attempt: number; max_attempts: number; last_error: string; next_retry_at: string } | null
+  result: { mr_url: string; comment_id: string } | null
+  error: { step: Step; message: string } | null
+  rate: { used: number; cap: number; llm_blocked_until: string | null } | null
+  degraded: boolean
+}
+
+export interface RunSummary {
+  run_id: string
+  ticket_key: string
+  summary: string
+  state: RunState
+  current_step: Step | null
+  spent_tokens: number
+  total_tokens: number
+  cost_usd: number
+  started_at: string | null
+  updated_at: string | null
+}
+
+export interface Ticket {
+  key: string
+  summary: string
+  type: string
+  priority: string
+  labels: string[]
+  project: string
+}
+
+export type Preset = '25k' | '50k' | '100k'
+
+export const PRESETS: Record<Preset, { plan: number; implement: number; total: number }> = {
+  '25k': { plan: 5_000, implement: 20_000, total: 25_000 },
+  '50k': { plan: 10_000, implement: 40_000, total: 50_000 },
+  '100k': { plan: 20_000, implement: 80_000, total: 100_000 },
+}

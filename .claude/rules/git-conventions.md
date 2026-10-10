@@ -22,7 +22,7 @@ e.g. `fix/traefik-docker-api`
 ```
 
 `<type>` is `feat`, `fix`, `docs`, `chore`, `refactor` or `test`.
-`<context>` is the area touched: `n8n`, `temporal`, `python`, `mcp`, `skills`, `docs`, `infra`.
+`<context>` is the area touched: `n8n`, `temporal`, `python`, `web`, `mcp`, `skills`, `docs`, `infra`.
 
 e.g. `feat(temporal): [#3] add Python worker for the n8n webhook activity`
 e.g. `docs(infra): [no-issue] document the Traefik Docker 29 gotcha`

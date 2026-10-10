@@ -69,7 +69,7 @@ services:
       # ─────────────────────────────────────────────────────────────────────
     ports:
       - "80:80"           # HTTP — serves n8n at http://localhost
-      - "8080:8080"       # Traefik dashboard at http://localhost:8080
+      - "8081:8080"       # Traefik dashboard at http://localhost:8080
       # - "443:443"       # PRODUCTION ONLY: uncomment for HTTPS
     volumes:
       - traefik_data:/letsencrypt
@@ -87,9 +87,14 @@ services:
       - "127.0.0.1:5678:5678"
     links:
       - postgres
+    networks:
+      - default
+      - ai-atm
     labels:
       # ── LOCAL HTTP routing via Traefik ────────────────────────────────────
       - "traefik.enable=true"
+      # n8n is on two networks; Traefik must use the one it shares with n8n.
+      - "traefik.docker.network=n8n-compose_default"
       # Route all requests to localhost → this container
       - "traefik.http.routers.n8n.rule=Host(`localhost`)"
       - "traefik.http.routers.n8n.entrypoints=web"
@@ -122,6 +127,15 @@ services:
       - DB_POSTGRESDB_USER=${POSTGRES_NON_ROOT_USER}
       - DB_POSTGRESDB_PASSWORD=${POSTGRES_NON_ROOT_PASSWORD}
       - NODES_EXCLUDE="[]"
+      # Integration workflows read the mock/real API base URLs from env, which
+      # n8n 2.x blocks in nodes unless this is false.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - MOCK_JIRA_URL=${MOCK_JIRA_URL:-http://mock-apis:8000/jira}
+      - MOCK_GITLAB_URL=${MOCK_GITLAB_URL:-http://mock-apis:8000/gitlab}
+      - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
+      - MOCK_ADMIN_URL=${MOCK_ADMIN_URL:-http://mock-apis:8000/_admin}
+      - WRAPPER_URL=${WRAPPER_URL:-http://wrapper:8100}
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
       # PRODUCTION ONLY: set N8N_HOST and WEBHOOK_URL to your real domain
       # - N8N_HOST=${SUBDOMAIN}.${DOMAIN_NAME}
       # - N8N_PROTOCOL=https
@@ -133,6 +147,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+networks:
+  # Shared with stacks/temporal and stacks/ticket-agent (docker network create ai-atm).
+  ai-atm:
+    external: true
 
 volumes:
   n8n_data:

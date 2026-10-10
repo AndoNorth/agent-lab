@@ -1,0 +1,98 @@
+import { RefreshCw } from 'lucide-react'
+import { useParams } from 'react-router-dom'
+import { Meter } from '@/components/Meter'
+import { StateBadge } from '@/components/StateBadge'
+import { StepTimeline } from '@/components/StepTimeline'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ApiError, errorMessage } from '@/lib/api'
+import { useRun } from '@/lib/queries'
+
+export function RunPage() {
+  const { id = '' } = useParams()
+  const run = useRun(id)
+
+  if (run.isPending) return <p className="text-muted-foreground">Loading run...</p>
+
+  if (run.isError && !run.data) {
+    const notFound = run.error instanceof ApiError && run.error.status === 404
+    return (
+      <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
+        {notFound ? `Run ${id} was not found.` : `Could not load the run: ${errorMessage(run.error)}`}
+      </p>
+    )
+  }
+
+  const view = run.data
+  const retrying = view.state === 'RUNNING' && view.retry !== null
+
+  return (
+    <div className="flex flex-col gap-6">
+      {run.isError ? (
+        <p role="status" className="rounded-lg border border-s-retry bg-s-retry/10 p-3 text-s-retry">
+          Could not refresh, showing the last known state.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[15px] font-bold">{view.ticket?.key ?? 'Starting...'}</h1>
+            <StateBadge state={view.state} retrying={retrying} />
+          </div>
+          <p className="truncate" title={view.ticket?.summary}>
+            {view.ticket?.summary}
+          </p>
+          <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
+        </div>
+        <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
+          <RefreshCw size={12} aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
+        <Card className="h-fit">
+          <CardHeader>
+            <CardTitle>Steps</CardTitle>
+          </CardHeader>
+          <CardContent className="p-2">
+            <StepTimeline steps={view.steps} current={view.current_step} />
+          </CardContent>
+        </Card>
+
+        <div className="flex flex-col gap-6">
+          {view.error ? (
+            <div role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
+              Failed at {view.error.step}: {view.error.message}
+            </div>
+          ) : null}
+
+          {view.result && /^https?:\/\//.test(view.result.mr_url) ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Result</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <a href={view.result.mr_url} target="_blank" rel="noreferrer" className="text-primary underline">
+                  Open the merge request
+                </a>
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Budget</CardTitle>
+              <span className="text-[11px] text-muted-foreground">${view.budget.cost_usd.toFixed(4)}</span>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <Meter label="Tokens" value={view.budget.spent_tokens} max={view.budget.total_tokens} />
+              <Meter label="Plan" value={view.budget.phases.plan.spent} max={view.budget.phases.plan.allowance} />
+              <Meter label="Implement" value={view.budget.phases.implement.spent} max={view.budget.phases.implement.allowance} />
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </div>
+  )
+}
