@@ -1,4 +1,5 @@
 import pytest
+from temporalio.service import RPCError, RPCStatusCode
 
 from n8n_integration.testing import FakeIntegrationClient
 from ticket_agent.models import RunInput, RunState
@@ -101,3 +102,20 @@ async def test_list_survives_one_run_whose_query_fails(local_env, eventually, mo
 
     assert rows[second].state == RunState.UNKNOWN
     assert rows[first].run_id == first
+
+
+async def test_non_run_id_is_none_without_querying(local_env):
+    class Boom:
+        def get_workflow_handle(self, _):
+            raise AssertionError("must not query")
+
+    assert await RunService(Boom(), TASK_QUEUE).get("rate-limiter") is None
+
+
+async def test_start_maps_an_unavailable_server_to_worker_unavailable():
+    class Down:
+        async def start_workflow(self, *args, **kwargs):
+            raise RPCError("down", RPCStatusCode.UNAVAILABLE, b"")
+
+    with pytest.raises(WorkerUnavailable):
+        await RunService(Down(), TASK_QUEUE).start("HOOK-102", "50k")

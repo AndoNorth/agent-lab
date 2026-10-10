@@ -10,6 +10,7 @@ from ticket_agent.models import RunInput, RunState, RunSummary, RunView
 from ticket_agent.workflows import TicketToMrWorkflow
 
 _TICKET_KEY = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
+_RUN_ID = re.compile(r"run-[A-Z][A-Z0-9]*-[0-9]+-[0-9a-f]{8}")
 
 
 class InvalidRequest(ValueError):
@@ -34,12 +35,19 @@ class RunService:
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
         run_id = f"run-{ticket_key}-{uuid.uuid4().hex[:8]}"
-        await self._client.start_workflow(
-            TicketToMrWorkflow.run, RunInput(ticket_key, preset), id=run_id, task_queue=self._task_queue
-        )
+        try:
+            await self._client.start_workflow(
+                TicketToMrWorkflow.run, RunInput(ticket_key, preset), id=run_id, task_queue=self._task_queue
+            )
+        except RPCError as err:
+            if err.status == RPCStatusCode.UNAVAILABLE:
+                raise WorkerUnavailable() from err
+            raise
         return run_id
 
     async def get(self, run_id: str) -> RunView | None:
+        if not _RUN_ID.fullmatch(run_id):
+            return None
         handle = self._client.get_workflow_handle(run_id)
         try:
             return await asyncio.wait_for(handle.query(TicketToMrWorkflow.get_view), self._query_timeout_s)
