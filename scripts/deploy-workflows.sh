@@ -11,8 +11,9 @@
 #   __WF:<name>__              id of the deployed workflow with that name
 #
 # The credential is created once, from INTEGRATION_KEY, and found again through the
-# workflows that reference it. To rotate the key, delete the credential in the n8n
-# editor and run this script again.
+# workflows that reference it. To rotate the key, delete the credential AND the
+# workflows that reference it (or change the credential in the n8n editor), then run
+# this script again.
 #
 # Usage:
 #   ./scripts/deploy-workflows.sh
