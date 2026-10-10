@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api, ApiError } from '@/lib/api'
 import type { Ticket } from '@/lib/types'
+import { runView } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
@@ -16,6 +17,7 @@ const tickets: Ticket[] = [
 ]
 
 beforeEach(() => {
+  vi.resetAllMocks()
   vi.mocked(api.tickets).mockResolvedValue(tickets)
 })
 
@@ -51,9 +53,10 @@ describe('StartPage', () => {
     expect(screen.getByText(/Implement 20,000/)).toBeInTheDocument()
   })
 
-  it('starts the run and navigates to the run route', async () => {
+  it('starts the run and opens its page', async () => {
     const user = userEvent.setup()
     vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-HOOK-102-aaaaaaaa' })
+    vi.mocked(api.run).mockResolvedValue(runView())
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
@@ -61,7 +64,7 @@ describe('StartPage', () => {
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '50k'))
-    expect(await screen.findByText('Run screen')).toBeInTheDocument()
+    expect(await screen.findByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
   })
 
   it('keeps the selection and shows the error when starting fails', async () => {

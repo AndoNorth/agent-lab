@@ -1,5 +1,6 @@
 import { Link, Outlet, Route, Routes } from 'react-router-dom'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { RunPage } from '@/features/run/RunPage'
 import { StartPage } from '@/features/start/StartPage'
 
 function Layout() {
@@ -23,7 +24,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<StartPage />} />
-        <Route path="runs/:id" element={<p>Run screen</p>} />
+        <Route path="runs/:id" element={<RunPage />} />
       </Route>
     </Routes>
   )
