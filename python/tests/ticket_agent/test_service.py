@@ -77,3 +77,27 @@ async def test_get_without_a_worker_raises_worker_unavailable(local_env):
 
     with pytest.raises(WorkerUnavailable):
         await service.get(run_id)
+
+
+async def test_list_survives_one_run_whose_query_fails(local_env, eventually, monkeypatch):
+    service = RunService(local_env.client, TASK_QUEUE)
+    first = await service.start("HOOK-102", "25k")
+    second = await service.start("HOOK-103", "25k")
+    healthy_get = service.get
+
+    async def flaky_get(run_id):
+        if run_id == second:
+            raise RuntimeError("query failed")
+        return await healthy_get(run_id)
+
+    monkeypatch.setattr(service, "get", flaky_get)
+    monkeypatch.setattr(service, "_query_timeout_s", 0.5)
+
+    async def both_listed():
+        rows = await service.list()
+        return rows if len(rows) == 2 else None
+
+    rows = {r.run_id: r for r in await eventually(both_listed)}
+
+    assert rows[second].state == RunState.UNKNOWN
+    assert rows[first].run_id == first

@@ -67,7 +67,8 @@ class RunService:
     async def _safe_get(self, run_id: str) -> RunView | None:
         try:
             return await self.get(run_id)
-        except WorkerUnavailable:
+        except Exception:
+            # One bad run must not take down the whole list; it shows as UNKNOWN.
             return None
 
 
