@@ -21,3 +21,7 @@ stacks/ticket-agent/.env
 
 # Git worktrees
 .worktrees/
+
+# Agent scratch: implementation plans and Lavish artifacts
+docs/superpowers/plans/
+.lavish/
