@@ -35,5 +35,6 @@ describe('StateBadge', () => {
     render(<StateBadge state="COMPLETED" retrying />)
 
     expect(screen.getByText('Completed')).toBeInTheDocument()
+    expect(screen.queryByText('Retrying')).not.toBeInTheDocument()
   })
 })

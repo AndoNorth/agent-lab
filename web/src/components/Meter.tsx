@@ -9,7 +9,7 @@ export function Meter({
   max: number
   format?: (n: number) => string
 }) {
-  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0
   return (
     <div>
       <div className="mb-1 flex justify-between">

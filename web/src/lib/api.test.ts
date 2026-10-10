@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, ApiError } from './api'
+import { api, ApiError, errorMessage } from './api'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -51,5 +51,25 @@ describe('api', () => {
     await api.run('run-HOOK-102-aaaaaaaa')
 
     expect(spy.mock.calls[0][0]).toBe('/webhook/run?id=run-HOOK-102-aaaaaaaa')
+  })
+})
+
+describe('errorMessage', () => {
+  it('uses a text body, truncated', () => {
+    expect(errorMessage(new ApiError(502, 'x'.repeat(300)))).toHaveLength(200)
+  })
+
+  it('uses a string error field', () => {
+    expect(errorMessage(new ApiError(503, { error: 'worker_unavailable' }))).toBe('worker_unavailable')
+  })
+
+  it('uses a nested error message', () => {
+    expect(errorMessage(new ApiError(400, { error: { message: 'bad ticket' } }))).toBe('bad ticket')
+  })
+
+  it('falls back to the status, then to the Error message', () => {
+    expect(errorMessage(new ApiError(500, {}))).toBe('The server answered 500')
+    expect(errorMessage(new TypeError('fetch failed'))).toBe('fetch failed')
+    expect(errorMessage('boom')).toBe('Something went wrong')
   })
 })

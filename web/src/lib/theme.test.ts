@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyMode, readMode } from './theme'
 
 function mockPrefersLight(light: boolean) {
   vi.stubGlobal('matchMedia', () => ({ matches: light }))
 }
+
+afterEach(() => vi.unstubAllGlobals())
 
 beforeEach(() => {
   localStorage.clear()
