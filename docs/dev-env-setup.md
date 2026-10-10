@@ -11,7 +11,15 @@
 docker ps --format '{{.Names}}' | grep -E 'n8n|temporal'
 ```
 
-Both stacks are independent; start only what you need.
+All stacks share the `ai-atm` Docker network, and n8n must be running before `./scripts/deploy-workflows.sh`.
+Create the network once, and set the shared integration key before the first start:
+
+```bash
+docker network create ai-atm
+openssl rand -hex 24    # put this as INTEGRATION_KEY in stacks/n8n/.env
+```
+
+Use the same value as `INTEGRATION_KEY` in `stacks/ticket-agent/.env` (section 3).
 
 ## 1. n8n stack
 
@@ -37,7 +45,6 @@ Runs the mock APIs, the Temporal worker and the wrapper API.
 It needs the shared network and an `INTEGRATION_KEY` that matches `stacks/n8n/.env`.
 
 ```bash
-docker network create ai-atm                      # once
 cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # then set INTEGRATION_KEY
 docker compose -f stacks/ticket-agent/compose.yaml up -d --build
 ./scripts/deploy-workflows.sh                      # n8n workflows from workflows/
@@ -45,7 +52,8 @@ docker compose -f stacks/ticket-agent/compose.yaml up -d --build
 ```
 
 The deploy script creates the `Integration Key` credential once and finds it again through the workflows that reference it.
-To rotate the key, delete the credential and redeploy the workflows, either by deleting the workflows or by editing the credential in the n8n editor.
+To rotate the key, delete the credential and the workflows that reference it, then rerun the deploy script.
+Alternatively, change the credential value in the n8n editor.
 Deleting only the credential is not enough, because the script would still find the old id on the deployed workflows.
 A failed first deploy can leave a duplicate credential, so delete the extras in the n8n editor.
 
@@ -106,6 +114,11 @@ docker compose -f stacks/n8n/compose.yaml logs -f n8n   # follow n8n logs
 ./scripts/export-workflows.sh                           # n8n -> workflows/
 ./scripts/import-workflows.sh                           # workflows/ -> n8n
 ```
+
+Do not use export or import for the ticket-agent workflows (`api-*`, `int-*`, `lib-*`).
+Export writes `<id>.json` files with resolved ids next to the placeholder files.
+Import would load the `__CRED_INTEGRATION_KEY__` placeholder files as broken duplicates.
+Copy editor changes back into `workflows/*.json` by hand, with the placeholders restored, and deploy with `./scripts/deploy-workflows.sh`.
 
 ## Gotchas
 
