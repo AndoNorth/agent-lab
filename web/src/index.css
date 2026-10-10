@@ -1,0 +1,104 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0b0e14;
+  --card: #10141c;
+  --fg: #d6deeb;
+  --mut: #7d8aa0;
+  --bd: #222a38;
+  --mutbg: #171d28;
+  --pri: #3ddc97;
+  --prifg: #04130c;
+  --ring: #3ddc97;
+  --r: 4px;
+  --rb: 3px;
+  --nav: #0d1118;
+
+  --s-run: #4cc9f0;
+  --s-wait: #ffb703;
+  --s-pause: #8b95a7;
+  --s-retry: #fb8500;
+  --s-budget: #c77dff;
+  --s-fail: #ff5d73;
+  --s-cancel: #8b95a7;
+  --s-done: #3ddc97;
+  --warnbar: #ffb703;
+}
+
+.light {
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --fg: #162033;
+  --mut: #5d6b82;
+  --bd: #d9dfe9;
+  --mutbg: #eaeef4;
+  --pri: #0f9d62;
+  --prifg: #ffffff;
+  --ring: #0f9d62;
+  --nav: #ffffff;
+
+  --s-run: #0b79b0;
+  --s-wait: #b26a00;
+  --s-pause: #5d6b82;
+  --s-retry: #c2570a;
+  --s-budget: #7b3fc4;
+  --s-fail: #d1213a;
+  --s-cancel: #5d6b82;
+  --s-done: #0f8a55;
+  --warnbar: #b26a00;
+}
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--card);
+  --color-muted: var(--mutbg);
+  --color-muted-foreground: var(--mut);
+  --color-border: var(--bd);
+  --color-primary: var(--pri);
+  --color-primary-foreground: var(--prifg);
+  --color-ring: var(--ring);
+  --color-nav: var(--nav);
+  --color-s-run: var(--s-run);
+  --color-s-wait: var(--s-wait);
+  --color-s-pause: var(--s-pause);
+  --color-s-retry: var(--s-retry);
+  --color-s-budget: var(--s-budget);
+  --color-s-fail: var(--s-fail);
+  --color-s-cancel: var(--s-cancel);
+  --color-s-done: var(--s-done);
+  --radius-sm: var(--r);
+  --radius-md: var(--r);
+  --radius-lg: var(--r);
+  --font-sans: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+html {
+  color-scheme: dark;
+}
+
+html.light {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+* {
+  border-color: var(--bd);
+}
+
+.label {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
