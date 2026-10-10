@@ -23,38 +23,16 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# Gitignored config lives in the main checkout, not in a git worktree.
-MAIN_ROOT="$(git -C "$REPO_ROOT" worktree list --porcelain | awk 'NR==1{print $2}')"
-N8N_URL="${N8N_URL:-http://localhost}"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
+n8n_load_config
 NAME="n8n-smoke-test (temporary)"
 HOOK_PATH="smoke-test"
 MODE="${1:-}"
-
-command -v jq >/dev/null || { echo "jq is required"; exit 2; }
-
-find_file() {
-  for root in "$REPO_ROOT" "$MAIN_ROOT"; do
-    [ -f "$root/$1" ] && { echo "$root/$1"; return; }
-  done
-}
-
-if [ -z "${N8N_API_KEY:-}" ]; then
-  f="$(find_file .claude/settings.local.json)"
-  [ -n "$f" ] && N8N_API_KEY="$(jq -r '.env.N8N_API_KEY // empty' "$f")"
-fi
-if [ -z "${INTEGRATION_KEY:-}" ]; then
-  f="$(find_file stacks/n8n/.env)"
-  [ -n "$f" ] && INTEGRATION_KEY="$(grep '^INTEGRATION_KEY=' "$f" | cut -d= -f2- || true)"
-fi
-: "${N8N_API_KEY:?N8N_API_KEY not found. Set it in the environment or in .claude/settings.local.json}"
-INTEGRATION_KEY="${INTEGRATION_KEY:-}"
 
 FAILS=0
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 warn() { echo "  WARN  $1"; }
-api() { curl -s -H "X-N8N-API-KEY: $N8N_API_KEY" -H "Content-Type: application/json" "$@"; }
 
 delete_by_name() {
   api "$N8N_URL/api/v1/workflows?limit=250" \

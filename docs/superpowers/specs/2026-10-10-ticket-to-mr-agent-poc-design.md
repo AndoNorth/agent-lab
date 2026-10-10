@@ -77,7 +77,7 @@ Mock APIs (FastAPI + SQLite)      JIRA v3, GitLab v4, Anthropic Messages shapes
 - `web/` - the SPA.
 - `python/ticket_agent/` - `models.py`, `workflows.py`, `activities.py`, `worker.py`, `api.py` (wrapper). The existing `python/worker.py` and `python/start_workflow.py` stay as the getting-started example.
 - `python/mock_apis/` - the mock service.
-- `workflows/` - exported n8n workflows, prefixed `api-` and `int-`.
+- `workflows/` - n8n workflow JSON, prefixed `api-` (web-facing), `int-` (integrations) and `lib-` (shared sub-workflows such as `lib-integration-response`, which turns an upstream response into the integration error contract). `scripts/deploy-workflows.sh` upserts them into n8n.
 - `stacks/ticket-agent/compose.yaml` - runs wrapper, worker and mock APIs.
 - All stacks join the external Docker network `ai-atm` (`docker network create ai-atm`), so containers reach each other by service name (`n8n`, `temporal`, `wrapper`, `mock-apis`). Temporal publishes only on `127.0.0.1`, which is why host addresses are not used. `stacks/n8n` and `stacks/temporal` already join it.
 - Because n8n is on two networks, the n8n service carries the label `traefik.docker.network=n8n-compose_default`. Without it Traefik picks the wrong network and returns 504.
@@ -94,8 +94,8 @@ Mock APIs (FastAPI + SQLite)      JIRA v3, GitLab v4, Anthropic Messages shapes
   - The `n8n-community` MCP server (`npx -y n8n-mcp`, needs `N8N_API_URL` and `N8N_API_KEY`) is the intended workflow builder: create, partial update, validate and autofix.
   - If `n8n-community` is unavailable, the fallback is the n8n REST API (`/api/v1/workflows`) with the API key.
   - A failure to start `n8n-community` with `ENOTEMPTY` is a corrupt npx cache. Delete the matching `~/.npm/_npx/<hash>` directory.
-- Workflow files: build in n8n, then export with `./scripts/export-workflows.sh` into `workflows/`, named `api-*` for web-facing workflows and `int-*` for integrations. Validate before activating, and do not edit an active workflow in place.
-- Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper.
+- Workflow files: the JSON in `workflows/` is the source of truth, named `api-*` for web-facing workflows, `int-*` for integrations and `lib-*` for shared sub-workflows. `./scripts/deploy-workflows.sh` deactivates, updates and reactivates each one, so an active workflow is never edited in place. Edits made in the n8n editor are saved back with `./scripts/export-workflows.sh`.
+- Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper. The check is one shared Header Auth credential named `Integration Key`, set on the Webhook node of every `int-*` workflow and on the HTTP Request node of every call to the wrapper. n8n answers 403 without running the workflow when the header is missing or wrong.
 - This section supersedes `.claude/CLAUDE.md`, `AGENTS.md` and `docs/n8n/README.md`, which still say `n8n-mcp` can build workflows. Correcting those docs is a separate change.
 
 ## Contracts
@@ -202,7 +202,7 @@ All are `POST {N8N_BASE_URL}/webhook/int/<name>` with `X-Integration-Key`.
 | `comment_ticket` | `jira-comment` | `{ticket_key, body}` | `{comment_id}` |
 | (not an activity) | `jira-search` | `{project?, jql?}` | `[{key, summary, type, priority, labels, project}]` |
 
-- `api-tickets` calls `jira-search` with an Execute Workflow node, so JIRA stays known only to `int-*` workflows.
+- `api-tickets` calls `jira-search` over HTTP (`http://localhost:5678/webhook/int/jira-search`, authenticated with the same `Integration Key` credential), because a webhook workflow cannot be run by an Execute Workflow node. JIRA stays known only to `int-*` workflows.
 
 - The branch is per run: `agent/<ticket_key>-<suffix of run_id>`. `open_mr` is idempotent per branch. If the branch already exists (a retry after a partial chain, or a second call after Request changes), `gitlab-create-mr` reuses it, pushes the commit only when it is new, and returns the existing MR for that branch. A second run on the same ticket gets its own branch and MR.
 - Integration error contract: on failure the workflow responds with the upstream HTTP status and `{error: {status, retryable, retry_after_s?, message}}`.
