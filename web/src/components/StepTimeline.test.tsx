@@ -1,0 +1,52 @@
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { stepRow } from '@/test/fixtures'
+import { formatDuration } from '@/lib/format'
+import { StepTimeline } from './StepTimeline'
+
+describe('formatDuration', () => {
+  it.each([
+    [null, ''],
+    [450, '450ms'],
+    [2100, '2.1s'],
+    [14000, '14.0s'],
+  ])('%s is %s', (ms, expected) => {
+    expect(formatDuration(ms)).toBe(expected)
+  })
+})
+
+describe('StepTimeline', () => {
+  it('lists steps with readable names and durations', () => {
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'fetch_ticket', duration_ms: 2100 }), stepRow({ step: 'open_mr', status: 'running', duration_ms: null })]}
+        current="open_mr"
+      />,
+    )
+
+    const items = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
+    expect(items).toHaveLength(2)
+    expect(items[0]).toHaveTextContent('Fetch ticket')
+    expect(items[0]).toHaveTextContent('2.1s')
+    expect(items[1]).toHaveTextContent('Open MR')
+  })
+
+  it('marks the running step as current', () => {
+    render(<StepTimeline steps={[stepRow({ step: 'plan', status: 'running', duration_ms: null })]} current="plan" />)
+
+    expect(screen.getByRole('listitem')).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('shows retries and a repeated iteration', () => {
+    render(<StepTimeline steps={[stepRow({ step: 'plan', iteration: 2, attempts: 3 })]} current={null} />)
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Plan #2')
+    expect(screen.getByRole('listitem')).toHaveTextContent('2 retries')
+  })
+
+  it('shows the error of a failed step', () => {
+    render(<StepTimeline steps={[stepRow({ status: 'failed', last_error: 'Issue does not exist' })]} current={null} />)
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Issue does not exist')
+  })
+})
