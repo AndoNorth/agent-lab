@@ -69,3 +69,14 @@ async def test_retryable_errors_stop_after_five_attempts(skip_env):
     assert view.state == RunState.FAILED
     assert view.error["step"] == "fetch_ticket"
     assert len(n8n.calls) == 5
+
+
+async def test_contract_breaking_ticket_payload_fails_the_run(skip_env, ticket):
+    broken = {k: v for k, v in ticket.items() if k != "summary"}
+    n8n = FakeIntegrationClient(results={"jira-get-issue": broken})
+    async with build_worker(skip_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        view = await start(skip_env)
+
+    assert view.state == RunState.FAILED
+    assert view.error["step"] == "fetch_ticket"
+    assert "summary" in view.error["message"]

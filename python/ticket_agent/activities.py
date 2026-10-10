@@ -1,10 +1,13 @@
 import asyncio
 
 from temporalio import activity
+from temporalio.exceptions import ApplicationError
 
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
 from n8n_integration.temporal import to_application_error
+
+_TICKET_KEYS = ("key", "summary", "type", "priority")
 
 
 class Activities:
@@ -21,9 +24,15 @@ class Activities:
     @activity.defn
     async def fetch_ticket(self, ticket_key: str) -> dict:
         try:
-            return await self._n8n.call("jira-get-issue", {"ticket_key": ticket_key})
+            ticket = await self._n8n.call("jira-get-issue", {"ticket_key": ticket_key})
         except IntegrationError as err:
             raise to_application_error(err) from err
+        missing = [k for k in _TICKET_KEYS if not isinstance(ticket, dict) or k not in ticket]
+        if missing:
+            raise ApplicationError(
+                f"n8n ticket payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+            )
+        return ticket
 
     @activity.defn
     async def llm_plan(self, ticket: dict, feedback: str | None, max_tokens: int) -> dict:
