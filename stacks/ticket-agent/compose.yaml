@@ -15,7 +15,7 @@ services:
     command: uvicorn ticket_agent.api:app --host 0.0.0.0 --port 8100
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - INTEGRATION_KEY=${INTEGRATION_KEY}
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
       - RATE_CAP_PER_HOUR=${RATE_CAP_PER_HOUR:-5}
     ports:
       - "127.0.0.1:8100:8100"   # direct access for debugging
@@ -26,7 +26,7 @@ services:
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
       - N8N_BASE_URL=http://n8n:5678
-      - INTEGRATION_KEY=${INTEGRATION_KEY}
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
 
   mock-apis:
     <<: *python
