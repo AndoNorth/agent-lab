@@ -5,5 +5,5 @@ The dev server proxies `/webhook` to n8n at http://localhost, so the n8n stack m
 Run the tests with `npm test`, lint with `npm run lint` and build with `npm run build`.
 The app calls `GET /webhook/tickets` to list tickets.
 It calls `POST /webhook/runs` to start a run.
-It calls `GET /webhook/runs` to list runs.
+The run list screen comes later, so today a run is reached from the Start page or by its URL.
 It calls `GET /webhook/run?id=<run_id>` to poll one run until it reaches a terminal state.
