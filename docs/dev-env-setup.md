@@ -1,7 +1,7 @@
 # Dev environment setup
 
 > Bring up the local stacks and connect MCP, ready for the Python SDK work.
-> Scope: local Docker Compose stacks only (`stacks/n8n`, `stacks/temporal`).
+> Scope: local Docker Compose stacks only (`stacks/n8n`, `stacks/temporal`, `stacks/ticket-agent`).
 > Needs [repo-setup.md](repo-setup.md) done first (prerequisites, `stacks/n8n/.env`, skills).
 > Check [Gotchas](#gotchas) before assuming something is broken.
 
@@ -30,6 +30,33 @@ docker compose -f stacks/temporal/compose.yaml up -d
 
 gRPC on `localhost:7233`, UI on http://localhost:8233, namespace `default`.
 SQLite-backed dev server, data persists in the `temporal_data` volume.
+
+## 3. Ticket-agent stack
+
+Runs the mock APIs, the Temporal worker and the wrapper API.
+It needs the shared network and an `INTEGRATION_KEY` that matches `stacks/n8n/.env`.
+
+```bash
+docker network create ai-atm                      # once
+cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # then set INTEGRATION_KEY
+docker compose -f stacks/ticket-agent/compose.yaml up -d --build
+./scripts/deploy-workflows.sh                      # n8n workflows from workflows/
+./scripts/check-ticket-agent.sh                    # end-to-end check through n8n
+```
+
+The deploy script creates the `Integration Key` credential once and finds it again through the workflows that reference it.
+To rotate the key, delete the credential and redeploy the workflows, either by deleting the workflows or by editing the credential in the n8n editor.
+Deleting only the credential is not enough, because the script would still find the old id on the deployed workflows.
+A failed first deploy can leave a duplicate credential, so delete the extras in the n8n editor.
+
+## 4. Web app
+
+```bash
+cd web
+npm install
+npm run dev        # http://localhost:5173, proxies /webhook to http://localhost
+npm test
+```
 
 ## MCP Setup
 
@@ -69,6 +96,7 @@ curl -s http://localhost:5678/healthz                   # {"status":"ok"}
 docker compose -f stacks/temporal/compose.yaml exec -T temporal \
   temporal operator cluster health --address localhost:7233   # SERVING
 claude mcp list | grep n8n                              # both: Connected
+./scripts/check-ticket-agent.sh                         # All checks passed.
 ```
 
 ## Daily commands
