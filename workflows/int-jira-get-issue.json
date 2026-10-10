@@ -37,7 +37,7 @@
       "typeVersion": 2,
       "position": [440, 0],
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst text = (n) => !n ? '' : n.type === 'text' ? n.text : (n.content || []).map(text).join(n.type === 'doc' ? '\\n' : '');\nconst out = { statusCode: r.statusCode, headers: r.headers, body: r.body, error: r.error };\nif (r.statusCode && r.statusCode < 400) {\n  const f = r.body.fields;\n  out.mapped = { key: r.body.key, summary: f.summary, description: text(f.description), type: f.issuetype.name, priority: f.priority.name, labels: f.labels || [], acceptance_criteria: f.customfield_10100 || [] };\n}\nreturn [{ json: out }];"
+        "jsCode": "const r = $input.first().json;\nconst text = (n) => !n ? '' : n.type === 'text' ? n.text : (n.content || []).map(text).join(n.type === 'doc' ? '\\n' : '');\nconst out = { statusCode: r.statusCode, headers: r.headers, body: r.body, error: r.error };\nif (r.statusCode && r.statusCode < 400) {\n  const f = r.body.fields;\n  out.mapped = { key: r.body.key, summary: f.summary, description: text(f.description), type: f.issuetype?.name ?? 'Task', priority: f.priority?.name ?? 'Unknown', labels: f.labels || [], acceptance_criteria: f.customfield_10100 || [] };\n}\nreturn [{ json: out }];"
       }
     },
     {

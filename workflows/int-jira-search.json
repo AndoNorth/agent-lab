@@ -44,7 +44,7 @@
       "typeVersion": 2,
       "position": [440, 0],
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst out = { statusCode: r.statusCode, headers: r.headers, body: r.body, error: r.error };\nif (r.statusCode && r.statusCode < 400) {\n  out.mapped = r.body.issues.map((i) => ({ key: i.key, summary: i.fields.summary, type: i.fields.issuetype.name, priority: i.fields.priority.name, labels: i.fields.labels || [], project: i.fields.project.key }));\n}\nreturn [{ json: out }];"
+        "jsCode": "const r = $input.first().json;\nconst out = { statusCode: r.statusCode, headers: r.headers, body: r.body, error: r.error };\nif (r.statusCode && r.statusCode < 400) {\n  out.mapped = r.body.issues.map((i) => ({ key: i.key, summary: i.fields.summary, type: i.fields.issuetype?.name ?? 'Task', priority: i.fields.priority?.name ?? 'Unknown', labels: i.fields.labels || [], project: i.fields.project.key }));\n}\nreturn [{ json: out }];"
       }
     },
     {
