@@ -21,3 +21,7 @@ asyncio_mode = "auto"
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
+filterwarnings = [
+    # Starlette's TestClient still runs on httpx; the nudge to httpx2 is not actionable yet.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
