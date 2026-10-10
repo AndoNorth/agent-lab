@@ -78,6 +78,7 @@ describe('StartPage', () => {
     await user.click(screen.getByRole('radio', { name: /50k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
+    expect(screen.getByRole('button', { name: /starting/i })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /BILL-203/ })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /25k/ })).toBeDisabled()
 

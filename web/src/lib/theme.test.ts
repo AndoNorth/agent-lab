@@ -35,6 +35,13 @@ describe('theme', () => {
     expect(document.documentElement.classList.contains('light')).toBe(false)
   })
 
+  it('stays dark without throwing when matchMedia is missing', () => {
+    vi.stubGlobal('matchMedia', undefined)
+
+    expect(() => applyMode('system')).not.toThrow()
+    expect(document.documentElement.classList.contains('light')).toBe(false)
+  })
+
   it('remembers the chosen mode', () => {
     applyMode('light')
 

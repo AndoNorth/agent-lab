@@ -18,6 +18,6 @@ export function applyMode(mode: ThemeMode): void {
   } catch {
     // storage can be unavailable; the mode still applies for this page view
   }
-  const light = mode === 'light' || (mode === 'system' && window.matchMedia?.('(prefers-color-scheme: light)').matches)
+  const light = mode === 'light' || (mode === 'system' && (window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false))
   document.documentElement.classList.toggle('light', light)
 }
