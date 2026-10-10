@@ -60,6 +60,8 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 The skills in `.claude/skills/` use the `n8n-community` tool names (`n8n_*`).
 Use `n8n-mcp` to build and run workflows, `n8n-community` for node docs and autofix.
 
+Step-by-step agent setup, a smoke test script and troubleshooting are in [agent-setup.md](agent-setup.md).
+
 ## Ready check
 
 ```bash
