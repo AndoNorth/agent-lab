@@ -1,0 +1,125 @@
+# Adding a provider
+
+Four things are swappable in the ticket-to-MR agent, and each is chosen by one configuration value, not by code.
+This page is the bar a provider has to clear before it becomes a built-in, and the extension point for one that does not.
+The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-to-mr-agent-poc-design.md), section Providers.
+
+| Provider kind | Setting | Built in today | Extension point |
+|---|---|---|---|
+| Tracker | `TRACKER_BACKEND` | `github`, `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `TRACKER_BASE_URL` |
+| Code host | `CODEHOST_BACKEND` | `github` | Any HTTP service that implements the code host operations, named by `CODEHOST_BASE_URL` |
+| Agent harness | `HARNESS` | `fake` | A Python class that implements the adapter contract, named as `HARNESS=module:factory` |
+| Model | `MODEL_PLAN`, `MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
+
+The web app, wrapper, Temporal workflow and activities never learn which provider is in use.
+Nothing provider specific crosses the contracts below.
+The selection is read at deploy time from the compose env, not per run, so a swap is an env change and a restart.
+The four kinds are independent, so any combination works.
+
+## Tracker and code host
+
+A tracker and a code host are each a set of n8n webhooks under `/webhook/int/`, called by the worker with the `X-Integration-Key` header.
+The webhook names are neutral (`tracker-*`, `codehost-*`), and a backend is a folder of workflows that implements them:
+
+```
+workflows/backends/<backend>/int-tracker-get-issue.json
+workflows/backends/<backend>/int-tracker-list-issues.json
+workflows/backends/<backend>/int-tracker-comment.json
+workflows/backends/<backend>/int-tracker-set-status.json
+workflows/backends/<backend>/int-codehost-get-digest.json
+workflows/backends/<backend>/int-codehost-open-mr.json
+workflows/backends/<backend>/int-codehost-get-mr.json
+workflows/backends/<backend>/int-codehost-comment-mr.json
+```
+
+`./scripts/deploy-workflows.sh` deploys the folder named by `TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
+A backend that is not an n8n folder runs as a service instead: set `TRACKER_BASE_URL` or `CODEHOST_BASE_URL` to its URL, and it answers the same operations.
+Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GIT_TOKEN` or `GITHUB_TOKEN`).
+
+### The operations
+
+| Operation | Input | Answer |
+|---|---|---|
+| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria` |
+| `tracker-list-issues` | `status`, `limit` | TicketSummary rows: the same fields without `body` |
+| `tracker-comment` | `ticket_id`, `body`, `marker` | `comment_id`. A second call with the same `marker` updates that comment in place. |
+| `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. |
+| `codehost-get-digest` | `hint_paths` | `default_branch`, `files`, `readme`, `snippets`: the repo digest the plan call reads |
+| `codehost-open-mr` | `ticket_id`, `branch`, `title`, `body` | an Mr: `id`, `url`, `branch`, `base`, `title`, `state`, `head_sha`. The same branch twice returns the one MR. |
+| `codehost-get-mr` | `mr_id` | the Mr |
+| `codehost-comment-mr` | `mr_id`, `body`, `marker` | `comment_id`, updated in place on a repeated `marker` |
+
+The status values are `ready`, `running`, `needs-input`, `in-review`, `done` and `failed`.
+An unknown status is a non-retryable 400.
+The ids are strings, and the backend decides what they hold (a GitHub issue number, a JIRA key).
+Writes must be idempotent, because Temporal retries an activity after a timeout and the retry must not duplicate a comment or a pull request.
+
+### The error contract
+
+A failure answers with the HTTP status and one body shape:
+
+```json
+{"error": {"status": 429, "retryable": true, "retry_after_s": 30, "message": "rate limited"}}
+```
+
+- `retryable` is true for 5xx and for rate limits, false for the rest (a 404 on an unknown ticket, a 400 on bad input, a 401 or 403 on a bad credential).
+- A rate limit maps to a retryable 429 with `retry_after_s` greater than zero.
+  GitHub signals one with a 429, or with a 403 that carries `x-ratelimit-remaining: 0` or a rate limit message.
+- An upstream timeout is shorter than the activity timeout, so the backend answers with its own error before Temporal gives up.
+- A message never contains a credential.
+
+`workflows/lib-integration-response.json` maps an HTTP node's result to this shape, so a backend built from the same pattern as the GitHub one gets the contract by reusing it.
+
+### The bar
+
+A tracker or code host becomes a built-in when it:
+
+1. passes `./scripts/check-ports.sh <tracker-url> <codehost-url> --ticket <id>` against a real sandbox, with `--branch <existing branch>` so the pull request operations run too;
+2. passes the rate-limit assertions where failures can be injected (`--mock-admin`, which today means the mock service);
+3. maps its failures to the error contract above;
+4. takes its configuration from env only, with the names listed in a committed `.env.example`;
+5. writes only to the one sandbox repo or project it is configured for.
+
+`check-ports.sh` speaks only the neutral operations, so it is the same command for every backend.
+It relabels the ticket it is given and puts it back as it found it.
+
+## Agent harness
+
+The harness edits the workspace and says what happened.
+It never touches git or the network: the runner clones, branches, commits and pushes, and it gives the harness an environment with no git token and no integration key.
+
+```python
+class Harness(Protocol):
+    async def run(self, inp: AdapterInput) -> AdapterOutput: ...
+```
+
+`AdapterInput` carries the workspace path, the task (ticket, approved plan, optional reviewer feedback), the limits (`max_tokens`, `timeout_s`), the model, the model base URL, a progress callback and the restricted environment.
+`AdapterOutput` carries the outcome (done, needs input, failed or interrupted), a summary, token usage and a log tail.
+`python/agent_runner/harness/__init__.py` has the definitions, and `fake.py` is the reference: it applies a canned patch from `seeds/canned-patches/`, so a run needs no model.
+
+To use a harness of your own, set `HARNESS=module:factory` for the runner, where `factory()` takes no arguments and returns an object with that `run` method.
+A harness becomes a built-in when it:
+
+1. has a non-interactive run mode and takes its prompt through stdin or a file;
+2. has a tool allow-list, so it never waits on a permission prompt;
+3. authenticates through the environment it is given;
+4. returns a machine readable result with token usage;
+5. passes the same adapter contract tests as `fake` (`python/tests/runner/test_harness.py`).
+
+`claude_code` and `tool_loop` are reserved names that arrive with the real harness slice.
+
+## Model
+
+A model is one string, `provider/model`, such as `ollama/gemma4:e2b`.
+`MODEL_PLAN` is used by the plan call and `MODEL_IMPLEMENT` by the harness, so the two phases can use different providers.
+`python/providers/model.py` has `resolve_model`, which parses the string into the provider, the bare model id, the upstream URL and the key variable, and `require_model_keys`, which stops the worker at startup with a message naming the missing variable instead of failing mid-run.
+`int-llm-plan` carries a short copy of the rule for `ollama/` and `mock/`, because n8n cannot import Python.
+
+A model becomes a built-in when it speaks the Anthropic Messages shape (or is wrapped to), reports token usage, and stops generating when the connection closes.
+Ollama serves that shape at `/v1/messages`.
+Keys and hosts live in the gitignored `.env`, never in a compose file.
+
+## A candidate that fails the bar
+
+It is not forbidden.
+It runs through the extension point, outside the built-in set.
