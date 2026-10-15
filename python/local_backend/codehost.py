@@ -1,5 +1,6 @@
 import json
 import re
+import threading
 from pathlib import Path
 
 from agent_runner.gitops import GitError, git
@@ -25,6 +26,7 @@ class LocalCodeHost:
     def __init__(self, root: Path) -> None:
         self.repo = root / "repo.git"
         self.mrs = root / "mrs"
+        self._lock = threading.Lock()
 
     async def _git(self, *args: str) -> str:
         return await git([*args], cwd=self.repo)
@@ -108,9 +110,10 @@ class LocalCodeHost:
         return await self._view(self._read(mr_id))
 
     def comment_mr(self, mr_id: str, body: str, marker: str | None) -> dict:
-        record = self._read(mr_id)
-        comment_id = upsert_comment(record.setdefault("comments", []), body, marker)
-        self._write(record)
+        with self._lock:
+            record = self._read(mr_id)
+            comment_id = upsert_comment(record.setdefault("comments", []), body, marker)
+            self._write(record)
         return {"comment_id": comment_id}
 
     async def get_digest(self, hint_paths: list[str]) -> dict:
