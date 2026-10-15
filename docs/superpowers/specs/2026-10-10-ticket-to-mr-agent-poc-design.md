@@ -831,6 +831,59 @@ A single `agent:*` label on an issue is its `TicketStatus`.
   Removing a label that is absent (404) is ignored.
 - The labels are created by the seed script (`POST /repos/{r}/labels`, ignoring "already exists").
 
+### Board vocabulary and dogfooding
+
+The stage labels are a kanban board.
+One stage label per issue is its column, and the run moves the card.
+The vocabulary is generic, so the same stages describe the sandbox repo, this repo's own backlog, and a JIRA or todo backend later.
+
+| Column | `TicketStatus` | Default label | Who moves the card out |
+|---|---|---|---|
+| Inbox | none | `needs-triage` | A maintainer or, later, a triage agent |
+| Needs info | none | `needs-info` | The reporter |
+| Ready for a human | none | `ready-for-human` | A person |
+| Ready for the agent | `ready` | `agent:ready` | A person starts a run in the web app |
+| Running | `running` | `agent:running` | The run |
+| Needs input | `needs-input` | `agent:needs-input` | A person, at a gate or a question |
+| In review | `in-review` | `agent:in-review` | A person, at the MR gate |
+| Done | `done` | `agent:done` | A person merges the PR and closes the issue |
+| Failed (side lane) | `failed` | `agent:failed` | A person relabels it ready, or closes it |
+| Closed, not planned | none | `wontfix`, issue closed | none |
+
+- Only the six `TicketStatus` values are in the contract (see Neutral shapes).
+  The intake columns are plain labels that the tool reads through `Ticket.labels` and never writes.
+- The label strings come from one mapping, with the defaults above, so a repo can rename a column without a code change.
+  This repo's own backlog could map `ready` to `ready-for-agent`.
+  Sandcastle keeps the same kind of mapping in `docs/agents/triage.md`, which is the convention to copy.
+- Kanban rules the tool already follows:
+  - One stage label at a time, because `tracker-set-status` adds the new label and removes the others.
+  - A work in progress limit, which is the run-start cap and the `ticket_busy` guard.
+  - Only the run moves a card between Running and In review, and it never touches the intake columns.
+- Two things are flags and not columns: `blocked` (waiting on something outside the repo) and the filters below.
+- Filters that group the board, none of them columns: `area:<name>` (the same names as the commit contexts in `.claude/rules/git-conventions.md`), the type (`bug`, `enhancement`, `spike`), and `automate:candidate`, which marks an issue as worth feeding to the pipeline before it is specified.
+  Whether the agent or a person takes a specified issue is already decided by the Ready columns.
+
+The pipeline, one agent role per column:
+
+| Column | Role | Status |
+|---|---|---|
+| Inbox | A read-only triage agent: group duplicates, check the claims against the code, give a verdict, and move the card to a Ready column or to Needs info | Not designed here |
+| Ready for the agent | This run: plan, a human gate, implement, a human gate | This spec |
+| In review | A person, and later a review agent | Person only |
+
+Dogfooding:
+
+- This repo's open issues are the backlog.
+  Close an issue that will not amount to anything as not planned, with a one-line reason and `wontfix`.
+  Keep the rest, tagged, and the tool can list them grouped by label.
+- `GITHUB_REPO` can point at this repo once the sandbox repo has proved the pipeline.
+  The repo is private and its issues are written by trusted people, which the security notes assume.
+  Branch protection stays on.
+- Nothing is built for this now.
+  Mark issues with `automate:candidate` and the labels above, and decide what to automate from the grouped list later.
+- Two small changes follow when the board is built, and neither alters a contract that exists today.
+  `tracker-list-issues` gains a `labels` filter and a way to list every status, and the Start page groups by a chosen label prefix (default `area:`) as it does by `project` now.
+
 ### Seeds
 
 - A seed script (`scripts/seed-sandbox.sh`, in slice 4) creates the labels and the issues from a checked-in file, so a fresh sandbox repo is one command away.
@@ -1229,6 +1282,7 @@ A replay failure (`NondeterminismError`) leaves the run unreadable, so it shows 
 Each has options and a recommendation.
 O1 is the captain's to settle.
 The others default to their recommendation unless the captain overrides it, and O3 to O6 are closed by the spike.
+O8 can wait until a board view is built.
 
 ### O1. Sandbox repo and token (the captain)
 
@@ -1315,6 +1369,18 @@ Options:
 Recommendation: (a).
 The runner image is Python and can run the tests without more tooling.
 
+### O8. Board vocabulary for the tracker
+
+Options:
+
+- (a) Keep `TicketStatus` at six values and treat the intake columns as plain labels read through `Ticket.labels`.
+- (b) Add the intake columns to `TicketStatus`, so the board is a first-class view in every backend.
+- (c) A separate board contract next to the ticket one.
+
+Recommendation: (a) until a board view is built.
+It changes no contract, and the mapping of stage to label already lets a repo rename a column.
+Move to (b) when a second backend needs the same columns, because JIRA would map them to workflow states.
+
 ### Carried over from the original spec
 
 - Per-attempt retry history is unavailable from Temporal.
@@ -1340,6 +1406,8 @@ Closed since the original: `$env` access in n8n nodes, the shared network name, 
 - SPA production hosting, TLS, and deployment outside the local compose stacks.
 - More than one repo per deployment.
 - Guaranteeing that a small local model writes a correct change.
+- A triage or explore agent, and a board view over every status.
+  The board vocabulary only prepares for them.
 
 ## Replan notes
 
