@@ -1,0 +1,465 @@
+{
+  "name": "api-run-sync",
+  "nodes": [
+    {
+      "id": "w1",
+      "name": "Webhook GET",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "api-run-sync-get-hook",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "run-sync",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "w2",
+      "name": "Webhook POST",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "api-run-sync-post-hook",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "run-sync",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "g1",
+      "name": "Get run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        100
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WRAPPER_URL }}/runs/{{ encodeURIComponent((($('Webhook POST').isExecuted ? ($('Webhook POST').first().json.body || {}).run_id : ($('Webhook GET').first().json.query || {}).id) || 'missing')) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Expected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        100
+      ],
+      "parameters": {
+        "jsCode": "// Which tracker status and which pull request state this run's state implies (Contract 3).\nconst res = $input.first().json;\nconst reapply = $('Webhook POST').isExecuted;\nconst wh = reapply ? $('Webhook POST').first().json : $('Webhook GET').first().json;\nconst runId = reapply ? (wh.body || {}).run_id : (wh.query || {}).id;\nconst abort = (status, body) => [{ json: { abort: true, status, body } }];\nif (!/^run-[A-Za-z0-9._-]{1,64}-[0-9a-f]{8}$/.test(String(runId))) return abort(404, { error: 'not_found' });\nif (res.statusCode === 404) return abort(404, { error: 'not_found' });\nif (res.statusCode !== 200) return abort(res.statusCode === 503 ? 503 : 502, res.body && res.body.error ? res.body : { error: 'wrapper_unavailable' });\nconst view = res.body;\nconst byState = {\n  RUNNING: 'running', AWAITING_PLAN_APPROVAL: 'needs-input', AWAITING_MR_REVIEW: 'in-review',\n  FAILED: 'failed', CANCELLED: 'ready', COMPLETED: 'done',\n};\n// PAUSED and BUDGET_EXCEEDED keep whatever the interrupted state set, and UNKNOWN cannot be judged.\nconst expected = byState[view.state] ?? null;\nconst mrExpected = view.mr ? 'open' : 'none';\nconst ticketId = runId.slice(4, -9);\nreturn [{ json: { abort: false, reapply, runId, ticketId, view, expected, mrExpected, hasMr: !!(view.mr && view.mr.id), mrId: view.mr ? view.mr.id : null } }];\n"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Abort?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        680,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "i1",
+              "leftValue": "={{ $json.abort }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Reapply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "i2",
+              "leftValue": "={{ $json.reapply && $json.expected !== null }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Set status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        120
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TRACKER_BASE_URL }}/tracker-set-status",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ticket_id: $('Expected').first().json.ticketId, status: $('Expected').first().json.expected } }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "f1",
+      "name": "Fetch issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        200
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TRACKER_BASE_URL }}/tracker-get-issue",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { ticket_id: $('Expected').first().json.ticketId } }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "i3",
+      "name": "Has MR?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "i3",
+              "leftValue": "={{ $('Expected').first().json.hasMr }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f2",
+      "name": "Fetch MR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        120
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CODEHOST_BASE_URL }}/codehost-get-mr",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { mr_id: $('Expected').first().json.mrId } }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "j1",
+      "name": "Join",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const ctx = $('Expected').first().json;\nconst issue = $('Fetch issue').first().json;\nconst bad = (r) => !r || !r.statusCode || r.statusCode >= 400;\nif (bad(issue)) {\n  const e = issue.body && issue.body.error;\n  return [{ json: { status: issue.statusCode === 404 ? 404 : 502, body: { error: issue.statusCode === 404 ? 'ticket_not_found' : 'tracker_unavailable', message: e ? e.message : 'the tracker did not answer' } } }];\n}\nconst t = issue.body;\nconst tracker = { status: t.status, expected: ctx.expected, in_sync: ctx.expected === null || t.status === ctx.expected, url: t.url };\nlet mr = null;\nif (ctx.hasMr) {\n  const m = $('Fetch MR').first().json;\n  if (bad(m)) {\n    const e = m.body && m.body.error;\n    return [{ json: { status: 502, body: { error: 'codehost_unavailable', message: e ? e.message : 'the code host did not answer' } } }];\n  }\n  mr = { state: m.body.state, expected: 'open', in_sync: m.body.state === 'open', url: m.body.url, head_sha: m.body.head_sha };\n  if (m.body.ci) mr.ci = m.body.ci;\n}\nconst reasons = [];\nif (!tracker.in_sync) reasons.push(`The ticket is ${tracker.status ? `labelled ${tracker.status}` : 'not labelled with a status'}, but this run is ${ctx.view.state.toLowerCase().replace(/_/g, ' ')}, which expects ${tracker.expected}.`);\nif (mr && !mr.in_sync) reasons.push(`The pull request is ${mr.state}, but this run expects it to be open.`);\nconst in_sync = reasons.length === 0;\nconst body = { in_sync, tracker, mr, checked_at: new Date().toISOString() };\nif (!in_sync) body.reason = reasons.join(' ');\nreturn [{ json: { status: 200, body } }];\n"
+      }
+    },
+    {
+      "id": "r1",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2220,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook GET": {
+      "main": [
+        [
+          {
+            "node": "Get run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook POST": {
+      "main": [
+        [
+          {
+            "node": "Get run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get run": {
+      "main": [
+        [
+          {
+            "node": "Expected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expected": {
+      "main": [
+        [
+          {
+            "node": "Abort?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abort?": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reapply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reapply?": {
+      "main": [
+        [
+          {
+            "node": "Set status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set status": {
+      "main": [
+        [
+          {
+            "node": "Fetch issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch issue": {
+      "main": [
+        [
+          {
+            "node": "Has MR?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has MR?": {
+      "main": [
+        [
+          {
+            "node": "Fetch MR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Join",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch MR": {
+      "main": [
+        [
+          {
+            "node": "Join",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Join": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

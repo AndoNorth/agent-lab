@@ -1,0 +1,122 @@
+{
+  "name": "api-profile",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "api-profile-hook",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "profile",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Get config",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.WRAPPER_URL }}/config",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Build",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// tracker and codehost come from n8n's own env, the rest from the wrapper, which is what the worker runs.\nconst r = $input.first().json;\nconst cfg = r.statusCode === 200 && r.body ? r.body : {};\nreturn [{ json: {\n  profile: $env.PROFILE || 'live',\n  tracker: $env.TRACKER_BACKEND || null,\n  codehost: $env.CODEHOST_BACKEND || null,\n  harness: cfg.harness ?? null,\n  model_plan: cfg.model_plan ?? $env.MODEL_PLAN ?? null,\n  model_implement: cfg.model_implement ?? $env.MODEL_IMPLEMENT ?? null,\n} }];\n"
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Get config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get config": {
+      "main": [
+        [
+          {
+            "node": "Build",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

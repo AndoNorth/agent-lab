@@ -6,20 +6,42 @@
       "name": "Trigger",
       "type": "n8n-nodes-base.executeWorkflowTrigger",
       "typeVersion": 1.1,
-      "position": [0, 0],
-      "parameters": { "inputSource": "passthrough" }
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
     },
     {
       "id": "c1",
       "name": "Shape",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 0],
+      "position": [
+        220,
+        0
+      ],
       "parameters": {
-        "jsCode": "const r = $input.first().json;\nconst status = Number(r.statusCode) || 504;\nif (status < 400) {\n  return [{ json: { status: 200, body: r.mapped } }];\n}\nconst h = r.headers || {};\nconst retryAfter = Number(h['retry-after']);\nconst b = r.body || {};\nconst message = (b.errorMessages && b.errorMessages[0]) || b.message || (b.error && b.error.message) || (typeof r.error === 'string' ? r.error : '') || 'upstream error';\nconst error = { status, retryable: status === 408 || status === 429 || status >= 500, message: String(message) };\nif (retryAfter > 0) error.retry_after_s = retryAfter;\nreturn [{ json: { status, body: { error } } }];"
+        "jsCode": "\n// Turns an upstream answer into the integration contract: 200 with the mapped body, or an error\n// {status, retryable, message, retry_after_s?} that the Python client classifies without parsing.\nconst r = $input.first().json;\nconst status = Number(r.statusCode) || 504;\nif (status < 400) {\n  return [{ json: { status: 200, body: r.mapped } }];\n}\nconst h = Object.fromEntries(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));\nconst b = r.body && typeof r.body === 'object' ? r.body : {};\nconst raw = typeof r.body === 'string' ? r.body : JSON.stringify(b);\nconst message = (b.errorMessages && b.errorMessages[0]) || b.message || (b.error && b.error.message)\n  || (typeof r.error === 'string' ? r.error : r.error && r.error.message) || 'upstream error';\nconst detail = (b.errors || []).map((e) => e.message || e.code).filter(Boolean).join('; ');\nconst full = String(message) + (detail ? ` (${detail})` : '');\nconst retryAfter = Number(h['retry-after']);\n\nif (r.provider === 'github' && (status === 429 || status === 403)) {\n  const limited = status === 429 || retryAfter > 0 || h['x-ratelimit-remaining'] === '0' || /rate limit/i.test(raw);\n  if (limited) {\n    // The wait comes from retry-after, else the reset time GitHub reports, else a minute.\n    const reset = Number(h['x-ratelimit-reset']) - Math.floor(Date.now() / 1000);\n    const wait = retryAfter > 0 ? retryAfter : reset > 0 ? reset : 60;\n    return [{ json: { status: 429, body: { error: { status: 429, retryable: true, message: `GitHub rate limit: ${full}`, retry_after_s: wait } } } }];\n  }\n}\nif (r.provider === 'github' && (status === 401 || status === 403)) {\n  return [{ json: { status, body: { error: { status, retryable: false, message: `GitHub rejected the token or the token lacks a permission: ${full}` } } } }];\n}\nconst error = { status, retryable: status === 408 || status === 429 || status >= 500, message: full };\nif (retryAfter > 0) error.retry_after_s = retryAfter;\nreturn [{ json: { status, body: { error } } }];\n"
       }
     }
   ],
-  "connections": { "Trigger": { "main": [[{ "node": "Shape", "type": "main", "index": 0 }]] } },
-  "settings": { "executionOrder": "v1" }
+  "connections": {
+    "Trigger": {
+      "main": [
+        [
+          {
+            "node": "Shape",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
 }

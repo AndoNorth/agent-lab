@@ -20,7 +20,7 @@
     },
     {
       "id": "n2",
-      "name": "Search tickets",
+      "name": "List tickets",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -30,12 +30,12 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "POST",
-        "url": "http://localhost:5678/webhook/int/jira-search",
+        "url": "={{ $env.TRACKER_BASE_URL }}/tracker-list-issues",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {} }}",
+        "jsonBody": "={{ { status: $json.query.status || 'ready' } }}",
         "options": {
           "timeout": 30000,
           "response": {
@@ -76,14 +76,14 @@
       "main": [
         [
           {
-            "node": "Search tickets",
+            "node": "List tickets",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Search tickets": {
+    "List tickets": {
       "main": [
         [
           {

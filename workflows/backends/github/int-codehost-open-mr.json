@@ -1,0 +1,314 @@
+{
+  "name": "int-codehost-open-mr",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "int-codehost-open-mr-hook",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "int/codehost-open-mr",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      }
+    },
+    {
+      "id": "p0",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const REPO = $env.GITHUB_REPO;\nconst R = '/repos/' + REPO;\nconst TICKET_ID = /^[0-9]{1,10}$/;\nconst STATUSES = ['ready', 'running', 'needs-input', 'in-review', 'done', 'failed'];\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst mapPull = (p) => ({\n  id: String(p.number), url: p.html_url || null, branch: p.head.ref, base: p.base.ref, title: p.title,\n  state: p.merged || p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : 'open', head_sha: p.head.sha,\n});\n\nconst BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\\/-]{0,199}$/;\nconst headParam = (branch) => encodeURIComponent(REPO.split('/')[0] + ':' + branch);\n\n\n  const i = ctx.input;\n  if (!TICKET_ID.test(String(i.ticket_id ?? ''))) ctx.fail = failure(400, 'ticket_id is invalid');\n  else if (typeof i.branch !== 'string' || !BRANCH.test(i.branch) || i.branch.includes('..')) ctx.fail = failure(400, 'branch is invalid');\n  else if (typeof i.title !== 'string' || !i.title.trim()) ctx.fail = failure(400, 'title must be a non-empty string');\n  else {\n    reqs = [{ method: 'GET', path: `${R}/pulls?head=${headParam(i.branch)}&state=open&per_page=1` }];\n    if (!i.base) reqs.push({ method: 'GET', path: R });\n  }\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "c0",
+      "name": "Call GitHub 1",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-github-request__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "p1",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const REPO = $env.GITHUB_REPO;\nconst R = '/repos/' + REPO;\nconst TICKET_ID = /^[0-9]{1,10}$/;\nconst STATUSES = ['ready', 'running', 'needs-input', 'in-review', 'done', 'failed'];\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst mapPull = (p) => ({\n  id: String(p.number), url: p.html_url || null, branch: p.head.ref, base: p.base.ref, title: p.title,\n  state: p.merged || p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : 'open', head_sha: p.head.sha,\n});\n\nconst BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\\/-]{0,199}$/;\nconst headParam = (branch) => encodeURIComponent(REPO.split('/')[0] + ':' + branch);\n\n\n  const i = ctx.input;\n  if (rs[0].body.length) ctx.result = mapPull(rs[0].body[0]);\n  else {\n    ctx.base = i.base || rs[1].body.default_branch;\n    reqs = [{ method: 'POST', path: `${R}/pulls`, tolerate: [422], body: { title: i.title, head: i.branch, base: ctx.base, body: i.body || '' } }];\n  }\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Call GitHub 2",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-github-request__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "p2",
+      "name": "Step 3",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const REPO = $env.GITHUB_REPO;\nconst R = '/repos/' + REPO;\nconst TICKET_ID = /^[0-9]{1,10}$/;\nconst STATUSES = ['ready', 'running', 'needs-input', 'in-review', 'done', 'failed'];\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst mapPull = (p) => ({\n  id: String(p.number), url: p.html_url || null, branch: p.head.ref, base: p.base.ref, title: p.title,\n  state: p.merged || p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : 'open', head_sha: p.head.sha,\n});\n\nconst BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\\/-]{0,199}$/;\nconst headParam = (branch) => encodeURIComponent(REPO.split('/')[0] + ':' + branch);\n\n\n  if (!ctx.result) {\n    if (rs[0].statusCode === 201) ctx.result = mapPull(rs[0].body);\n    else if (JSON.stringify(rs[0].body).includes('already exists')) {\n      // A retry raced the first call. The pull request exists, so find it.\n      reqs = [{ method: 'GET', path: `${R}/pulls?head=${headParam(ctx.input.branch)}&state=open&per_page=1` }];\n      ctx.raced = true;\n    } else ctx.fail = rs[0];\n  }\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "c2",
+      "name": "Call GitHub 3",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-github-request__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "p3",
+      "name": "Step 4",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const REPO = $env.GITHUB_REPO;\nconst R = '/repos/' + REPO;\nconst TICKET_ID = /^[0-9]{1,10}$/;\nconst STATUSES = ['ready', 'running', 'needs-input', 'in-review', 'done', 'failed'];\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst mapPull = (p) => ({\n  id: String(p.number), url: p.html_url || null, branch: p.head.ref, base: p.base.ref, title: p.title,\n  state: p.merged || p.merged_at ? 'merged' : p.state === 'closed' ? 'closed' : 'open', head_sha: p.head.sha,\n});\n\nconst BRANCH = /^[A-Za-z0-9._][A-Za-z0-9._\\/-]{0,199}$/;\nconst headParam = (branch) => encodeURIComponent(REPO.split('/')[0] + ':' + branch);\n\n\n  if (ctx.raced) {\n    if (rs[0].body.length) ctx.result = mapPull(rs[0].body[0]);\n    else ctx.fail = failure(422, 'GitHub said a pull request exists for this branch but none was found');\n  }\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "fin",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The last node of every operation: the first failing response, or the mapped result.\nconst ctx = $input.first().json.ctx;\nconst out = ctx.fail ? { ...ctx.fail, provider: 'github' } : { statusCode: 200, mapped: ctx.result, provider: 'github' };\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Shape response",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-integration-response__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1": {
+      "main": [
+        [
+          {
+            "node": "Call GitHub 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call GitHub 1": {
+      "main": [
+        [
+          {
+            "node": "Step 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2": {
+      "main": [
+        [
+          {
+            "node": "Call GitHub 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call GitHub 2": {
+      "main": [
+        [
+          {
+            "node": "Step 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3": {
+      "main": [
+        [
+          {
+            "node": "Call GitHub 3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call GitHub 3": {
+      "main": [
+        [
+          {
+            "node": "Step 4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 4": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Shape response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape response": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
