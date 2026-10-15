@@ -8,10 +8,11 @@
 - Docker with Compose v2
 - [Node.js 18+](https://nodejs.org/) - `npx` restores skills and runs the community MCP server
 - [uv](https://docs.astral.sh/uv/) - for `python/`
+- [Vite+](https://viteplus.dev) (`vp`) - toolchain for `web/`
 - [Claude Code](https://claude.ai/code)
 
 ```bash
-docker compose version && node --version && uv --version && claude --version
+docker compose version && node --version && uv --version && vp --version && claude --version
 ```
 
 ## Stack config
