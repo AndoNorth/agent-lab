@@ -1,42 +1,85 @@
 ---
-status: approved
+status: draft
 date: 2026-10-10
 updated: 2026-10-15
-issues: [2]
-scope: [web, n8n, temporal, python, mock-apis]
+issues: [2, 3, 4]
+scope: [web, n8n, temporal, python, github, gitlab, jira, compose]
 ---
 
 # Ticket-to-MR agent PoC (n8n + Temporal + web app)
 
 ## Problem
 
-The repo has n8n workflows and a Temporal dev server with a hello-world client and worker, but no example of the two working together behind a user-facing app.
-There is nothing to show clients or colleagues that agent automation needs durable orchestration: human approval gates that wait days, retries on flaky APIs, token budgets, pause and cancel.
-Building this against real JIRA, GitLab and LLM accounts would tangle debugging with third-party flakiness and cost.
-We need a realistic, fully local PoC where everything inside the system is real and only the outermost external APIs are mocked, so the real integrations can be swapped in later without redesign.
+The repo has n8n workflows, a Temporal dev server and a web app that drive a run through two human gates.
+Slices 1 and 2 proved the layering, but every outer system is a stand-in: the tickets are seeded rows in a mock JIRA, the merge request is a canned URL, and the "agent" is one chat completion that returns text.
+Nothing in the PoC can show that agent automation produces real work.
+The goal is now a working end-to-end workflow: a user selects a ticket in the web UI, a real model does the work, and a merge request is ready on GitHub when the run ends.
+Inference may be local, but it must be real, and the whole system must deploy with `docker compose`.
+The PoC must also stay swappable: the model, the issue tracker and the code host are each chosen by configuration, so GitHub, GitLab, JIRA, a local file, a local model and Claude can replace one another without touching the run logic.
+GitHub and a local Ollama model come first only because they are the cheapest to test.
 
 ## Goals
 
-- A web app where a user picks a seeded ticket and a budget preset, presses Start, and then operates the run to completion: approve or reject the plan, approve or request changes on the MR, extend a budget, pause, resume, cancel.
-- A Temporal workflow (`TicketToMrWorkflow`) owns run state: steps, two human gates, retries, per-phase and total token budget, pause and cancel.
-- A durable run-rate cap (default 5 runs per hour) that refuses a start without creating a run.
-- A shared LLM limit guard: when the LLM rate limit is reached, or the tokens left in its window are too low for the next call, every run pauses at its next LLM call and Resume stays locked until the limit resets, so inference is not over-used.
-- n8n provides both the thin web-facing backend (API workflows) and every external integration (integration workflows). Temporal activities never call the mock APIs directly.
-- Mock JIRA, GitLab and Anthropic-style LLM APIs with realistic shapes and stateful data, including failure injection.
-- A run waiting at a gate survives closing the browser and restarting the worker.
-- Swapping a mock for the real service needs only credential and base-URL changes in n8n, with no change to the web app, wrapper, workflow or activities.
-- A Dev drawer in the app can inject failures, set mock latency, reset mock data, and link to the Temporal UI and n8n executions.
+- A run started from the web UI on a real GitHub issue ends with a real pull request on a sandbox repo, with real inference.
+  Inference is a local Ollama model by default.
+  Claude Haiku is one config value away (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5`), and becomes the default only if the spike shows no local model can do the edit (O3).
+- Every service deploys with `docker compose`, in two profiles: `live` (real GitHub, real Ollama) and `mock` (everything outside the system faked, for tests and failure injection).
+  The SPA is the one exception: it runs on the host with the Vite dev server, because serving it in production is a non-goal.
+- On the run page the user sees the run state, the ticket status in the tracker and the state of the merge request, and sees at once when they disagree.
+- The model, the issue tracker, the code host and the agent harness are providers chosen by configuration, in the manner of Sandcastle's agent and sandbox providers.
+  Trackers: GitHub issues, JIRA, or a local json or yaml file.
+  Code hosts: GitHub, GitLab, or a local bare repo.
+  Models: a local Ollama model or Claude, as a `provider/model` string.
+  Moving between them changes configuration and, for the n8n-hosted backends, the deployed workflows, with no change to the web app, wrapper, Temporal workflow or activities.
+- The implement step is done by a tool-using coding agent working in a repository checkout inside a container.
+  The harness is a provider too: Claude Code or our own loop, on a local model through Ollama or on Claude (Haiku with low reasoning is the first cloud setting), chosen by `HARNESS` and `MODEL_IMPLEMENT`.
+- The run keeps the plan gate and the MR gate with free-text feedback, and adds a clarifying-questions state with a prompt box that works with any model.
+- Guardrails hold on local inference: token budgets from real usage counts, a run-rate cap, a shared inference rate limit, retries, pause and cancel.
+- A run waiting at a gate or for an answer survives closing the browser and restarting the worker.
+
+## Success
+
+The PoC is done when one demo can be repeated by someone other than the author:
+
+1. `live` profile up, sandbox repo seeded, a small seeded issue labelled `agent:ready` appears on the Start page.
+2. The user starts a run, approves the plan, and the run reaches the MR gate.
+3. A pull request exists on the sandbox repo from branch `agent/<ticket_id>-<suffix>`, with a non-empty diff, a body that links the issue, and the label `agent:in-review` on the issue.
+4. The user approves the MR, the run is `COMPLETED`, the issue shows `agent:done` and a comment with the PR link, and the PR is open and unmerged.
+5. The run page showed the tracker status and PR state matching the run state throughout.
+
+Once slices 9 to 11 land, the same demo also passes with the tracker, code host or model changed by configuration alone.
+A file tracker with a local bare repo and Ollama runs with no network once the model is pulled, and GitLab or JIRA can replace GitHub.
+
+Whether the diff is correct is recorded and not required for every run.
+Small local models can fail real edits, so acceptance is the pipeline on one small seeded issue with the default model (a local model unless the spike finds none that clears the bar, O3), plus the same pipeline on a `mock` profile run that needs no GPU and no network.
 
 ## Non-Goals
 
-- Real JIRA, GitLab or LLM calls, and real code generation.
-- Authentication or multi-user support. The PoC is local and single-user.
-- Production serving of the SPA, TLS, or deploying outside the local compose stacks.
-- A separate dollar cost cap. Tokens are enforced, cost is a derived display value.
-- Retrying a failed run from the UI. A failed run is terminal and the user starts a new one.
-- Merging the MR. Approving the MR means the human accepts the result, and the MR stays open. Listed under Out of Scope as a later option.
-- Push updates (SSE or WebSocket). The UI polls. Listed under Out of Scope as a later option.
-- Per-user rate caps. The cap is global for the single local user.
+- Building every provider before the first demo.
+  GitHub, Ollama and Claude Code come first (slices 4 and 5), and the file tracker, GitLab and JIRA are separate slices (9 to 11) that depend only on slice 4.
+- A plugin registry with discovery or dynamic loading.
+  A provider is a module or an HTTP service selected by one config value.
+- Making a provider built in because someone asked.
+  A built-in provider has to clear the bar in Providers, and anything else uses the extension point.
+- Picking up issues by itself (a poller or a GitHub webhook).
+  A person starts every run from the UI.
+- Merging the pull request.
+  Approving the MR means the human accepts the result, and the PR stays open.
+- Authentication or multi-user support.
+  The PoC is local and single-user.
+- Production serving of the SPA, TLS, or deployment outside the local compose stacks.
+  Authentication is also absent, so the stacks bind `127.0.0.1` and the PoC must not be exposed.
+- A separate dollar cost cap.
+  Tokens are enforced, and cost is a derived display value.
+- Retrying a failed run from the UI.
+  A failed run is terminal and the user starts a new one.
+- Push updates (SSE or WebSocket).
+  The UI polls.
+- Per-user rate caps, and more than one repo per deployment.
+- Sending messages to a running agent.
+  The user talks to the agent at gates and in answers to questions, not mid-step.
+- Guaranteeing that a small local model writes a correct change.
+  Seeded issues stay small for that reason.
 
 ## Architecture / Design
 
@@ -46,196 +89,614 @@ We need a realistic, fully local PoC where everything inside the system is real 
 Web app (React SPA, Vite dev server :5173, proxies /webhook -> :80)
   |  HTTP
   v
-n8n "API" workflows               thin: validate, map, respond
+n8n "API" workflows               thin: validate, map, respond, join tracker and MR state
   |  HTTP
   v
-Python wrapper (FastAPI)          start / signal / query Temporal
+Python wrapper (FastAPI)          start / update / query Temporal
   |  gRPC
   v
 Temporal  <-->  Python worker     workflows + activities
-                  |  HTTP
-                  v
-n8n "integration" workflows       the only place that knows JIRA / GitLab / LLM
-                  |  HTTP (base URLs from env)
-                  v
-Mock APIs (FastAPI + SQLite)      JIRA v3, GitLab v4, Anthropic Messages shapes
+                  |
+      +-----------+------------------------------+
+      | HTTP                                     | HTTP: start, poll, cancel a job
+      v                                          v
+n8n "integration" workflows                 agent-runner        workspace, harness,
+  tracker and code host ports,                |        |        git clone, commit, push
+  plan LLM call                               | git    | model calls
+      |                |                      v        v
+      | HTTP           | model call      Git remote   inference-gateway   token ledger, limits
+      v                +---------------> (GitHub or        |
+GitHub REST API (live)                     local bare)      v
+mock-apis, GitHub shapes (mock)                      Ollama (live) | Anthropic API (Haiku) | mock LLM (mock)
 ```
 
 | Layer | Owns | Does not own |
 |---|---|---|
 | Web app | Rendering, polling, user actions | Any run logic |
-| n8n API workflows | Web-facing endpoints, input validation, response shaping | Business logic |
-| Wrapper | Mapping HTTP to Temporal start, update, query, calling the rate limiter | Run state |
-| Temporal run workflow | Run state machine, gates, retries, budgets, pause and cancel | Knowing any external API |
-| Rate limiter workflow | Run-start cap, shared LLM block window | Run state |
-| Activities | One external action each, error classification, reporting LLM limits to the rate limiter | Decisions |
-| n8n integration workflows | JIRA, GitLab and LLM calls and their credentials | Run state |
-| Mock APIs | Realistic stateful responses, failure injection, simulated token usage | Anything n8n or Temporal related |
+| n8n API workflows | Web-facing endpoints, input validation, response shaping, joining run state with tracker and MR state | Business logic |
+| Wrapper | Mapping HTTP to Temporal start, update and query, the run-start cap | Run state |
+| Temporal run workflow | Run state machine, gates, questions, retries, budgets, pause and cancel | Knowing any external API |
+| Activities | One external action each, error classification | Decisions |
+| n8n integration workflows | The tracker and code host ports, the plan LLM call, their credentials | Run state |
+| Agent runner | A disposable workspace per job, the harness process, git clone, commit and push | Run state, the issue tracker, the MR |
+| Inference gateway | Token ledger, budget and rate enforcement for every model call | Run state |
+| Local backend (opt-in) | The file tracker and the local code host, answering the same port contract as n8n | Run state, anything outside its file and bare repo |
+| Mock apis (`mock` profile) | GitHub-shaped issues and pull requests (GitLab and JIRA shapes from slices 10 and 11), a mock LLM, failure injection | Anything n8n or Temporal related |
+
+### Providers
+
+Four things are swappable, and each is chosen by one configuration value, not by code.
+Each follows one pattern, borrowed from Sandcastle's `AgentProvider` and `SandboxProvider`: an interface, a short list of built-in providers, an extension point for anything else, and a written bar a provider must clear to become a built-in.
+
+| Provider kind | Setting | Built in | Extension point |
+|---|---|---|---|
+| Tracker | `TRACKER_BACKEND` | `github`, `file` (json or yaml), `jira` | Any HTTP service that implements the tracker operations, named by `TRACKER_BASE_URL` |
+| Code host | `CODEHOST_BACKEND` | `github`, `gitlab`, `local` (a bare repo) | Any HTTP service that implements the code host operations, named by `CODEHOST_BASE_URL` |
+| Agent harness | `HARNESS` | `claude_code`, `tool_loop`, `fake` | A Python class that implements the adapter contract, named as `HARNESS=module:factory` |
+| Model | `MODEL_PLAN` and `MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `anthropic/<id>`, `mock/<name>` | A row in the gateway's provider table (a base URL and an optional key variable) for any server that speaks the Anthropic Messages shape |
+
+Rules that keep it one pattern and not four special cases:
+
+- The interface is the contract already in this spec: the neutral shapes and operations for the tracker and the code host, the adapter contract in The implement step for the harness, and the Messages API for the model.
+  Nothing provider specific crosses it, so the web app, wrapper, Temporal workflow and activities never learn which provider is in use.
+- The selection is read at deploy time from the compose env, not per run.
+  A swap is an env change and a restart.
+- The four kinds are independent, so any combination works.
+- A provider is built in only if it clears the bar, which is written down in `docs/agents/adding-a-provider.md` (slice 4), after Sandcastle's `docs/agents/adding-an-agent-provider.md`:
+  - Tracker or code host: it passes `scripts/check-ports.sh` (the rate-limit assertion only where failures can be injected), maps its failures to the integration error contract, and takes its configuration from env only.
+  - Harness: a non-interactive run mode, a prompt through stdin or a file, a tool allow-list so it never waits on a permission prompt, authentication through the environment, and a machine readable result with token usage.
+    It passes the adapter contract test that `fake` already passes.
+  - Model: it speaks the Anthropic Messages shape (or is wrapped to), reports token usage, and stops generating when the connection closes.
+- A candidate that fails the bar is not forbidden.
+  It runs through the extension point, outside the built-in set.
+
+Setups this makes possible, none needing new code once the providers exist:
+
+| Setup | Tracker | Code host | Model | Network needed |
+|---|---|---|---|---|
+| Demo (default) | `github` | `github` | `ollama/<tag>` | GitHub only |
+| Claude | `github` | `github` | `anthropic/claude-haiku-5-5` | GitHub and Anthropic |
+| Offline | `file` | `local` | `ollama/<tag>` | None once the model is pulled |
+| JIRA and GitLab | `jira` | `gitlab` | either | JIRA and GitLab, and Anthropic if used |
+| CI (`mock` profile) | `github` against `mock-apis` | `github` against `mock-apis` and a bare repo | `mock/fixed` | None |
+
+#### Model configuration
+
+A model is one string, `provider/model`, as in the author's falanx project (`FALANX_MODEL=ollama/llama3.1`).
+`MODEL_PLAN` is used by the plan call and `MODEL_IMPLEMENT` by the harness, so the two phases can use different providers, for example a local plan and a Claude edit.
+They replace `LLM_PLAN_MODEL` and `HARNESS_MODEL`.
+
+| Provider | Key | Upstream | Notes |
+|---|---|---|---|
+| `ollama` | None (keyless, local) | `OLLAMA_HOST`, default `http://ollama:11434` | The server's context length must be raised (`OLLAMA_CONTEXT_LENGTH`, see the spike) |
+| `anthropic` | `ANTHROPIC_API_KEY` | The Anthropic API | How Claude Code authenticates is decision O10 |
+| `mock` | None | `MOCK_LLM_URL` | `mock` profile only |
+
+- Keys and hosts live in the gitignored `.env`, with a committed `.env.example`.
+  A model whose provider needs a key that is not set stops the stack at startup with a message that names the variable, instead of failing in the middle of a run.
+- One function, `resolve_model`, parses the string into provider, bare model id, upstream URL and key variable.
+  The runner and the gateway both use it, so the rule has one home.
+  n8n cannot import Python, so `int-llm-plan` carries a two-line copy of the rule for `ollama/` and `mock/`.
+- Before the gateway exists (slice 7), a Claude model works for `MODEL_IMPLEMENT` only, with the key in the runner's environment and the caveat under the Haiku switch.
+  The plan step stays on `ollama/` or `mock/`.
+  A Claude plan arrives with the gateway, which holds the key and routes by the prefix.
+- The gateway strips the prefix before it forwards, so Ollama and Anthropic only ever see their own model ids.
+  Whether Claude Code accepts a `provider/model` id as its model name is a spike check (proof 10), with a fallback described there.
+
+### State abstraction: tracker and code host ports
+
+Decision: the seam is the n8n integration layer, with a neutral webhook contract per port operation.
+Reason: the layer already exists, it already returns a neutral flat ticket (`int-jira-get-issue` turns JIRA's ADF document into `{key, summary, ...}`), and n8n is where credentials and HTTP shapes belong.
+Adding Python `Protocol` classes on top would add a second seam with one implementation each.
+The ports are therefore the contracts in this section, and the activities stay backend-blind.
+The contract is plain HTTP, so n8n is the default host and not a requirement.
+A port can be served by a small Python service instead (see the `local-backend` service below), and the worker and the `api-*` workflows reach whichever host through `TRACKER_BASE_URL` and `CODEHOST_BASE_URL`.
+
+Two webhooks exist today: `int/jira-get-issue` and `int/jira-search`.
+They become `tracker-get-issue` and `tracker-list-issues`, and their code moves into a per-backend folder.
+`gitlab-create-mr` and `jira-comment` were planned names only: `open_mr` and `comment_ticket` are stubs that call no webhook.
+The two JIRA workflows keep their code under `workflows/backends/jira/` with the neutral names.
+Slice 4 builds all eight operations for the GitHub backend.
+Six of them (`tracker-comment`, `tracker-set-status`, and all four `codehost-*`) have no earlier workflow at all.
+
+#### Neutral shapes
+
+```
+TicketStatus = ready | running | needs-input | in-review | done | failed     // null when the tracker holds none
+
+Ticket {
+  id,                 // opaque string used in every later call: "12" (GitHub), "HOOK-102" (JIRA), a todo item id
+  key,                // display string: "#12", "HOOK-102"
+  title, body,        // body is markdown
+  url,                // human link to the item in its tracker, or null
+  status: TicketStatus | null,
+  labels: [string],
+  acceptance_criteria: [string],
+  type?, priority?, project?    // optional. The UI hides what is absent.
+}
+TicketSummary = Ticket without body and acceptance_criteria
+
+Mr {
+  id, url, branch, base, title,   // url is null for a local code host MR
+  state: open | merged | closed,
+  head_sha,
+  ci?: passing | failing | pending   // absent when the code host reports none
+}
+```
+
+- `id` matches `[A-Za-z0-9._-]{1,64}`.
+  The workflow id is `run-<ticket_id>-<8 hex>`, and the branch is `agent/<ticket_id>-<8 hex>`.
+- `status` is the neutral vocabulary of the PoC.
+  A backend maps it to its own mechanism: a label on GitHub, a workflow transition on JIRA, a field on the item in a local file.
+- `acceptance_criteria` is a list so the plan prompt and the UI do not parse markdown.
+  A backend extracts it from the body, or returns an empty list.
+- `Mr.ci` is display only.
+  The strip shows it when present, and it never gates a run, because the human at the MR gate decides.
+  GitLab returns it in the MR response (`head_pipeline.status`), and GitHub leaves it absent until a change adds a check-runs call.
+
+#### Port operations
+
+All are `POST <base>/<name>` with `X-Integration-Key`, where `<base>` is `TRACKER_BASE_URL` for the tracker operations and `CODEHOST_BASE_URL` for the code host operations.
+Both default to n8n's `/webhook/int` (`{N8N_BASE_URL}/webhook/int` from the worker, `http://localhost:5678/webhook/int` from inside n8n).
+
+| Port | Operation (webhook) | Input | Output |
+|---|---|---|---|
+| Tracker | `tracker-get-issue` | `{ticket_id}` | `Ticket` |
+| Tracker | `tracker-list-issues` | `{status?: TicketStatus, limit?}` (default `ready`, limit 50) | `[TicketSummary]` |
+| Tracker | `tracker-comment` | `{ticket_id, body, marker?}` | `{comment_id}`. With a `marker`, an existing comment carrying it is updated instead of duplicated. |
+| Tracker | `tracker-set-status` | `{ticket_id, status}` | `{status}`. Converges: repeated calls leave the same state. |
+| Code host | `codehost-get-digest` | `{hint_paths?: [string]}` | `{default_branch, files: [path], readme, snippets: [{path, text}]}` (capped, for the plan prompt) |
+| Code host | `codehost-open-mr` | `{ticket_id, branch, base?, title, body}` | `Mr`. Idempotent per branch: finds the open MR for the branch, else creates it. |
+| Code host | `codehost-get-mr` | `{mr_id}` | `Mr` |
+| Code host | `codehost-comment-mr` | `{mr_id, body, marker?}` | `{comment_id}` |
+
+Branch creation and commit are not port operations.
+The agent edits a real checkout, so the runner clones, branches, commits and pushes with plain git, and git over HTTPS is the same on GitHub, GitLab and a local bare repo.
+The port covers what is provider specific: finding or creating the MR, comments, and reading state.
+What the runner needs per backend is configuration (`GIT_CLONE_URL`, `GIT_USERNAME`, `GIT_TOKEN`), not a webhook.
+A commit through the provider API would only be needed if a future host could not accept a push.
+
+#### Backend selection
+
+- Workflows live in `workflows/backends/<backend>/int-*.json`.
+  The workflow names and webhook paths are the neutral ones (`int-tracker-get-issue`, path `int/tracker-get-issue`), identical in every backend.
+- `TRACKER_BACKEND` (`github`, `jira` or `file`) and `CODEHOST_BACKEND` (`github`, `gitlab` or `local`), both defaulting to `github`, are read by `./scripts/deploy-workflows.sh`, which deploys that backend's files.
+  The deploy script upserts by name, so a swap replaces the workflow bodies.
+  It also deletes any `int-*` workflow that is not part of the selected set, so an operation the new backend lacks cannot stay live under a neutral path from the old one.
+- `file` and `local` are served by the `local-backend` service, not by n8n, so the deploy script deploys no workflows for that port, and `stack.sh` points `TRACKER_BASE_URL` (or `CODEHOST_BASE_URL`) at the service.
+  For the n8n-hosted backends both stay at the n8n default.
+- A `*_BACKEND` value with no `workflows/backends/<value>/` folder (for example `custom`) deploys no workflows for that port, like `file` and `local`, and the port is reached at `*_BASE_URL`, which is then required.
+  That is the extension point for a service that is not built in.
+- The deploy script reads the two settings to choose files, and n8n also receives them (with `PROFILE`) as env so `api-profile` can report them to the pill in the UI.
+  The worker, wrapper, web app and the other `api-*` workflows behave the same under every value, so they cannot drift.
+- The two ports are independent, so a mixed setup (JIRA tracker with a GitLab code host, or a file tracker with a GitHub code host) works with no extra code.
+- `api-tickets` and `api-run-sync` call the port operations at `TRACKER_BASE_URL` and `CODEHOST_BASE_URL`, so they behave the same whichever host serves a port.
+  `api-tickets` calls `tracker-list-issues` instead of `jira-search`.
+- Reason for deploy-time selection over a runtime switch: no dispatcher hop, no second workflow per operation, and nothing to keep in sync.
+  The cost is a redeploy to swap, which is acceptable for a change that happens once per environment.
+- A shared contract check, `scripts/check-ports.sh`, runs the same assertions against whichever backend is deployed (see Validation).
+
+#### What each backend needs
+
+| Backend | Tracker | Code host | Notes |
+|---|---|---|---|
+| GitHub (first) | Issues API. Status is a single `agent:*` label. | Pulls API for the MR. Git over HTTPS for branch and commit. | Details in the GitHub backend section. |
+| Mock GitHub | Same workflows, base URL changed to `mock-apis` | Same, with a local bare repo as the git remote | Identical workflow JSON. Only env differs. |
+| JIRA (slice 11) | Get and search exist as `int-jira-*` (moved to `workflows/backends/jira/` in slice 4). Missing: comment (ADF body, found again by its marker), status through a workflow transition (`GET` then `POST /transitions`), and a status map (each neutral status to a JIRA status name for reads and the transition that reaches it for writes). | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Config: `JIRA_BASE_URL`, `JIRA_PROJECT`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_STATUS_MAP`. A neutral status with no entry in the map is skipped and logged, because JIRA workflows differ. |
+| Local file (`file`, slice 9) | A json or yaml file named by `TRACKER_FILE`, served by `local-backend`. Status is a field on the item. | None. Pair it with any code host. | No account needed. See the service below. |
+| GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `GITLAB_URL` (default `https://gitlab.com`), `GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `GITLAB_TOKEN`, a project access token with `api` and `write_repository`. `stack.sh` builds `GIT_CLONE_URL` as `${GITLAB_URL}/${GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
+| Local (`local`, slice 9) | None. Pair it with any tracker. | A bare repo and one JSON record per MR on a volume, served by `local-backend`. | No account and no web page. A person reviews with `git diff`. See the service below. |
+
+A new backend passes when `scripts/check-ports.sh` passes against it.
+
+#### The `local-backend` service (file tracker and local code host)
+
+`python/local_backend/` is one small FastAPI service that answers the same operations as the n8n workflows, so to the worker and the `api-*` workflows it is another base URL.
+It serves the tracker routes when `TRACKER_BACKEND=file` and the code host routes when `CODEHOST_BACKEND=local`, and each group is absent when its backend is not selected (compose profiles `file-tracker` and `local-git`).
+It requires `X-Integration-Key` like every port.
+
+The file tracker reads `TRACKER_FILE`, and the extension (`.json`, `.yaml` or `.yml`) picks the format.
+YAML goes through `ruamel.yaml`, so a hand-edited file keeps its comments when the service rewrites it.
+
+```yaml
+tickets:
+  - id: fix-greeting          # required, [A-Za-z0-9._-]{1,64}
+    key: T-1                  # display string, defaults to id
+    title: Greeting is missing a comma
+    body: |
+      Markdown body.
+    status: ready             # a TicketStatus, absent means null
+    labels: [area:docs]
+    acceptance_criteria:
+      - Output reads "Hello, world"
+    comments: []              # written by tracker-comment: {id, body, marker?, at}
+```
+
+- The file is read on every request, so a person can add or edit tickets in an editor while the stack runs.
+- `tracker-set-status` and `tracker-comment` read, change and rewrite the whole file through a temporary file and an atomic rename, under a lock in the service.
+  A person saving the file in the same instant can lose one of the two edits (last writer wins), which is acceptable for a single-user PoC.
+  Run one instance only.
+- A comment with a `marker` replaces the earlier comment that carries it, so a retry never duplicates.
+- An item with a missing or duplicate `id`, or an unknown `status`, makes the operation fail with a non-retryable error that names the item, so a typo is visible.
+- `Ticket.url` is null, and an item with no `status` is not listed as `ready`.
+- The file lives in a bind-mounted directory, so a person edits it on the host.
+
+The local code host keeps `LOCAL_GIT_DIR` with `repo.git` (the bare repo that the runner clones and pushes to, so `GIT_CLONE_URL` is its path on the shared volume) and `mrs/` (one JSON file per MR).
+
+- `codehost-open-mr` returns the MR file for the branch if one exists, else writes it (`id` is the branch with `/` replaced by `-`, state `open`).
+- `codehost-get-mr` reports `merged` when the branch tip is an ancestor of the base (`git merge-base --is-ancestor`), otherwise the stored state, and takes `head_sha` from the branch ref.
+  `url` is null.
+- `codehost-comment-mr` appends to the MR file, and a `marker` updates in place.
+- `codehost-get-digest` reads the base branch with `git ls-tree` and `git show`, capped like the others.
+- The MR gate in the UI still shows the summary and the changed files from the job result.
+  The `mock` profile's bare remote has the same layout, so the two share code.
+- A path remote has no token and no branch protection, so the volume carries both.
+  The runner container mounts only `repo.git`, owned by the runner's user and not writable by the harness's user, and does not mount `mrs/`.
+  A `pre-receive` hook in `repo.git` rejects pushes to the base branch, which is the local form of branch protection.
+  It does not stop a person working in the bare repo's directory directly, which is how a person merges.
+
+### Compose profiles
+
+Two profiles run the same system.
+`live` talks to real GitHub and a real Ollama.
+`mock` replaces every outer system with a local fake, so tests and failure injection need no network and no GPU.
+
+| Service | Stack | `live` | `mock` | Differs by |
+|---|---|---|---|---|
+| n8n, Postgres, Traefik | `stacks/n8n` | yes | yes | Env only (`GITHUB_API_URL`, `PROFILE`, `TRACKER_BACKEND`, `CODEHOST_BACKEND`, `TRACKER_BASE_URL`, `CODEHOST_BASE_URL`, `LLM_URL`, `MODEL_PLAN`) and the backend's credential value (`GitHub Token`, and from slices 10 and 11 `GitLab Token` and `Jira Basic Auth`). |
+| Temporal | `stacks/temporal` | yes | yes | Nothing |
+| wrapper, worker | `stacks/ticket-agent` | yes | yes | Env only |
+| agent-runner | `stacks/ticket-agent` | yes | yes | `HARNESS` and the git remote |
+| inference-gateway | `stacks/ticket-agent` | yes | yes | `MODEL_*` and the upstream settings (`OLLAMA_HOST`, `MOCK_LLM_URL`) |
+| ollama | `stacks/ticket-agent`, profile `live` | yes | no | Optional GPU reservation. A one-shot job pulls the tags named in `MODEL_*`, and the service sets the server's default context length (`OLLAMA_CONTEXT_LENGTH`, value from the spike), because Ollama's default is 4096. On `ai-atm` and `agent-net` until the gateway exists, then on `ai-atm` only. |
+| ollama-relay | profile `host-ollama` | opt-in | no | Only when Ollama runs on the host (decision O2) |
+| local-backend | `stacks/ticket-agent`, profiles `file-tracker` and `local-git` | opt-in | opt-in | Serves the file tracker, the local code host, or both. `stack.sh` adds the profiles when the backend values select them. |
+| mock-apis | `stacks/ticket-agent`, profile `mock` | no | yes | Serves GitHub-shaped issues and PRs (GitLab and JIRA shapes from slices 10 and 11), the mock LLM, failure injection |
+| git remote (bare repo on a volume) | profile `mock` | no | yes | Stands in for the GitHub or GitLab remote |
+
+- Shared: every n8n workflow JSON including the GitHub backend, the wrapper, worker, runner and gateway code, and the web app.
+- Different: base URLs, credentials, the harness adapter, the model, the Dev drawer (mock only), and how the data is seeded.
+- Switch: `scripts/stack.sh <live|mock> <up|down>` sets `COMPOSE_PROFILES` and the env file for all three stacks, because n8n reads its base URLs at container creation.
+  It adds `file-tracker` or `local-git` when those backends are selected.
+  Secrets stay in each stack's gitignored `.env` (`INTEGRATION_KEY`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `JIRA_API_TOKEN`, `ANTHROPIC_API_KEY`, `GITHUB_REPO`).
+  The non-secret per-profile settings are committed as `live.env` and `mock.env` in both `stacks/n8n/` and `stacks/ticket-agent/`, and the script passes `--env-file .env --env-file <profile>.env`, so the profile wins for every name it defines.
+  `mock.env` defines a dummy for every secret name above, `stack.sh mock` unsets those names in its own shell, and it passes the resolved values to `deploy-workflows.sh`, so no real token reaches the `mock` stack or its n8n credentials.
+  Providers are chosen with shell variables, which compose ranks above env files: `TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh live up`.
+  The `mock` profile with `CODEHOST_BACKEND=gitlab` (slice 10) or `TRACKER_BACKEND=jira` (slice 11) points that backend at the mock service through `mock.env`.
+  After the stacks are up the script runs `deploy-workflows.sh`, so the workflows always match the profile.
+  Switching profile, or either `*_BACKEND` value, also recreates the Temporal dev volume, so the run list never mixes histories whose ticket ids and branches belong to different systems.
+  `stack.sh` remembers the last profile and backend values, and while the stack is up it refuses to recreate the volume when `GET /runs/active` is above 0, unless it is forced.
+- Isolation of the agent: the runner joins a second network, `agent-net`, and not `ai-atm`.
+  The worker and the gateway join both.
+  n8n, Temporal and the wrapper are only on `ai-atm`, so a harness process cannot call the n8n webhooks (which include `run-action`), the Temporal frontend or the wrapper.
+  The runner still reaches the code host, because `agent-net` is an ordinary bridge with outbound access.
+  Before the gateway exists it also reaches Ollama directly, so Ollama is on both networks.
+  Slice 7 takes Ollama off `agent-net`, which makes the gateway the only model endpoint the harness can reach.
+  The runner holds no `INTEGRATION_KEY`.
+- Host ports: every published port binds `127.0.0.1`.
+  The n8n stack currently publishes port 80 on all interfaces.
+  A run now pushes to a real repo and holds the GPU, so slice 4 binds it to `127.0.0.1`.
+- Mock JIRA stays as code (`mock_apis/jira.py` and its tests) and is not used by either profile until slice 11 wires it in for CI.
+  The `int-jira-*` workflows move to `workflows/backends/jira/` in slice 4 and are not deployed unless `TRACKER_BACKEND=jira`.
+  Reason: they are the head start for the JIRA backend and cost nothing to keep.
+- The `mock` profile serves the GitHub endpoints the GitHub backend uses.
+  Slice 10 adds a mock GitLab beside it (`mock_apis/gitlab.py`, GitLab-shaped merge request and notes endpoints), so CI exercises the GitLab backend with no account.
+- The mock LLM keeps its `fixed` and `fail` modes.
+  Its `pass` mode (forward to Ollama) goes away, because the `live` profile reaches Ollama through the gateway.
 
 ### Repo layout and runtime
 
 - `web/` - the SPA.
-- `python/ticket_agent/` - `models.py`, `workflows.py`, `activities.py`, `worker.py`, `api.py` (wrapper). The existing `python/worker.py` and `python/start_workflow.py` stay as the getting-started example.
+- `python/ticket_agent/` - `models.py`, `workflows.py`, `activities.py`, `worker.py`, `api.py` (wrapper), `service.py`.
+  The existing `python/worker.py` and `python/start_workflow.py` stay as the getting-started example.
+- `python/agent_runner/` - the runner service, the workspace and git handling, and the harness adapters (`claude_code`, `tool_loop`, `fake`).
+- `python/inference_gateway/` - the gateway (guardrails slice).
 - `python/mock_apis/` - the mock service.
-- `workflows/` - n8n workflow JSON, prefixed `api-` (web-facing), `int-` (integrations) and `lib-` (shared sub-workflows such as `lib-integration-response`, which turns an upstream response into the integration error contract). `scripts/deploy-workflows.sh` upserts them into n8n.
-- `stacks/ticket-agent/compose.yaml` - runs wrapper, worker and mock APIs.
-- All stacks join the external Docker network `ai-atm` (`docker network create ai-atm`), so containers reach each other by service name (`n8n`, `temporal`, `wrapper`, `mock-apis`). Temporal publishes only on `127.0.0.1`, which is why host addresses are not used. `stacks/n8n` and `stacks/temporal` already join it.
-- Because n8n is on two networks, the n8n service carries the label `traefik.docker.network=n8n-compose_default`. Without it Traefik picks the wrong network and returns 504.
-- Config by env var: `TEMPORAL_ADDRESS`, `N8N_BASE_URL`, `INTEGRATION_KEY`, `RATE_CAP_PER_HOUR`, and in n8n `MOCK_JIRA_URL`, `MOCK_GITLAB_URL`, `MOCK_LLM_URL`, `MOCK_ADMIN_URL` (the mock admin base URL, default `http://mock-apis:8000/_admin`, used only by the `api-dev-*` workflows), `WRAPPER_URL`.
-- `INTEGRATION_KEY` is one shared secret that must match in `stacks/n8n/.env` and `stacks/ticket-agent/.env` (both gitignored, template in `.env.example`). Both compose files use `${INTEGRATION_KEY:?}`, so a stack refuses to start without it, and every key check rejects an empty header.
-- n8n sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so integration workflows can read the base URLs from `$env`.
+- `python/local_backend/` - the file tracker and local code host service (slice 9).
+- `workflows/` - n8n workflow JSON.
+  `api-*` (web-facing), `lib-*` (shared sub-workflows such as `lib-integration-response`) and `int-llm-plan` (it belongs to neither port) stay flat.
+  `int-tracker-*` and `int-codehost-*` live under `workflows/backends/<backend>/` for the n8n-hosted backends (`github`, `jira`, `gitlab`).
+  `int-llm-implement` is removed when the runner takes over the implement step.
+- `stacks/ticket-agent/compose.yaml` - runs wrapper, worker, runner, gateway and, by profile, Ollama and the mock apis.
+- All stacks join the external Docker network `ai-atm` (`docker network create ai-atm`), so containers reach each other by service name (`n8n`, `temporal`, `wrapper`, `agent-runner`, `inference-gateway`, `mock-apis`).
+  Temporal publishes only on `127.0.0.1`, which is why host addresses are not used.
+- Because n8n is on two networks, the n8n service carries the label `traefik.docker.network=n8n-compose_default`.
+  Without it Traefik picks the wrong network and returns 504.
+- Config by env var, grouped by what it configures:
+  - Core: `PROFILE`, `TEMPORAL_ADDRESS`, `N8N_BASE_URL`, `INTEGRATION_KEY`, `RATE_CAP_PER_HOUR`, and in n8n `WRAPPER_URL` and `MOCK_ADMIN_URL` (mock only).
+  - Tracker and code host: `TRACKER_BACKEND`, `CODEHOST_BACKEND`, `TRACKER_BASE_URL`, `CODEHOST_BASE_URL`.
+    GitHub: `GITHUB_REPO`, `GITHUB_TOKEN`, `GITHUB_API_URL`.
+    GitLab: `GITLAB_URL`, `GITLAB_PROJECT`, `GITLAB_TOKEN`.
+    JIRA: `JIRA_BASE_URL`, `JIRA_PROJECT`, `JIRA_EMAIL`, `JIRA_API_TOKEN`, `JIRA_STATUS_MAP`.
+    Local: `TRACKER_FILE`, `LOCAL_GIT_DIR`.
+  - Runner git: `GIT_CLONE_URL`, `GIT_USERNAME` (default `x-access-token`), `GIT_TOKEN`.
+    `stack.sh` fills them from the selected code host's settings, and for `local` the clone URL is a path and there is no token.
+  - Model and harness: `MODEL_PLAN`, `MODEL_IMPLEMENT`, `HARNESS`, `HARNESS_TIMEOUT_S`, `LLM_URL`, `LLM_PLAN_TIMEOUT_S`, `MIN_LLM_TOKENS`, `OLLAMA_HOST`, `OLLAMA_CONTEXT_LENGTH` (the `ollama` service), `MOCK_LLM_URL`, `ANTHROPIC_API_KEY` (only for `anthropic/` models), and `CLAUDE_CODE_OAUTH_TOKEN` if O10(b) is chosen.
+  - Gateway: `INFERENCE_TPM_LIMIT`, `INFERENCE_MAX_CONCURRENT`, `INFERENCE_QUEUE_WAIT_S`, `INFERENCE_UPSTREAM_TIMEOUT_S`.
+  The worker reads the activity settings and the `*_BASE_URL` ones, the runner the harness and git ones, the gateway the provider table and limits, and n8n the backend specific, `LLM_URL` and `MODEL_PLAN` ones.
+  `stack.sh` passes the same `MODEL_PLAN` and `MODEL_IMPLEMENT` to both stacks, so n8n, the wrapper and the runner agree.
+- `INTEGRATION_KEY` is one shared secret that must match in `stacks/n8n/.env` and `stacks/ticket-agent/.env` (both gitignored, template in `.env.example`).
+  Both compose files use `${INTEGRATION_KEY:?}`, so a stack refuses to start without it, and every key check rejects an empty header.
+- Tokens and keys (`GITHUB_TOKEN`, `GITLAB_TOKEN`, `JIRA_API_TOKEN`, `ANTHROPIC_API_KEY`) live only in the gitignored env files.
+  The runner receives the token for git, and the agent process never does (see The implement step).
+- n8n sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so integration workflows can read base URLs from `$env`.
 
 ### Versions and build tooling
 
 - Versions in use: n8n 2.4.4, Temporal dev server 1.32.0 (image `temporalio/temporal:1.9.1`, where 1.9.1 is the CLI version), `temporalio` 1.34.0 for Python 3.12, FastAPI, httpx, Pydantic 2, pytest with pytest-asyncio.
-- Workflow updates (used by the rate limiter) work on both the live dev server and the time-skipping test environment. This was verified with a probe workflow.
+  The host Ollama is 0.20.5.
+- Workflow updates work on both the live dev server and the time-skipping test environment.
+  This was verified with a probe workflow.
 - n8n tooling in a Claude session:
-  - The instance MCP server `n8n-mcp` exposes only `search_workflows`, `get_workflow_details` and `execute_workflow`. Use it to inspect and run workflows. It cannot create, edit, validate or publish them.
-  - The `n8n-community` MCP server (`npx -y n8n-mcp`, needs `N8N_API_URL` and `N8N_API_KEY`) is the intended workflow builder: create, partial update, validate and autofix.
-  - If `n8n-community` is unavailable, the fallback is the n8n REST API (`/api/v1/workflows`) with the API key.
-  - A failure to start `n8n-community` with `ENOTEMPTY` is a corrupt npx cache. Delete the matching `~/.npm/_npx/<hash>` directory.
-- Workflow files: the JSON in `workflows/` is the source of truth, named `api-*` for web-facing workflows, `int-*` for integrations and `lib-*` for shared sub-workflows. `./scripts/deploy-workflows.sh` deactivates, updates and reactivates each one, so an active workflow is never edited in place. Edits made in the n8n editor must be copied back into `workflows/*.json` by hand with the placeholders restored; do not use `export-workflows.sh` or `import-workflows.sh` for these workflows, because export writes `<id>.json` files with resolved ids and import would load the placeholder files as broken duplicates.
-- Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper. The check is one shared Header Auth credential named `Integration Key`, set on the Webhook node of every `int-*` workflow and on the HTTP Request node of every call to the wrapper. n8n answers 403 without running the workflow when the header is missing or wrong.
-- This section supersedes `.claude/CLAUDE.md`, `AGENTS.md` and `docs/n8n/README.md`, which still say `n8n-mcp` can build workflows. Correcting those docs is a separate change.
+  - The `n8n-community` MCP server (`npx -y n8n-mcp`, needs `N8N_API_URL` and `N8N_API_KEY`) is the known workflow builder: create, partial update, validate and autofix.
+  - The instance MCP server `n8n-mcp` was found to expose only `search_workflows`, `get_workflow_details` and `execute_workflow`, while `AGENTS.md` and `docs/dev-env-setup.md` say it can build workflows.
+    The two disagree and neither was re-checked for this revision.
+    Confirm which is true before the first slice that edits workflows.
+  - If neither can build, the fallback is the n8n REST API (`/api/v1/workflows`) with the API key.
+  - A failure to start `n8n-community` with `ENOTEMPTY` is a corrupt npx cache.
+    Delete the matching `~/.npm/_npx/<hash>` directory.
+- Workflow files: the JSON in `workflows/` is the source of truth.
+  `./scripts/deploy-workflows.sh` deactivates, updates and reactivates each one, so an active workflow is never edited in place.
+  Edits made in the n8n editor must be copied back into the JSON by hand with the placeholders restored.
+  Do not use `export-workflows.sh` or `import-workflows.sh` for these workflows, because export writes `<id>.json` files with resolved ids and import would load the placeholder files as broken duplicates.
+- Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper.
+  The check is one shared Header Auth credential named `Integration Key`.
+- The deploy script creates a `GitHub Token` Header Auth credential from `GITHUB_TOKEN`, and updates its value on every run.
+  Slices 10 and 11 add `GitLab Token` (from `GITLAB_TOKEN`) and `Jira Basic Auth` (from `JIRA_EMAIL` and `JIRA_API_TOKEN`) the same way, each created only when its backend is selected.
+  This differs from the integration key, which is created once, because the token changes with the profile: a dummy value in `mock`, the real token in `live`.
+  Updating it on every run means a profile switch cannot leave a stale credential behind.
 
 ## Contracts
 
-These are the single source of truth. Every component implements against this section.
+These are the single source of truth.
+Every component implements against this section.
 
 ### 1. Web to n8n (`/webhook/...`, JSON)
 
 | Method and path | Request | Response |
 |---|---|---|
-| `GET /webhook/tickets` | - | `200 [{key, summary, type, priority, labels, project}]` |
-| `GET /webhook/rate` | - | `200 {used, cap, window_s: 3600, resets_in_s, llm_blocked_until, degraded?}` (`llm_blocked_until` is a time or null. When the worker is offline, `used` and `resets_in_s` are null and `degraded` is true) |
-| `POST /webhook/runs` | `{ticket_key, budget_preset: "25k"\|"50k"\|"100k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `400 {error}` or `503 {error: "worker_unavailable"}` |
+| `GET /webhook/profile` | - | `200 {profile: "live"\|"mock", tracker, codehost, harness, model_plan, model_implement}`. `tracker` and `codehost` come from n8n env, and the rest from the wrapper's `GET /config`. |
+| `GET /webhook/tickets` | `?status=` (default `ready`) | `200 [TicketSummary]` |
+| `GET /webhook/rate` | - | `200 {used, cap, window_s: 3600, resets_in_s, llm_blocked_until, window_tokens, tpm_limit, degraded?}` |
+| `POST /webhook/runs` | `{ticket_id, budget_preset: "25k"\|"50k"\|"100k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `409 {error: "ticket_busy", run_id}` or `400 {error}` or `503 {error: "worker_unavailable"}` |
 | `GET /webhook/runs` | - | `200 [RunSummary]` (a row has `state: UNKNOWN` and null spend when the worker is offline) |
 | `GET /webhook/run?id=<run_id>` | - | `200 RunView` (with `degraded: true` when the worker is offline) or `404` |
-| `POST /webhook/run-action` | `{run_id, action, payload?}` | `202 {state}` or `409 {error: "invalid_state"\|"rate_limited", state, resume_after?}` or `503 {error: "worker_unavailable"}` |
-| `GET /webhook/dev/config` | - | `200 {failures: [Rule], latency_ms: {llm, jira, gitlab}, llm_tokens_per_minute, links: {temporal_ui, n8n}}` |
-| `POST /webhook/dev/failures` | `Rule` or `{clear: true}` | `200` |
-| `POST /webhook/dev/latency` | `{target, ms}` or `{reset: true}` | `200` |
-| `POST /webhook/dev/llm-limit` | `{tokens_per_minute}` | `200` |
-| `POST /webhook/dev/reset` | `{force?: true}` | `200` (resets mock data, not Temporal history) or `409 {error: "runs_active", active}` when runs are active and `force` is not set |
+| `GET /webhook/run-sync?id=<run_id>` | - | `200 {in_sync, reason?, tracker: {status, expected, in_sync, url}, mr: null \| {state, expected, in_sync, url, head_sha, ci?}, checked_at}` or `404`. n8n computes `expected`, `in_sync` and the plain-language `reason` from the table in Contract 3, so the web app owns no run logic. |
+| `POST /webhook/run-sync` | `{run_id}` | `200` as above, after setting the expected status with `tracker-set-status`. This is the Reapply status button. |
+| `POST /webhook/run-action` | `{run_id, action, payload?}` | `202 {state}` or `400 {error: "unknown_action"\|"invalid_payload"}` or `404 {error: "not_found"}` or `409 {error: "invalid_state"\|"rate_limited", state, resume_after?}` or `503 {error: "worker_unavailable"}` |
+| `GET /webhook/dev/config` | - | `200 {failures: [Rule], latency_ms: {llm, tracker, codehost}, tpm_limit, links}` in `mock`. In `live` it returns `{tpm_limit, links}` only. |
+| `POST /webhook/dev/failures` | `Rule` or `{clear: true}` | `200`. Mock profile only. |
+| `POST /webhook/dev/latency` | `{target, ms}` or `{reset: true}` | `200`. Mock profile only. |
+| `POST /webhook/dev/llm-limit` | `{tokens_per_minute}` | `200`. Sets the gateway limit, in both profiles. |
+| `POST /webhook/dev/reset` | `{force?: true}` | `200` (resets mock data, not Temporal history) or `409 {error: "runs_active", active}` when runs are active and `force` is not set. Mock profile only. |
 
-`action` is one of `approve_plan`, `reject_plan` (`payload.feedback`), `approve_mr`, `request_changes` (`payload.feedback`), `extend_budget` (`payload.tokens`, defaulting to the preset size), `pause`, `resume`, `cancel`.
+`action` is one of `approve_plan`, `reject_plan` (`payload.feedback`), `approve_mr`, `request_changes` (`payload.feedback`), `answer` (`payload.answers`), `extend_budget` (`payload.tokens`, defaulting to the preset allowance of the exhausted phase, which is the `default_extend_tokens` the gate carries), `pause`, `resume`, `cancel`.
 A `resume` after a rate-limit pause is rejected with `409 rate_limited` until `resume_after`.
 Route parameters are avoided in favour of query and body to keep the n8n webhook setup trivial.
-The `api-dev-*` workflows (failures, latency, llm-limit, reset) call the mock `/_admin/*` endpoints directly, because those exist only on the mock. `api-dev-reset` first asks the wrapper `GET /runs/active` for the number of non-terminal runs. If it is above zero and `force` is not set, it responds `409 runs_active`. Otherwise it calls the mock `/_admin/reset`.
+`run-sync` is separate from `run` on purpose.
+`run` reads only Temporal and is polled every 2 seconds.
+`run-sync` calls the tracker and the code host, so the UI polls it every 20 seconds, after each state change, and on a Check now button.
+That keeps GitHub traffic near 6 calls per minute per open run page, far inside the 5,000 requests per hour that GitHub documents for a user token.
+`api-run-sync` fetches the run from the wrapper, then calls `tracker-get-issue` and `codehost-get-mr` over HTTP (same pattern `api-tickets` uses), and joins them with the expected status table below.
+The `api-dev-*` workflows call the mock `/_admin/*` endpoints and the gateway admin endpoints directly.
+`api-dev-reset` first asks the wrapper `GET /runs/active` for the number of non-terminal runs, and answers `409 runs_active` unless `force` is set.
 
 ### 2. n8n to wrapper (HTTP, header `X-Integration-Key`)
 
-- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of non-terminal runs, used by `api-dev-reset`), with the same bodies and status codes as above.
+- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of non-terminal runs), with the same bodies and status codes as above.
+- `GET /config` returns `{harness, model_plan, model_implement}` from the wrapper's env (`HARNESS`, `MODEL_PLAN`, `MODEL_IMPLEMENT`).
+- A missing or wrong `X-Integration-Key` is `403`, with FastAPI's default `{detail}` body today.
+  Slice 7 reshapes it to the `{error}` form used everywhere else.
 - The wrapper maps `run_id` to the Temporal workflow id one to one.
 
 ### 3. Shapes
 
 ```
-RunState = RUNNING | AWAITING_PLAN_APPROVAL | AWAITING_MR_REVIEW | PAUSED
+RunState = RUNNING | AWAITING_ANSWER | AWAITING_PLAN_APPROVAL | AWAITING_MR_REVIEW | PAUSED
          | BUDGET_EXCEEDED | FAILED | CANCELLED | COMPLETED
          | UNKNOWN            // set by the wrapper only, when the worker is offline and the state cannot be read
-Step     = fetch_ticket | plan | approve_plan | implement | open_mr | review_mr | comment
+Step     = fetch_ticket | plan | answer | approve_plan | implement | open_mr | review_mr | comment
 StepStatus = pending | running | retrying | waiting | done | failed
 
-RunSummary { run_id, ticket_key, summary, state, current_step, spent_tokens,
+RunSummary { run_id, ticket_id, ticket_key,   // ticket_key is Ticket.key, the display string
+             title, state, current_step, spent_tokens,
              total_tokens, cost_usd, started_at, updated_at }
 
 RunView {
-  run_id, ticket: {key, summary, type, priority},
+  run_id, ticket: TicketSummary,
   state, current_step,
   pause_requested, pause: null | {reason: "user"|"rate_limit", resume_after?},
-  steps: [{step, iteration, status, attempts, started_at, duration_ms, tokens, cost_usd, last_error, feedback}],
+  steps: [{step, iteration, status, attempts, started_at, duration_ms, tokens, cost_usd, last_error, feedback, answers}],
   budget: {preset, total_tokens, spent_tokens, cost_usd,
            phases: {plan: {allowance, spent}, implement: {allowance, spent}}},
   gate: null
       | {kind: "plan", plan_md, confidence}
+      | {kind: "questions", asked_by: "plan"|"implement", round, questions: [{id, text}]}
       | {kind: "mr", mr_url, summary, files_changed, commits}
       | {kind: "budget", phase, default_extend_tokens},
   retry: null | {step, attempt, max_attempts, last_error, next_retry_at},
+  mr: null | {id, url, branch, commits},   // commits is JobResult.commit_count
   result: null | {mr_url, comment_id},
   error: null | {step, message},
+  warnings: [{kind: "tracker_sync", message}],
   rate: {used, cap, llm_blocked_until},
   degraded            // true when the worker is offline and only describe() data is available; rate is then null
 }
 
-Rule { target: "llm"|"gitlab"|"jira", mode: "429"|"500"|"503"|"timeout",
+Rule { target: "llm"|"tracker"|"codehost", mode: "429"|"403_rate_limit"|"500"|"503"|"timeout",
        count?: int, until_cleared?: true }
 ```
 
-- The UI badge set has nine entries: running, waiting for approval (both awaiting states), paused, retrying, budget exceeded, failed, cancelled, completed, and offline (for `UNKNOWN`).
-- `feedback` on a step row is the reviewer text that caused that iteration (the `plan` row after a rejection, the `implement` row after a change request), and null otherwise. `commits` on the MR gate is the number of distinct commits on the run's MR.
-- "Retrying" is not a `RunState`. It is shown when `state = RUNNING` and `retry` is non-null.
-- The retry log shows, per step, the attempt count, the last error and the next retry time. Temporal does not record each failed attempt in history, so a per-attempt list is not available.
-- `steps` has one row per execution. A re-plan, a re-implement after rework, and a repeated `open_mr` each append a new row with the next `iteration` number (starting at 1). Tokens and cost on a row cover that execution only, and `budget` holds the totals.
+- The UI badge set stays at nine entries: running, waiting for you (all three awaiting states), paused, retrying, budget exceeded, failed, cancelled, completed, and offline (for `UNKNOWN`).
+- `feedback` on a step row is the reviewer text that caused that iteration.
+  `answers` is the question and answer pairs that caused it.
+  Both are null otherwise.
+- "Retrying" is not a `RunState`.
+  It is shown when `state = RUNNING` and `retry` is non-null.
+- The retry log shows, per step, the attempt count, the last error and the next retry time.
+  Temporal does not record each failed attempt in history, so a per-attempt list is not available.
+- `steps` has one row per execution.
+  A re-plan, a question round, a re-implement after rework, an Extend or Resume that starts a job again, and a repeated `open_mr` each append a new row with the next `iteration` number (starting at 1).
+  A retried activity attempt does not append a row, so it keeps its `job_id`.
 - `pause_requested` is true between a user `pause` and the step boundary where the state becomes `PAUSED`.
+- `warnings` holds non-fatal problems.
+  A failed tracker label update is a warning and never fails the run.
+
+Expected tracker status per run state, used by `run-sync` to compute `in_sync`:
+
+| Run state | Expected `TicketStatus` | MR |
+|---|---|---|
+| `RUNNING` (before `open_mr`) | `running` | none |
+| `RUNNING` (rework after review) | `running` | open |
+| `AWAITING_ANSWER`, `AWAITING_PLAN_APPROVAL` | `needs-input` | none, or open if raised during rework |
+| `AWAITING_MR_REVIEW` | `in-review` | open |
+| `PAUSED`, `BUDGET_EXCEEDED` | unchanged from the interrupted state | unchanged |
+| `FAILED` | `failed` | open if one existed |
+| `CANCELLED` | `ready` (pickable again) | left open for a human to close |
+| `COMPLETED` | `done` | open |
+
+The tracker is a projection of the run, and Temporal is the source of truth.
+A mismatch (for example a person relabels the issue by hand, or the PR was closed) is shown and never auto-corrected.
 
 ### 4. Wrapper to Temporal
 
 - Task queue `ticket-to-mr`.
-- `TicketToMrWorkflow.run(RunInput{ticket_key, preset})`, workflow id `run-<ticket_key>-<8 hex>`.
+- `TicketToMrWorkflow.run(RunInput{ticket_id, preset})`, workflow id `run-<ticket_id>-<8 hex>`.
 - Query `get_view` returns `RunView` without `rate`, without `degraded`, and without live retry info.
-- The wrapper overlays live retry info from `describe().pending_activities` (`attempt`, `last_failure`, next scheduled time): the top-level `retry` block, and `status = retrying` plus `attempts` on the matching step row. It also adds the `rate` block.
-- One update, `act(action, payload) -> {state}`, handles all eight actions (`approve_plan`, `reject_plan(feedback)`, `approve_mr`, `request_changes(feedback)`, `extend_budget(tokens)`, `pause`, `resume`, `cancel`). Its validator rejects an action that does not apply to the current state with `ApplicationError(type="invalid_state")`, and a `resume` before `resume_after` with `ApplicationError(type="rate_limited")`. The wrapper maps these to `409`. There is no separate pre-check and no race.
-- Queries and updates need a running worker. The wrapper gives every call that needs one (queries, updates, `try_acquire`, `status`) a 3s timeout, so no call hangs past it. On timeout:
+- The wrapper overlays live retry info from `describe().pending_activities` (`attempt`, `last_failure`, next scheduled time): the top-level `retry` block, and `status = retrying` plus `attempts` on the matching step row.
+  It also adds the `rate` block.
+- One update, `act(action, payload) -> {state}`, handles all nine actions.
+  Its validator rejects an action that does not apply to the current state with `ApplicationError(type="invalid_state")`, and a `resume` before `resume_after` with `ApplicationError(type="rate_limited")`.
+  The wrapper maps these to `409`.
+  There is no separate pre-check and no race.
+- `answer` is valid only in `AWAITING_ANSWER`.
+  Its validator requires every question id answered once, each answer 1 to 2000 characters, and no unknown ids, else `ApplicationError(type="invalid_payload")`.
+- Queries and updates need a running worker.
+  The wrapper gives every call that needs one a 3s timeout, and decides the worker is offline when a call times out or the task queue has no recent poller.
+  When it is offline:
   - `GET /runs/{id}` returns a degraded `RunView` built from `describe()`: `degraded: true`, `state: UNKNOWN`, no gate, no `rate`.
   - `GET /runs` returns, for each run whose query timed out, a row with `state: UNKNOWN` and null spend.
-  - `GET /rate` returns `200 {used: null, cap, window_s, resets_in_s: null, llm_blocked_until: null, degraded: true}`.
+  - `GET /rate` still returns the run count, which comes from Temporal visibility and needs no worker, with `degraded: true`.
   - `POST /runs` and `POST /runs/{id}/actions/{action}` return `503 {error: "worker_unavailable"}`, and no run is started.
+    `start_workflow` succeeds with no worker running, so the wrapper first checks that the task queue has a recent poller (`DescribeTaskQueue`) and refuses the start when it has none.
   - The UI shows a "worker offline, runs are safe" banner, the `offline` badge for `UNKNOWN`, and no actions.
-- Run list: list workflows of type `TicketToMrWorkflow`, then query each in parallel with the same 3s timeout. Fine at PoC scale.
-- `RateLimiterWorkflow` (id `rate-limiter`, same task queue) holds a one-hour sliding window of run starts and `llm_blocked_until`, the time until which the LLM must not be called. Its handlers:
-  - update `try_acquire(run_id) -> {allowed, used, cap, retry_after_s, reason}`. It refuses with `reason: "llm_limit"` while `llm_blocked_until` is in the future, and with `reason: "rate_cap"` when the window is full.
-  - update `report_llm_limit(blocked_until)`, which keeps the later of the old and new values.
-  - query `status -> {used, cap, resets_in_s, llm_blocked_until}`, which backs `GET /rate` and the `rate` block without using a slot.
-- The wrapper starts the limiter at startup and before each `try_acquire`, with `id_conflict_policy=USE_EXISTING`, so a fresh Temporal volume or a terminated limiter recovers by itself.
-- The limiter waits for `workflow.all_handlers_finished` before continue-as-new, and carries the window and `llm_blocked_until` across. The wrapper starts the run only when `try_acquire` allows it. A start that fails after a granted slot still consumes it.
+- Run list: list workflows of type `TicketToMrWorkflow`, newest first, capped at the 50 most recent, and add every still-running one older than that (also capped at 50), so a run waiting at a gate cannot fall off the list.
+  Then query each in parallel with the same 3s timeout.
+- Run-start cap: the wrapper counts workflows of that type started in the last hour from Temporal visibility and refuses a start at `RATE_CAP_PER_HOUR` (default 5).
+  It also refuses a start for a ticket that already has a non-terminal run (`409 ticket_busy`).
+  Both checks are best effort: visibility lags and the workflow id is random, so a double submit can start two runs.
+  The UI disables Start after the first click.
+  The upgrade is a deterministic per-ticket lock id with the conflict policy set to fail.
+  - Simplification of the original design: there is no `RateLimiterWorkflow`.
+    The count-then-start sequence is not atomic, so two simultaneous starts can both pass.
+    That is acceptable for one local user.
+    The upgrade is the original limiter workflow with a `try_acquire` update.
+- The inference limit does not live in Temporal.
+  The gateway owns it (see Guardrails on local inference), and the wrapper and activities read its `GET /status`.
 
-### 5. Activities to n8n integration webhooks
+### 5. Activities to integrations
 
-All are `POST {N8N_BASE_URL}/webhook/int/<name>` with `X-Integration-Key`.
-
-| Activity | Webhook | Input | Output |
+| Activity | Default target | Input | Output |
 |---|---|---|---|
-| `fetch_ticket` | `jira-get-issue` | `{ticket_key}` | `{key, summary, description, type, priority, labels, acceptance_criteria}` |
-| `llm_plan` | `llm-plan` | `{ticket, feedback?, max_tokens}` | `{plan_md, confidence, usage: {input_tokens, output_tokens}, rate_limit: {tokens_remaining, tokens_reset_at}}` |
-| `llm_implement` | `llm-implement` | `{ticket, plan_md, feedback?, max_tokens}` | `{summary, files_changed: [{path, additions, deletions}], diff, usage, rate_limit: {tokens_remaining, tokens_reset_at}}` |
-| `open_mr` | `gitlab-create-mr` | `{run_id, ticket_key, title, description, diff}` | `{mr_iid, web_url, branch, commit_sha}` |
-| `comment_ticket` | `jira-comment` | `{ticket_key, body}` | `{comment_id}` |
-| (not an activity) | `jira-search` | `{project?, jql?}` | `[{key, summary, type, priority, labels, project}]` |
+| `fetch_ticket` | n8n `tracker-get-issue` | `{ticket_id}` | `Ticket` |
+| `sync_tracker_status` | n8n `tracker-set-status` | `{ticket_id, status}` | `{status}` |
+| `llm_plan` | n8n `llm-plan` (n8n calls the gateway, or the upstream before the guardrails slice) | `{run_id, ticket, digest, feedback?, answers?, allow_questions, max_tokens}` | `{outcome: "plan"\|"questions"\|"budget", plan_md?, confidence?, questions?, usage}` |
+| `implement` | agent-runner `POST /jobs`, then poll | See The implement step | `JobResult` (every outcome is a result) |
+| `open_mr` | n8n `codehost-open-mr` | `{ticket_id, branch, title, body}` | `Mr` |
+| `comment_mr` | n8n `codehost-comment-mr` | `{mr_id, body, marker}` | `{comment_id}` |
+| `comment_ticket` | n8n `tracker-comment` | `{ticket_id, body, marker}` | `{comment_id}` |
+| `get_digest` | n8n `codehost-get-digest` | `{hint_paths?}` | digest |
 
-- `api-tickets` calls `jira-search` over HTTP (`http://localhost:5678/webhook/int/jira-search`, authenticated with the same `Integration Key` credential), because a webhook workflow cannot be run by an Execute Workflow node. JIRA stays known only to `int-*` workflows.
-
-- The branch is per run: `agent/<ticket_key>-<suffix of run_id>`. `open_mr` is idempotent per branch. If the branch already exists (a retry after a partial chain, or a second call after Request changes), `gitlab-create-mr` reuses it, pushes the commit only when it is new, and returns the existing MR for that branch. A second run on the same ticket gets its own branch and MR.
+- `llm_plan` runs `get_digest` first and passes the digest on, so a plan has repo context.
+- Every activity except `implement` and `llm_plan` calls a port operation at `TRACKER_BASE_URL` or `CODEHOST_BASE_URL`.
+  They default to n8n's webhooks and point at `local-backend` for `file` and `local`, so the "n8n" in the table is the default host.
+- `implement` goes to the runner, an internal service like the wrapper, because a multi-minute job does not suit a webhook.
+  The port hosts are the only place that knows a tracker or a code host, and the runner only speaks git.
+- `api-tickets` and `api-run-sync` call the ports over HTTP at `TRACKER_BASE_URL` and `CODEHOST_BASE_URL`, which default to `http://localhost:5678/webhook/int` from inside n8n (same `Integration Key` credential), because a webhook workflow cannot be run by an Execute Workflow node.
+- The MR title is `<ticket key>: <ticket title>`.
+  The body holds the approved plan, the harness summary, the model, the token usage, and a markdown link to the ticket built from `Ticket.url`, so it works for any tracker.
+  The activity does not write a provider's auto-close keyword, so merging the PR does not close the issue.
+  The `open_mr` call is idempotent per branch.
+  A second call after Request changes returns the same MR, and the new commit is already on the branch, so `comment_mr` posts what changed.
 - Integration error contract: on failure the workflow responds with the upstream HTTP status and `{error: {status, retryable, retry_after_s?, message}}`.
-- The activity wrapper maps 5xx and timeouts to a retryable `ApplicationError`, and a 429 from JIRA or GitLab to a retryable one that honours `retry_after_s` through `next_retry_delay`. Other 4xx are non-retryable.
-- LLM limit guard. Each LLM activity first reads the limiter `status`. If `llm_blocked_until` is in the future it raises a non-retryable `ApplicationError(type="LlmRateLimited")` carrying `blocked_until`, without calling n8n. After each LLM call, if `rate_limit.tokens_remaining` is below `LLM_MIN_TOKENS_LEFT` (default 2000), the activity calls `report_llm_limit(tokens_reset_at)` and still returns its result. On a 429 from the LLM the activity calls `report_llm_limit(now + retry_after_s)` and raises `LlmRateLimited`. The `int-llm-*` workflows must pass the response headers through as `rate_limit`.
+- The activity wrapper maps 5xx and timeouts to a retryable `ApplicationError`, and a 429 to a retryable one that honours `retry_after_s` through `next_retry_delay`.
+  One exception: for the model call, a 429 while the gateway's `GET /status` shows `blocked_until` in the future becomes the non-retryable `LlmRateLimited` (see Inference limit pause).
+  A 429 from a full queue carries no `blocked_until`, so it stays a normal retry.
+  Other 4xx are non-retryable.
+  A 404 from n8n on `/webhook/int/*` whose body lacks the contract `error` object means the webhook is inactive, for example during a redeploy.
+  The client treats it as a retryable 503.
+  `lib-integration-response` also maps GitHub's rate-limit 403 to 429 (see GitHub backend).
+- Timeout alignment: each n8n HTTP Request node in a tracker or code host workflow times out at 10s, and an operation makes at most four calls in series, so a whole operation stays under the 45s activity start-to-close.
+  A single slow call returns the 504 contract response.
+  A chain that is slow overall hits the activity timeout, and Temporal retries it.
+  To keep a retry from racing a still-running n8n execution, a comment write creates and then lists again, and deletes any later duplicate that carries the same marker.
+  The plan call is the exception: its n8n node times out at `LLM_PLAN_TIMEOUT_S` minus 10s, so the contract response arrives before the activity gives up.
+  This settles the timeout conflict recorded in #3.
 
-### 6. n8n integration workflows to mock APIs
+### 6. n8n integration workflows to services
 
-- JIRA: `GET /rest/api/3/issue/{key}`, `GET /rest/api/3/search?jql=...`, `POST /rest/api/3/issue/{key}/comment`.
-- GitLab: `POST /api/v4/projects/{id}/repository/branches`, `POST /api/v4/projects/{id}/repository/commits`, `POST /api/v4/projects/{id}/merge_requests`. `gitlab-create-mr` chains these, treats `400 Branch already exists` as success, and looks up an existing MR by source branch.
-- LLM: `POST /v1/messages` in the Anthropic Messages shape, with `usage.input_tokens` and `usage.output_tokens`, the `anthropic-ratelimit-tokens-remaining` and `anthropic-ratelimit-tokens-reset` response headers, and `retry-after` on a 429. Slice 2 serves the request and response shape at `{MOCK_LLM_URL}/v1/messages` (Ollama `prompt_eval_count` and `eval_count` become the usage fields) without the rate-limit headers and the 429 path, which arrive with the guardrails slice.
-- Error shapes follow the real services, for example the Anthropic `{"type":"error","error":{"type":"rate_limit_error",...}}` body with a `retry-after` header on 429, and `{"message":"500 Internal Server Error"}` from GitLab.
-- Admin, mock only, relative to `MOCK_ADMIN_URL` (so served by the mock at `/_admin/...`): `POST /failures`, `POST /latency`, `POST /llm-limit`, `POST /reset`, `GET /config`.
-- n8n credentials are Header Auth credentials holding dummy tokens. Going real means replacing the token and the base-URL env var.
+- Tracker and code host: the selected backend's endpoints with its base URL and credential.
+  GitHub's are listed in the GitHub backend section (`GITHUB_API_URL`, the `GitHub Token` credential), and the GitLab and JIRA ones in What each backend needs.
+  The `file` and `local` providers call no outside service.
+- Plan LLM: `POST {LLM_URL}/v1/messages` in the Anthropic Messages shape, with `model` set to `MODEL_PLAN`, the header `X-Run-Id: <run_id>` and the reply's `usage.input_tokens` and `usage.output_tokens`.
+  Until the gateway exists, n8n strips the provider prefix itself and supports `ollama/` and `mock/` only.
+  `LLM_URL` is the gateway.
+  Before the guardrails slice it is Ollama's Anthropic-compatible endpoint (live) or the mock LLM (mock), which take the same request and ignore the header.
+  The gateway reads the run from that header, or from a `/run/<run_id>` path prefix for a harness that cannot add a header (the spike checks which it can do).
+- Error shapes follow the real services, for example the Anthropic `{"type":"error","error":{"type":"rate_limit_error",...}}` body with a `retry-after` header on 429.
+- Admin, mock only, relative to `MOCK_ADMIN_URL`: `POST /failures`, `POST /latency`, `POST /reset`, `GET /config`, and `POST /llm-mode`.
 
 ## Workflow design
 
 ### Happy path and gates
 
 ```
-fetch_ticket -> plan -> [GATE plan] -> implement -> open_mr -> [GATE mr] -> comment -> COMPLETED
-                  ^         | reject_plan(feedback)        ^       | request_changes(feedback)
-                  +---------+                              +-------+  (back to implement)
+fetch_ticket -> [sync running] -> plan ----> [GATE plan] -> implement -> open_mr -> [GATE mr] -> comment -> [sync done] -> COMPLETED
+                                   |  ^  reject_plan(feedback)  ^           | request_changes(feedback)
+                                   |  +-------------------------+           +--> back to implement
+                                   +--> [GATE questions] --answer--> back to plan (or to implement, same loop)
 ```
 
-- Gates wait on a signal with no timeout. The run stays `AWAITING_*` for as long as it takes, and costs nothing while waiting.
-- Reject and Request changes loop back with the feedback appended to the next LLM input. Rework tokens count against the budget.
-- `comment` posts the MR link and a summary to the ticket, then the run completes.
+- Gates wait on `act` with no timeout.
+  The run stays `AWAITING_*` for as long as it takes and costs nothing while waiting.
+- Reject, Request changes and answers loop back with the text appended to the next model input.
+  Rework tokens count against the budget.
+- `sync_tracker_status` runs at every state change in the table above, as a best-effort activity with the integration retry policy.
+  If it still fails it adds a `warnings` entry and the run goes on.
+- `comment` posts the MR link and a summary to the ticket, updating an existing comment that carries the run's marker.
+
+### Clarifying questions
+
+A plan (or an implement job) may come back with questions instead of a result.
+The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
+
+- Protocol, so any model works: the plan prompt asks for exactly one of two shapes.
+  A reply whose first non-empty line is `QUESTIONS` is followed by a numbered list.
+  Any other reply is a plan that ends in `Confidence: <0 to 1>`.
+  `int-llm-plan` parses the reply with the same tolerant approach it uses today.
+  No provider tool calling or JSON mode is required, so small local models, the mock LLM and Haiku all work the same way.
+- A reply that is neither shape is a plan.
+  A plan with no `Confidence:` line gets 0.5, so the gate flags it instead of trusting it.
+- Limits: at most 5 questions of at most 300 characters each (extra questions are dropped and long ones truncated), and at most 2 rounds per phase.
+  After the second round the prompt carries `allow_questions: false` and tells the model to state its assumptions in the plan.
+  This stops a model that asks forever.
+- Workflow: a questions result puts the run in `AWAITING_ANSWER` with `gate: {kind: "questions", ...}`.
+  The `answer` action carries `{answers: [{id, text}]}`.
+  The workflow then calls the model again with the question and answer pairs appended, as a new `plan` row whose `answers` field is set.
+- Implement: the harness job result may carry `outcome: needs_input` and `questions`.
+  It uses the same state and the same `answer` action, and the answers go into the next job as `answers`.
+  The loop code is shared with the plan phase.
+- UI: one text area per question, a chip "Use your best judgement" that fills the answer, and one Submit.
+  Approve-style defaults apply: the chip makes it a one-click answer.
+- Native ask-user tools (such as the `AskUserQuestion` tool in interactive Claude Code) are not used.
+  They are not available in headless mode and not portable across models.
+  An adapter for a harness that has its own question mechanism maps it onto `needs_input`.
+- Token spend for a question round counts against the phase allowance like any other call.
 
 ### Budget
 
-- Presets with a fixed phase split baked in:
+- Presets with a fixed phase split baked in.
+  The numbers below are placeholders from the mock and are recalibrated after the spike (decision O5):
 
 | Preset | Plan allowance | Implement allowance |
 |---|---|---|
@@ -243,118 +704,574 @@ fetch_ticket -> plan -> [GATE plan] -> implement -> open_mr -> [GATE mr] -> comm
 | 50k | 10k | 40k |
 | 100k | 20k | 80k |
 
-- Plan covers `plan` and re-plans. Implement covers `implement` and rework. The total is the sum, tracked alongside the phases.
-- Before each LLM call the workflow computes `remaining = allowance - spent`. If `remaining` is below `MIN_LLM_TOKENS` (default 500) it does not call the LLM and the state becomes `BUDGET_EXCEEDED` for that phase. Otherwise the activity receives `max_tokens = remaining`. The mock may still overshoot, because large tickets are seeded to do so.
-- After each LLM activity the workflow adds the reported usage. If `spent` is greater than the allowance, the state becomes `BUDGET_EXCEEDED` with the exceeding phase.
-- The overshooting result is kept and not redone. `extend_budget` adds tokens to that phase and the total, then the run continues from where it stopped. If the extension still leaves `remaining` below `MIN_LLM_TOKENS` before the next LLM call, the state becomes `BUDGET_EXCEEDED` again. `cancel` ends it.
-- Cost is `usage x` fixed mock per-token rates held in worker config, and is display only.
+- Plan covers `plan`, question rounds and re-plans.
+  Implement covers `implement` and rework.
+  The total is the sum, tracked alongside the phases.
+- Counts come from real usage: Ollama reports `prompt_eval_count` and `eval_count` natively, and on its Anthropic-compatible endpoint as `usage.input_tokens` and `usage.output_tokens`, which its docs call approximations from the model tokenizer.
+  The gateway records them per call (guardrails slice).
+  Before then the activity result `usage` is the count.
+- Before each model call or harness job the workflow computes `remaining = allowance - spent`.
+  If `remaining` is below `MIN_LLM_TOKENS` (default 500) it does not call and the state becomes `BUDGET_EXCEEDED` for that phase.
+  Otherwise the activity receives `max_tokens = remaining`.
+- A harness job makes many model calls.
+  Once the gateway has counted the job's allowance it refuses further calls for that run, the harness stops, and the job ends with `outcome: interrupted`, `reason: budget`, with its partial edits pushed as work in progress.
+  The job returns as a result with its `usage`, the workflow charges it, and the state becomes `BUDGET_EXCEEDED`.
+  `usage` is the gateway ledger total for the job once the gateway is in the path.
+  It is the harness report when the ledger holds no rows for the job, which is the case before the gateway exists and for the `fake` harness.
+  A harness killed before it reports leaves its tokens uncounted until the gateway exists, which is why budgets are enforced from slice 7.
+  Charging before acting keeps Extend from being a free reset: the next job's allowance is computed from the corrected `spent`.
+- `extend_budget` adds tokens to that phase and the total, then the run continues from where it stopped.
+  For the implement phase it starts a new job on the same branch with the instruction to continue from the existing commits.
+  If the extension still leaves `remaining` below `MIN_LLM_TOKENS`, the state becomes `BUDGET_EXCEEDED` again.
+  `cancel` ends it.
+- A call that finishes over the allowance keeps its result and is not redone.
+  The check is made before each call or job, so a plan call that overshoots still reaches the plan gate, and the stop comes before the next call in that phase.
+  A harness job is stopped from inside by the gateway, and reaches `BUDGET_EXCEEDED` through its `interrupted` result.
+- Before its first model call the activity sets the gateway allowance for the job: `PUT /runs/<run_id>/allowance {job_id, tokens}` with `remaining`.
+  The `job_id` is `<run_id>-plan-<iteration>` for a plan call and the runner's job id for a job.
+  A PUT for a `job_id` that already has an allowance changes nothing, so a retried attempt sees what the earlier attempts used and cannot reset its allowance.
+  Ledger rows carry the `job_id`.
+  A plan retry that arrives after the allowance is spent is refused by the gateway, and `llm_plan` returns `{outcome: "budget", usage}`, which the workflow turns into `BUDGET_EXCEEDED`.
+- Cost is `usage` times per-model rates held in worker config, and is display only.
+  Local models are 0.
+  When a harness reports its own cost (Claude Code reports `total_cost_usd`), that value is used.
 
 ### Pause and cancel
 
-- `pause` is valid in `RUNNING`. It sets `pause_requested`. At the next step boundary the state becomes `PAUSED`, and an in-flight activity (including its retries) finishes first. A second `pause` while `pause_requested` is set is accepted and changes nothing. `resume` returns to `RUNNING` at `current_step`. There is no stored pre-pause state, because a user pause is only entered from `RUNNING`.
-- `cancel` is valid in every non-terminal state. The workflow runs activities with `cancellation_type=ABANDON`, so cancel stops waiting at once and ends the run in `CANCELLED`, even in the middle of retries. The abandoned call may still finish at the mock, and its result is discarded.
+- `pause` is valid in `RUNNING`.
+  It sets `pause_requested`.
+  At the next step boundary the state becomes `PAUSED`, and an in-flight activity (including its retries) finishes first.
+  A second `pause` while `pause_requested` is set is accepted and changes nothing.
+  `resume` returns to `RUNNING` at `current_step`.
+- `cancel` is valid in every non-terminal state.
+- Short activities (tracker, code host, plan LLM) use `cancellation_type=ABANDON`, so cancel stops waiting at once and the run ends in `CANCELLED` even mid-retry.
+  The abandoned call may still finish upstream, and its result is discarded.
+- The `implement` activity uses `TRY_CANCEL` with a heartbeat on every poll (3s) and a 10s heartbeat timeout.
+  The SDK throttles heartbeats to a fraction of that timeout, so cancellation reaches the activity within about 10 seconds.
+  The workflow stops waiting at once, and the activity receives the cancellation at its next heartbeat and calls `DELETE /jobs/{id}` on the runner, which kills the harness process.
+  The original design abandoned the call, which would leave a multi-minute agent running on the GPU.
+- The runner also kills any job whose poller has been silent for 300 seconds, so a dead worker does not leave an orphan process.
+  The grace is longer than the heartbeat timeout plus a worker restart, so a short outage does not kill a healthy job.
+- `sync_tracker_status` calls are awaited in order and never run fire-and-forget, so two writes for one run do not overlap.
+  A cancel sets the state to `CANCELLED` at once, and abandons the retries of any sync that is pending.
+  The workflow then sends the final `ready` sync once, in a cancellation-shielded step with a single attempt and the 10s node timeout, and ends after it.
+  If the tracker is down at that moment the sync fails, the run is still `CANCELLED`, and the run page shows a mismatch and a Reapply status button (see Web app).
+- A cancelled run sets the issue back to `ready`.
 
-### LLM rate-limit pause
+### Inference limit pause
 
-- The shared guard (Contract 4 and 5) makes every run stop at its next LLM call while `llm_blocked_until` is in the future. A run at a gate or in a non-LLM step is not interrupted until it reaches an LLM call. An LLM call already in flight finishes.
-- A run that gets `LlmRateLimited` goes to `PAUSED` with `pause: {reason: "rate_limit", resume_after}`. `resume` is rejected with `rate_limited` before `resume_after`. After it, the user presses Resume and the run repeats the LLM step. That step asks the guard again, and pauses again if the limit is still active.
-- New starts are refused with `429 llm_limit` while the limit is active.
-- The limit protects inference cost: no run keeps calling the LLM while the provider window is exhausted, or about to be.
+- The gateway keeps a one-minute token window, a request concurrency cap and a `blocked_until` time (see Guardrails on local inference).
+- Each model-using activity first reads the gateway `GET /status`.
+  If `blocked_until` is in the future it raises a non-retryable `ApplicationError(type="LlmRateLimited")` carrying `blocked_until`, without calling the model.
+  A 429 from the gateway during a call does the same when the status then shows `blocked_until`.
+- A run that gets `LlmRateLimited` goes to `PAUSED` with `pause: {reason: "rate_limit", resume_after}`.
+  `resume` is rejected with `rate_limited` before `resume_after`.
+  After it, the user presses Resume and the step repeats and asks again.
+- A run at a gate or in a non-model step is not interrupted until it reaches a model call.
+  A call in flight finishes.
+  A running harness job is the exception: the gateway refuses its next call, the job ends `interrupted` with `reason: rate_limit`, and the run pauses.
+- New starts are refused with `429 llm_limit` while `blocked_until` is in the future.
+- The limit protects the shared inference capacity, which for local inference is one GPU, and keeps one run from starving another.
 
 ### Retries
 
 | Activities | Policy | Non-retryable |
 |---|---|---|
-| `llm_plan`, `llm_implement` | initial 2s, x2, max interval 30s, 5 attempts, 60s start-to-close | 400, 401, invalid request, `LlmRateLimited` (handled by the rate-limit pause) |
-| `fetch_ticket`, `open_mr`, `comment_ticket` | initial 3s, x2, max interval 20s, 5 attempts, 20s start-to-close | 404 (unknown ticket), other 4xx except 408 and 429 |
+| `llm_plan` | initial 2s, x2, max interval 30s, 5 attempts, start-to-close `LLM_PLAN_TIMEOUT_S` (default 300, above the gateway's 120s queue wait plus a plan generation) | 400, 401, invalid request, `LlmRateLimited` |
+| `implement` | initial 10s, x2, max interval 60s, 4 attempts, 10s heartbeat timeout, start-to-close `HARNESS_TIMEOUT_S` (default 900) plus 300s for clone and push | Job outcomes are results, never errors. Only infrastructure failures are retried: runner unreachable, a 5xx, a 404 for an unknown job after a runner restart, and a job reported `lost`. |
+| tracker, code host, `get_digest`, `sync_tracker_status` | initial 3s, x2, max interval 20s, 5 attempts, 45s start-to-close | 404, 401, 422, other 4xx except 408 and 429 |
 
 - When attempts are exhausted the run goes to `FAILED` with `error.step` and `error.message`.
-- A non-retryable error fails fast to `FAILED`.
+- A non-retryable error fails fast to `FAILED`, except `LlmRateLimited`, which pauses the run (see Inference limit pause), and the budget refusal, which gives `BUDGET_EXCEEDED`.
+- A harness job that ends `failed` (for example `no_changes`) is a result.
+  The workflow charges its usage, then ends the run in `FAILED` with a plain-language message.
+  Decision O6 covers whether to retry once automatically.
 
 ### Determinism and durability
 
-- The workflow uses `workflow.now()` and no I/O. All I/O is in activities.
-- Stopping the worker mid-run and restarting it resumes the run. This is the durability demo.
+- The workflow uses `workflow.now()` and no I/O.
+  All I/O is in activities.
+- Stopping the worker mid-run and restarting it resumes the run.
+  This is the durability demo.
+- Runner workspaces are disposable.
+  The remote branch is the only state that matters, so a `lost` job restarts from the branch tip.
+
+## The implement step
+
+### Why a harness
+
+A single chat completion cannot do real work on a real repo.
+The model has to read files it was not given, edit several of them, run the tests and react to the output.
+That needs a tool-using coding agent working in a checkout.
+So `implement` becomes a job on the agent runner, which wraps a harness.
+
+### Runner and job contract
+
+The worker starts a job, polls it, and may cancel it.
+
+- `POST /jobs` with `{job_id, run_id, repo: {base, branch}, ticket: Ticket, plan_md, feedback?, answers?, allow_questions, limits: {max_tokens, timeout_s}}`.
+  `job_id` is `<run_id>-implement-<iteration>` of the `implement` row.
+  A retried activity attempt reuses it, and an Extend, Resume or rework starts a new row, so a new id.
+  The runner reads the git remote from its own `GIT_CLONE_URL`, so `repo` carries only the base and the branch.
+  A start whose `job_id` already has a stored result (`done`, `needs_input`, `failed`, `interrupted` or `cancelled`) returns that result and does not run the harness again.
+  A start for a job in state `lost` runs it again from the branch tip.
+- `GET /jobs/{job_id}` returns `{state: queued|running|done|lost|cancelled, progress?: {turns, tokens_so_far, last_tool}, result?: JobResult}`.
+- `DELETE /jobs/{job_id}` cancels the job and kills the harness process.
+- `limits.timeout_s` is the wall clock for the harness process alone (the worker sets it from `HARNESS_TIMEOUT_S`, default 900).
+  The runner enforces it and reports `failed` with `reason: timeout`, so it always fires before the activity's own start-to-close, which is that value plus 300s for clone and push.
+- Job state and results are stored on a runner volume, so a finished job survives a runner restart.
+  A job that was running when the runner died is `lost`.
+  A job killed because its poller went silent is also `lost`, pushes nothing, and keeps its directory for 24 hours.
+  A new start for that `job_id` first checks the branch tip for its `Job-Id` trailer (a crash between the push and the stored result), and otherwise runs again from the branch tip.
+- Every published commit carries a `Job-Id: <job_id>` trailer.
+  If a start finds the branch tip already carries that trailer, the runner returns that commit as the result and does not run the harness.
+  This covers a result lost between the push and the poll, and keeps a retry from failing with `no_changes` on work that is already pushed.
+
+The agent edits files it controls, including `.git`.
+A hook or git setting planted there would run with the runner's rights if the runner ran git in that directory.
+So the runner never runs git in the agent's workspace:
+
+1. Clone the branch (creating it from the base if absent) into a publish directory, with the credential supplied to that one git command through an inline `-c credential.helper=...` setting, so it is not written to any config file.
+   Then make the agent workspace as a local clone of the publish directory with its remote removed, so the workspace never holds the credential or the remote URL.
+2. Run the harness in the agent workspace as an unprivileged user, with an environment that holds no `GIT_TOKEN`, no `INTEGRATION_KEY`, and on the Haiku path only a placeholder key once the gateway exists.
+3. Copy the agent workspace into the publish directory as regular files only: no `.git`, symlinks rejected, deletions mirrored.
+4. In the publish directory, with hooks disabled (`core.hooksPath=/dev/null`) and no system or user git config, compute `files_changed` from `git diff --stat`, commit with a fixed message and the `Job-Id` trailer, and push.
+   The token is used by the runner's own git commands in steps 1 and 4 only, never by a process the agent controls.
+5. Never discard work.
+   Any outcome with changes (`done`, `interrupted`, a harness timeout, or a `failed` run that edited files) is committed as work in progress and pushed.
+   `no_changes` applies only when the harness finished normally and the branch tip does not differ from the base.
+   An `interrupted` job keeps its outcome whether or not it changed files, and an extension job that adds nothing to its earlier commits is `done` with the existing tip.
+   A failed run therefore leaves an `agent/*` branch behind, which is harmless and listed under Rollback.
+6. Push is tried three times with backoff, and a rejected credential is not retried.
+   If it fails the outcome is `failed` with `reason: git_failed` and the git message, and the job directory is kept for 24 hours so a person can recover the edits.
+   A clone failure in step 1 gives the same outcome with nothing to keep.
+   Otherwise the workspace and publish directory are deleted.
+
+Harness adapter contract (the Python interface every adapter implements):
+
+| | Fields |
+|---|---|
+| Input | `workspace` path, `task {ticket, plan_md, feedback?, answers?, allow_questions}`, `limits {max_tokens, timeout_s}`, `model`, `base_url`, a `progress` callback |
+| Output | `outcome: done \| needs_input \| failed \| interrupted`, `summary`, `questions?`, `failure? {reason: no_changes \| timeout \| budget \| rate_limit \| git_failed \| harness_error, message}` (the reason of a `failed` or `interrupted` outcome), `usage {input_tokens, output_tokens, requests, model}`, `cost_usd?`, `log_tail` |
+
+The job result (`JobResult`) is the adapter output plus what the runner adds: `branch`, `commit_sha`, `commit_count` (commits on the branch ahead of the base), `files_changed: [{path, additions, deletions}]`.
+Its `usage` is the harness report.
+The `implement` activity holds the integration key and the runner does not, so the activity reads the gateway's `GET /runs/<run_id>/usage?job_id=<job_id>` after the job returns.
+When the ledger has rows for that job, they replace the harness report in the result the workflow sees.
+The activity returns every outcome to the workflow as a normal result, never as an error.
+The workflow maps it like this:
+
+| Outcome | Reason | Run goes to |
+|---|---|---|
+| `done` | - | `open_mr` |
+| `needs_input` | - | `AWAITING_ANSWER` |
+| `interrupted` | `budget` | `BUDGET_EXCEEDED` |
+| `interrupted` | `rate_limit` | `PAUSED` |
+| `failed` | `no_changes`, `timeout`, `git_failed`, `harness_error` | `FAILED`, with the work in progress already pushed where there was any |
+
+A `needs_input` result is only valid while `allow_questions` is true.
+After the second round the runner tells the harness to state its assumptions, and treats a further `needs_input` as `done` with the assumptions in the summary.
+The workflow charges `usage` to the budget before it acts on the outcome, then passes `branch` and `summary` to `open_mr` on `done`.
+Only infrastructure failures are activity errors.
+
+Security notes, since issue text is untrusted input to an agent:
+
+- The agent runs as an unprivileged user in a throwaway workspace, with a tool allow-list (read, search, edit, write, and a test command) and not a "skip all permissions" mode.
+- The runner is on `agent-net` only, so the agent cannot reach n8n, Temporal or the wrapper, and it holds no integration key.
+  It can reach the code host and the gateway's model endpoint.
+  The gateway's admin endpoints need the integration key, which the agent does not have.
+- The git token is used only by the runner's clone and push of the publish directory, with hooks disabled (see the steps above).
+  It is never in the environment of any process the agent can influence.
+- Enable branch protection on the sandbox repo's default branch (require a pull request), so even a leaked token cannot push to it.
+  The `local` code host has no token, so its protection is file permissions and a `pre-receive` hook (see the `local-backend` service).
+- A tricked agent can still burn tokens up to its job allowance and write a bad diff.
+  It cannot merge, and a person reads the PR.
+- The sandbox repo is private and its issue authors are trusted.
+  The PoC does not support public repos for that reason.
+
+### Adapters
+
+| Adapter | What it is | When |
+|---|---|---|
+| `claude_code` | Runs `claude -p --output-format json` in the workspace. Usage and `total_cost_usd` come from its JSON result. | The default candidate for both paths below |
+| `tool_loop` | Our own loop of about 150 lines: `list_files`, `read_file`, `replace_in_file`, `write_file`, `run_tests`, `finish`, driven through the Messages API | Built only if the spike shows Claude Code is not usable on local models. It uses a small prompt, counts exact usage per call, and checks the limits before each model call. |
+| `fake` | Applies the canned patch for the ticket (`canned-patches/<ticket_id>.patch`, checked in next to the seeds, for live and mock seeds alike) and returns a canned summary, with no model. The first job on a branch applies the patch. A later job on the same branch (rework or Extend) adds one more commit: the rest of a split patch, or a note file quoting the feedback. A `sim:` scenario only changes its behaviour. | `mock` profile, CI, and slice 4 on `live` |
+
+The adapter contract below is the extension point for a new harness, and the bar for making one built in is in Providers.
+
+### Local-model-first path and the Haiku switch
+
+- Local path: `HARNESS=claude_code`, `MODEL_IMPLEMENT=ollama/<an Ollama coder model>`, and the base URL pointing at Ollama's Anthropic-compatible `/v1/messages` (directly until the gateway exists, through it after).
+  Ollama has served that endpoint since 0.14, and its documented Claude Code setup is `ANTHROPIC_BASE_URL=http://<host>:11434` with a placeholder `ANTHROPIC_AUTH_TOKEN`.
+  Its docs list `tool_choice`, `cache_control` and `count_tokens` as unsupported.
+  Ollama's Claude Code material recommends a long context (32K tokens or more), so the Ollama service sets a context length in that range.
+  The spike confirms the figure.
+- Haiku path: the same adapter with `MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` (the current Haiku id), `--effort low`, `ANTHROPIC_API_KEY` in the runner env, and the base URL back at Anthropic (through the gateway, so it is counted).
+  The token allowance is the only cap, because a dollar cap is a non-goal.
+  It is switched by env, with no code change.
+  Moving between the two paths is `MODEL_IMPLEMENT`, plus `MODEL_PLAN` if the plan should move too, plus the key (decision O10 covers how Claude Code authenticates).
+  The real key must not sit in the harness environment.
+  Until the gateway exists, use a spend-capped key and accept that the agent can read it.
+  Once the gateway is in the path it holds the real key and the harness gets a placeholder.
+- Flag availability is version dependent.
+  The Claude Code CLI on the author's machine (2.1.300) lists `--effort`, `--output-format`, `--max-budget-usd`, `--allowedTools`, `--no-session-persistence`, `--append-system-prompt` and `--bare`, and does not list `--max-turns`.
+  `--max-budget-usd` is not used, because a dollar cap is a non-goal.
+  The runner therefore enforces a wall-clock timeout itself, and the gateway enforces token caps.
+  The spike pins the flags that work.
+- Claude Code's system prompt and tool definitions are large.
+  On a small local model that costs context and tool-call reliability, which is the main risk the spike measures.
+
+### Feasibility spike
+
+The spike is the first deliverable, before any slice that depends on the harness.
+It is time-boxed to one working day and ends with a recorded decision, appended to this spec as "Observed results (spike)".
+
+Test setup: the runner image, a throwaway sandbox repo checkout (a local bare repo is enough for most checks), one small seeded issue (one file, one function, under 30 changed lines, with a verification command), and Ollama on the author's machine.
+
+The spike must prove, on that one issue:
+
+1. A local model, driven by Claude Code through Ollama's Anthropic endpoint, makes at least three consecutive valid tool calls (read, edit, run tests) in the workspace.
+2. Across 5 attempts per candidate model, the number that produce a non-empty diff, and the number whose diff passes the verification command.
+   Proposed bar to continue with this path: a non-empty diff in at least 3 of 5, and a passing diff in at least 1 of 5.
+   Adjust the bar at the start and write it down.
+3. The cost: wall time, turns, input and output tokens as the harness reports them and as Ollama reports them, and the context length used.
+   These set the preset sizes (O5).
+4. The result maps onto the job contract: summary, files changed, usage.
+5. The runner can commit and push the branch to the sandbox repo, and a pull request can be opened for it with the GitHub REST API (by hand with `curl` at this stage).
+6. Cancel: killing the process mid-run leaves no orphan process and frees the GPU.
+   Check it direct and behind a minimal pass-through proxy, to confirm that a client disconnect frees the Ollama slot.
+   Also check that a model call that stalls with no bytes for minutes is ended by an idle timeout (the gateway's `INFERENCE_UPSTREAM_TIMEOUT_S` or the runner's wall clock), because local models are known to hang.
+7. Failure behaviour: what Claude Code does when the base URL answers 429 and when it answers a terminal 4xx.
+   This decides which status the gateway uses to stop a run (guardrails slice).
+   Also check that a path prefix on the base URL (`/run/<run_id>`) reaches the gateway, and whether a custom request header can be set.
+8. A baseline with `claude-haiku-5-5` and `--effort low` on the same issue, for tokens, cost and pass rate.
+9. Whether the plan step can stay a plain chat completion with a repo digest (decision O4).
+10. Whether Claude Code accepts a `provider/model` id as its model name (`ANTHROPIC_MODEL` or `--model`).
+    If it does not, the runner passes the bare id and the allowance call carries the provider, so the gateway still routes without guessing from the id.
+
+Candidate local models: start from what is already pulled on the author's machine (the `falanx-qwen-coder-16k`, `-32k` and `-64k` variants, `qwen2.5-14b`, `gemma4`), then `gemma4:e2b` as the floor.
+Check each for the `tools` capability with `ollama show` first, since a model without it cannot drive the harness.
+
+The author's falanx project measured local models on a 16 GB GPU (its `docs/OLLAMA.md`), and those figures are the starting point.
+The spike re-measures them for this harness:
+
+- Ollama's default context is 4096 tokens whatever the model supports, so the compose `ollama` service sets a raised server default (`OLLAMA_CONTEXT_LENGTH`), and a tag with `num_ctx` baked in (a Modelfile `PARAMETER num_ctx`) is the fallback for the host Ollama.
+  The harness prompt alone is larger than 4096.
+- falanx's 16k coder tag stayed 100% on the GPU and was stable.
+  Its 32k tag ran about 20% on CPU with intermittent hangs, and its 64k tag was clamped to 32768.
+- `gemma4:e2b` once hung indefinitely, so a stalled call is a real failure mode, which is why the gateway has an upstream idle timeout.
+- Non-reasoning coder models (qwen2.5-coder, llama3.1) gave better structured output than reasoning ones, whose `<think>` text appears inline on the OpenAI-compatible endpoint.
+  Check what the Anthropic endpoint does.
+- falanx also recorded local models failing a real agent path with "no JSON object in agent response", which is the same risk this spike measures.
+
+State plainly what the spike may find: small local models often fail real edits, loop on tool calls, or break the tool-call format.
+That is why seeded issues stay small, why the Haiku switch exists, and why `tool_loop` is the fallback.
+If no local model clears the bar, the recommendation is to keep the local path for the plan step and the pipeline demo, run implement on Haiku by default, and record that as the finding.
+
+## GitHub backend
+
+### Sandbox repo and token
+
+- One repo per deployment, named by `GITHUB_REPO=owner/name`.
+  The name and the token are an Open decision for the captain (O1).
+- Recommended token: a fine-grained personal access token limited to the sandbox repo, with Contents read and write, Issues read and write, Pull requests read and write, and Metadata read.
+  No Actions, Administration or Workflows permission, so an agent push that touches `.github/workflows` is rejected.
+- The token lives in `stacks/ticket-agent/.env` (gitignored).
+  The deploy script copies it into the n8n `GitHub Token` credential.
+  The runner receives it as `GIT_TOKEN` and uses it for git through a credential helper, so it is never written into `.git/config` or the environment of the harness.
+- The repo is created by the captain, not by this PoC, and holds a small Python package with a pytest suite so the runner image can run the tests (O7).
+  The package source is checked into this repo at `seeds/sandbox-package/` (slice 4) and is the single source.
+  The captain's repo, the `mock` bare remote and the local bare repo (slice 9) are all created from it, and the live seeds and canned patches are written against it.
+
+### Labels
+
+A single `agent:*` label on an issue is its `TicketStatus`.
+
+| Label | `TicketStatus` | Set by | Meaning |
+|---|---|---|---|
+| `agent:ready` | `ready` | A person (or a cancelled run) | Pickable: appears on the Start page |
+| `agent:running` | `running` | The run | The agent is working |
+| `agent:needs-input` | `needs-input` | The run | Waiting for the plan decision or an answer. A paused run or a budget stop keeps its earlier label. |
+| `agent:in-review` | `in-review` | The run | A PR is open and waiting at the MR gate |
+| `agent:done` | `done` | The run | The run completed and the PR is open |
+| `agent:failed` | `failed` | The run | The run failed. A person relabels `agent:ready` to try again. |
+
+- Optional display labels are read when present: `project:<name>`, `type:<name>`, `priority:<name>` become `project`, `type` and `priority`.
+  Other labels pass through in `labels`.
+- `tracker-set-status` reads the issue's labels once, adds the new label, then removes only the other `agent:*` labels that were present, so an issue is never without a status and the operation stays within four calls.
+  Removing a label that is absent (404) is ignored.
+- The labels are created by the seed script (`POST /repos/{r}/labels`, ignoring "already exists").
+
+### Board vocabulary and dogfooding
+
+The stage labels are a kanban board.
+One stage label per issue is its column, and the run moves the card.
+The vocabulary is generic, so the same stages describe the sandbox repo, this repo's own backlog, and a JIRA or todo backend later.
+
+| Column | `TicketStatus` | Default label | Who moves the card out |
+|---|---|---|---|
+| Inbox | none | `needs-triage` | A maintainer or, later, a triage agent |
+| Needs info | none | `needs-info` | The reporter |
+| Ready for a human | none | `ready-for-human` | A person |
+| Ready for the agent | `ready` | `agent:ready` | A person starts a run in the web app |
+| Running | `running` | `agent:running` | The run |
+| Needs input | `needs-input` | `agent:needs-input` | A person, at a gate or a question |
+| In review | `in-review` | `agent:in-review` | A person, at the MR gate |
+| Done | `done` | `agent:done` | A person merges the PR and closes the issue |
+| Failed (side lane) | `failed` | `agent:failed` | A person relabels it ready, or closes it |
+| Closed, not planned | none | `wontfix`, issue closed | none |
+
+- Only the six `TicketStatus` values are in the contract (see Neutral shapes).
+  The intake columns are plain labels that the tool reads through `Ticket.labels` and never writes.
+- The label strings come from one mapping, with the defaults above, so a repo can rename a column without a code change.
+  This repo's own backlog could map `ready` to `ready-for-agent`.
+  Sandcastle keeps the same kind of mapping in `docs/agents/triage.md`, which is the convention to copy.
+- Kanban rules the tool already follows:
+  - One stage label at a time, because `tracker-set-status` adds the new label and removes the others.
+  - A work in progress limit, which is the run-start cap and the `ticket_busy` guard.
+  - Only the run moves a card between Running and In review, and it never touches the intake columns.
+- Two things are flags and not columns: `blocked` (waiting on something outside the repo) and the filters below.
+- Filters that group the board, none of them columns: `area:<name>` (the same names as the commit contexts in `.claude/rules/git-conventions.md`), the type (`bug`, `enhancement`, `spike`), and `automate:candidate`, which marks an issue as worth feeding to the pipeline before it is specified.
+  Whether the agent or a person takes a specified issue is already decided by the Ready columns.
+
+The pipeline, one agent role per column:
+
+| Column | Role | Status |
+|---|---|---|
+| Inbox | A read-only triage agent: group duplicates, check the claims against the code, give a verdict, and move the card to a Ready column or to Needs info | Not designed here |
+| Ready for the agent | This run: plan, a human gate, implement, a human gate | This spec |
+| In review | A person, and later a review agent | Person only |
+
+Dogfooding:
+
+- This repo's open issues are the backlog.
+  Close an issue that will not amount to anything as not planned, with a one-line reason and `wontfix`.
+  Keep the rest, tagged, and the tool can list them grouped by label.
+- `GITHUB_REPO` can point at this repo once the sandbox repo has proved the pipeline.
+  The repo is private and its issues are written by trusted people, which the security notes assume.
+  Branch protection stays on.
+- Nothing is built for this now.
+  Mark issues with `automate:candidate` and the labels above, and decide what to automate from the grouped list later.
+- Two small changes follow when the board is built, and neither alters a contract that exists today.
+  `tracker-list-issues` gains a `labels` filter and a way to list every status, and the Start page groups by a chosen label prefix (default `area:`) as it does by `project` now.
+
+### Seeds
+
+- A seed script (`scripts/seed-sandbox.sh`, in slice 4) creates the labels and the issues from a checked-in file, so a fresh sandbox repo is one command away.
+- Live seeds are small, written against the sandbox repo's code: the `small` tickets (HOOK-102 sign webhook payloads, BILL-203 currency field, AUTH-303 login throttle, BUG-401 rounding, BUG-403 plus sign in email) and BUG-404, the vague one, which drives the clarifying-questions demo.
+- The 10 medium and large tickets are mock-profile only.
+  A 2B to 14B local model is not expected to finish them, and they exist to drive the budget overshoot and gate demos.
+- The mock profile seeds all 16 as mock GitHub issues, numbered 1 to 16, with labels `agent:ready`, `project:<KEY>`, `type:<Type>`, `priority:<Priority>` and `sim:<profile>`.
+  The old keys stay in the titles so the demos still read as before.
+
+### Idempotency
+
+- Labels: `tracker-set-status` converges, so a retried call is harmless.
+- Comments: each carries a hidden marker `<!-- ticket-agent run=<run_id> kind=<kind> -->`.
+  `kind` includes the round for per-round comments (`rework-2`), so each round gets its own comment, and a result comment (`result`) is updated in place.
+  The workflow lists one page of up to 100 comments made since the run started (`since=<run start>`), finds the marker and updates the comment, or creates it, lists again, and deletes any later duplicate that carries the same marker.
+  That keeps every comment operation to four calls, and a run supports up to 100 comments per issue.
+  A retry that races a still-running execution therefore ends with one comment.
+- Branch: `agent/<ticket_id>-<8 hex>`, per run, so two runs on one ticket never share a branch.
+  Pushing the same commit is a no-op, and rework adds a commit on top.
+- Pull request: `GET /pulls?head=<owner>:<branch>&state=open` first, then `POST /pulls`.
+  A `422` "pull request already exists" is treated as success and re-resolved with the same lookup.
+- Run start: a second run for an issue with a non-terminal run is refused with `409 ticket_busy`, on a best-effort basis (see Contract 4).
+
+### Rate limits and failures
+
+- Primary limit: GitHub documents 5,000 requests per hour for a user token.
+  Confirm the figure for the chosen token type in slice 4.
+  The run page polling is designed to stay near 360 calls per hour per open page (see Contract 1), and list and sync calls use `If-None-Match` ETags, since a `304` answer to a conditional request does not count against the primary limit.
+- Secondary limits: content-creating calls (comments, PRs, labels) are made one at a time with no fan-out.
+  GitHub answers a secondary limit with `403` or `429` and a message.
+  `lib-integration-response` treats a `403` or `429` as a rate limit when any one of these holds: a `retry-after` header, `x-ratelimit-remaining: 0`, or a body message that contains "rate limit".
+  The message check is needed because GitHub does not always send `retry-after` on a secondary limit, and the hourly budget is fine when one hits.
+  The result is `{status: 429, retryable: true, retry_after_s}`, taking `retry-after` first, then the time left until `x-ratelimit-reset`, and 60 seconds otherwise.
+  The activity then waits that long before retrying.
+- A `401`, or a `403` with none of those three signals, is a rejected token or a missing permission.
+  It is non-retryable, with the message "GitHub rejected the token or the token lacks a permission".
+- A `404` on the repo or an issue is non-retryable.
+- A `422` on PR creation is non-retryable unless it is the "already exists" case.
+  Typical causes are no commits between base and head, or a missing branch.
+- `5xx` and timeouts are retryable under the standard policy.
+- The `X-GitHub-Api-Version` header is set to a pinned value in every request.
+- A request to `/issues` also returns pull requests.
+  `tracker-list-issues` and `tracker-get-issue` drop items that carry a `pull_request` key.
+- Failure injection against the real API is not possible, so retry behaviour is tested on the `mock` profile.
+  The `403_rate_limit` rule mode answers 403 with a secondary-limit message and no `retry-after`, so the case above is exercised.
+
+## Guardrails on local inference
+
+What from the original guardrails slice (#3) still holds:
+
+- The three budget presets with per-phase allowances, the check before each call, usage added after it, and the Budget exceeded gate with Extend.
+- Pause at the next step boundary, resume, and cancel from every non-terminal state.
+- The shared limit UX: runs pause at their next model call, Resume is locked until the limit resets, new starts are refused.
+- The retry policies, the integration error contract, and the exhausted-retries `FAILED` ending.
+- Worker-offline behaviour: `503 worker_unavailable` on start, a degraded `RunView`, an `UNKNOWN` row in the list, a degraded `GET /rate`.
+- The Dev drawer, now mock-profile only for failure injection.
+
+What is simplified because local models send no provider rate-limit headers:
+
+- No `anthropic-ratelimit-*` header parsing, no `rate_limit` block in the LLM integration results, no `report_llm_limit` update, and no `LLM_MIN_TOKENS_LEFT` threshold.
+  Our own counters decide when to block.
+- No `RateLimiterWorkflow`.
+  The run-start cap is a visibility count (Contract 4), and the inference limit is in the gateway.
+- No mock token window that sends headers and 429.
+  The gateway is the same code in both profiles, so the limit is tested for real.
+
+What is new, because a harness makes many model calls inside one activity:
+
+- The inference gateway.
+  Every model consumer (the plan call and the harness) calls it instead of the model, so limits apply inside a harness run and not only between steps.
+  In the guardrails slice the harness base URL and `LLM_URL` change to the gateway.
+  `int-llm-plan` and the runner then send the full `provider/model` string instead of stripping the prefix (or the bare id with the provider in the allowance call, per proof 10).
+  `ANTHROPIC_API_KEY` moves from the runner env to the gateway env.
+- Calls are tagged by run through the `X-Run-Id` header (n8n) or a `/run/<run_id>` path prefix (a harness that cannot add headers).
+  The spike checks which the harness supports.
+
+Gateway behaviour:
+
+| Concern | Behaviour |
+|---|---|
+| Accounting | Each response's `usage` is written to a SQLite ledger: time, run id, job id, step, model, input tokens, output tokens, status. For a streamed reply the input tokens come from the `message_start` event and the output tokens from the last `message_delta` event, since the final `message_stop` event carries no usage. If the client disconnects mid-stream, the gateway aborts the upstream request, which frees the concurrency slot, and records the input count it saw plus an output estimate from the text streamed, marked `estimated`. If the upstream sends no usage at all, the whole row is estimated from text length. The ledger is the authority on spend for any job it has rows for, and a harness's own report is used only when it has none. |
+| Run budget | The activity (never the runner) sets the allowance once per job: `PUT /runs/<run_id>/allowance {job_id, tokens}`, set to the workflow's `remaining`, so a later job never inherits a stale count and a retry of the same job cannot reset it. The gateway subtracts real usage after each call and, at zero, refuses the next call with a terminal 4xx chosen from the spike result. Allowances and `blocked_until` are stored with the ledger and restored after a restart. A call from a run with no allowance is refused. |
+| Shared rate limit | A token-per-minute window (`INFERENCE_TPM_LIMIT`) over all runs. Over the limit the gateway answers 429 with `retry-after` and sets `blocked_until`. |
+| Concurrency | `INFERENCE_MAX_CONCURRENT` (default 1, since local inference serves one request at a time). Extra calls queue in order for up to `INFERENCE_QUEUE_WAIT_S` (default 120), then get 429. |
+| Status and admin | `GET /status` returns `{window_tokens, tpm_limit, in_flight, queued, blocked_until}`. `PUT /limits` changes the limits at runtime for the Dev drawer. All admin endpoints (status, limits, allowance, usage) require `X-Integration-Key`. The model endpoint does not, and it is the only one the harness can reach. |
+| Upstream | A provider table keyed by the prefix of the request's model id (see Model configuration): `ollama` goes to `OLLAMA_HOST`'s `/v1/messages`, `anthropic` to the Anthropic API with `ANTHROPIC_API_KEY`, and `mock` to `MOCK_LLM_URL`. The prefix is stripped before forwarding, and an unknown prefix is a terminal 400. A Claude edit and a local plan can therefore run side by side, and the harness never holds the real key. If the upstream sends no bytes for `INFERENCE_UPSTREAM_TIMEOUT_S` (default 300), the gateway aborts the call with a 504, which frees the concurrency slot, because local models can hang. |
+
+Ceiling: the ledger and the window live in one gateway process, so there is no sharing across several gateways.
+That is fine for one local stack.
+The ledger sits on a volume so a restart keeps history, and the window rebuilds from the last minute of rows.
 
 ## Web app
 
-- Stack: React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Query. Dev only: Vite proxies `/webhook` to `http://localhost`, so no CORS setup is needed. Production serving is out of scope.
-- Polling: `GET /webhook/run` every 2s while the state is non-terminal, with a manual Refresh button. List and rate poll at a slower interval.
-- Theme (locked): dark ops console. Monospace, 4px radius, uppercase tracked labels, green primary, high-contrast status colours. Follows the system colour scheme with a light and dark toggle in the top nav. A light variant has separately tuned status colours. Comfortable density.
+- Stack: React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Query.
+  Dev only: Vite proxies `/webhook` to `http://localhost`, so no CORS setup is needed.
+  Production serving is out of scope.
+- Polling: `GET /webhook/run` every 2s while the state is non-terminal, with a manual Refresh button.
+  `run-sync` every 20s and on state change.
+  List and rate poll at a slower interval.
+- Theme (locked): dark ops console.
+  Monospace, 4px radius, uppercase tracked labels, green primary, high-contrast status colours.
+  Follows the system colour scheme with a light and dark toggle in the top nav.
+  Comfortable density.
+- A profile pill in the top nav reads from `GET /webhook/profile`, for example `LIVE · github/github · ollama/<model>` (tracker, code host, implement model) or `MOCK`.
+  A demo audience can tell at a glance that the run is real.
 - Screens:
-  - Start: seeded ticket list grouped by project, budget preset chooser. Start is disabled until a preset is chosen. Shows the total cap, its phase split and runs this hour against the cap. A `429` keeps the user's selections and shows the cap message.
-  - Run detail: 240px timeline rail on the left, action panel on top of the main column, then meters, then tabs for retry log and details. The rail shows one row per `steps` entry, so a re-plan or rework appears as a new iteration.
-  - Run list: all runs with status badge and spend.
+  - Start: the tickets from `tracker-list-issues` (status `ready`), grouped by `project` when present, each linking to its issue.
+    The budget preset chooser stays.
+    Start is disabled until a preset is chosen.
+    A `429` keeps the user's selections and shows the cap message.
+    A `409 ticket_busy` links to the existing run.
+  - Run detail: 240px timeline rail on the left, action panel on top of the main column, then a Tracker and MR strip, then meters, then tabs for the retry log and details.
+  - Tracker and MR strip: the ticket status from the tracker next to the expected one, the PR link, its state and its CI status when the code host reports one, a Check now button, and, on a mismatch, a Reapply status button that writes the expected status once (never automatic).
+    In sync shows a check mark.
+    A mismatch shows both values and the reason it may differ.
+  - Run list: the 50 most recent runs and every run still open, with status badge and spend.
 - Action panel by state, always with a pre-selected default so one click moves the run on:
 
 | State | What the user sees | Actions |
 |---|---|---|
 | `RUNNING` | step progress, meters ("Pausing" while `pause_requested`) | Pause, Cancel |
-| `AWAITING_PLAN_APPROVAL` | plan, confidence | Approve (default, focused), Reject with feedback |
-| `AWAITING_MR_REVIEW` | MR link, summary, files changed | Approve (default), Request changes |
-| `BUDGET_EXCEEDED` | phase, spend vs allowance | Extend (pre-filled with preset size, default), Cancel |
+| `AWAITING_ANSWER` | the questions in a prompt box, one text area each | Submit (default), "Use your best judgement" chip per question, Cancel |
+| `AWAITING_PLAN_APPROVAL` | plan, confidence | Approve (default, focused), Reject with feedback, Cancel |
+| `AWAITING_MR_REVIEW` | PR link, summary, files changed | Approve (default), Request changes, Cancel |
+| `BUDGET_EXCEEDED` | phase, spend vs allowance | Extend (pre-filled with that phase's preset allowance, default), Cancel |
 | `PAUSED` | paused marker, reason, and for a rate-limit pause a countdown to `resume_after` | Resume (locked until `resume_after` for a rate-limit pause), Cancel |
 | `FAILED` | error and step | none (start a new run) |
-| `CANCELLED`, `COMPLETED` | totals, MR link on completion | none |
+| `CANCELLED`, `COMPLETED` | totals, PR link on completion | none |
 | `UNKNOWN` | last known data and a "Worker offline" banner | none |
 
-- Reject and Request changes open a Dialog with free text and quick chips (too vague, wrong scope, missing tests). A chip fills the text box.
+- Reject and Request changes open a Dialog with free text and quick chips (too vague, wrong scope, missing tests).
+  A chip fills the text box.
 - Narrow screens (under 720px): action panel on top, timeline collapses to an accordion, Pause and Cancel stay in a sticky bar.
-- Dev drawer: a 340px right-hand Sheet with failure toggles (target, mode, next N calls or until cleared), per-target latency sliders with a restore-defaults button, an LLM tokens-per-minute setting, reset mock data (it asks for confirmation when runs are active), and links to the Temporal UI and the n8n execution list.
-- Banners: "LLM limit reached, runs pause at their next LLM call until HH:MM" while `rate.llm_blocked_until` is set, and "Worker offline, runs are safe" when `degraded` is true.
+- Dev drawer: a 340px right-hand Sheet.
+  In `mock` it has failure toggles (target, mode, next N calls or until cleared), per-target latency sliders, a tokens-per-minute setting, reset of mock data, and links to the Temporal UI and the n8n execution list.
+  In `live` it shows the tokens-per-minute setting and the links only.
+- Banners: "Inference limit reached, runs pause at their next model call until HH:MM" while `rate.llm_blocked_until` is set, and "Worker offline, runs are safe" when `degraded` is true.
 
-## Mock APIs and seed data
+## Mock profile and seed data
 
-- FastAPI service, state in SQLite on a volume, so tickets, branches, MRs and comments persist and the UI shows real changes.
-- The LLM mock reads the ticket key from the prompt text and applies that ticket's hidden `sim` profile (small, medium, large, ambiguous) to decide token usage and plan quality. No extra request field is needed, which keeps the request shape realistic.
-- Latency is a per-target setting. LLM defaults to 4500 ms with plus or minus 75% jitter (about 1-8s), and JIRA and GitLab to 300 ms. Each target is adjustable from the Dev drawer, and `reset: true` restores the defaults.
-- The LLM mock keeps a per-minute token window (default 30000 tokens, adjustable from the Dev drawer). It sends `anthropic-ratelimit-tokens-remaining` and `anthropic-ratelimit-tokens-reset` on every response, and answers 429 with `retry-after` when the window is exhausted. A Rule with target `llm` and mode `429` forces the same response.
+- FastAPI service, state in SQLite on a volume.
+- Mock GitHub serves only what the GitHub backend calls: `GET /repos/{r}/issues` and `/issues/{n}`, label add and remove, label create, issue comments (list, create, patch), `GET` and `POST /pulls`, `GET /pulls/{n}`, `GET /git/trees/{ref}`, `GET /contents/{path}` and `GET /readme`.
+  Responses use GitHub's field names, so the same workflow JSON runs in both profiles.
+- Mock pull requests are records with a head branch.
+  The git remote is a bare repo on a volume that the runner pushes to.
+  Nothing in the mock reads it.
+- Mock LLM: `fixed` (a canned plan or a questions reply that quotes the feedback and answers) and `fail` (500).
+  The ticket's `sim:<profile>` label picks scenario behaviour:
+  - `ambiguous` returns `QUESTIONS` on the first plan call and a good plan after an answer.
+  - `large` makes the first `fake` job on a branch commit half of a split canned patch as work in progress, report `usage` equal to its `limits.max_tokens`, and return `interrupted` with `reason: budget`, the same result a gateway refusal gives a real harness.
+    The next job on that branch (after Extend) commits the rest and returns `done`.
+  - `flaky-mr` answers the first `codehost-open-mr` call for each of that ticket's branches with a one-shot `500`, which stands in for the flaky MR step.
+- Latency is a per-target setting (`llm`, `tracker`, `codehost`), adjustable from the Dev drawer, with `reset: true` to restore defaults.
 - Failure rules are applied inside the mock, so every injected error travels the full real path (mock, n8n, activity, Temporal retry).
-- The `timeout` mode holds the connection open longer than n8n's HTTP Request timeout (30s). The `int-` workflow catches the timeout and answers `504` with `{error: {status: 504, retryable: true, message}}`.
-- Seed tickets (project, key, size):
-  - `HOOK`: 101 backoff on delivery (medium), 102 HMAC signature (small), 103 dead-letter queue (large), 104 delivery log endpoint (medium).
-  - `BILL`: 201 prorate on plan change (large), 202 PDF invoice (medium), 203 currency field migration (small), 204 email receipt (medium).
-  - `AUTH`: 301 TOTP login (large), 302 password reset link (medium), 303 login rate limit (small), 304 session list and revoke (medium).
-  - `BUG`: 401 invoice rounding (small), 402 retries after endpoint disabled (medium), 403 login 500 on `+` in email (small), 404 vague checkout flake (ambiguous).
-- Built-in demo behaviour on every reset:
-  - BUG-404 returns a low-confidence plan first and a good plan after feedback, so Reject with feedback is natural.
-  - BILL-201 and AUTH-301 overshoot the implement allowance of the smaller presets, which trips the budget gate.
-  - Every HOOK-103 run gets a one-shot GitLab 500 on its first `open_mr` (tracked per branch, so per run), so a retry shows without any injection.
+- The `timeout` mode holds the connection longer than the n8n HTTP node timeout (10s).
+  The `int-` workflow catches it and answers `504` with the error contract.
 - Descriptions, acceptance criteria, labels and priorities are written to look like real work.
 
 ## Validation
 
-- Workflow tests with the Temporal Python time-skipping test environment and fake activities: happy path, plan reject loop, MR change loop, budget exceed and extend, budget exceed and cancel, retryable and non-retryable failures, pause and resume, cancel from each state, cancel during retries, pause requested during an activity, an action in the wrong state rejected as `invalid_state`, `resume` before `resume_after` rejected, two runs pausing on a shared LLM limit, and an extension that is too small re-entering `BUDGET_EXCEEDED`.
-- Rate limiter workflow tests: window counting, refusal with `retry_after_s`, `report_llm_limit` keeping the later time, `status` not consuming a slot, start-if-absent after the limiter is terminated, continue-as-new retaining state with an update in flight.
-- Mock API contract tests (FastAPI test client): response shapes for the endpoints in contract 6, failure rule modes, `usage` accounting per sim profile, reset restoring seed data, the token window headers and 429 with `retry-after`, the `timeout` mode, and per-target latency.
-- n8n smoke script (curl): each API and integration webhook against the live mock, checking status codes and the integration error contract, an empty `X-Integration-Key` being rejected, `jira-search`, and `timeout` returning 504.
-- Web: component tests for the state to action panel mapping and badge mapping, plus one browser smoke test of start, approve, approve.
-- Tests do not depend on wall-clock time. Mock latency is set to 0 in tests.
+- Workflow tests with the Temporal Python time-skipping test environment and fake activities: happy path through both gates, plan reject loop, MR change loop, question rounds (answer, round cap, wrong ids rejected), budget exceed and extend, budget exceed and cancel, retryable and non-retryable failures, pause and resume, cancel from each state, cancel during an `implement` poll (the activity receives the cancellation), pause requested during an activity, an action in the wrong state rejected as `invalid_state`, `resume` before `resume_after` rejected, a tracker sync failure becoming a warning, and an extension that is too small re-entering `BUDGET_EXCEEDED`.
+- Runner tests: the git handling against a temporary bare repo (clone, branch from base, commit, push, nothing changed gives `no_changes`, rework adds a commit, a retried `job_id` does not run twice), the adapter contract against `fake`, cancel kills the process, an orphaned job is killed after the poller goes silent, the harness environment holds no token, and with the `local` code host the harness user cannot write `LOCAL_GIT_DIR` and a push to the base branch is rejected.
+- Gateway tests: ledger rows from a plain and a streamed reply, an estimated row when usage is missing, run allowance refusal, token-window block and `blocked_until`, concurrency queue order and queue timeout, restart rebuilding the window, an unknown provider prefix refused, and a stalled upstream cut by `INFERENCE_UPSTREAM_TIMEOUT_S`.
+- Provider tests: `resolve_model` for each prefix, a keyless `ollama/` model needing no key, an `anthropic/` model with no key stopping startup with the variable named, and an unknown prefix rejected.
+  `local-backend`: a json and a yaml round trip (comments kept in yaml), an atomic write, a comment marker updating in place, a hand edit picked up on the next request, an invalid item named in the error, an MR opened twice returning one record, and `merged` derived when the branch is merged into the base.
+- Mock API contract tests (FastAPI test client): response shapes for the GitHub endpoints used, failure rule modes, scenario behaviour per `sim` label, reset restoring seed data, and the `timeout` mode.
+- Port contract check (`scripts/check-ports.sh`): the same assertions against whichever backend is deployed.
+  `tracker-get-issue` returns a `Ticket`, `tracker-set-status` converges and leaves exactly one status (one `agent:*` label on GitHub), a repeated `tracker-comment` with a marker updates and never duplicates, `codehost-open-mr` called twice returns one MR, a rate-limit response maps to a retryable 429, and an empty `X-Integration-Key` is rejected.
+  The rate-limit assertion runs only against a backend that sits behind `mock-apis` failure injection, and is skipped with a printed note for `local-backend` and for `live`.
+- n8n smoke script (curl): each API and integration webhook against the `mock` profile, the integration error contract, and `timeout` returning 504.
+- Web: component tests for the state to action panel mapping (including `AWAITING_ANSWER`), the badge mapping, the Tracker and MR strip in sync and out of sync, and the Dev drawer per profile, plus one browser smoke test of start, approve, approve.
+- `scripts/check-ticket-agent.sh` runs the full gated run on the `mock` profile and needs no GPU or network.
+  A separate `scripts/check-live.sh` runs one seeded issue on the `live` profile and asserts the PR exists.
+  It is manual because it needs a token and a GPU.
+- Tests do not depend on wall-clock time.
+  Mock latency is set to 0 in tests.
 
 ## E2E / Manual QA
 
-Predicted outcomes, to be run against the live stack and then appended as "Observed results" in this file.
+Predicted outcomes, to be run and then appended as "Observed results".
+
+Live profile, real GitHub and a local model:
 
 | Case | Expected | Why |
 |---|---|---|
-| HOOK-102, 50k, approve all gates | `COMPLETED`, MR visible in mock, comment on ticket | happy path |
-| BUG-404, reject plan once with chip | second plan is good, run completes | seeded plan behaviour |
-| BILL-201, 25k | `BUDGET_EXCEEDED` in implement, Extend resumes without redoing the call | overshoot kept |
-| HOOK-103, any preset | retry visible on `open_mr` (attempt 2), run completes | seeded one-shot 500 |
-| Two runs active, inject LLM 429 (or lower the token window) | both runs pause at their next LLM call, Resume is locked, new starts get `429 llm_limit`, and after the reset Resume works | shared LLM limit guard |
-| Inject JIRA 429 x3 | retries honouring `retry_after`, then proceeds | JIRA 429 is retryable |
-| Inject JIRA 503 until cleared, press Cancel during retries | `CANCELLED` within seconds | cancel abandons retries |
-| Two runs on HOOK-103 | each shows one GitLab 500 retry, and each has its own branch and MR | per-run branch |
-| Stop the worker and watch the UI | "Worker offline" banner, `offline` badges, Start page shows the cap only, a start returns 503 and creates no run, no hung page, and runs resume after restart | degraded read path |
-| Inject JIRA 503 until cleared | retries, then `FAILED` after 5 attempts | retries exhausted |
-| Start a 6th run within an hour | `429`, no run created, selections kept | rate cap |
-| Stop worker at a gate or mid-step, restart | run resumes where it was | durability |
-| Close the tab at a gate, reopen from run list | gate still waiting | durability |
-| Cancel while waiting at a gate | `CANCELLED` | cancel from any state |
+| Small seeded issue, approve both gates | `COMPLETED`. A PR exists on a branch `agent/<id>-<suffix>`. The issue went `ready`, `running`, `needs-input`, `running`, `in-review`, `done`. The PR is unmerged. | The success demo |
+| BUG-404 (vague) | The plan step returns questions, the run waits in `AWAITING_ANSWER`, an answer produces a plan that reflects it | Clarifying questions |
+| Request changes at the MR gate | A new commit on the same branch and the same PR, `commits` is 2 | Rework |
+| Relabel the issue by hand while the run is at a gate | The Tracker and MR strip shows a mismatch within 20 seconds, and the run is unaffected | Tracker is a projection |
+| Close the PR on GitHub while the run is at the MR gate | The strip shows the PR as closed | Mismatch visible |
+| Stop the worker mid-implement, restart within 5 minutes | The activity retries and polls the same job, which kept running, then the run goes on | Durability |
+| Stop the worker mid-implement for more than 5 minutes, restart | The runner killed the orphaned job, so the retry starts it again with the same job id from the branch tip, and the run goes on | Orphan kill |
+| Restart the runner mid-implement | The poll gets a `lost` job or a 404, the activity retries and starts it again from the branch tip | Runner restart |
+| Cancel during implement | `CANCELLED` within about 10 seconds, the harness process gone, the issue back to `agent:ready` | `TRY_CANCEL` and kill |
+| Two runs at once with one concurrent slot | Their model calls interleave, each run is slower, and neither fails | Concurrency cap |
+| Lower the token window, start two runs | Both pause at their next model call, Resume is locked, new starts get `429 llm_limit`, Resume works after the reset | Shared limit |
+| Start a 6th run within an hour | `429`, no run created, selections kept | Run-start cap |
+| Start a run on an issue that already has one | `409 ticket_busy` | Busy guard |
+| Revoke the token mid-run | A tracker or code host step fails fast with the "token rejected" message (non-retryable 401). A push ends the job `failed` with `git_failed` and the git message, with no retries. | Non-retryable 401 |
 
-### Observed results (slice 2)
+Mock profile (all run in CI without a GPU or network):
 
-Run on the live stack against the real Ollama (`gemma4:e2b`), with the web app at 1280px.
+| Case | Expected | Why |
+|---|---|---|
+| Any small ticket, approve all gates | `COMPLETED`, a PR record in mock GitHub, labels moved, comments present | Plumbing |
+| BUG-404 | `AWAITING_ANSWER`, then a good plan | Questions |
+| A large ticket on 25k | `BUDGET_EXCEEDED` in implement (the `fake` harness returns `interrupted` with `reason: budget`). Extend starts a new job from the pushed work in progress and the run goes on. | Budget |
+| A `sim:flaky-mr` ticket | A retry on `open_mr` (attempt 2), the run completes | One-shot 500 |
+| Inject tracker 429 x3 | Retries honouring `retry_after`, then proceeds | 429 is retryable |
+| Inject tracker 503 until cleared, cancel during retries | `CANCELLED` within seconds | Cancel abandons retries |
+| Inject tracker 503 until cleared | Retries, then `FAILED` after 5 attempts | Retries exhausted |
+| Stop the worker and watch the UI | Offline banner, `offline` badges, a start returns 503 and creates no run | Degraded reads |
+| Close the tab at a gate, reopen from the run list | Gate still waiting | Durability |
+
+### Observed results (slice 2, mock LLM backed by Ollama `gemma4:e2b`)
+
+Run on the live stack against the real Ollama, with the web app at 1280px.
 
 | Case | Observed |
 |---|---|
@@ -366,42 +1283,473 @@ Run on the live stack against the real Ollama (`gemma4:e2b`), with the web app a
 
 ## Rollout / Implementation slices
 
-Each slice gets its own implementation plan.
+Slices 1 and 2 are done.
+Each new slice gets its own implementation plan, and the issues for them are written after this spec merges.
 
-1. **Skeleton end to end.** Shared network, wrapper, worker, minimal mock, n8n `runs`, `run`, `tickets` workflows, a workflow with stub steps, a bare SPA (start, status). Proves the layering before more is built.
-2. **Human gates.** Plan and MR gates, the `act` update, feedback loops, `run-action` workflow, action panel. As built:
-   - `act` registers only the four gate actions. Anything else is a 400 `unknown_action` at the wrapper, so `cancel`, `pause`, `resume` and `extend_budget` stay with slice 3. A reject or change request needs 1 to 2000 characters of feedback, else 400 `invalid_payload`.
+Done:
+
+1. **Skeleton end to end** (PR #1).
+   Shared network, wrapper, worker, minimal mock, n8n `runs`, `run`, `tickets` workflows, a workflow with stub steps, a bare SPA.
+2. **Human gates** (#2, merged).
+   As built:
+   - `act` registers only the four gate actions.
+     Anything else is a 400 `unknown_action` at the wrapper.
+     A reject or change request needs 1 to 2000 characters of feedback, else 400 `invalid_payload`.
    - A finished run answers an action with 409 `invalid_state`, and an unknown run with 404.
-   - A minimal mock LLM lands here, because the gates need real plan and MR text: `mock_apis/llm.py`, backed by the host Ollama (`gemma4:e2b`, `think: false`, native `/api/chat`). Modes `pass`, `fail` (500, so retries show) and `fixed` (a canned reply that quotes the feedback, no model), toggled at `/_admin/llm-mode`. Tests and scripts use `fixed`. `ollama-relay` lets a container reach a loopback-only Ollama.
-   - `int-llm-plan` and `int-llm-implement` are real hops. The reject and request-changes loops count tokens for display only, and enforcement stays in slice 3.
-   - `open_mr` and `comment_ticket` are still stubs. The stub MR is the same for every call of a run, and the commit sha changes with the diff, so a change request adds a commit to the same MR. JIRA writebacks and the full mock GitLab are a later slice.
-3. **Guardrails.** Worker-offline behaviour from the offline section (`POST /runs` returns `503 worker_unavailable` and starts no run; `GET /runs/{id}` returns a degraded 200 `RunView` from `describe()`; both deferred from slice 1, where start returns 202 and read returns 503), budgets and gate, rate limiter workflow with the shared LLM limit guard, retry policies and error contract, pause and cancel, Dev drawer and failure injection.
-4. **Polish.** Full seed data and demo behaviours, final theme and badges, narrow layout, demo script.
+   - `int-llm-plan` and `int-llm-implement` are real hops to a mock LLM backed by the host Ollama (`gemma4:e2b`, `think: false`, native `/api/chat`), with modes `pass`, `fail` and `fixed`.
+     `ollama-relay` lets a container reach a loopback-only Ollama.
+   - `open_mr` and `comment_ticket` are stubs.
+     The stub MR is the same for every call of a run, and the commit sha changes with the diff.
+   - `fetch_ticket` is a real hop through n8n to mock JIRA.
 
-Rollback: stop the stacks, revert `stacks/n8n/compose.yaml` and `stacks/temporal/compose.yaml` to their earlier state (this removes the `ai-atm` network, the Traefik label, `N8N_BLOCK_ENV_ACCESS_IN_NODE` and the key), recreate n8n and Temporal, run `docker compose -f stacks/ticket-agent/compose.yaml down -v`, then `docker network rm ai-atm`. Exported files in `workflows/` can stay or be deleted.
+New, in order:
 
-## Open Questions
+### Slice 3: Harness feasibility spike
 
-- ~~n8n 2.x may block `$env` in nodes.~~ Env access is enabled with `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Confirm an HTTP Request node reads `$env.MOCK_JIRA_URL` in slice 1.
-- ~~Shared Docker network name and how the stacks join it.~~ Network `ai-atm`, applied to the n8n and temporal stacks. The ticket-agent stack joins it too.
-- ~~Do workflow updates work on the dev server?~~ Yes, verified on the live server and the time-skipping environment.
-- Per-attempt retry history is unavailable from Temporal. If the per-attempt log in the original user story is wanted, the worker would have to record attempts itself (for example in the mock service or a small store). Currently out.
-- The total budget equals the sum of the phase allowances, so the total check is redundant until a preset where they differ. Keep as designed, or define the total as separate headroom.
-- Final status hex values and badge icons are placeholders in the mockups and are finalised at build time.
-- The mock's default LLM window (30000 tokens per minute) and the thresholds `MIN_LLM_TOKENS` (500) and `LLM_MIN_TOKENS_LEFT` (2000) are guesses. Tune them in slice 3 so the pause is easy to trigger in a demo.
+- Goal: know whether a local model can drive a tool-using harness on a small issue, and pick the default harness, model, context length and preset sizes.
+- Scope outline:
+  - The spike described in The implement step, run on the author's machine against a throwaway repo.
+  - Output is a short script or notes under `scripts/spikes/` and an "Observed results (spike)" section appended to this spec.
+- Acceptance outline:
+  - The ten proofs are answered with numbers.
+  - Decisions O3, O4 and O5 and the gateway stop status are recorded.
+  - A go or no-go for the local implement path is written down.
+- Depends on: nothing to start.
+  Proof 5 can use a local bare repo and waits for O1 for the real sandbox repo, and proof 8 needs the captain's Anthropic key and is recorded as not run without it.
+  It runs in parallel with slice 4.
+- Absorbs from old #3 and #4: nothing.
+  It informs the guardrail numbers.
+
+### Slice 4: Ports, GitHub backend and git plumbing, on a canned edit
+
+- Goal: a run produces a real, correctly labelled PR on a real sandbox repo, with the edit made by the `fake` harness, so the plumbing risk is retired before the model risk.
+- Scope outline:
+  - Rename the two existing `int-jira-*` webhooks to the neutral names, move the `int-*` workflows under `workflows/backends/`, and make `deploy-workflows.sh` pick the backend.
+  - Build the GitHub tracker and code host workflows (all eight operations, six with no earlier workflow), and the GitHub mapping in `lib-integration-response`.
+  - The agent runner with workspace and git handling and the `fake` adapter, with a canned patch next to each live seed.
+  - The `ollama` service (or the relay, O2) and `int-llm-plan` calling Ollama's `/v1/messages` with the digest (`MODEL_PLAN=ollama/<tag>`) and the server's context length set from the spike (`OLLAMA_CONTEXT_LENGTH`), so the live plan is a real model call.
+    The mock LLM `pass` mode goes away here.
+  - The sandbox sample package under `seeds/sandbox-package/`, the live seeds and `scripts/seed-sandbox.sh`.
+  - Every published port bound to `127.0.0.1`, and the runner on its own `agent-net`.
+  - `implement`, `open_mr`, `comment_ticket`, `comment_mr`, `get_digest` and `sync_tracker_status` as real activities.
+    The digest is built here because the live plan call needs repo context whichever way O4 goes.
+    If the spike picks O4(b), the one small workflow is dropped.
+  - The neutral `Ticket` and `Mr` shapes through the wrapper, workflow and web, the `profile` and `run-sync` workflows, and the Tracker and MR strip.
+  - The `live` and `mock` compose profiles, with mock GitHub and a bare git remote for `mock`.
+  - `scripts/stack.sh`, `scripts/seed-sandbox.sh` and `scripts/check-ports.sh`.
+  - The provider framework: `TRACKER_BASE_URL` and `CODEHOST_BASE_URL` read by the worker and the `api-*` workflows, `MODEL_PLAN` and `MODEL_IMPLEMENT` with `resolve_model`, the generic `GIT_CLONE_URL`, `GIT_USERNAME` and `GIT_TOKEN` for the runner, and `docs/agents/adding-a-provider.md`.
+  - The `ticket_busy` guard and the run-list cap.
+- Acceptance outline:
+  - On `live`, an issue labelled `agent:ready` shows on the Start page, and a run makes a real plan call to Ollama and opens a PR from the canned edit.
+  - Labels follow the status table, comments update in place, and a retried activity makes no duplicates.
+  - On `mock`, the same run passes in CI.
+  - `scripts/check-ports.sh` passes on both profiles and takes the two base URLs as arguments, and the deployed backend is named by one env var.
+- Depends on: the captain's sandbox repo and token (O1) for the `live` half.
+  The `mock` half does not need them.
+- Absorbs from old #3: the integration error contract with real GitHub failure mapping, and the timeout alignment.
+- Absorbs from old #4: ticket-state visibility, the owner of the writeback question (now the tracker port, with comment and status), and the real MR and comment steps that slice 2 left as stubs.
+
+### Slice 5: Real agent harness, live end to end
+
+- Goal: the same run with a real model doing the edit, from the UI to a PR, on local inference.
+- Scope outline:
+  - The `claude_code` adapter, and `tool_loop` only if slice 3 says so.
+  - Remove `int-llm-implement`, and tune the plan prompt and the model pull from the spike.
+  - The `implement` activity with heartbeats and `TRY_CANCEL`, and the `cancel` action pulled forward from the guardrails slice, because a harness can run for many minutes.
+    It is valid in every non-terminal state.
+  - The Claude switch by env (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5`), `HARNESS_TIMEOUT_S`, and preset sizes from the spike.
+  - `scripts/check-live.sh`, and the live seeds adjusted to what the spike found passes.
+- Acceptance outline:
+  - The Success demo passes on `live` with the default model: a local model if the spike found one that clears the bar, else Haiku for the edit under O3(c) with the local model still doing the plan.
+  - Cancel during implement ends the run within about 10 seconds and kills the harness process.
+  - Switching to Haiku needs only env changes.
+  - The spike's bar and the seeded issues that pass are recorded in this spec.
+- Depends on: slices 3 and 4.
+- Absorbs from old #3: the `cancel` action.
+  Pause, resume and Extend stay in slice 7.
+- Absorbs from old #4: the goal that tickets behave distinctly, as the live seed set.
+
+This is the first point at which the PoC meets the revised goal.
+
+### Slice 6: Clarifying questions
+
+- Goal: the agent can stop and ask, and the user answers in the UI.
+- Scope outline:
+  - The `QUESTIONS` protocol in `int-llm-plan`, and the same path from `needs_input` job results.
+  - `AWAITING_ANSWER`, the `questions` gate, and the `answer` action with its validator.
+  - The prompt box and the "Use your best judgement" chip.
+  - The mock scenario for `ambiguous`, and BUG-404 as the live demo.
+- Acceptance outline:
+  - A vague issue produces questions, and the run waits across a worker restart.
+  - The answers produce a plan that reflects them.
+  - The round cap forces a plan, and a model that ignores the protocol still produces a plan.
+- Depends on: slice 4 for the `mock` path and slice 5 for the live demo.
+  It can land before slice 5 on `mock` only.
+- Absorbs from old #3 and #4: nothing.
+  It turns old story A's vague-plan demo into a question demo.
+
+### Slice 7: Guardrails
+
+- Goal: a run is cheap, bounded and recoverable on local inference.
+- Scope outline:
+  - Worker-offline behaviour from Contract 4, with its banner.
+  - Budgets recalibrated from the spike, the Budget exceeded gate, and Extend.
+  - The inference gateway with ledger, run allowance, token window and concurrency cap, the provider table that routes by model prefix and holds the `anthropic` key, the upstream idle timeout, and the `LlmRateLimited` pause.
+  - Move Ollama off `agent-net` and point the harness at the gateway, so no model call bypasses it.
+  - Switch the plan call and the runner to the gateway's routing: `int-llm-plan` and the runner send the full `provider/model` string, and `ANTHROPIC_API_KEY` moves from the runner env to the gateway env, so a Claude `MODEL_PLAN` becomes legal.
+  - The run-start cap through visibility, `GET /rate` and `GET /runs/active`.
+  - The retry overlay and retry log, pause and resume, and cancel tests in every state, including mid-retry and mid-harness.
+  - The `api-dev-*` workflows, the Dev drawer, and the dev docs.
+- Acceptance outline:
+  - With the worker stopped, a start returns `503` and creates no run, and an existing run reads as degraded without hanging.
+  - A large ticket on the 25k preset stops at Budget exceeded, and Extend continues without redoing the finished calls: an implement stop starts a new job from the pushed work in progress.
+  - A 6th start within an hour gets `429`.
+  - Two runs under a shared limit both pause, and Resume stays locked until the reset.
+  - A failure that outlasts 5 attempts ends `FAILED`, and pause shows "Pausing" and then `PAUSED`.
+  - The gateway ledger matches the run's reported spend, allowing for rows marked `estimated`.
+- Depends on: slice 5, and the spike's stop-status result.
+- Absorbs from old #3: its whole scope, minus what the Simplified list drops.
+- Its open questions resolve as follows:
+  - Mock LLM tuning becomes gateway limit tuning.
+  - The timeout conflict is settled in slice 4.
+  - Per-attempt retry history stays out.
+  - The total budget stays as the sum of the phases.
+  - The real integrations are built in slices 4 and 5.
+  - The deferred review items go here (the wrapper's 403 body shape and payload validation) and to slice 4 (the list cap).
+
+### Slice 8: Polish and demo script
+
+- Goal: the PoC can be shown to a colleague without narration, in either profile.
+- Scope outline:
+  - The run list screen with a state filter.
+  - The remaining `mock` scenarios, so each seeded ticket behaves distinctly.
+  - Final badge icons and hex values for the nine badges in both themes, with the light-theme contrast fix and a system-dark check.
+  - Banner wording (the banners themselves arrive with slice 7), the narrow layout, and plain wording in place of raw error codes.
+  - The demo script: the live happy path, each exception story on `mock`, and the happy path again for each provider setup that has landed (slices 9 to 11).
+  - The docs accuracy pass.
+- Acceptance outline:
+  - Any run can be found and reopened from the list, including one waiting at a gate.
+  - Every badge is readable in both themes, and no raw error code is a primary message.
+  - Someone other than the author follows the demo script cold.
+- Depends on: slice 7.
+- Absorbs from old #4: all of its scope except what slices 4 and 5 took: ticket-state visibility and the real MR and comment steps (slice 4), and distinct ticket behaviour for the live seeds (slice 5).
+  That includes the pinned Dockerfile base image (the image changes for the runner in slice 4, so pin it there if convenient), the `.claude/CLAUDE.md` correction, and the README and docs pass.
+
+### Slice 9: Local file tracker and local code host
+
+- Goal: the whole demo runs on the author's machine with no outside account: tickets from a json or yaml file, the MR as a record in a local bare repo, and Ollama.
+- Scope outline:
+  - `python/local_backend/` with the tracker routes and the code host routes, the `file-tracker` and `local-git` compose profiles, and `stack.sh` adding them from the backend values.
+  - A sample `tickets.yaml` and `tickets.json` with the same seeds as the live ones (each `id` equal to the name of its patch under `canned-patches/`, so the `fake` harness finds it), and a seed step that creates the bare repo from `seeds/sandbox-package/`.
+  - The local code host isolation: the runner mounts only `repo.git`, and the seed step sets its owner and installs the `pre-receive` hook.
+  - The provider tests listed in Validation, and the runner test for the local repo.
+- Acceptance outline:
+  - With `TRACKER_BACKEND=file` and `CODEHOST_BACKEND=local`, a run from the UI ends with the status changed in the file, a comment in it, and an MR record whose branch holds the commit.
+  - The same run passes with the json file and with the yaml file.
+  - A ticket added to the file by hand while the stack runs appears on the Start page after a refresh.
+  - The harness user cannot write `LOCAL_GIT_DIR`, and a push to the base branch is rejected.
+  - `scripts/check-ports.sh` passes against both backends.
+- Depends on: slice 4.
+  It needs no token.
+- Absorbs from old #3 and #4: nothing.
+
+### Slice 10: GitLab code host
+
+- Goal: the MR goes to GitLab instead of GitHub by changing `CODEHOST_BACKEND`.
+- Scope outline:
+  - `workflows/backends/gitlab/int-codehost-*.json` (the four operations), the GitLab failure mapping in `lib-integration-response`, and the `GitLab Token` credential in the deploy script.
+  - `Mr.ci` from `head_pipeline`, shown in the Tracker and MR strip.
+  - A mock GitLab in `mock_apis/gitlab.py` (merge request, notes, tree and raw file endpoints, failure injection), so CI runs the backend with no account.
+  - The runner's `GIT_*` settings for a GitLab remote.
+- Acceptance outline:
+  - `scripts/check-ports.sh` passes against the mock GitLab in CI.
+  - A mixed run (GitHub tracker, GitLab code host) opens one MR, updates its comment in place, and the strip shows its state and CI status.
+  - A run on a real GitLab project passes when O9 provides one.
+- Depends on: slice 4.
+  The live half needs O9.
+- Absorbs from old #3 and #4: nothing.
+
+### Slice 11: JIRA tracker
+
+- Goal: tickets come from JIRA, and status and comments go back to it, by changing `TRACKER_BACKEND`.
+- Scope outline:
+  - Finish `workflows/backends/jira/`: `tracker-comment` (ADF body, found again by its marker) and `tracker-set-status` (read the transitions, post the one that `JIRA_STATUS_MAP` gives for the status, and converge when the issue is already there).
+  - `tracker-get-issue` and `tracker-list-issues` map the JIRA status name back to a neutral status through the same map, and listing `ready` is a JQL on its status name.
+    A JIRA status with no entry reads as no status.
+  - The `Jira Basic Auth` credential, the `JIRA_*` settings and the JIRA failure mapping.
+  - The mock JIRA wired into the `mock` profile for CI, with transitions and comments added.
+  - A patch under `canned-patches/` for each mock JIRA key that a mock run uses (keys such as `HOOK-102`), so the `fake` harness can make the edit.
+- Acceptance outline:
+  - `scripts/check-ports.sh` passes against the mock JIRA in CI.
+  - A run with the JIRA tracker and the GitHub code host moves the issue through its workflow and leaves one comment with the MR link, updated in place on rework.
+  - A run on a real JIRA project passes when O9 provides one.
+- Depends on: slice 4, which moves and renames the get and list workflows.
+  The live half needs O9.
+- Absorbs from old #3 and #4: nothing.
+
+Slices 5 to 7 change the command order of a workflow that may have open runs.
+Each gates that change with `workflow.patched` and ships a Temporal `Replayer` test of a saved history (see Migration).
+
+Slices 3, 4 and 5 reach the working end-to-end PoC.
+Slice 6 adds the clarifying state, slice 7 the guardrails, and slice 8 the polish.
+Slices 6 and 7 are independent of each other and can swap.
+Slices 9 to 11 add providers.
+Each depends only on slice 4, so they can land in any order, before or after slices 5 to 8.
+
+Rollback: stop the stacks and revert the compose and workflow changes.
+Live data is on the sandbox repo, where closing the PRs and deleting the `agent/*` branches undoes a run.
+The labels are harmless.
+Slice 1's change to `stacks/n8n/compose.yaml` and `stacks/temporal/compose.yaml` still reverts as before, then `docker compose -f stacks/ticket-agent/compose.yaml down -v` and `docker network rm ai-atm`.
+
+Migration: slice 4 changes `RunInput` (`ticket_key` becomes `ticket_id`), `RunView` and the activity set, so runs started before it cannot replay.
+There is no migration.
+Terminate old runs or reset Temporal (`docker compose -f stacks/temporal/compose.yaml down -v`) when slice 4 lands.
+The mock data is disposable.
+From slice 5 on, a change that alters the command order of a workflow with open runs must use `workflow.patched`, and a saved history is replayed in a test.
+Rolling code back while runs started on the newer code are open means terminating those runs, because the older code cannot replay them.
+A replay failure (`NondeterminismError`) leaves the run unreadable, so it shows as `UNKNOWN` and counts as worker offline, which also blocks the busy check and `GET /runs/active`.
+
+## Open Decisions
+
+Each has options and a recommendation.
+O1 is the captain's to settle, and so is O9 when slices 10 and 11 reach live testing.
+The others default to their recommendation unless the captain overrides it, and O3 to O6 are closed by the spike.
+O8 can wait until a board view is built.
+
+### O1. Sandbox repo and token (the captain)
+
+Options:
+
+- (a) a new private repo under `AndoNorth`, for example `AndoNorth/ai-atm-sandbox`, with a fine-grained token limited to it.
+- (b) a public repo.
+- (c) a GitHub App instead of a token.
+
+Recommendation: (a).
+A private repo keeps issue text trusted, which the agent security notes assume.
+A fine-grained token scoped to one repo limits the damage of a leak.
+A GitHub App is cleaner for later and is more setup than a PoC needs.
+Needed from the captain: the repo name, the token (delivered through the gitignored env file, never committed), and creating the repo.
+The seed script creates the labels and issues once the token exists.
+Also wanted, only for the spike's Haiku baseline (proof 8) and the Haiku switch: an Anthropic API key with a spend cap.
+This spec creates none of these.
+
+### O2. Where Ollama runs
+
+Options:
+
+- (a) a containerised `ollama` service in the `live` profile with a model volume and a one-shot pull.
+- (b) the host Ollama through `ollama-relay`, as slice 2 does today.
+
+Recommendation: (a) as the default, because the goal says everything deploys with compose, with (b) kept as the `host-ollama` profile.
+The caveat is that the host already holds large pulled models, so (a) downloads them again, and GPU passthrough into a container needs the NVIDIA container toolkit.
+The captain may prefer (b) for the PoC.
+
+### O3. Default harness and model value (after the spike)
+
+The harness and the model are configuration (`HARNESS`, `MODEL_IMPLEMENT`), so this decision only sets the default value in `live.env`, and every option stays selectable afterwards.
+
+Options:
+
+- (a) Claude Code through Ollama's Anthropic endpoint.
+- (b) our own `tool_loop`.
+- (c) Haiku by default with local for plan only.
+
+Recommendation: start with (a), because it also gives the Haiku path with a base-URL change.
+Fall back to (b) if the spike shows the Claude Code prompt overwhelms the candidate models.
+Choose (c) only if no local model clears the bar.
+The model name is decided from the spike's table.
+
+### O4. How the plan step sees the repo
+
+Options:
+
+- (a) a chat completion with a repo digest (tree, README, files named in the issue) from `codehost-get-digest`.
+- (b) the plan step also runs through the harness in a read-only mode.
+
+Recommendation: (a).
+It is cheap, model-agnostic and needs no workspace.
+Move to (b) only if the spike shows plans from a digest are too vague on the sandbox repo.
+
+### O5. Preset sizes
+
+The 25k, 50k and 100k presets and their 20 to 80 split were sized for the mock.
+A multi-turn harness may spend several times that on input tokens alone.
+Options:
+
+- (a) keep the names and rescale the numbers from the spike.
+- (b) change the unit, for example turns or minutes.
+- (c) keep both.
+
+Recommendation: (a), set after the spike, with the split revisited.
+
+### O6. A harness job that fails
+
+Options:
+
+- (a) fail the run at once with a plain message.
+- (b) retry the job once automatically on `no_changes`.
+
+Recommendation: (a) for the first cut.
+It is predictable and the user starts a new run.
+Revisit with the spike's pass rate.
+
+### O7. Sandbox repo contents
+
+Options:
+
+- (a) a small Python package with pytest.
+- (b) a small JavaScript project.
+
+Recommendation: (a).
+The runner image is Python and can run the tests without more tooling.
+
+### O8. Board vocabulary for the tracker
+
+Options:
+
+- (a) Keep `TicketStatus` at six values and treat the intake columns as plain labels read through `Ticket.labels`.
+- (b) Add the intake columns to `TicketStatus`, so the board is a first-class view in every backend.
+- (c) A separate board contract next to the ticket one.
+
+Recommendation: (a) until a board view is built.
+It changes no contract, and the mapping of stage to label already lets a repo rename a column.
+Move to (b) when a second backend needs the same columns, because JIRA would map them to workflow states.
+
+### O9. GitLab and JIRA targets for live testing (the captain)
+
+The mocks cover CI, so this matters only for the live half of slices 10 and 11.
+
+GitLab options:
+
+- (a) a private project on gitlab.com with a project access token (`api` and `write_repository`).
+- (b) a project on an existing self-hosted GitLab.
+- (c) a GitLab container in compose.
+
+JIRA options:
+
+- (a) a free Jira Cloud site with a sandbox project.
+- (b) a sandbox project on an existing site.
+
+Recommendation: for GitLab, (a) or (b), whichever lets the captain create a throwaway project, and not (c), because a GitLab container needs several GB of memory and minutes to start for a PoC that already has a mock.
+For JIRA, (b) if a sandbox project exists, else (a).
+Needed from the captain: the GitLab URL, project and token, and the JIRA site URL, project key, account email, API token and the workflow's status names and transition names for `JIRA_STATUS_MAP`.
+They arrive through the gitignored env file and are never committed.
+This spec creates none of them.
+
+### O10. How Claude Code authenticates
+
+Options:
+
+- (a) an Anthropic API key only (`ANTHROPIC_API_KEY`), held by the inference gateway.
+- (b) also allow a subscription token (`CLAUDE_CODE_OAUTH_TOKEN`, made with `claude setup-token`) passed to the Claude Code process.
+
+Recommendation: (a).
+With a key, every call goes through the gateway, so it is counted, limited and cancellable, and the agent never holds the real credential.
+A subscription token has to be in the environment of the Claude Code process, so the agent would hold a real credential, which breaks the rule that the harness never does, and its limits belong to the subscription and not to the gateway's allowance.
+Allow (b) only as a local, single-user opt-in if the captain accepts that, and after checking the current terms for automated use of a subscription.
+
+### Carried over from the original spec
+
+- Per-attempt retry history is unavailable from Temporal.
+  Still out.
+  If wanted, the worker would have to record attempts itself.
+- The total budget equals the sum of the phase allowances, so the total check is redundant.
+  Kept as designed.
+- Final status hex values and badge icons are placeholders, and are finalised in slice 8.
+- `MIN_LLM_TOKENS` (500) and the gateway limit defaults are guesses to tune in slice 7.
+
+Closed since the original: `$env` access in n8n nodes, the shared network name, and workflow updates on the dev server.
 
 ## Out of Scope
 
 - Retry-from-failure and rerun-with-same-inputs controls.
-- Push updates (SSE or WebSocket), and merging the MR once real integrations land.
-- Real integrations (the next phase after this PoC), real code generation through an agent server, and SPA production hosting.
+- Push updates (SSE or WebSocket).
+- Merging the PR, and an agent that picks up `agent:ready` issues by itself.
+- More built-in providers than the Providers section lists.
+  The extension points are the preparation.
 - A cost cap separate from tokens.
 - Multiple users, auth, and per-user rate caps.
+- Sending a message to a running agent.
+- SPA production hosting, TLS, and deployment outside the local compose stacks.
+- More than one repo per deployment.
+- Guaranteeing that a small local model writes a correct change.
+- A triage or explore agent, and a board view over every status.
+  The board vocabulary only prepares for them.
+
+## Replan notes
+
+What changed from the original spec:
+
+- The goal moved from "everything inside the system is real, outer APIs mocked" to "a working end-to-end run on real inference with a real PR".
+  The outer systems are now real in the `live` profile and mocked only in `mock`.
+- GitHub issues and labels replace JIRA, and GitHub pull requests replace GitLab, for the first working PoC.
+  JIRA and GitLab then return as providers behind the same ports (slices 10 and 11), alongside a local file tracker and a local code host (slice 9), because the model, tracker and code host are now chosen by configuration.
+- Ports for the tracker and the code host are new, with neutral shapes and neutral webhook names.
+- A providers framework is new: four swappable kinds (tracker, code host, harness, model), each with an interface, built-ins, an extension point and a written bar, after Sandcastle's agent and sandbox providers and falanx's `provider/model` string.
+- The implement step changed from one chat completion to a harness job on a new agent runner service.
+- Human-in-the-loop gained a clarifying-questions state.
+- Guardrails changed to our own counters, enforced by a gateway, because there are no provider rate-limit headers and a harness makes many calls per step.
+
+What is superseded:
+
+- The non-goal "no real JIRA, GitLab or LLM calls, and real code generation", and the Problem framing that went with it.
+- Mock JIRA as the ticket source, the planned mock GitLab as the only MR target (a mock GitLab returns in slice 10 as test support), `ticket_key` as the lookup id (it stays as the display string), `jira-get-issue` and `jira-search` as webhook names, and the planned `jira-comment` and `gitlab-create-mr`.
+- `int-llm-implement`, replaced by the runner.
+- `llm_implement` returning a `diff`, and the stubbed `open_mr` and `comment_ticket`.
+- `RateLimiterWorkflow`, `report_llm_limit`, provider rate-limit header pass-through, `LLM_MIN_TOKENS_LEFT`, and the mock LLM token window with 429 and headers.
+- `cancellation_type=ABANDON` for the implement step.
+- The mock LLM `pass` mode and the sim-profile LLM mock that was never built.
+- The Dev drawer's failure targets `gitlab` and `jira`, now `tracker` and `codehost`, and mock-only.
+- The old slice list (slices 3 and 4 as written), replaced by slices 3 to 11 above.
+  Issues #3 and #4 need rewriting to match.
+- The preset numbers, pending the spike.
+
+Stories in `docs/design/ui-user-story.md` that need rewording (not edited in this task):
+
+- The header paragraph that names this spec as the winner on conflict is still right and needs no change.
+  The source mockup note stays.
+- "Who and why": "when a ticket lands" is fine.
+  Add that the agent now produces a real PR.
+- Decision Q1 and the presets line: the numbers change after the spike.
+- Happy path HOOK-102: step 1 (seeded tickets grouped by HOOK, BILL, AUTH, BUG) becomes the tickets labelled `agent:ready` on the sandbox repo.
+  Step 7 (Open MR completes) and step 9 (Comment on ticket) now mean a real PR and a real issue comment and label.
+  Add a step showing the Tracker and MR strip in sync.
+  Step 6's "running cost" is 0 for local models.
+- Story A (plan rejected, BUG-404 vague): BUG-404 now drives the new clarifying-questions story.
+  Story A needs a different example ticket.
+- Story B (budget exceeded, BILL-201 or AUTH-301): the large tickets are mock-only.
+  On `live`, the trigger is a smaller preset or a chatty model.
+- Story C (HOOK-103, GitLab 500 on the first MR attempt): HOOK-103 and the GitLab 500 are mock only.
+  On `live` the example is a GitHub secondary-limit wait.
+  A GitLab 500 works again on the mock GitLab once slice 10 lands.
+  "JIRA 503" becomes a tracker 503.
+- Story D (non-retryable failure): "bad ticket key, auth rejected" becomes a GitHub 404 or a rejected token.
+- Story G (rate cap): unchanged in behaviour.
+  The count now comes from Temporal visibility.
+- Story I (MR asks for changes): "the same MR gets a new commit" now means a real commit on the real PR branch.
+- Story J (LLM rate limit): "the LLM provider says too many requests" becomes the gateway's own window or concurrency limit.
+  The pause, countdown and locked Resume stay.
+- New stories to add: L, clarifying questions (the agent asks, the user answers in a prompt box), and M, the run state and the tracker or PR state disagree (the strip shows both).
+- Run states and actions table: add an `AWAITING_ANSWER` row.
+  In the Completed row, "MR and comment links" are the PR and issue links.
+  The "Awaiting plan approval" badge text becomes "Waiting for you", because three states share it.
+- "Where the original design session differs from the spec": add the JIRA, GitLab and mock changes.
+
+Also in `docs/design/ui-theme.md` (listed for completeness): the Start screen columns (size is not a GitHub field, so show labels), the Dev drawer failure toggles (GitHub targets, mock only), and the "Waiting for approval" badge label.
+
+Also stale elsewhere: `AGENTS.md` and `.claude/CLAUDE.md` describe a JIRA to opencode to GitLab flow.
+They are out of this change and need a pass in slice 8.
 
 ## References
 
 - Existing Temporal example: `python/worker.py`, `python/start_workflow.py`, `stacks/temporal/compose.yaml`.
-- n8n stack: `stacks/n8n/compose.yaml`; repo conventions: `.claude/CLAUDE.md`, `.claude/rules/git-conventions.md`.
-- UI user story (locked decisions): `docs/design/ui-user-story.md`.
+- Built after slice 2: `python/ticket_agent/` (workflow, activities, service, wrapper), `python/mock_apis/` (`llm.py`, `jira.py`, `seed.py`), `python/n8n_integration/`, `stacks/ticket-agent/compose.yaml`, `workflows/`, `web/src/`, `scripts/check-ticket-agent.sh`, `scripts/deploy-workflows.sh`.
+- n8n stack: `stacks/n8n/compose.yaml`; repo conventions: `.claude/CLAUDE.md`, `.claude/rules/git-conventions.md`; setup: `docs/dev-env-setup.md`.
+- UI user story (locked decisions, rewording listed above): `docs/design/ui-user-story.md`.
 - UI theme, tokens and layout (locked decisions): `docs/design/ui-theme.md`.
+- Issues: #2 (human gates, merged), #3 (guardrails, to be rewritten), #4 (polish, to be rewritten).
+- Ollama Anthropic compatibility (usage fields, unsupported request fields, Claude Code setup): https://docs.ollama.com/api/anthropic-compatibility
+- falanx, the author's Rust agent project (`~/workspace/automations/falanx`): the `provider/model` setting (`FALANX_MODEL`, `is_keyless_local`), `docs/OLLAMA.md` (measured local-model limits) and `docs/SANDCASTLE.md`.
+- Sandcastle (https://github.com/mattpocock/sandcastle): the `AgentProvider` and `SandboxProvider` interfaces, and `docs/agents/adding-an-agent-provider.md` for the bar a built-in provider clears.
+- GitHub REST API rate limits and secondary limits: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api and https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api
 - Original design-session mockups (untracked scratch in the main checkout): `.lavish/ui-user-story.html`, `.lavish/ui-theme-layout.html`.
