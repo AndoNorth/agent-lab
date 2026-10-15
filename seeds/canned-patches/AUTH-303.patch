@@ -1,0 +1,128 @@
+diff --git a/src/acme/auth.py b/src/acme/auth.py
+index 894c687..062a79e 100644
+--- a/src/acme/auth.py
++++ b/src/acme/auth.py
+@@ -1,8 +1,10 @@
+ """Login."""
+ 
+ import re
++import time
+ 
+ from acme.http import Response
++from acme.throttle import LoginThrottle, TooManyAttempts
+ 
+ _EMAIL = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+ 
+@@ -24,10 +26,21 @@ def login(email: str, password: str) -> bool:
+     return USERS.get(validate_email(email)) == password
+ 
+ 
+-def login_page(form: dict) -> Response:
++THROTTLE = LoginThrottle()
++
++
++def login_page(form: dict, ip: str = "0.0.0.0", throttle: LoginThrottle = THROTTLE, now=time.monotonic) -> Response:
+     """The login form handler. An unexpected error is a 500, as a web framework would answer."""
++    try:
++        throttle.check(ip, now())
++    except TooManyAttempts as err:
++        return Response(429, "too many attempts", {"Retry-After": str(err.retry_after)})
+     try:
+         ok = login(form["email"], form["password"])
+     except Exception:
+         return Response(500, "server error")
+-    return Response(200, "welcome") if ok else Response(401, "invalid credentials")
++    if ok:
++        throttle.reset(ip)
++        return Response(200, "welcome")
++    throttle.record_failure(ip, now())
++    return Response(401, "invalid credentials")
+diff --git a/src/acme/throttle.py b/src/acme/throttle.py
+new file mode 100644
+index 0000000..211489f
+--- /dev/null
++++ b/src/acme/throttle.py
+@@ -0,0 +1,35 @@
++"""Login throttling per client address."""
++
++from collections import defaultdict, deque
++
++
++class TooManyAttempts(Exception):
++    def __init__(self, retry_after: int) -> None:
++        super().__init__(f"too many failed logins, retry in {retry_after}s")
++        self.retry_after = retry_after
++
++
++class LoginThrottle:
++    """Blocks an address after `max_failures` failures inside `window_s` seconds."""
++
++    def __init__(self, max_failures: int = 10, window_s: int = 300) -> None:
++        self.max_failures = max_failures
++        self.window_s = window_s
++        self._failures: dict[str, deque[float]] = defaultdict(deque)
++
++    def _recent(self, ip: str, now: float) -> deque[float]:
++        failures = self._failures[ip]
++        while failures and now - failures[0] >= self.window_s:
++            failures.popleft()
++        return failures
++
++    def check(self, ip: str, now: float) -> None:
++        failures = self._recent(ip, now)
++        if len(failures) >= self.max_failures:
++            raise TooManyAttempts(max(1, int(failures[0] + self.window_s - now) + 1))
++
++    def record_failure(self, ip: str, now: float) -> None:
++        self._recent(ip, now).append(now)
++
++    def reset(self, ip: str) -> None:
++        self._failures.pop(ip, None)
+diff --git a/tests/test_throttle.py b/tests/test_throttle.py
+new file mode 100644
+index 0000000..978faff
+--- /dev/null
++++ b/tests/test_throttle.py
+@@ -0,0 +1,42 @@
++from acme.auth import login_page
++from acme.throttle import LoginThrottle
++
++BAD = {"email": "ada@example.com", "password": "wrong"}
++GOOD = {"email": "ada@example.com", "password": "correct horse"}
++
++
++def fail_times(throttle, ip, times, at=0.0):
++    for _ in range(times):
++        assert login_page(BAD, ip, throttle, lambda: at).status == 401
++
++
++def test_the_eleventh_failure_in_five_minutes_is_blocked_with_retry_after():
++    throttle = LoginThrottle()
++    fail_times(throttle, "1.1.1.1", 10, at=0.0)
++
++    response = login_page(BAD, "1.1.1.1", throttle, lambda: 10.0)
++
++    assert response.status == 429
++    assert int(response.headers["Retry-After"]) == 291
++
++
++def test_failures_age_out_after_the_window():
++    throttle = LoginThrottle()
++    fail_times(throttle, "1.1.1.1", 10, at=0.0)
++
++    assert login_page(BAD, "1.1.1.1", throttle, lambda: 301.0).status == 401
++
++
++def test_a_successful_login_resets_the_counter():
++    throttle = LoginThrottle()
++    fail_times(throttle, "1.1.1.1", 9)
++
++    assert login_page(GOOD, "1.1.1.1", throttle, lambda: 1.0).status == 200
++    fail_times(throttle, "1.1.1.1", 9, at=2.0)
++
++
++def test_addresses_are_counted_separately():
++    throttle = LoginThrottle()
++    fail_times(throttle, "1.1.1.1", 10)
++
++    assert login_page(BAD, "2.2.2.2", throttle, lambda: 1.0).status == 401

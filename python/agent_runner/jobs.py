@@ -1,0 +1,257 @@
+import asyncio
+import contextlib
+import logging
+import shutil
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+from agent_runner import workspace as ws
+from agent_runner.config import Settings
+from agent_runner.env import harness_env
+from agent_runner.gitops import Credentials, GitError, git
+from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
+from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState
+from providers.model import resolve_model
+
+log = logging.getLogger("agent_runner")
+
+
+class JobManager:
+    """Runs jobs in the background, keeps their state on the volume, and kills the orphaned ones.
+
+    A job's directory holds `job.json` (state and result), `publish/` (the checkout the runner pushes
+    from) and `workspace/` (the agent's copy). The runner never runs git in `workspace/` after the
+    harness has started, because the agent controls that directory.
+    """
+
+    def __init__(self, settings: Settings, harness: Harness, clock: Callable[[], float] = time.time) -> None:
+        self._s = settings
+        self._harness = harness
+        self._clock = clock
+        self._tasks: dict[str, asyncio.Task] = {}
+        self._last_poll: dict[str, float] = {}
+        self._stop_reason: dict[str, str] = {}
+        self._slots = asyncio.Semaphore(settings.max_jobs)
+        self._creds = Credentials(settings.git_username, settings.git_token) if settings.git_token else None
+        self._model = resolve_model(settings.model_implement)
+
+    # -- storage -----------------------------------------------------------------------------------
+
+    def _dir(self, job_id: str) -> Path:
+        return self._s.jobs_dir / job_id
+
+    def _load(self, job_id: str) -> JobState | None:
+        path = self._dir(job_id) / "job.json"
+        return JobState.model_validate_json(path.read_text()) if path.is_file() else None
+
+    def _save(self, job_id: str, state: JobState) -> None:
+        state.updated_at = self._clock()
+        path = self._dir(job_id) / "job.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(state.model_dump_json())
+        tmp.replace(path)
+
+    def _wipe(self, job_id: str) -> None:
+        for sub in ("publish", "workspace"):
+            shutil.rmtree(self._dir(job_id) / sub, ignore_errors=True)
+
+    def recover(self) -> None:
+        """At startup: a job that was running when the runner died is lost, and old leftovers go."""
+        if not self._s.jobs_dir.is_dir():
+            return
+        now = self._clock()
+        for job_dir in self._s.jobs_dir.iterdir():
+            state = self._load(job_dir.name) if job_dir.is_dir() else None
+            if state is None:
+                continue
+            if state.state in ("queued", "running"):
+                state.state = "lost"
+                self._save(job_dir.name, state)
+            elif now - state.updated_at > self._s.retention_s:
+                self._wipe(job_dir.name)
+                if state.state != "lost":
+                    shutil.rmtree(job_dir, ignore_errors=True)
+
+    # -- the job API -------------------------------------------------------------------------------
+
+    async def start(self, req: JobRequest) -> JobState:
+        self._last_poll[req.job_id] = self._clock()
+        existing = self._load(req.job_id)
+        task = self._tasks.get(req.job_id)
+        if existing and existing.state in ("done", "cancelled"):
+            return existing
+        if existing and existing.state in ("queued", "running") and task and not task.done():
+            return existing
+        # Unknown, or lost: start again from the branch tip.
+        self._wipe(req.job_id)
+        state = JobState(state="queued")
+        self._save(req.job_id, state)
+        self._stop_reason.pop(req.job_id, None)
+        self._tasks[req.job_id] = asyncio.create_task(self._run(req))
+        return state
+
+    def get(self, job_id: str) -> JobState | None:
+        state = self._load(job_id)
+        if state is not None:
+            self._last_poll[job_id] = self._clock()
+        return state
+
+    async def cancel(self, job_id: str) -> JobState | None:
+        state = self._load(job_id)
+        if state is None:
+            return None
+        task = self._tasks.get(job_id)
+        if task and not task.done():
+            self._stop_reason[job_id] = "cancelled"
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        state = self._load(job_id)
+        if state and state.state in ("queued", "running"):
+            state.state = "cancelled"
+            self._save(job_id, state)
+        self._wipe(job_id)
+        return self._load(job_id)
+
+    async def reap(self) -> list[str]:
+        """Kills every running job whose poller has been silent for too long. Its work is not pushed."""
+        killed = []
+        now = self._clock()
+        for job_id, task in list(self._tasks.items()):
+            if task.done() or now - self._last_poll.get(job_id, now) <= self._s.poller_grace_s:
+                continue
+            self._stop_reason[job_id] = "lost"
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            killed.append(job_id)
+        return killed
+
+    async def shutdown(self) -> None:
+        for task in self._tasks.values():
+            task.cancel()
+        await asyncio.gather(*self._tasks.values(), return_exceptions=True)
+
+    # -- running a job -----------------------------------------------------------------------------
+
+    def _progress(self, job_id: str, progress: dict) -> None:
+        state = self._load(job_id)
+        if state and state.state == "running":
+            state.progress = progress
+            self._save(job_id, state)
+
+    async def _run(self, req: JobRequest) -> None:
+        job_id = req.job_id
+        try:
+            async with self._slots:
+                self._save(job_id, JobState(state="running"))
+                try:
+                    result, keep = await self._execute(req)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as err:  # a bug here must not leave the job running forever
+                    log.exception("job %s crashed", job_id)
+                    result, keep = self._failed(req, "harness_error", f"the runner failed: {err}"), False
+                self._save(job_id, JobState(state="done", result=result))
+                if not keep:
+                    self._wipe(job_id)
+        except asyncio.CancelledError:
+            reason = self._stop_reason.get(job_id, "lost")
+            state = self._load(job_id) or JobState(state="lost")
+            state.state = "cancelled" if reason == "cancelled" else "lost"
+            self._save(job_id, state)
+            if reason == "cancelled":
+                self._wipe(job_id)
+
+    @staticmethod
+    def _failed(req: JobRequest, reason: str, message: str, **extra) -> JobResult:
+        return JobResult(outcome="failed", failure=Failure(reason=reason, message=message), branch=req.repo.branch, **extra)
+
+    async def _execute(self, req: JobRequest) -> tuple[JobResult, bool]:
+        """Returns the result and whether the job directory must be kept for a person to recover."""
+        job_dir = self._dir(req.job_id)
+        publish, workspace = job_dir / "publish", job_dir / "workspace"
+        base, branch = req.repo.base, req.repo.branch
+        try:
+            branch_commits = await ws.clone_branch(self._s.git_clone_url, base, branch, publish, self._creds)
+            if await ws.tip_has_job(publish, req.job_id):
+                return await self._already_published(req, publish), False
+            await ws.make_workspace(publish, workspace)
+        except GitError as err:
+            return self._failed(req, "git_failed", f"git could not prepare the workspace: {err}"), False
+
+        out = await self._run_harness(req, workspace, branch_commits)
+        try:
+            ws.mirror(workspace, publish)
+        except ws.UnsafeWorkspace as err:
+            return self._failed(req, "harness_error", str(err), summary=out.summary, usage=out.usage), False
+        try:
+            files = await ws.stage(publish)
+            if files:
+                sha = await ws.commit(publish, self._message(req), req.job_id)
+                await ws.push(publish, branch, self._creds)
+            else:
+                sha = await ws.head_sha(publish) if branch_commits > 0 else None
+            count = await ws.commits_ahead(publish, base)
+        except GitError as err:
+            message = f"git could not publish the branch: {err}"
+            return self._failed(req, "git_failed", message, summary=out.summary, usage=out.usage), True
+        return self._result(req, out, sha, count, files, branch_commits), False
+
+    async def _run_harness(self, req: JobRequest, workspace: Path, branch_commits: int) -> AdapterOutput:
+        inp = AdapterInput(
+            workspace=workspace,
+            task=Task(req.ticket, req.plan_md, req.feedback, req.answers, req.allow_questions, branch_commits),
+            limits=Limits(req.limits.max_tokens, req.limits.timeout_s),
+            model=self._s.model_implement,
+            base_url=self._model.base_url,
+            progress=lambda p: self._progress(req.job_id, p),
+            env=harness_env(self._model.base_url, workspace),
+        )
+        try:
+            return await asyncio.wait_for(self._harness.run(inp), req.limits.timeout_s)
+        except TimeoutError:
+            failure = Failure(reason="timeout", message=f"the harness did not finish within {req.limits.timeout_s}s")
+            return AdapterOutput("failed", failure=failure)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            log.exception("harness crashed")
+            return AdapterOutput("failed", failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"))
+
+    @staticmethod
+    def _message(req: JobRequest) -> str:
+        label = req.ticket.get("key") or req.ticket.get("id") or "ticket"
+        return f"Apply the agent change for {label}"
+
+    @staticmethod
+    def _result(
+        req: JobRequest, out: AdapterOutput, sha: str | None, count: int, files: list[FileChange], branch_commits: int
+    ) -> JobResult:
+        outcome, failure, summary = out.outcome, out.failure, out.summary
+        if outcome == "done" and not files and branch_commits == 0:
+            # The harness finished normally but the branch does not differ from the base.
+            outcome, failure = "failed", Failure(reason="no_changes", message="the agent finished without changing any file")
+        elif outcome == "done" and not files:
+            summary = f"{summary} Nothing new to add to the {branch_commits} earlier commit(s).".strip()
+        return JobResult(
+            outcome=outcome, summary=summary, questions=out.questions, failure=failure, usage=out.usage,
+            cost_usd=out.cost_usd, log_tail=out.log_tail[-2000:], branch=req.repo.branch, commit_sha=sha,
+            commit_count=count, files_changed=files,
+        )
+
+    async def _already_published(self, req: JobRequest, publish: Path) -> JobResult:
+        """A retry whose result was lost: the branch tip already carries this job's trailer."""
+        files = ws.parse_numstat(await git(["diff", "--numstat", "HEAD^", "HEAD"], cwd=publish))
+        return JobResult(
+            outcome="done", summary="This job had already pushed its commit, so the harness was not run again.",
+            branch=req.repo.branch, commit_sha=await ws.head_sha(publish),
+            commit_count=await ws.commits_ahead(publish, req.repo.base), files_changed=files,
+        )
+
+
+async def reaper(manager: JobManager, interval_s: float = 5.0) -> None:
+    while True:
+        await asyncio.sleep(interval_s)
+        with contextlib.suppress(Exception):
+            await manager.reap()

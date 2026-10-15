@@ -1,0 +1,96 @@
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator
+
+# A job id is a directory name and a branch is a git ref, so both are held to a strict alphabet.
+_JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_BRANCH = re.compile(r"agent/[A-Za-z0-9._-]{1,100}")
+_BASE = re.compile(r"[A-Za-z0-9._/-]{1,100}")
+
+Outcome = Literal["done", "needs_input", "failed", "interrupted"]
+FailureReason = Literal["no_changes", "timeout", "budget", "rate_limit", "git_failed", "harness_error"]
+
+
+class Repo(BaseModel):
+    base: str
+    branch: str
+
+    @field_validator("base")
+    @classmethod
+    def _base(cls, value: str) -> str:
+        if not _BASE.fullmatch(value) or value.startswith("-") or ".." in value:
+            raise ValueError("invalid base branch")
+        return value
+
+    @field_validator("branch")
+    @classmethod
+    def _branch(cls, value: str) -> str:
+        if not _BRANCH.fullmatch(value) or ".." in value or value.endswith((".lock", ".")):
+            raise ValueError("branch must look like agent/<ticket_id>-<suffix>")
+        return value
+
+
+class Limits(BaseModel):
+    max_tokens: int = Field(gt=0)
+    timeout_s: float = Field(gt=0)
+
+
+class JobRequest(BaseModel):
+    job_id: str
+    run_id: str
+    repo: Repo
+    ticket: dict
+    plan_md: str
+    feedback: str | None = None
+    answers: list[dict] | None = None
+    allow_questions: bool = False
+    limits: Limits
+
+    @field_validator("job_id")
+    @classmethod
+    def _job_id(cls, value: str) -> str:
+        if not _JOB_ID.fullmatch(value) or value in (".", ".."):
+            raise ValueError("invalid job_id")
+        return value
+
+
+class Usage(BaseModel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    requests: int = 0
+    model: str = ""
+
+
+class Failure(BaseModel):
+    reason: FailureReason
+    message: str
+
+
+class FileChange(BaseModel):
+    path: str
+    additions: int
+    deletions: int
+
+
+class JobResult(BaseModel):
+    outcome: Outcome
+    summary: str = ""
+    questions: list[dict] | None = None
+    failure: Failure | None = None
+    usage: Usage = Field(default_factory=Usage)
+    cost_usd: float | None = None
+    log_tail: str = ""
+    branch: str
+    commit_sha: str | None = None
+    commit_count: int = 0
+    files_changed: list[FileChange] = Field(default_factory=list)
+
+
+class JobState(BaseModel):
+    """What `GET /jobs/{id}` returns, and what is kept on the volume."""
+
+    state: Literal["queued", "running", "done", "lost", "cancelled"]
+    progress: dict | None = None
+    result: JobResult | None = None
+    updated_at: float = 0.0

@@ -1,0 +1,31 @@
+diff --git a/src/acme/auth.py b/src/acme/auth.py
+index 894c687..0aab832 100644
+--- a/src/acme/auth.py
++++ b/src/acme/auth.py
+@@ -4,7 +4,7 @@ import re
+ 
+ from acme.http import Response
+ 
+-_EMAIL = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
++_EMAIL = re.compile(r"[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
+ 
+ # A tiny in-memory user store: email -> password.
+ USERS = {"ada@example.com": "correct horse"}
+diff --git a/tests/test_auth.py b/tests/test_auth.py
+index a22dda2..ca1b29e 100644
+--- a/tests/test_auth.py
++++ b/tests/test_auth.py
+@@ -22,3 +22,13 @@ def test_an_invalid_email_is_rejected():
+ def test_the_login_page_answers_by_outcome():
+     assert login_page({"email": "ada@example.com", "password": "correct horse"}).status == 200
+     assert login_page({"email": "ada@example.com", "password": "wrong"}).status == 401
++
++
++def test_an_email_with_a_plus_sign_is_valid():
++    assert validate_email("Name+Tag@example.com") == "name+tag@example.com"
++
++
++def test_the_login_page_does_not_fail_for_a_plus_sign_email():
++    response = login_page({"email": "name+tag@example.com", "password": "wrong"})
++
++    assert response.status == 401

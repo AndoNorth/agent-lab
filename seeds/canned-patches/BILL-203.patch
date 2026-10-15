@@ -1,0 +1,54 @@
+diff --git a/migrations/0002_add_invoice_currency.sql b/migrations/0002_add_invoice_currency.sql
+new file mode 100644
+index 0000000..c0df676
+--- /dev/null
++++ b/migrations/0002_add_invoice_currency.sql
+@@ -0,0 +1,3 @@
++ALTER TABLE invoices ADD COLUMN currency CHAR(3) NOT NULL DEFAULT 'USD';
++-- Existing invoices were all issued in USD.
++UPDATE invoices SET currency = 'USD' WHERE currency IS NULL;
+diff --git a/src/acme/billing.py b/src/acme/billing.py
+index 33c9f17..01c6c12 100644
+--- a/src/acme/billing.py
++++ b/src/acme/billing.py
+@@ -20,6 +20,7 @@ class InvoiceLine:
+ class Invoice:
+     number: str
+     lines: list[InvoiceLine] = field(default_factory=list)
++    currency: str = "USD"
+ 
+     def total(self) -> Decimal:
+         return sum((line.amount() for line in self.lines), Decimal("0.00"))
+@@ -31,5 +32,6 @@ class Invoice:
+                 {"description": line.description, "unit_price": str(line.unit_price), "quantity": line.quantity}
+                 for line in self.lines
+             ],
++            "currency": self.currency,
+             "total": str(self.total()),
+         }
+diff --git a/tests/test_billing.py b/tests/test_billing.py
+index 83fc7fe..9c75cfd 100644
+--- a/tests/test_billing.py
++++ b/tests/test_billing.py
+@@ -19,3 +19,21 @@ def test_the_invoice_serializes_its_lines_and_total():
+     assert data["number"] == "INV-3"
+     assert data["lines"] == [{"description": "seat", "unit_price": "10.00", "quantity": 2}]
+     assert data["total"] == "20.00"
++
++
++def test_an_invoice_defaults_to_usd():
++    assert Invoice("INV-4").currency == "USD"
++
++
++def test_the_serializer_exposes_the_currency():
++    assert Invoice("INV-5", currency="EUR").to_dict()["currency"] == "EUR"
++    assert Invoice("INV-6").to_dict()["currency"] == "USD"
++
++
++def test_the_migration_adds_the_column_with_a_usd_default_and_backfills():
++    from pathlib import Path
++
++    sql = (Path(__file__).parent.parent / "migrations" / "0002_add_invoice_currency.sql").read_text()
++
++    assert "ADD COLUMN currency" in sql and "DEFAULT 'USD'" in sql
++    assert "UPDATE invoices SET currency = 'USD'" in sql

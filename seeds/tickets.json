@@ -1,0 +1,283 @@
+[
+  {
+    "key": "HOOK-101",
+    "project": "HOOK",
+    "type": "Story",
+    "priority": "Medium",
+    "sim": "medium",
+    "summary": "Add exponential backoff to outbound webhook delivery",
+    "description": "Failed deliveries are retried three times straight away and then dropped. Retry with exponential backoff and jitter so a slow receiver is not hammered.",
+    "acceptance": [
+      "First retry after 1 second, doubling up to 5 minutes",
+      "Add 20 percent jitter to each delay",
+      "Stop after 8 attempts and mark the delivery failed"
+    ],
+    "labels": [
+      "webhooks",
+      "reliability"
+    ]
+  },
+  {
+    "key": "HOOK-102",
+    "project": "HOOK",
+    "type": "Story",
+    "priority": "Medium",
+    "sim": "small",
+    "summary": "Sign webhook payloads with HMAC-SHA256",
+    "description": "Receivers cannot verify that a payload came from us. Add an X-Signature header holding an HMAC of the raw body, computed with a per-endpoint secret.",
+    "acceptance": [
+      "Header is the hex HMAC-SHA256 of the raw body",
+      "The secret is stored per endpoint",
+      "The webhook guide documents verification"
+    ],
+    "labels": [
+      "webhooks",
+      "security"
+    ]
+  },
+  {
+    "key": "HOOK-103",
+    "project": "HOOK",
+    "type": "Task",
+    "priority": "High",
+    "sim": "large",
+    "summary": "Add a dead-letter queue for failed deliveries",
+    "description": "Deliveries that use up their retries simply disappear. Keep them in a dead-letter queue so support can inspect and replay them.",
+    "acceptance": [
+      "Failed deliveries are stored with payload and last error",
+      "A replay endpoint puts a delivery back on the queue",
+      "Entries expire after 30 days"
+    ],
+    "labels": [
+      "webhooks",
+      "support"
+    ]
+  },
+  {
+    "key": "HOOK-104",
+    "project": "HOOK",
+    "type": "Task",
+    "priority": "Low",
+    "sim": "medium",
+    "summary": "Expose a paginated delivery log endpoint",
+    "description": "Customers ask what we sent them. Expose the last 30 days of delivery attempts through a paginated API.",
+    "acceptance": [
+      "GET /deliveries supports cursor pagination",
+      "Each entry shows status code and latency",
+      "Filter by endpoint and by status"
+    ],
+    "labels": [
+      "webhooks",
+      "api"
+    ]
+  },
+  {
+    "key": "BILL-201",
+    "project": "BILL",
+    "type": "Story",
+    "priority": "High",
+    "sim": "large",
+    "summary": "Prorate the invoice on a mid-cycle plan change",
+    "description": "Upgrading mid-cycle charges the full new price for the whole period. Prorate the difference by the days that remain.",
+    "acceptance": [
+      "Credit the unused days of the old plan",
+      "Charge the remaining days of the new plan",
+      "Show both lines on the invoice"
+    ],
+    "labels": [
+      "billing",
+      "invoices"
+    ]
+  },
+  {
+    "key": "BILL-202",
+    "project": "BILL",
+    "type": "Story",
+    "priority": "Low",
+    "sim": "medium",
+    "summary": "Let customers download invoices as PDF",
+    "description": "Invoices can only be viewed on screen. Add a PDF download that matches the on-screen layout.",
+    "acceptance": [
+      "A download button on the invoice page",
+      "The PDF includes the tax breakdown",
+      "The file name is the invoice number"
+    ],
+    "labels": [
+      "billing",
+      "invoices"
+    ]
+  },
+  {
+    "key": "BILL-203",
+    "project": "BILL",
+    "type": "Task",
+    "priority": "Low",
+    "sim": "small",
+    "summary": "Add a currency field to the invoice model",
+    "description": "Invoices assume USD. Add a currency column with a migration so other currencies can follow.",
+    "acceptance": [
+      "The migration adds currency with default USD",
+      "Existing invoices are backfilled",
+      "The model and serializer expose the field"
+    ],
+    "labels": [
+      "billing",
+      "database"
+    ]
+  },
+  {
+    "key": "BILL-204",
+    "project": "BILL",
+    "type": "Task",
+    "priority": "Medium",
+    "sim": "medium",
+    "summary": "Email a receipt after a successful payment",
+    "description": "Customers get no confirmation after paying. Send a receipt email when a payment succeeds.",
+    "acceptance": [
+      "The email is sent within one minute of the payment",
+      "It includes the invoice number and amount",
+      "It is not sent for failed payments"
+    ],
+    "labels": [
+      "billing",
+      "email"
+    ]
+  },
+  {
+    "key": "AUTH-301",
+    "project": "AUTH",
+    "type": "Story",
+    "priority": "High",
+    "sim": "large",
+    "summary": "Add time-based one-time password (TOTP) login",
+    "description": "Add optional two-factor login with an authenticator app.",
+    "acceptance": [
+      "Enrol by scanning a QR code",
+      "Login asks for a 6-digit code once enrolled",
+      "Ten single-use recovery codes are issued"
+    ],
+    "labels": [
+      "auth",
+      "security"
+    ]
+  },
+  {
+    "key": "AUTH-302",
+    "project": "AUTH",
+    "type": "Story",
+    "priority": "Medium",
+    "sim": "medium",
+    "summary": "Reset passwords with an email link that expires after 1 hour",
+    "description": "Users who forget their password have to contact support. Add a self-service reset by email.",
+    "acceptance": [
+      "The link expires after 1 hour",
+      "The link works only once",
+      "The response is the same whether or not the email exists"
+    ],
+    "labels": [
+      "auth",
+      "email"
+    ]
+  },
+  {
+    "key": "AUTH-303",
+    "project": "AUTH",
+    "type": "Task",
+    "priority": "Medium",
+    "sim": "small",
+    "summary": "Rate-limit login attempts per IP address",
+    "description": "Login can be tried without limit. Throttle repeated failures from one address.",
+    "acceptance": [
+      "Block after 10 failures in 5 minutes",
+      "Answer 429 with a Retry-After header",
+      "A successful login resets the counter"
+    ],
+    "labels": [
+      "auth",
+      "security"
+    ]
+  },
+  {
+    "key": "AUTH-304",
+    "project": "AUTH",
+    "type": "Task",
+    "priority": "Low",
+    "sim": "medium",
+    "summary": "List and revoke active sessions",
+    "description": "Users cannot see where they are logged in. Add a session list with a revoke action.",
+    "acceptance": [
+      "The list shows device and last seen time",
+      "Revoking ends that session at once",
+      "The current session is marked"
+    ],
+    "labels": [
+      "auth",
+      "api"
+    ]
+  },
+  {
+    "key": "BUG-401",
+    "project": "BUG",
+    "type": "Bug",
+    "priority": "Medium",
+    "sim": "small",
+    "summary": "Invoice total is off by one cent after rounding",
+    "description": "Totals are rounded per line, so some invoices differ from the sum of their lines by one cent.",
+    "acceptance": [
+      "Round once, on the invoice total",
+      "Add a regression test with a three-line invoice"
+    ],
+    "labels": [
+      "billing",
+      "bug"
+    ]
+  },
+  {
+    "key": "BUG-402",
+    "project": "BUG",
+    "type": "Bug",
+    "priority": "Medium",
+    "sim": "medium",
+    "summary": "Webhook retries still fire after an endpoint is disabled",
+    "description": "Disabling an endpoint stops new events but queued retries keep being sent to it.",
+    "acceptance": [
+      "Queued retries for a disabled endpoint are cancelled",
+      "Re-enabling the endpoint does not resend them"
+    ],
+    "labels": [
+      "webhooks",
+      "bug"
+    ]
+  },
+  {
+    "key": "BUG-403",
+    "project": "BUG",
+    "type": "Bug",
+    "priority": "High",
+    "sim": "small",
+    "summary": "Login page returns 500 when the email contains a plus sign",
+    "description": "Emails like name+tag@example.com make the login page fail with a server error.",
+    "acceptance": [
+      "Emails containing + log in normally",
+      "Add a regression test for the login form"
+    ],
+    "labels": [
+      "auth",
+      "bug"
+    ]
+  },
+  {
+    "key": "BUG-404",
+    "project": "BUG",
+    "type": "Bug",
+    "priority": "Low",
+    "sim": "ambiguous",
+    "summary": "Fix the flaky thing in checkout",
+    "description": "Checkout sometimes fails. Make it stable.",
+    "acceptance": [],
+    "labels": [
+      "checkout",
+      "bug"
+    ]
+  }
+]

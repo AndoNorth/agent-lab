@@ -1,0 +1,39 @@
+diff --git a/src/acme/billing.py b/src/acme/billing.py
+index 33c9f17..c86c9dc 100644
+--- a/src/acme/billing.py
++++ b/src/acme/billing.py
+@@ -13,7 +13,8 @@ class InvoiceLine:
+     quantity: int = 1
+ 
+     def amount(self) -> Decimal:
+-        return (self.unit_price * self.quantity).quantize(CENT, rounding=ROUND_HALF_UP)
++        """The exact line amount. Rounding happens once, on the invoice total."""
++        return self.unit_price * self.quantity
+ 
+ 
+ @dataclass
+@@ -22,7 +23,8 @@ class Invoice:
+     lines: list[InvoiceLine] = field(default_factory=list)
+ 
+     def total(self) -> Decimal:
+-        return sum((line.amount() for line in self.lines), Decimal("0.00"))
++        exact = sum((line.amount() for line in self.lines), Decimal("0"))
++        return exact.quantize(CENT, rounding=ROUND_HALF_UP)
+ 
+     def to_dict(self) -> dict:
+         return {
+diff --git a/tests/test_billing.py b/tests/test_billing.py
+index 83fc7fe..53ee535 100644
+--- a/tests/test_billing.py
++++ b/tests/test_billing.py
+@@ -19,3 +19,10 @@ def test_the_invoice_serializes_its_lines_and_total():
+     assert data["number"] == "INV-3"
+     assert data["lines"] == [{"description": "seat", "unit_price": "10.00", "quantity": 2}]
+     assert data["total"] == "20.00"
++
++
++def test_the_total_is_rounded_once_not_per_line():
++    # Three lines of 0.333 are 0.999 exactly. Rounding each line first would give 0.99.
++    lines = [InvoiceLine("meter", Decimal("0.333")) for _ in range(3)]
++
++    assert Invoice("INV-7", lines).total() == Decimal("1.00")

@@ -3,15 +3,16 @@ import re
 import uuid
 from dataclasses import dataclass, field
 
-import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from mock_apis.chaos import inject
+
 router = APIRouter(prefix="/llm")
 admin_router = APIRouter(prefix="/_admin")
 
-MODES = ("pass", "fail", "fixed")
+MODES = ("fail", "fixed")
 _FEEDBACK = re.compile(r"Reviewer feedback:\s*(.+?)(?:\n\n|\Z)", re.DOTALL)
 
 
@@ -19,12 +20,7 @@ _FEEDBACK = re.compile(r"Reviewer feedback:\s*(.+?)(?:\n\n|\Z)", re.DOTALL)
 class LlmState:
     """Runtime settings of the mock LLM. `mode` is toggled through the admin endpoint."""
 
-    mode: str = field(default_factory=lambda: os.environ.get("MOCK_LLM_MODE", "pass"))
-    ollama_host: str = field(default_factory=lambda: os.environ.get("OLLAMA_HOST", "http://host.docker.internal:11434"))
-    model: str = field(default_factory=lambda: os.environ.get("OLLAMA_MODEL", "gemma4:e2b"))
-    # A cold model load takes about 15s and a warm reply about 1s.
-    timeout_s: float = field(default_factory=lambda: float(os.environ.get("OLLAMA_TIMEOUT_S", "45")))
-    transport: httpx.AsyncBaseTransport | None = None
+    mode: str = field(default_factory=lambda: os.environ.get("MOCK_LLM_MODE", "fixed"))
 
 
 class Message(BaseModel):
@@ -50,21 +46,9 @@ def _tokens(text: str) -> int:
 
 
 def fixed_reply(prompt: str) -> str:
-    """A canned answer that quotes the reviewer feedback, so reworked output differs without a model.
-
-    The implement prompt is the one that asks for a unified diff, which tells the two steps apart.
-    """
+    """A canned plan that quotes the reviewer feedback, so a reworked plan differs without a model."""
     match = _FEEDBACK.search(prompt)
     feedback = match.group(1).strip() if match else None
-    if "unified diff" in prompt:
-        note = f" ({feedback})" if feedback else ""
-        return (
-            f"Summary: Implements the change following the approved plan{note}.\n"
-            "```diff\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1,3 +1,4 @@\n"
-            f"+# change{note}\n"
-            "+def handler(): ...\n"
-            "```"
-        )
     steps = ["1. Read the affected code", "2. Make the change", "3. Add tests"]
     if feedback:
         steps.append(f"4. Address the feedback: {feedback}")
@@ -89,47 +73,17 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"type": "error", "error": {"type": kind, "message": message}})
 
 
-async def _ollama(state: LlmState, body: MessagesRequest) -> JSONResponse:
-    messages = [m.model_dump() for m in body.messages]
-    if body.system:
-        messages.insert(0, {"role": "system", "content": body.system})
-    payload = {
-        "model": body.model or state.model,
-        "messages": messages,
-        "stream": False,
-        # Without this the Gemma models spend the whole token budget on hidden thinking and return nothing.
-        "think": False,
-    }
-    if body.max_tokens:
-        payload["options"] = {"num_predict": body.max_tokens}
-    try:
-        async with httpx.AsyncClient(timeout=state.timeout_s, transport=state.transport) as http:
-            response = await http.post(f"{state.ollama_host.rstrip('/')}/api/chat", json=payload)
-    except httpx.TimeoutException:
-        return _error(504, "ollama timed out")
-    except httpx.TransportError as err:
-        return _error(502, f"cannot reach ollama at {state.ollama_host}: {err}")
-    if not response.is_success:
-        return _error(502, f"ollama answered {response.status_code}: {response.text[:200]}")
-    data = response.json()
-    text = (data.get("message") or {}).get("content", "")
-    if not text.strip():
-        return _error(502, "ollama returned empty text")
-    return JSONResponse(
-        _message(data.get("model", payload["model"]), text, data.get("prompt_eval_count", 0), data.get("eval_count", 0))
-    )
-
-
 @router.post("/v1/messages")
 async def messages(body: MessagesRequest, request: Request):
+    injected = await inject(request, "llm")
+    if injected is not None:
+        return injected
     state: LlmState = request.app.state.llm
     if state.mode == "fail":
         return _error(500, "injected failure")
-    if state.mode == "fixed":
-        prompt = "\n\n".join(m.content for m in body.messages)
-        text = fixed_reply(prompt)
-        return JSONResponse(_message("mock-fixed", text, _tokens(prompt), _tokens(text)))
-    return await _ollama(state, body)
+    prompt = "\n\n".join(m.content for m in body.messages)
+    text = fixed_reply(prompt)
+    return JSONResponse(_message(body.model or "mock-fixed", text, _tokens(prompt), _tokens(text)))
 
 
 @admin_router.get("/llm-mode")

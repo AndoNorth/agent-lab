@@ -76,7 +76,7 @@ def test_reset_restores_the_seed(client):
     client.app.state.db.delete_for_test("HOOK-101")
     assert client.get("/jira/rest/api/3/issue/HOOK-101").status_code == 404
 
-    assert client.post("/_admin/reset").json() == {"status": "reset", "tickets": 16}
+    assert client.post("/_admin/reset").json() == {"status": "reset", "tickets": 16, "issues": 16}
     assert client.get("/jira/rest/api/3/issue/HOOK-101").status_code == 200
 
 
