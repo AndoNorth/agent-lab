@@ -1,6 +1,7 @@
 name: ticket-agent
 
 # Wrapper API, Temporal worker and mock external APIs for the ticket-to-MR PoC.
+# The mock LLM (mock-apis, /llm) is backed by the Ollama running on the host, see ollama-relay below.
 # Needs the shared network: docker network create ai-atm
 x-python: &python
   build:
@@ -35,8 +36,23 @@ services:
       - mock_data:/data
     environment:
       - MOCK_DB_PATH=/data/mock.db
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-gemma4:e2b}
+      - MOCK_LLM_MODE=${MOCK_LLM_MODE:-pass}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # the docker0 address of this host, where ollama-relay listens
     ports:
       - "127.0.0.1:8000:8000"   # direct access for debugging
+
+  # A stock Ollama listens on 127.0.0.1 only, which a container cannot reach. This forwards the docker0
+  # address of the host to it, so the default OLLAMA_HOST works without reconfiguring Ollama.
+  # It is not exposed beyond this machine. Skip it with `up -d wrapper worker mock-apis` if Ollama
+  # already listens on a docker-reachable address, or set OLLAMA_HOST to wherever it does.
+  ollama-relay:
+    image: alpine/socat
+    restart: unless-stopped
+    network_mode: host
+    command: TCP-LISTEN:11434,fork,reuseaddr,bind=${OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:11434
 
 networks:
   ai-atm:
