@@ -1281,6 +1281,116 @@ Run on the live stack against the real Ollama, with the web app at 1280px.
 | Close the tab at the plan gate, restart the worker, reopen the run URL | Same plan and buttons, no second plan call, Approve moved the run on |
 | `approve_mr` at the plan gate, a repeated approve, an action on a finished run | 409 `invalid_state` each time, run unchanged |
 
+### Observed results (spike)
+
+Run on 2026-10-15 on the author's machine (RTX 5060 Ti, 16 GB, Ollama 0.20.5, Claude Code 2.1.301, opencode 1.16.2, pi 1.1.0, codex 0.159.0) against a throwaway local bare repo.
+The seeded issue is `truncate-suffix`: one file, one function, 4 lines added and 1 removed by a correct fix, verified by `python -m pytest -q` on the pristine tests.
+The harness, the issue, the pass bar (`PASS-BAR.md`, written before the first run), the scripts and the numbers are kept as a rerunnable benchmark in `evals/harness-bench/`, and every row below is in `evals/harness-bench/results/spike-2026-10-15.jsonl`.
+Usage is what Ollama reports through a pass-through proxy, not the harness's own count (they were equal where both exist).
+One issue and 3 to 5 attempts per cell is a feasibility signal, not a ranking.
+
+#### Result: go for the local implement path
+
+`HARNESS=claude_code` with `gemma4:latest` through Ollama's Anthropic endpoint made a diff in 5 of 5 attempts and passed the verification in 5 of 5, against a bar of 3 of 5 and 1 of 5.
+Median 101 s, 6 turns, 49k input and 4.4k output tokens per run, the largest prompt of any call 7.2k tokens, the model 100% on the GPU at a 32768 context.
+
+#### Candidate models (Claude Code, normal prompt, 5 attempts unless noted)
+
+Pulled models were checked with `ollama show`, and only those with the `tools` capability were run.
+`qwen2.5-14b` and `my-qwen` have no `tools` capability and were not run.
+
+| Model | Context, GPU | Made a diff | Passed verify | Median wall | Median turns | Median input / output tokens | Note |
+|---|---|---|---|---|---|---|---|
+| `gemma4:latest` (8B) | 32768, 100% | 5/5 | 5/5 | 101 s | 6 | 49k / 4.4k | Clears the bar |
+| `falanx-gemma4-128k` (5.1B) | 131072, 100% | 5/5 | 3/5 | 67 s | 4 | 35k / 4.2k | Clears the bar |
+| `gemma4:e2b` (5.1B, the floor) | 32768, 100% | 5/5 | 2/5 | 61 s | 5 | 41k / 4.1k | Clears the bar, least reliable |
+| `devstral:24b` (pulled for the spike) | 32768, 67% | 2/4 | 0/4 | 191 s | 4 | 25k / 0.3k | Drops: 33% of the model on the CPU, and it often prints the tool call as text. Stopped after 4 attempts |
+| `falanx-qwen-coder-16k` | 16384, 100% | 0/3 | 0/3 | 192 s | 1 | 5k / 0.7k | Drops after 3 attempts: prints `<function ...>` as text, one turn, one timeout at 600 s |
+
+The `falanx-qwen-coder-32k` and `-64k` tags and the Qwen2.5-Coder GGUF share the 16k tag's weights and chat template, so they were not run once it failed.
+`qwen3:14b` was pulled and not run, and `gpt-oss:20b` could not be pulled (Ollama 0.20.5 is too old for its manifest), to keep the matrix from widening.
+The extra models were pulled into a store under the spike's scratch directory and the host model store was not touched.
+
+#### Harness by model (`gemma4:latest`)
+
+| Harness | Attempts | Made a diff | Passed verify | Median wall | Median input / output tokens | Largest prompt | Notes |
+|---|---|---|---|---|---|---|---|
+| Claude Code (`claude -p`) | 5 | 5 | 5 | 101 s | 49k / 4.4k | 7.2k | Reference. 1 to 2 transparent retries per run when Ollama fails to parse a tool call |
+| opencode (`opencode run --format json`) | 3 | 1 | 1 | 27 s | 39k / 0.3k | 21k | Drove it first time. The prompt is three times larger, and the model often called a tool that does not exist (`invalid`) |
+| pi (`pi --mode json -p`) | 3 | 1 | 0 | 96 s | 3.3k / 1.7k | 2.6k | The smallest prompt by far. Made one edit that did not pass, and 9 retries across 3 runs |
+| codex (`codex exec --json`) | 3 | 0 | 0 | 132 s | not reported | not seen | Ran against Ollama's `/v1/responses` directly. The model asks for `apply_patch`, which the router rejects, and the turn ends. Through the proxy it failed with "error sending request" and no request reached the proxy |
+
+Each non-Claude harness got one short bounded try with default settings in throwaway config and no tuning, so these cells say "works out of the box or not", not "cannot work".
+Only Claude Code is the default, because it is the only one that passed reliably, and the others stay behind the harness parameter (`evals/harness-bench/run-attempt.sh`) for a later rerun.
+
+#### The ten proofs
+
+| # | Proof | Result |
+|---|---|---|
+| 1 | At least 3 consecutive valid tool calls | `gemma4:latest`: 5 of 5 attempts (read, edit, test). `gemma4:e2b` and `falanx-gemma4-128k`: 2 of 5. The Qwen coder tags print the call as text and make none |
+| 2 | Non-empty diff and passing diff out of 5 | See the candidate table. Bar (3 of 5, 1 of 5): met by the three Gemma models, not by the Qwen coder or devstral |
+| 3 | Cost and context | See the tables. Preset sizing is under O5. Default Ollama context is 4096: at that setting the harness prompt was clamped to 4096 tokens and the model answered in one turn with no tool call, 0 of 3. At 8192 it passed 2 of 3, but the first call is 9.2k tokens so it is clipped. At 32768 it passed 5 of 5. With Claude Code's defaults (22 built-in tools, a user CLAUDE.md in scope) the first prompt was 17k tokens and overflowed a 16k context |
+| 4 | Result maps onto the job contract | Yes. `to_job_result.py` produced `outcome: done`, the model's summary, `files_changed: [{path: textkit/text.py, additions: 4, deletions: 1}]` and `usage {input_tokens: 41825, output_tokens: 3304, requests: 7, model}` from one real attempt. A timeout, a harness error and an empty diff map to `failed` with `timeout`, `harness_error` and `no_changes` |
+| 5 | Commit, push, open a PR | Done on a local bare repo: the publish directory pattern from the runner steps (no `.git` copied, hooks off, `Job-Id` trailer, push of `agent/<job_id>`), and the pushed tree passes the tests. The PR payload was built by hand and not sent: the sandbox token is pending, so the `POST /pulls` call is not yet exercised |
+| 6 | Cancel and stall | Killing Claude Code mid-call, direct or behind the proxy: the GPU is idle within 0.9 to 1.0 s and no process is left in its process group. The proxy saw the client disconnect while the call was in flight and aborts upstream. A stalled call (no bytes) got a 504 from the proxy's idle timeout, but Claude Code treats 504 as retryable (7 requests in 200 s with backoff), so the runner's wall clock is what ends it, and `SIGTERM` through `timeout` left nothing running. A real Ollama hang was not reproduced, only simulated |
+| 7 | 429, terminal 4xx, path prefix, custom header | See the table below. A `/run/<run_id>` prefix on `ANTHROPIC_BASE_URL` reaches the gateway as `/run/<run_id>/v1/messages`. `ANTHROPIC_CUSTOM_HEADERS` sets `X-Run-Id` and `X-Job-Id`, and both arrived. opencode and pi also carry the prefix |
+| 8 | Haiku baseline | Not run, no key |
+| 9 | Plan as a chat completion with a digest | Yes, with `gemma4:latest` and `gemma4:e2b`: both plans name `textkit/text.py` and `truncate`, the narrow-width case and the verify command (4 of 4 checks). Cost is 592 input and 1.4k to 2.7k output tokens. The digest was the tree, the README and the files named in the issue. `gemma4:e2b` still misread the narrow-width rule, so the plan gate stays. These models think first, so the call needs `max_tokens` of at least 4000, or the answer is empty |
+| 10 | `provider/model` accepted as the model name | Yes. `ANTHROPIC_MODEL=ollama/<tag>` and `--model ollama/<tag>` are both sent verbatim in the request body (Claude Code only logs an "unrecognized model" warning). The gateway can route on the prefix as designed and strip it before forwarding |
+
+Claude Code's failure responses (proof 7), with the base URL answering the status for every request:
+
+| Status | Requests Claude Code made | Time to exit | What it printed |
+|---|---|---|---|
+| 400, 402, 403, 413, 422 | 1 (400 makes 2 at once) | under 1 s | `API Error: <status> <message>`, exit 1 |
+| 401 | 11 | 181 s | `Failed to authenticate`, exit 1 |
+| 429 (with or without `retry-after: 5`) | 11 | 183 to 199 s | `Request rejected (429)`, exit 1. `retry-after` is honoured for the first retries, then it backs off to about 40 s |
+| 503, 529 | 11 | 185 to 189 s | `API Error: <status>`, exit 1 |
+
+#### Harness settings that mattered
+
+- `--permission-mode dontAsk` with an explicit `--allowedTools` list.
+  The default (`auto`) added a classifier request per tool call that carried a 143k-character system prompt, 32k input tokens each, and the model was asked to judge its own calls.
+- `--disable-slash-commands`, a clean `HOME` and `--tools Read,Edit,Write,Glob,Grep,Bash` cut the first prompt from 17k to 5.4k tokens.
+  `--bare` goes to 1k tokens and only 3 tools (Bash, Edit, Read), and the Qwen coder model answered without calling any of them.
+  The `full` mode (normal prompt, six tools) is the one measured above.
+- `ANTHROPIC_API_KEY=ollama` and `ANTHROPIC_BASE_URL`, with `ANTHROPIC_MODEL` and the three `ANTHROPIC_DEFAULT_*_MODEL` variables set to the same tag so side requests do not name a Claude model Ollama does not have.
+  Claude Code's `total_cost_usd` is a made-up price for an unknown model and means nothing for local inference.
+- `python` is not on `PATH` here, only `python3`, which cost one failed tool call per run.
+  The runner image has `python`.
+
+#### Decisions
+
+- **O3, default harness and model: (a).**
+  `HARNESS=claude_code`, `MODEL_IMPLEMENT=ollama/gemma4:latest`, with the settings above and a server context of 32768.
+  `gemma4:e2b` is the fast fallback (about 40% quicker, 2 of 5 verified).
+  `tool_loop` is not needed now: Claude Code's 7k prompt did not overwhelm the model, so it stays a documented fallback.
+  The other harnesses stay selectable through the adapter parameter.
+- **O4, how the plan step sees the repo: (a).**
+  A chat completion with a digest was specific enough on the seeded issue.
+- **O5, preset sizes: (a), rescaled.**
+  A run's implement step used 54k tokens median and 72k at most on a one-function issue, because each call resends the whole conversation (Ollama does not cache the prompt).
+  The plan step used about 3k.
+  So the 25k, 50k and 100k presets cannot finish a run.
+  Rescale to 100k, 200k and 400k and change the split from 20 and 80 to 10 and 90.
+  A larger repo will use more, so the first live run in slice 5 should confirm the numbers.
+- **O6:** unchanged, (a). The pass rate on this issue (5 of 5) does not justify an automatic retry yet.
+- **Gateway stop status: 402.**
+  It is the one terminal status Claude Code does not retry, exits in under a second and prints the gateway's message.
+  400, 403, 413 and 422 also stop at once, but 403 prints "Failed to authenticate", and 401, 429 and every 5xx (504 included) are retried about 10 times over three minutes.
+  A refused call after the allowance is spent answers 402 with a message that names the run's allowance.
+  The idle timeout must not rely on a 504 stopping the harness: after the first idle timeout the gateway should answer 402 or the runner should cancel.
+
+#### What the spike does not show
+
+- One small issue in one repo, 5 attempts for the finalist, so the pass rate has a wide margin (5 of 5 is consistent with a true pass rate anywhere from about 50% to 100%).
+  Slice 5 should run the seeded issues from `AndoNorth/ai-atm-sandbox` through the same benchmark before the demo claims more.
+- Proof 8 (Haiku) was not run and proof 5's pull request call was not exercised, as stated above.
+- Ollama logs `gemma4 tool call parsing failed` now and then, which breaks the stream and makes Claude Code retry once or twice.
+  It recovered in every run here, but it adds time and tokens.
+- The stall in proof 6 was injected with the proxy, not a real hang.
+- codex through the proxy and opencode, pi and codex tuning were not pursued past their time box.
+
 ## Rollout / Implementation slices
 
 Slices 1 and 2 are done.
@@ -1309,7 +1419,8 @@ New, in order:
 - Goal: know whether a local model can drive a tool-using harness on a small issue, and pick the default harness, model, context length and preset sizes.
 - Scope outline:
   - The spike described in The implement step, run on the author's machine against a throwaway repo.
-  - Output is a short script or notes under `scripts/spikes/` and an "Observed results (spike)" section appended to this spec.
+  - Output is a rerunnable benchmark under `evals/harness-bench/` (the issues, the verification command, the pass bar, the scripts and a versioned results file) and an "Observed results (spike)" section appended to this spec.
+    It lives in `evals/` and not `scripts/spikes/` because it is meant to be rerun against other harnesses and models, and `scripts/spikes/README.md` points to it.
 - Acceptance outline:
   - The ten proofs are answered with numbers.
   - Decisions O3, O4 and O5 and the gateway stop status are recorded.
@@ -1559,6 +1670,9 @@ Fall back to (b) if the spike shows the Claude Code prompt overwhelms the candid
 Choose (c) only if no local model clears the bar.
 The model name is decided from the spike's table.
 
+Decided by the spike: (a), `HARNESS=claude_code` with `MODEL_IMPLEMENT=ollama/gemma4:latest` at a 32768 context.
+See "Observed results (spike)".
+
 ### O4. How the plan step sees the repo
 
 Options:
@@ -1569,6 +1683,9 @@ Options:
 Recommendation: (a).
 It is cheap, model-agnostic and needs no workspace.
 Move to (b) only if the spike shows plans from a digest are too vague on the sandbox repo.
+
+Decided by the spike: (a).
+See "Observed results (spike)", proof 9.
 
 ### O5. Preset sizes
 
@@ -1581,6 +1698,9 @@ Options:
 - (c) keep both.
 
 Recommendation: (a), set after the spike, with the split revisited.
+
+Decided by the spike: (a), rescaled to 100k, 200k and 400k with a 10 and 90 split.
+See "Observed results (spike)".
 
 ### O6. A harness job that fails
 
