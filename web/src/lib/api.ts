@@ -1,4 +1,4 @@
-import type { GateAction, Preset, RunState, RunSummary, RunView, Ticket } from './types'
+import type { GateAction, Preset, Profile, RunState, RunSummary, RunSync, RunView, TicketSummary } from './types'
 
 export class ApiError extends Error {
   constructor(public status: number, public body: unknown) {
@@ -22,19 +22,30 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  tickets: () => request<Ticket[]>('/webhook/tickets'),
-  startRun: (ticketKey: string, preset: Preset) =>
+  profile: () => request<Profile>('/webhook/profile'),
+  tickets: () => request<TicketSummary[]>('/webhook/tickets'),
+  startRun: (ticketId: string, preset: Preset) =>
     request<{ run_id: string }>('/webhook/runs', {
       method: 'POST',
-      body: JSON.stringify({ ticket_key: ticketKey, budget_preset: preset }),
+      body: JSON.stringify({ ticket_id: ticketId, budget_preset: preset }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
   run: (id: string) => request<RunView>(`/webhook/run?id=${encodeURIComponent(id)}`),
+  runSync: (id: string) => request<RunSync>(`/webhook/run-sync?id=${encodeURIComponent(id)}`),
+  reapplyStatus: (id: string) =>
+    request<RunSync>('/webhook/run-sync', { method: 'POST', body: JSON.stringify({ run_id: id }) }),
   act: (runId: string, action: GateAction, payload?: { feedback: string }) =>
     request<{ state: RunState }>('/webhook/run-action', {
       method: 'POST',
       body: JSON.stringify({ run_id: runId, action, payload }),
     }),
+}
+
+/** The run that already holds a ticket, when starting a second one was refused with 409 ticket_busy. */
+export function busyRunId(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const body = error.body as { error?: string; run_id?: string } | null
+  return body?.error === 'ticket_busy' && typeof body.run_id === 'string' ? body.run_id : null
 }
 
 export function errorMessage(error: unknown): string {

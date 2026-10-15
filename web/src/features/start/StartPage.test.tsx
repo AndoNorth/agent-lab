@@ -2,22 +2,25 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
-import type { Ticket } from '@/lib/types'
+import type { TicketSummary } from '@/lib/types'
 import { runView } from '@/test/fixtures'
+import { restoreDefaults } from '@/test/mockApi'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/api')>()
-  return { ...actual, api: { tickets: vi.fn(), startRun: vi.fn(), runs: vi.fn(), run: vi.fn() } }
+  const { apiMock } = await import('@/test/mockApi')
+  return { ...actual, api: apiMock() }
 })
 
-const tickets: Ticket[] = [
-  { key: 'HOOK-102', summary: 'Sign webhook payloads', type: 'Story', priority: 'Medium', labels: [], project: 'HOOK' },
-  { key: 'BILL-203', summary: 'Add a currency field', type: 'Task', priority: 'Low', labels: [], project: 'BILL' },
+const tickets: TicketSummary[] = [
+  { id: 'HOOK-102', key: 'HOOK-102', title: 'Sign webhook payloads', url: null, status: 'ready', type: 'Story', priority: 'Medium', labels: [], project: 'HOOK' },
+  { id: 'BILL-203', key: 'BILL-203', title: 'Add a currency field', url: null, status: 'ready', type: 'Task', priority: 'Low', labels: [], project: 'BILL' },
 ]
 
 beforeEach(() => {
   vi.resetAllMocks()
+  restoreDefaults(api as never)
   vi.mocked(api.tickets).mockResolvedValue(tickets)
 })
 
@@ -55,7 +58,7 @@ describe('StartPage', () => {
 
   it('starts the run and opens its page', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-HOOK-102-aaaaaaaa' })
+    vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
     vi.mocked(api.run).mockResolvedValue(runView())
     renderAt('/')
 
@@ -64,7 +67,7 @@ describe('StartPage', () => {
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '50k'))
-    expect(await screen.findByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
+    expect(await screen.findByText('run-2-aaaaaaaa')).toBeInTheDocument()
   })
 
   it('locks the selection while the start request is in flight, then opens the run', async () => {
@@ -82,8 +85,8 @@ describe('StartPage', () => {
     expect(screen.getByRole('radio', { name: /BILL-203/ })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /25k/ })).toBeDisabled()
 
-    resolveStart({ run_id: 'run-HOOK-102-aaaaaaaa' })
-    expect(await screen.findByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
+    resolveStart({ run_id: 'run-2-aaaaaaaa' })
+    expect(await screen.findByText('run-2-aaaaaaaa')).toBeInTheDocument()
   })
 
   it('keeps the selection and shows the error when starting fails', async () => {
@@ -127,5 +130,30 @@ describe('StartPage', () => {
     renderAt('/')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('upstream_unreachable')
+  })
+
+  it('shows one unlabelled group for a tracker with no projects', async () => {
+    vi.mocked(api.tickets).mockResolvedValue([
+      { id: '7', key: '#7', title: 'Fix the footer', url: null, status: 'ready', labels: [] },
+    ])
+    renderAt('/')
+
+    const group = await screen.findByRole('group', { name: 'Tickets' })
+    expect(group).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /#7/ })).toBeInTheDocument()
+    expect(screen.queryByText('undefined')).not.toBeInTheDocument()
+  })
+
+  it('links to the running run when the ticket is already busy', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.startRun).mockRejectedValue(new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-bbbbbbbb' }))
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('already has a run in progress')
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/runs/run-HOOK-102-bbbbbbbb')
   })
 })

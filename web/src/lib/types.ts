@@ -32,6 +32,10 @@ export interface Budget {
 
 export interface FileChange { path: string; additions: number; deletions: number }
 
+export type TicketStatus = 'ready' | 'running' | 'needs-input' | 'in-review' | 'done' | 'failed'
+
+export type MrState = 'open' | 'merged' | 'closed'
+
 export type Gate =
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
@@ -43,23 +47,26 @@ export interface RunView {
   run_id: string
   state: RunState
   budget: Budget
-  ticket: { key: string; summary: string; type: string; priority: string } | null
+  ticket: TicketSummary | null
   current_step: Step | null
   pause_requested: boolean
   pause: { reason: 'user' | 'rate_limit'; resume_after?: string } | null
   steps: StepRow[]
   gate: Gate | null
   retry: { step: Step; attempt: number; max_attempts: number; last_error: string; next_retry_at: string } | null
+  mr: { id: string; url: string | null; branch: string; commits: number } | null
   result: { mr_url: string; comment_id: string } | null
   error: { step: Step; message: string } | null
+  warnings: { kind: string; message: string }[]
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
 }
 
 export interface RunSummary {
   run_id: string
+  ticket_id: string
   ticket_key: string
-  summary: string
+  title: string
   state: RunState
   current_step: Step | null
   spent_tokens: number
@@ -69,13 +76,39 @@ export interface RunSummary {
   updated_at: string | null
 }
 
+/** The neutral ticket every tracker maps to. What a tracker does not have is absent, and the UI hides it. */
 export interface Ticket {
+  id: string
   key: string
-  summary: string
-  type: string
-  priority: string
+  title: string
+  body: string
+  url: string | null
+  status: TicketStatus | null
   labels: string[]
-  project: string
+  acceptance_criteria: string[]
+  type?: string
+  priority?: string
+  project?: string
+}
+
+export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>
+
+/** The answer of run-sync: the tracker and the pull request against what the run's state implies. */
+export interface RunSync {
+  in_sync: boolean
+  reason?: string
+  tracker: { status: TicketStatus | null; expected: TicketStatus | null; in_sync: boolean; url: string | null }
+  mr: { state: MrState; expected: MrState; in_sync: boolean; url: string | null; head_sha: string; ci?: 'passing' | 'failing' | 'pending' } | null
+  checked_at: string
+}
+
+export interface Profile {
+  profile: 'live' | 'mock'
+  tracker: string | null
+  codehost: string | null
+  harness: string | null
+  model_plan: string | null
+  model_implement: string | null
 }
 
 export type Preset = '25k' | '50k' | '100k'
