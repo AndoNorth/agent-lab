@@ -90,11 +90,55 @@ It is idempotent, never edits an existing issue and writes only to `GITHUB_REPO`
 A refused write names the token permission that is missing.
 Against the mock service it runs the same labels and issues: `GITHUB_API_URL=http://localhost:8000/github GITHUB_REPO=mock/sandbox GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
 
+### Local backends (no account)
+
+The tracker and the code host can both run on this machine, with no GitHub account and no token: tickets come from a json or yaml file, and the MR is a record next to a bare git repo.
+With the `live` profile and a local Ollama that is the whole demo on one machine, and with `mock` it needs no GPU either.
+
+```bash
+TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+```
+
+`stack.sh` adds the `file-tracker` and `local-git` compose profiles, which run `local-backend` (see [agents/adding-a-provider.md](agents/adding-a-provider.md#the-local-backends-file-and-local)), and sets the base URLs, the runner's clone URL and its volume.
+The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code host works too, and so does `CODEHOST_BACKEND=local` with a GitHub tracker.
+
+- **The ticket file.**
+  `TRACKER_FILE` is the path on this host, default `stacks/ticket-agent/data/tickets/tickets.yaml`.
+  When it does not exist `stack.sh` copies the sample of the same name from `seeds/file-tracker/` (`tickets.yaml` or `tickets.json`), so `TRACKER_FILE=$PWD/todo.json` starts from the json sample.
+  The extension picks the format, and the file is yours to edit while the stack runs: a ticket added to it shows on the Start page after a refresh.
+  The agent changes `status` as the run moves and adds its comments under `comments`, and a yaml file keeps its own comments.
+  The file's directory is mounted into `local-backend`, which runs as your user, so the file stays editable by you.
+  Only items with `status: ready` appear on the Start page.
+- **The repo.**
+  `local-git-init` creates the bare repo from `seeds/sandbox-package/` on a volume the first time, and keeps its commits after that.
+  The runner clones and pushes to it by path and holds no token.
+  It mounts the repo volume only, never the MR records.
+  Pushes to `main` are rejected by a `pre-receive` hook, so the run's branch is the only thing that moves, and `local-backend` records the MR for it.
+  There is no web page for a local MR: the run page shows its state, and a person reviews with `git diff main..agent/<branch>` in the repo.
+  To merge, fast-forward the base branch as the repo's owner:
+  `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git update-ref refs/heads/main refs/heads/agent/<branch>`.
+  The MR then reads `merged`, and the Tracker and MR strip flags it, because a completed run expects its MR open.
+- **Checks.**
+  `./scripts/check-ports.sh http://localhost:8300 http://localhost:8300 --ticket HOOK-102 --branch <a branch in the repo>` is the port contract against `local-backend`.
+  A branch to give it, a fresh one each time because the MR record of an earlier check stays behind: `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git branch check-ports-$(date +%s) main`.
+  `./scripts/check-local-backends.sh` runs the end-to-end acceptance through n8n: a hand-added ticket on the Start page, a run through both gates, the status and comment in the file, and an MR record whose branch holds the commit while `main` stays put.
+  Run it once per file format (`TRACKER_FILE=...tickets.json ./scripts/stack.sh mock up`, then again with the yaml).
+  It puts the ticket file back as it found it.
+- **Isolation.**
+  The repo belongs to the runner's user (10001) and has no group or other write bit, so a harness process running as another user cannot write it, and nothing in the runner can move `main`.
+  `docker run --rm -u 10002 -v ticket-agent_local_repo:/r --entrypoint sh ticket-agent-agent-runner -c 'touch /r/x'` shows the refusal (the volume and image names carry the stack's project prefix).
+  The `fake` harness runs inside the runner process, so the separate user applies once the real harness runs as its own user.
+- **Known limits.**
+  The ticket file and the MR records are written by one instance with a lock, and a person saving the file in the same instant as a status write can lose one of the two edits.
+  A run's branch and MR record stay in the volumes after a run: remove them with `docker compose -p ticket-agent down -v` (or the project suffix you use).
+  A path remote has no CI, so `Mr.ci` is absent.
+
 ### Checks
 
 ```bash
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request
+./scripts/check-local-backends.sh   # file tracker + local code host: see Local backends above
 ```
 
 `check-ports.sh` speaks only the neutral operations, so the same command is the bar for every backend (see [agents/adding-a-provider.md](agents/adding-a-provider.md)).
@@ -141,7 +185,7 @@ If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
 Set every port too, and point the scripts at it:
 
 ```bash
-export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000
+export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000 LOCAL_BACKEND_PORT=18300
 export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin
 ./scripts/stack.sh mock up
 ```

@@ -155,6 +155,10 @@ docker compose -f stacks/temporal/compose.yaml up -d
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh
 
+# No-account demo: file tracker + local code host (see docs/dev-env-setup.md#local-backends-no-account)
+TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+./scripts/check-local-backends.sh
+
 # View logs
 docker compose -f stacks/n8n/compose.yaml logs -f n8n
 

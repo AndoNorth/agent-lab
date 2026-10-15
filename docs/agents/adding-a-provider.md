@@ -6,8 +6,8 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|
-| Tracker | `TRACKER_BACKEND` | `github`, `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `TRACKER_BASE_URL` |
-| Code host | `CODEHOST_BACKEND` | `github` | Any HTTP service that implements the code host operations, named by `CODEHOST_BASE_URL` |
+| Tracker | `TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `TRACKER_BASE_URL` |
+| Code host | `CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `CODEHOST_BASE_URL` |
 | Agent harness | `HARNESS` | `fake` | A Python class that implements the adapter contract, named as `HARNESS=module:factory` |
 | Model | `MODEL_PLAN`, `MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
 
@@ -35,6 +35,9 @@ workflows/backends/<backend>/int-codehost-comment-mr.json
 `./scripts/deploy-workflows.sh` deploys the folder named by `TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
 A backend that is not an n8n folder runs as a service instead: set `TRACKER_BASE_URL` or `CODEHOST_BASE_URL` to its URL, and it answers the same operations.
 Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GIT_TOKEN` or `GITHUB_TOKEN`).
+
+`file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `TRACKER_BASE_URL` or `CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
+It is also the shortest model to copy for another backend that is not an n8n folder: [the local backends](#the-local-backends-file-and-local) below.
 
 ### The operations
 
@@ -80,8 +83,52 @@ A tracker or code host becomes a built-in when it:
 4. takes its configuration from env only, with the names listed in a committed `.env.example`;
 5. writes only to the one sandbox repo or project it is configured for.
 
+A service that is not an n8n folder, like `local-backend`, clears the same bar against its own URL: `./scripts/check-ports.sh http://localhost:8300 http://localhost:8300 --ticket HOOK-102 --branch <branch in the repo>`, with the rate-limit assertions skipped.
+
 `check-ports.sh` speaks only the neutral operations, so it is the same command for every backend.
 It relabels the ticket it is given and puts it back as it found it.
+
+### The local backends (`file` and `local`)
+
+`python/local_backend/` is one small FastAPI service with two groups of routes, `POST /<operation>` with `X-Integration-Key`, answering the contract above and its error shape.
+`TRACKER_BACKEND=file` turns on the tracker group, `CODEHOST_BACKEND=local` the code host group, and a group that is not selected has no routes.
+`stack.sh` adds the `file-tracker` and `local-git` compose profiles from those two values and points the base URLs at `http://local-backend:8300`.
+Nothing else changes: the workflows, the worker and the web app run as they do for GitHub.
+
+The tracker reads `TRACKER_FILE`, and the extension picks the format.
+The sample files are `seeds/file-tracker/tickets.yaml` and `tickets.json`, one item for each live seed, with the `id` equal to the name of its canned patch.
+
+```yaml
+tickets:
+  - id: HOOK-102              # required, [A-Za-z0-9._-]{1,64}, unique
+    key: HOOK-102             # display string, defaults to id
+    title: Sign webhook payloads with HMAC-SHA256
+    body: Markdown body.
+    status: ready             # ready | running | needs-input | in-review | done | failed, absent means none
+    type: Story               # type, priority and project are optional
+    labels: ["sim:small"]
+    acceptance_criteria: ["Header is the hex HMAC-SHA256 of the raw body"]
+    comments: []              # written by the agent: {id, body, marker, at}
+```
+
+- The file is read on every request, so a hand edit shows on the next one, and a status or comment write replaces the file by an atomic rename under a lock.
+  A person saving in the same instant can lose one of the two edits, so run one instance.
+- A yaml file keeps its comments when the service rewrites it.
+- An item with a missing or repeated `id`, an unknown `status` or no `title` fails every operation with a non-retryable 422 that names the item.
+- `Ticket.url` is null, and only items whose `status` is `ready` are listed as ready.
+
+The code host keeps `LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner clones and pushes to) and `mrs/` (one JSON file per MR, `id` is the branch with `/` replaced by `-`).
+
+- `codehost-open-mr` returns the record for the branch when there is one, so the same branch twice is one MR, and it refuses a branch that is not in the repo.
+- `codehost-get-mr` reads the head from the branch ref and reports `merged` when the branch tip is an ancestor of the base and has moved since the MR opened.
+  `url` is null, so a person reviews with `git diff` in the repo.
+- A person merges by working in the bare repo directly, as the repo's owner, because the hook only stops pushes:
+  `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git update-ref refs/heads/main refs/heads/agent/<branch>` fast-forwards main, and the MR then reads `merged`.
+- Isolation, because a path remote has no token and no branch protection: the runner mounts the `repo.git` volume and not `mrs/`, the seed step (`python -m local_backend.seed`, the one-shot `local-git-init` service) gives `repo.git` to the runner's user (10001) with no group or other write bit, and installs a `pre-receive` hook that rejects a push to the base branch.
+  A harness process running as any other user cannot write the repo, and the runner itself cannot move the base branch.
+  The `fake` harness runs inside the runner process, so the user separation applies once a harness runs as its own user (the real harness slice).
+
+The service runs as the host user (`LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
 
 ## Agent harness
 
