@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import { isTerminal, retryNetworkErrors } from '@/lib/queries'
 import { runView, stepRow } from '@/test/fixtures'
