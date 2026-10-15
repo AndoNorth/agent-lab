@@ -2,11 +2,12 @@ import asyncio
 import re
 import uuid
 
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowUpdateFailedError, WorkflowUpdateRPCTimeoutOrCancelledError
+from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from ticket_agent.budget import PRESETS
-from ticket_agent.models import RunInput, RunState, RunSummary, RunView
+from ticket_agent.models import GATE_ACTIONS, RunInput, RunState, RunSummary, RunView
 from ticket_agent.workflows import TicketToMrWorkflow
 
 _TICKET_KEY = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
@@ -19,6 +20,14 @@ class InvalidRequest(ValueError):
 
 class WorkerUnavailable(Exception):
     pass
+
+
+class InvalidState(Exception):
+    """The action does not apply to the run's current state."""
+
+    def __init__(self, state: str | None) -> None:
+        super().__init__(f"invalid_state: {state}")
+        self.state = state
 
 
 class RunService:
@@ -59,6 +68,37 @@ class RunService:
             if err.status in (RPCStatusCode.UNAVAILABLE, RPCStatusCode.DEADLINE_EXCEEDED):
                 raise WorkerUnavailable() from err
             raise
+
+    async def act(self, run_id: str, action: str, payload: dict | None) -> dict | None:
+        """Applies a gate action through the workflow's `act` update. None means the run does not exist."""
+        if action not in GATE_ACTIONS:
+            raise InvalidRequest("unknown_action")
+        if not _RUN_ID.fullmatch(run_id):
+            return None
+        handle = self._client.get_workflow_handle(run_id)
+        try:
+            return await asyncio.wait_for(
+                handle.execute_update(TicketToMrWorkflow.act, args=[action, payload]), self._query_timeout_s
+            )
+        except (TimeoutError, WorkflowUpdateRPCTimeoutOrCancelledError) as err:
+            raise WorkerUnavailable() from err
+        except WorkflowUpdateFailedError as err:
+            cause = err.cause
+            if isinstance(cause, ApplicationError) and cause.type == "invalid_state":
+                raise InvalidState(cause.details[0] if cause.details else None) from err
+            if isinstance(cause, ApplicationError) and cause.type == "invalid_payload":
+                raise InvalidRequest("invalid_payload") from err
+            raise
+        except RPCError as err:
+            if err.status == RPCStatusCode.UNAVAILABLE:
+                raise WorkerUnavailable() from err
+            if err.status not in (RPCStatusCode.NOT_FOUND, RPCStatusCode.FAILED_PRECONDITION):
+                raise
+            # A finished run no longer takes updates, which is a state problem and not a missing run.
+            view = await self.get(run_id)
+            if view is None:
+                return None
+            raise InvalidState(view.state.value) from err
 
     async def list(self) -> list[RunSummary]:
         found = [

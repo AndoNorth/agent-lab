@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 from ticket_agent.api import create_app
 from ticket_agent.budget import new_budget
 from ticket_agent.models import RunState, RunSummary, RunView
-from ticket_agent.service import InvalidRequest, WorkerUnavailable
+from ticket_agent.service import InvalidRequest, InvalidState, WorkerUnavailable
 
 KEY = "test-key"
 HEADERS = {"X-Integration-Key": KEY}
@@ -15,6 +15,8 @@ class FakeService:
         self.started: list[tuple[str, str]] = []
         self.views: dict[str, RunView] = {}
         self.unavailable = False
+        self.state: str | None = None
+        self.acted: list[tuple[str, str, dict | None]] = []
 
     async def start(self, ticket_key: str, preset: str) -> str:
         if ticket_key == "bad":
@@ -26,6 +28,18 @@ class FakeService:
         if self.unavailable:
             raise WorkerUnavailable()
         return self.views.get(run_id)
+
+    async def act(self, run_id: str, action: str, payload: dict | None):
+        if action not in ("approve_plan", "reject_plan", "approve_mr", "request_changes"):
+            raise InvalidRequest("unknown_action")
+        if self.unavailable:
+            raise WorkerUnavailable()
+        if run_id not in self.views:
+            return None
+        if self.state:
+            raise InvalidState(self.state)
+        self.acted.append((run_id, action, payload))
+        return {"state": "RUNNING"}
 
     async def list(self):
         return [RunSummary("run-HOOK-102-aaaaaaaa", "HOOK-102", "Sign payloads", RunState.RUNNING, None, 0, 50_000, 0.0, None, None)]
@@ -109,3 +123,67 @@ def test_list_returns_summaries(client):
 
     assert response.status_code == 200
     assert response.json()[0]["ticket_key"] == "HOOK-102"
+
+
+RUN = "run-HOOK-102-aaaaaaaa"
+
+
+@pytest.fixture
+def waiting(service) -> FakeService:
+    service.views[RUN] = RunView(RUN, RunState.AWAITING_PLAN_APPROVAL, new_budget("50k"))
+    return service
+
+
+def test_act_returns_202_and_the_new_state(client, waiting):
+    response = client.post(f"/runs/{RUN}/actions/approve_plan", headers=HEADERS)
+
+    assert response.status_code == 202
+    assert response.json() == {"state": "RUNNING"}
+    assert waiting.acted == [(RUN, "approve_plan", None)]
+
+
+def test_act_passes_the_feedback_payload_through(client, waiting):
+    response = client.post(f"/runs/{RUN}/actions/reject_plan", json={"feedback": "too vague"}, headers=HEADERS)
+
+    assert response.status_code == 202
+    assert waiting.acted == [(RUN, "reject_plan", {"feedback": "too vague"})]
+
+
+def test_act_in_the_wrong_state_is_a_409_with_the_state(client, waiting):
+    waiting.state = "AWAITING_PLAN_APPROVAL"
+
+    response = client.post(f"/runs/{RUN}/actions/approve_mr", headers=HEADERS)
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "invalid_state", "state": "AWAITING_PLAN_APPROVAL"}
+    assert waiting.acted == []
+
+
+def test_act_on_an_unknown_run_is_404(client, service):
+    response = client.post(f"/runs/{RUN}/actions/approve_plan", headers=HEADERS)
+
+    assert response.status_code == 404
+    assert response.json() == {"error": "not_found"}
+
+
+@pytest.mark.parametrize("action", ["cancel", "pause", "resume", "extend_budget", "nope"])
+def test_act_rejects_actions_this_slice_does_not_register(client, waiting, action):
+    response = client.post(f"/runs/{RUN}/actions/{action}", headers=HEADERS)
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "unknown_action"}
+
+
+def test_act_with_the_worker_down_is_503(client, waiting):
+    waiting.unavailable = True
+
+    response = client.post(f"/runs/{RUN}/actions/approve_plan", headers=HEADERS)
+
+    assert response.status_code == 503
+    assert response.json() == {"error": "worker_unavailable"}
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Integration-Key": "wrong"}, {"X-Integration-Key": ""}])
+def test_act_requires_the_integration_key(client, waiting, headers):
+    assert client.post(f"/runs/{RUN}/actions/approve_plan", headers=headers).status_code == 403
+    assert waiting.acted == []

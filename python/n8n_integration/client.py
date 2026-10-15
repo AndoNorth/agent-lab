@@ -6,7 +6,7 @@ from n8n_integration.errors import IntegrationError, is_retryable_status
 
 
 class IntegrationCaller(Protocol):
-    async def call(self, name: str, payload: dict) -> Any: ...
+    async def call(self, name: str, payload: dict, timeout_s: float | None = None) -> Any: ...
 
 
 class IntegrationClient:
@@ -28,9 +28,11 @@ class IntegrationClient:
             transport=transport,
         )
 
-    async def call(self, name: str, payload: dict) -> Any:
+    async def call(self, name: str, payload: dict, timeout_s: float | None = None) -> Any:
         try:
-            response = await self._http.post(f"/webhook/int/{name}", json=payload)
+            response = await self._http.post(
+                f"/webhook/int/{name}", json=payload, timeout=timeout_s if timeout_s is not None else httpx.USE_CLIENT_DEFAULT
+            )
         except httpx.TimeoutException as err:
             raise IntegrationError(504, f"timeout calling {name}", True) from err
         except httpx.TransportError as err:
