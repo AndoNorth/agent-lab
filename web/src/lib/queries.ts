@@ -1,6 +1,6 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './api'
-import type { Preset, RunState } from './types'
+import type { GateAction, Preset, RunState, RunView } from './types'
 
 const TERMINAL: RunState[] = ['FAILED', 'CANCELLED', 'COMPLETED']
 
@@ -29,5 +29,18 @@ export function useRun(id: string) {
     queryFn: () => api.run(id),
     retry: retryNetworkErrors,
     refetchInterval: (query) => (query.state.data && isTerminal(query.state.data.state) ? false : 2000),
+  })
+}
+
+export function useAct(runId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ action, feedback }: { action: GateAction; feedback?: string }) =>
+      api.act(runId, action, feedback === undefined ? undefined : { feedback }),
+    onSuccess: ({ state }) => {
+      // Leave the waiting state at once, so a second click cannot send a conflicting action.
+      client.setQueryData<RunView>(['run', runId], (view) => (view ? { ...view, state, gate: null } : view))
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ['run', runId] }),
   })
 }

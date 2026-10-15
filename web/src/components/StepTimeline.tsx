@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Loader, XCircle } from 'lucide-react'
+import { CheckCircle2, Circle, Hourglass, Loader, XCircle } from 'lucide-react'
 import type { Step, StepRow } from '@/lib/types'
 import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -16,6 +16,7 @@ const LABELS: Record<Step, string> = {
 function StatusIcon({ status }: { status: StepRow['status'] }) {
   if (status === 'done') return <CheckCircle2 size={14} className="text-s-done" aria-hidden="true" />
   if (status === 'failed') return <XCircle size={14} className="text-s-fail" aria-hidden="true" />
+  if (status === 'waiting') return <Hourglass size={14} className="text-s-wait" aria-hidden="true" />
   if (status === 'running' || status === 'retrying') return <Loader size={14} className="animate-spin text-s-run" aria-hidden="true" />
   return <Circle size={14} className="text-muted-foreground" aria-hidden="true" />
 }
@@ -24,7 +25,7 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
   return (
     <ol aria-label="Steps" className="flex flex-col gap-0.5">
       {steps.map((row) => {
-        const isCurrent = row.step === current && (row.status === 'running' || row.status === 'retrying')
+        const isCurrent = row.step === current && (row.status === 'running' || row.status === 'retrying' || row.status === 'waiting')
         const retries = row.attempts - 1
         return (
           <li
@@ -45,6 +46,7 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
                 {retries > 0 ? `${retries} ${retries === 1 ? 'retry' : 'retries'}` : ''}
                 {row.tokens > 0 ? `${retries > 0 ? ' · ' : ''}${row.tokens.toLocaleString()} tokens` : ''}
               </div>
+              {row.feedback ? <div className="break-words text-[11px] italic text-muted-foreground">“{row.feedback}”</div> : null}
               {row.last_error ? <div className="break-words text-[11px] text-s-fail">{row.last_error}</div> : null}
             </div>
           </li>

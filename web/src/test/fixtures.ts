@@ -1,4 +1,4 @@
-import type { RunView, StepRow } from '@/lib/types'
+import type { Gate, RunView, StepRow } from '@/lib/types'
 
 export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
   return {
@@ -11,6 +11,7 @@ export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
     tokens: 0,
     cost_usd: 0,
     last_error: null,
+    feedback: null,
     ...overrides,
   }
 }
@@ -45,4 +46,54 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     degraded: false,
     ...overrides,
   }
+}
+
+export const planGate: Gate = {
+  kind: 'plan',
+  plan_md: '## Plan\n1. Read the affected code\n2. Sign the body with HMAC-SHA256\n3. Add tests',
+  confidence: 0.9,
+}
+
+export const mrGate: Gate = {
+  kind: 'mr',
+  mr_url: 'http://gitlab.mock/acme/app/-/merge_requests/1',
+  summary: 'Signs webhook payloads with HMAC-SHA256.',
+  files_changed: [
+    { path: 'src/signing.py', additions: 24, deletions: 3 },
+    { path: 'tests/test_signing.py', additions: 40, deletions: 0 },
+  ],
+  commits: 1,
+}
+
+export function awaitingPlan(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_PLAN_APPROVAL',
+    current_step: 'approve_plan',
+    result: null,
+    gate: planGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'plan', duration_ms: 1000, tokens: 1_500 }),
+      stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null }),
+    ],
+    ...overrides,
+  })
+}
+
+export function awaitingMr(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_MR_REVIEW',
+    current_step: 'review_mr',
+    result: null,
+    gate: mrGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'plan', duration_ms: 1000, tokens: 1_500 }),
+      stepRow({ step: 'approve_plan', duration_ms: 3000 }),
+      stepRow({ step: 'implement', duration_ms: 1000, tokens: 4_000 }),
+      stepRow({ step: 'open_mr', duration_ms: 1000 }),
+      stepRow({ step: 'review_mr', status: 'waiting', duration_ms: null }),
+    ],
+    ...overrides,
+  })
 }

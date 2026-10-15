@@ -3,15 +3,18 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import { isTerminal, retryNetworkErrors } from '@/lib/queries'
-import { runView, stepRow } from '@/test/fixtures'
+import { awaitingMr, awaitingPlan, runView, stepRow } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/api')>()
-  return { ...actual, api: { tickets: vi.fn(), startRun: vi.fn(), runs: vi.fn(), run: vi.fn() } }
+  return { ...actual, api: { tickets: vi.fn(), startRun: vi.fn(), runs: vi.fn(), run: vi.fn(), act: vi.fn() } }
 })
 
-beforeEach(() => { vi.mocked(api.run).mockReset() })
+beforeEach(() => {
+  vi.mocked(api.run).mockReset()
+  vi.mocked(api.act).mockReset()
+})
 
 describe('RunPage', () => {
   it('renders a completed run', async () => {
@@ -100,6 +103,73 @@ describe('RunPage', () => {
     await user.click(screen.getByRole('button', { name: /refresh/i }))
 
     await vi.waitFor(() => expect(vi.mocked(api.run).mock.calls.length).toBeGreaterThan(calls))
+  })
+})
+
+describe('RunPage at a gate', () => {
+  it('shows the waiting badge, the waiting step and the plan with its actions', async () => {
+    vi.mocked(api.run).mockResolvedValue(awaitingPlan())
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+
+    expect(await screen.findByText('Waiting for approval')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeInTheDocument()
+    expect(screen.getByText(/Sign the body with HMAC-SHA256/)).toBeInTheDocument()
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem')
+    expect(steps[steps.length - 1]).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('moves on when Approve is pressed, without waiting for the next poll', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run).mockResolvedValueOnce(awaitingPlan()).mockResolvedValue(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }))
+    vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+
+    await user.click(await screen.findByRole('button', { name: 'Approve' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'approve_plan', undefined)
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
+    expect(screen.getByText('Running')).toBeInTheDocument()
+  })
+
+  it('shows the MR gate', async () => {
+    vi.mocked(api.run).mockResolvedValue(awaitingMr())
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+
+    expect(await screen.findByText('Waiting for approval')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Request changes' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Files changed' })).toBeInTheDocument()
+  })
+
+  it('shows the feedback on the new plan iteration after a rejection', async () => {
+    vi.mocked(api.run).mockResolvedValue(
+      awaitingPlan({
+        steps: [
+          stepRow({ step: 'fetch_ticket' }),
+          stepRow({ step: 'plan' }),
+          stepRow({ step: 'approve_plan' }),
+          stepRow({ step: 'plan', iteration: 2, feedback: 'Too vague' }),
+          stepRow({ step: 'approve_plan', iteration: 2, status: 'waiting', duration_ms: null }),
+        ],
+      }),
+    )
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+
+    const steps = await screen.findByRole('list', { name: 'Steps' })
+    expect(within(steps).getByText('“Too vague”')).toBeInTheDocument()
+    expect(within(steps).getByText('Plan #2')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['a failed run', runView({ state: 'FAILED', result: null, gate: null, error: { step: 'implement', message: 'bad' } })],
+    ['a completed run', runView()],
+    ['a running run', runView({ state: 'RUNNING', result: null, gate: null })],
+  ])('offers no actions for %s', async (_name, view) => {
+    vi.mocked(api.run).mockResolvedValue(view)
+    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    await screen.findByText('HOOK-102')
+
+    expect(screen.queryByRole('button', { name: /approve|reject|request changes/i })).not.toBeInTheDocument()
   })
 })
 

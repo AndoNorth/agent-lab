@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { useRun } from '@/lib/queries'
+import { ActionPanel } from './ActionPanel'
 
 export function RunPage() {
   const { id = '' } = useParams()
@@ -61,6 +62,8 @@ export function RunPage() {
         </Card>
 
         <div className="flex flex-col gap-6">
+          <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+
           {view.error ? (
             <div role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
               Failed at {view.error.step}: {view.error.message}

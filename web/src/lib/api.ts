@@ -1,4 +1,4 @@
-import type { Preset, RunSummary, RunView, Ticket } from './types'
+import type { GateAction, Preset, RunState, RunSummary, RunView, Ticket } from './types'
 
 export class ApiError extends Error {
   constructor(public status: number, public body: unknown) {
@@ -30,6 +30,11 @@ export const api = {
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
   run: (id: string) => request<RunView>(`/webhook/run?id=${encodeURIComponent(id)}`),
+  act: (runId: string, action: GateAction, payload?: { feedback: string }) =>
+    request<{ state: RunState }>('/webhook/run-action', {
+      method: 'POST',
+      body: JSON.stringify({ run_id: runId, action, payload }),
+    }),
 }
 
 export function errorMessage(error: unknown): string {

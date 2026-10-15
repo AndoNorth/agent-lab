@@ -49,4 +49,19 @@ describe('StepTimeline', () => {
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Issue does not exist')
   })
+
+  it('marks a gate that is waiting for a person as current', () => {
+    render(<StepTimeline steps={[stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })]} current="approve_plan" />)
+
+    const item = screen.getByRole('listitem')
+    expect(item).toHaveAttribute('aria-current', 'step')
+    expect(item).toHaveTextContent('Approve plan')
+  })
+
+  it('quotes the feedback that caused a new iteration', () => {
+    render(<StepTimeline steps={[stepRow({ step: 'plan', iteration: 2, feedback: 'Too vague' })]} current={null} />)
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Plan #2')
+    expect(screen.getByRole('listitem')).toHaveTextContent('“Too vague”')
+  })
 })
