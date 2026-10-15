@@ -83,7 +83,7 @@ WORKFLOW="$(jq -n --arg name "$NAME" --arg path "$HOOK_PATH" '{
 ID="$(api -X POST "$N8N_URL/api/v1/workflows" -d "$WORKFLOW" | jq -r '.id // empty')"
 if [ -n "$ID" ]; then pass "workflow created (id $ID)"; else fail "workflow creation failed"; exit 1; fi
 
-cleanup() { [ "$MODE" = "--keep" ] || delete_by_name; }
+cleanup() { restore_llm_mode; [ "$MODE" = "--keep" ] || delete_by_name; }
 trap cleanup EXIT
 
 if [ "$(api -X POST "$N8N_URL/api/v1/workflows/$ID/activate" | jq -r '.active')" = "true" ]; then
@@ -119,6 +119,39 @@ fi
 
 s="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$HOOK" -H 'Content-Type: application/json' -d '{}')"
 if [ "$s" = "401" ]; then pass "a missing key is rejected with 401"; else fail "a missing key returned $s, expected 401"; fi
+
+# The run-action webhook needs the ticket-agent stack and the deployed workflows, so it is skipped without them.
+echo "run-action webhook"
+WRAPPER_DIRECT_URL="${WRAPPER_DIRECT_URL:-http://localhost:8100}"
+act() { curl -s -w '\n%{http_code}' -X POST "$N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$1"; }
+probe="$(act '{"run_id":"run-NOPE-1-aaaaaaaa","action":"approve_plan"}')"
+if [ "$(jq -r '.error // empty' <<<"${probe%$'\n'*}" 2>/dev/null)" != "not_found" ]; then
+  warn "api-run-action is not deployed or the wrapper is down (run ./scripts/deploy-workflows.sh): skipping"
+elif [ -z "$INTEGRATION_KEY" ]; then
+  warn "INTEGRATION_KEY not found: skipping the run-action checks"
+else
+  llm_mode_fixed
+  RUN_ID="$(curl -s -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_key":"HOOK-102","budget_preset":"25k"}' | jq -r '.run_id // empty')"
+  state_of() { curl -s "$N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty'; }
+  wait_state() { for _ in $(seq 1 60); do [ "$(state_of)" = "$1" ] && return 0; sleep 1; done; return 1; }
+  if wait_state AWAITING_PLAN_APPROVAL; then pass "a run reached the plan gate ($RUN_ID)"; else fail "the run never reached the plan gate"; fi
+  out="$(act "{\"run_id\":\"$RUN_ID\",\"action\":\"approve_mr\"}")"
+  if [ "${out##*$'\n'}" = "409" ] && [ "$(jq -r '.error' <<<"${out%$'\n'*}")" = "invalid_state" ]; then
+    pass "an action for another state is a 409 invalid_state"
+  else
+    fail "approve_mr at the plan gate returned: $out"
+  fi
+  if [ "$(state_of)" = "AWAITING_PLAN_APPROVAL" ]; then pass "the rejected action left the run waiting"; else fail "the rejected action changed the run"; fi
+  out="$(act "{\"run_id\":\"$RUN_ID\",\"action\":\"approve_plan\"}")"
+  if [ "${out##*$'\n'}" = "202" ]; then pass "a valid action is accepted with 202"; else fail "approve_plan returned: $out"; fi
+  for key_header in "X-Integration-Key:" "X-Integration-Key;" "X-Integration-Key: wrong"; do
+    s="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$WRAPPER_DIRECT_URL/runs/$RUN_ID/actions/approve_mr" -H "$key_header")"
+    if [ "$s" = "403" ]; then pass "the wrapper rejects an action with a missing, empty or wrong key ($key_header)"; else fail "the wrapper answered $s for \"$key_header\""; fi
+  done
+  # Finish the run so the smoke test leaves no run waiting at a gate.
+  if wait_state AWAITING_MR_REVIEW; then act "{\"run_id\":\"$RUN_ID\",\"action\":\"approve_mr\"}" >/dev/null; fi
+  if wait_state COMPLETED; then pass "the run finished after the second approval"; else fail "the run did not complete"; fi
+fi
 
 echo
 if [ "$MODE" = "--keep" ]; then

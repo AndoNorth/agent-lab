@@ -34,3 +34,20 @@ n8n_load_config() {
 }
 
 api() { curl -s -H "X-N8N-API-KEY: $N8N_API_KEY" -H "Content-Type: application/json" "$@"; }
+
+# The mock LLM admin endpoint (published by the ticket-agent stack). Scripts that run through the LLM
+# steps use the fixed-reply mode so they never depend on a model, and restore the mode when they end.
+MOCK_ADMIN_DIRECT_URL="${MOCK_ADMIN_DIRECT_URL:-http://localhost:8000/_admin}"
+
+set_llm_mode() {
+  curl -s -X POST "$MOCK_ADMIN_DIRECT_URL/llm-mode" -H 'Content-Type: application/json' -d "{\"mode\":\"$1\"}" >/dev/null
+}
+
+# Sets the fixed mode and remembers the previous one in LLM_MODE_BEFORE, for restore_llm_mode.
+llm_mode_fixed() {
+  LLM_MODE_BEFORE="$(curl -s "$MOCK_ADMIN_DIRECT_URL/llm-mode" | jq -r '.mode // empty')"
+  [ -n "$LLM_MODE_BEFORE" ] || { echo "the mock LLM admin endpoint did not answer at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
+  set_llm_mode fixed
+}
+
+restore_llm_mode() { [ -z "${LLM_MODE_BEFORE:-}" ] || set_llm_mode "$LLM_MODE_BEFORE"; }
