@@ -1,0 +1,86 @@
+diff --git a/docs/webhooks.md b/docs/webhooks.md
+index f75b422..e9c8d71 100644
+--- a/docs/webhooks.md
++++ b/docs/webhooks.md
+@@ -1,3 +1,9 @@
+ # Webhooks
+ 
+ Deliveries are JSON `POST` requests with a compact, key-sorted body.
++
++## Verifying a delivery
++
++Every delivery carries an `X-Signature` header: the hex HMAC-SHA256 of the raw request body, keyed with the endpoint's secret.
++Compute the same HMAC over the bytes you received, and compare it to the header with a constant-time comparison.
++Reject the delivery when they differ.
+diff --git a/src/acme/webhooks.py b/src/acme/webhooks.py
+index 241b28c..c515a87 100644
+--- a/src/acme/webhooks.py
++++ b/src/acme/webhooks.py
+@@ -1,12 +1,17 @@
+ """Outbound webhook delivery."""
+ 
++import hashlib
++import hmac
+ import json
+-from dataclasses import dataclass
++import secrets
++from dataclasses import dataclass, field
+ 
+ 
+ @dataclass(frozen=True)
+ class Endpoint:
+     url: str
++    # Each endpoint signs with its own secret, which the receiver is given when it registers.
++    secret: str = field(default_factory=lambda: secrets.token_hex(32))
+ 
+ 
+ @dataclass(frozen=True)
+@@ -16,7 +21,13 @@ class Request:
+     body: bytes
+ 
+ 
++def sign(secret: str, body: bytes) -> str:
++    """The hex HMAC-SHA256 of the raw body."""
++    return hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
++
++
+ def build_request(endpoint: Endpoint, payload: dict) -> Request:
+-    """Builds the HTTP request that delivers `payload` to `endpoint`."""
++    """Builds the HTTP request that delivers `payload` to `endpoint`, signed over the raw body."""
+     body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+-    return Request(endpoint.url, {"Content-Type": "application/json"}, body)
++    headers = {"Content-Type": "application/json", "X-Signature": sign(endpoint.secret, body)}
++    return Request(endpoint.url, headers, body)
+diff --git a/tests/test_webhooks.py b/tests/test_webhooks.py
+index 52a1524..14c413d 100644
+--- a/tests/test_webhooks.py
++++ b/tests/test_webhooks.py
+@@ -1,3 +1,5 @@
++import hashlib
++import hmac
+ import json
+ 
+ from acme.webhooks import Endpoint, build_request
+@@ -15,3 +17,22 @@ def test_the_request_goes_to_the_endpoint_as_json():
+ 
+     assert request.url == "https://example.com/hook"
+     assert request.headers["Content-Type"] == "application/json"
++
++
++def test_the_signature_is_the_hex_hmac_of_the_raw_body():
++    endpoint = Endpoint("https://example.com/hook", secret="s3cret")
++    request = build_request(endpoint, {"a": 1})
++
++    expected = hmac.new(b"s3cret", request.body, hashlib.sha256).hexdigest()
++    assert request.headers["X-Signature"] == expected
++
++
++def test_each_endpoint_gets_its_own_secret():
++    assert Endpoint("https://a.example").secret != Endpoint("https://b.example").secret
++
++
++def test_a_different_secret_gives_a_different_signature():
++    one = build_request(Endpoint("https://example.com", secret="one"), {"a": 1})
++    two = build_request(Endpoint("https://example.com", secret="two"), {"a": 1})
++
++    assert one.headers["X-Signature"] != two.headers["X-Signature"]

@@ -68,9 +68,10 @@ services:
       # - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
       # ─────────────────────────────────────────────────────────────────────
     ports:
-      - "80:80"           # HTTP — serves n8n at http://localhost
-      - "8081:8080"       # Traefik dashboard at http://localhost:8080
-      # - "443:443"       # PRODUCTION ONLY: uncomment for HTTPS
+      # Loopback only: a run pushes to a real repo and holds the GPU, so nothing is published to the LAN.
+      - "127.0.0.1:${TRAEFIK_PORT:-80}:80"                    # HTTP — serves n8n at http://localhost
+      - "127.0.0.1:${TRAEFIK_DASHBOARD_PORT:-8081}:8080"      # Traefik dashboard at http://localhost:8081
+      # - "443:443"       # PRODUCTION ONLY: uncomment for HTTPS (and bind it to the right address)
     volumes:
       - traefik_data:/letsencrypt
       - /var/run/docker.sock:/var/run/docker.sock:ro   # lets Traefik read Docker metadata
@@ -84,17 +85,20 @@ services:
     ports:
       # Direct access fallback — useful if Traefik is stopped or for debugging.
       # n8n is also reachable via Traefik at http://localhost (port 80).
-      - "127.0.0.1:5678:5678"
+      - "127.0.0.1:${N8N_HOST_PORT:-5678}:5678"
     links:
       - postgres
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # only used when LLM_URL points at a host Ollama
     networks:
       - default
       - ai-atm
     labels:
       # ── LOCAL HTTP routing via Traefik ────────────────────────────────────
-      - "traefik.enable=true"
+      # TRAEFIK_ENABLE=false keeps a second, isolated copy of the stack out of the first one's routing.
+      - "traefik.enable=${TRAEFIK_ENABLE:-true}"
       # n8n is on two networks; Traefik must use the one it shares with n8n.
-      - "traefik.docker.network=n8n-compose_default"
+      - "traefik.docker.network=${N8N_DEFAULT_NETWORK:-n8n-compose_default}"
       # Route all requests to localhost → this container
       - "traefik.http.routers.n8n.rule=Host(`localhost`)"
       - "traefik.http.routers.n8n.entrypoints=web"
@@ -131,11 +135,22 @@ services:
       # n8n 2.x blocks in nodes unless this is false.
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
       - MOCK_JIRA_URL=${MOCK_JIRA_URL:-http://mock-apis:8000/jira}
-      - MOCK_GITLAB_URL=${MOCK_GITLAB_URL:-http://mock-apis:8000/gitlab}
-      - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
       - MOCK_ADMIN_URL=${MOCK_ADMIN_URL:-http://mock-apis:8000/_admin}
       - WRAPPER_URL=${WRAPPER_URL:-http://wrapper:8100}
       - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      # Which system each port talks to. live.env and mock.env set these, see scripts/stack.sh.
+      - PROFILE=${PROFILE:-live}
+      - TRACKER_BACKEND=${TRACKER_BACKEND:-github}
+      - CODEHOST_BACKEND=${CODEHOST_BACKEND:-github}
+      - TRACKER_BASE_URL=${TRACKER_BASE_URL:-http://localhost:5678/webhook/int}
+      - CODEHOST_BASE_URL=${CODEHOST_BASE_URL:-http://localhost:5678/webhook/int}
+      - GITHUB_API_URL=${GITHUB_API_URL:-https://api.github.com}
+      - GITHUB_REPO=${GITHUB_REPO:-AndoNorth/ai-atm-sandbox}
+      - LLM_URL=${LLM_URL:-http://ollama:11434}
+      - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - HARNESS=${HARNESS:-fake}
+      - LLM_PLAN_TIMEOUT_S=${LLM_PLAN_TIMEOUT_S:-300}
       # PRODUCTION ONLY: set N8N_HOST and WEBHOOK_URL to your real domain
       # - N8N_HOST=${SUBDOMAIN}.${DOMAIN_NAME}
       # - N8N_PROTOCOL=https
@@ -150,8 +165,12 @@ services:
 
 networks:
   # Shared with stacks/temporal and stacks/ticket-agent (docker network create ai-atm).
+  # AI_ATM_NETWORK renames it, which lets a second, isolated copy of the stacks run beside the first.
   ai-atm:
+    name: ${AI_ATM_NETWORK:-ai-atm}
     external: true
+  default:
+    name: ${N8N_DEFAULT_NETWORK:-n8n-compose_default}
 
 volumes:
   n8n_data:

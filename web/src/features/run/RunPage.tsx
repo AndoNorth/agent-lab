@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { useRun } from '@/lib/queries'
 import { ActionPanel } from './ActionPanel'
+import { TrackerStrip } from './TrackerStrip'
 
 export function RunPage() {
   const { id = '' } = useParams()
@@ -37,11 +38,19 @@ export function RunPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-[15px] font-bold">{view.ticket?.key ?? 'Starting...'}</h1>
+            <h1 className="text-[15px] font-bold">
+              {view.ticket?.url && /^https?:\/\//.test(view.ticket.url) ? (
+                <a href={view.ticket.url} target="_blank" rel="noreferrer" className="hover:underline">
+                  {view.ticket.key}
+                </a>
+              ) : (
+                (view.ticket?.key ?? 'Starting...')
+              )}
+            </h1>
             <StateBadge state={view.state} retrying={retrying} />
           </div>
-          <p className="truncate" title={view.ticket?.summary}>
-            {view.ticket?.summary}
+          <p className="truncate" title={view.ticket?.title}>
+            {view.ticket?.title}
           </p>
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
         </div>
@@ -63,6 +72,8 @@ export function RunPage() {
 
         <div className="flex flex-col gap-6">
           <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+
+          {view.ticket ? <TrackerStrip view={view} /> : null}
 
           {view.error ? (
             <div role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">

@@ -39,20 +39,71 @@ docker compose -f stacks/temporal/compose.yaml up -d
 gRPC on `localhost:7233`, UI on http://localhost:8233, namespace `default`.
 SQLite-backed dev server, data persists in the `temporal_data` volume.
 
-## 3. Ticket-agent stack
+## 3. Ticket-agent stack and profiles
 
-Runs the mock APIs (including the mock LLM), the Temporal worker, the wrapper API and a small Ollama relay.
-It needs the shared network and an `INTEGRATION_KEY` that matches `stacks/n8n/.env`.
+The ticket agent runs in one of two profiles.
+`live` is a real run: GitHub issues and pull requests on a sandbox repo, and a real Ollama.
+`mock` has no network, no GPU and no token: GitHub-shaped fakes, a bare git remote and a canned LLM.
+One script starts all three stacks in a profile and deploys the n8n workflows for the chosen backends:
 
 ```bash
-cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # then set INTEGRATION_KEY
-docker compose -f stacks/ticket-agent/compose.yaml up -d --build
-./scripts/deploy-workflows.sh                      # n8n workflows from workflows/
-./scripts/check-ticket-agent.sh                    # end-to-end check through n8n
+./scripts/stack.sh mock up         # no token, no GPU: the quickest way to a working system
+./scripts/stack.sh live up         # real GitHub sandbox and Ollama in compose (needs the token below)
+OLLAMA=host ./scripts/stack.sh live up   # live, using the Ollama already running on this host
+./scripts/stack.sh <profile> status
+./scripts/stack.sh <profile> down
 ```
 
+`stack.sh` takes the settings of the profile from `stacks/*/live.env` and `stacks/*/mock.env`.
+The secrets stay in the gitignored `.env` files, so copy the examples first:
+
+```bash
+cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # INTEGRATION_KEY, and GIT_TOKEN for live
+```
+
+`INTEGRATION_KEY` must match `stacks/n8n/.env`.
+`TRACKER_BACKEND` and `CODEHOST_BACKEND` choose which backend serves each port, and default to `github`.
+Workflows for the other backends are not deployed, and the n8n workflows keep one name per operation whichever backend runs.
+Switching profile or backend recreates the Temporal volume, so the run list never mixes histories.
+`stack.sh` refuses to do that while a run is still going, unless `--force` is given.
+
+Every published port is bound to `127.0.0.1` only.
+The agent runner has no route to n8n, the wrapper or Temporal: it sits on its own `agent-net` network and reaches only the model host and the git remote.
+
+### The sandbox token (live)
+
+The live profile writes to one repo, set by `GITHUB_REPO` (default `AndoNorth/ai-atm-sandbox`).
+Create a fine-grained personal access token restricted to that repo with Issues, Pull requests and Contents (all read and write).
+Put it in `stacks/ticket-agent/.env` as `GIT_TOKEN`; `GITHUB_TOKEN` is an alias for the same value.
+That single value feeds n8n's `GitHub Token` credential (rewritten by `./scripts/deploy-workflows.sh` on every run, so a rotated token takes effect on the next deploy) and the runner's push.
+The runner passes it to git through a credential helper, so it is never in the harness environment or `.git/config`.
+Never paste the token into an issue, a pull request or a log.
+
+Seed a fresh sandbox repo once:
+
+```bash
+./scripts/seed-sandbox.sh
+```
+
+It pushes the first commit (a small sample package from `seeds/sandbox-package/`), creates the `agent:*` status labels and the project, type and priority labels, and opens the live tickets from `seeds/tickets.json`.
+It is idempotent, never edits an existing issue and writes only to `GITHUB_REPO`.
+A refused write names the token permission that is missing.
+Against the mock service it runs the same labels and issues: `GITHUB_API_URL=http://localhost:8000/github GITHUB_REPO=mock/sandbox GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
+
+### Checks
+
+```bash
+./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
+./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request
+```
+
+`check-ports.sh` speaks only the neutral operations, so the same command is the bar for every backend (see [agents/adding-a-provider.md](agents/adding-a-provider.md)).
+Add `--branch <existing branch>` to include the pull request operations against a real code host, and `--mock-admin http://localhost:8000/_admin` on the mock profile for the rate-limit mapping.
+It relabels the ticket it is given and puts it back as it found it, and leaves one marker comment that later runs update in place.
+`check-ticket-agent.sh` resets the mock service to its seeds first, so it gives the same answer every time.
+
 A run stops at the plan gate and the MR gate until a person acts in the web app (or posts to `/webhook/run-action`).
-`./scripts/check-ticket-agent.sh` drives a run through both gates, with a rejection and a change request.
+The Tracker and MR strip on the run page compares the ticket label and the pull request state with what the run expects, and `Reapply status` rewrites the label when someone changed it by hand.
 
 The deploy script creates the `Integration Key` credential once and finds it again through the workflows that reference it.
 To rotate the key, delete the credential and the workflows that reference it, then rerun the deploy script.
@@ -62,34 +113,61 @@ A failed first deploy can leave a duplicate credential, so delete the extras in 
 
 ### Mock LLM
 
-The plan and implement steps call the mock LLM (`mock-apis`, path `/llm`), which forwards to the Ollama on the host.
-It needs `gemma4:e2b` pulled (`ollama pull gemma4:e2b`), and `OLLAMA_MODEL` in `stacks/ticket-agent/.env` changes the model.
-The first call loads the model, which takes about 15s, and warm replies take about a second.
-
-A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
-The `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and the mock reaches that as `host.docker.internal`.
-If your Ollama already listens on a docker-reachable address, skip the relay (`up -d wrapper worker mock-apis`) and set `OLLAMA_HOST` to that address.
-If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
-
-The mock has three modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
+The mock profile answers the plan call from the mock LLM (`mock-apis`, path `/llm`), with no model.
+It has two modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
 
 | Mode    | Behaviour                                                                                          |
 |---------|----------------------------------------------------------------------------------------------------|
-| `pass`  | Forwards to Ollama (the default).                                                                  |
-| `fixed` | A canned plan or diff that quotes the reviewer feedback, with no model. Tests and scripts use it. |
+| `fixed` | A canned plan that quotes the reviewer feedback (the default). Tests and scripts use it.           |
 | `fail`  | Answers 500, so the LLM retry shows up.                                                            |
 
 ```bash
 curl -s localhost:8000/_admin/llm-mode                                  # current mode
-curl -s -X POST localhost:8000/_admin/llm-mode -H 'Content-Type: application/json' -d '{"mode":"fixed"}'
+curl -s -X POST localhost:8000/_admin/llm-mode -H 'Content-Type: application/json' -d '{"mode":"fail"}'
 ```
+
+The implement step never calls a model in this slice: the `fake` harness applies a canned patch from `seeds/canned-patches/`.
+The live profile calls Ollama directly for the plan (`MODEL_PLAN`), and `OLLAMA_CONTEXT_LENGTH` (32768, provisional) keeps a repo digest from being truncated.
+The first plan call loads the model, so it can take close to a minute on a cold GPU.
+
+A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
+With `OLLAMA=host` the `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and containers reach it as `host.docker.internal`.
+If another relay already does that, set `OLLAMA_RELAY=skip`.
+If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
+
+### Running a second copy
+
+`STACK_SUFFIX=-x` runs an isolated copy beside a running one: project names, networks and the stack-state file get the suffix, and Traefik is left out.
+Set every port too, and point the scripts at it:
+
+```bash
+export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000
+export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin
+./scripts/stack.sh mock up
+```
+
+### Known limits of this slice
+
+- The GitHub backend does not use ETags, because the polling (one run-sync per open run page, every 20s) is far under the rate limit.
+- A marker comment is found among the first 100 comments of an issue or pull request, with no `since` filter.
+- The plan call's timeout inside `int-llm-plan` is a fixed 300s, not derived from the activity timeout.
+- The `ticket_busy` guard looks at the runs the wrapper can see, so it is a best effort and not a lock.
+- The wrapper has no `/runs/active` endpoint yet, so `stack.sh` counts the runs that are not finished from `/runs`.
+- A run is COMPLETED only with its pull request still open, as the spec requires.
+
+### Migrating from an earlier slice
+
+Slice 4 changes the workflow input and the activities (a neutral ticket, an implement job, an `mr` result), so Temporal cannot replay a run that was open before it.
+There is no migration.
+Finish or terminate the open runs, then `stack.sh` recreates the Temporal volume when the profile or backend changes (or run `docker compose -f stacks/temporal/compose.yaml down -v`).
+The `int-jira-*` workflows moved to `workflows/backends/jira/` under neutral names, and `int-llm-implement` is gone.
 
 ## 4. Web app
 
 ```bash
 cd web
 vp install
-vp dev             # http://localhost:5173, proxies /webhook to http://localhost
+vp dev             # http://localhost:5173, proxies /webhook to http://localhost (N8N_PROXY=<url> to change)
 vp test run
 ```
 
@@ -131,7 +209,7 @@ curl -s http://localhost:5678/healthz                   # {"status":"ok"}
 docker compose -f stacks/temporal/compose.yaml exec -T temporal \
   temporal operator cluster health --address localhost:7233   # SERVING
 claude mcp list | grep n8n                              # both: Connected
-./scripts/check-ticket-agent.sh                         # All checks passed.
+./scripts/check-ticket-agent.sh                         # All checks passed (mock profile).
 ```
 
 ## Daily commands
@@ -142,9 +220,9 @@ docker compose -f stacks/n8n/compose.yaml logs -f n8n   # follow n8n logs
 ./scripts/import-workflows.sh                           # workflows/ -> n8n
 ```
 
-Do not use export or import for the ticket-agent workflows (`api-*`, `int-*`, `lib-*`).
+Do not use export or import for the ticket-agent workflows (`api-*`, `lib-*`, `backends/**/int-*`).
 Export writes `<id>.json` files with resolved ids next to the placeholder files.
-Import would load the `__CRED_INTEGRATION_KEY__` placeholder files as broken duplicates.
+Import would load the `__CRED_INTEGRATION_KEY__` and `__CRED_GITHUB_TOKEN__` placeholder files as broken duplicates.
 Copy editor changes back into `workflows/*.json` by hand, with the placeholders restored, and deploy with `./scripts/deploy-workflows.sh`.
 
 ## Gotchas

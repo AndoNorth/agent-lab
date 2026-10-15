@@ -10,8 +10,19 @@ CREATE TABLE IF NOT EXISTS tickets (
     key TEXT PRIMARY KEY, project TEXT NOT NULL, summary TEXT NOT NULL, type TEXT NOT NULL,
     priority TEXT NOT NULL, labels TEXT NOT NULL, description TEXT NOT NULL,
     acceptance TEXT NOT NULL, sim TEXT NOT NULL
-)
+);
+CREATE TABLE IF NOT EXISTS gh_items (
+    number INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', head TEXT, base TEXT,
+    merged INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gh_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL, body TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gh_labels (name TEXT PRIMARY KEY, color TEXT NOT NULL, description TEXT NOT NULL)
 """
+_TABLES = ("tickets", "gh_items", "gh_comments", "gh_labels")
 
 
 class Database:
@@ -21,7 +32,7 @@ class Database:
         self._path = path
 
     @contextmanager
-    def _conn(self) -> Iterator[sqlite3.Connection]:
+    def conn(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self._path)
         conn.row_factory = sqlite3.Row
         try:
@@ -31,8 +42,11 @@ class Database:
             conn.close()
 
     def init(self) -> None:
-        with self._conn() as conn:
-            conn.execute(_SCHEMA)
+        # Imported here because the GitHub seed needs the timestamp helper that lives beside the router.
+        from mock_apis.github import seed_github
+
+        with self.conn() as conn:
+            conn.executescript(_SCHEMA)
             if conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 0:
                 conn.executemany(
                     "INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -42,23 +56,30 @@ class Database:
                         for t in SEED_TICKETS
                     ],
                 )
+            if conn.execute("SELECT COUNT(*) FROM gh_items").fetchone()[0] == 0:
+                seed_github(conn)
 
     def reset(self) -> None:
-        with self._conn() as conn:
-            conn.execute("DROP TABLE IF EXISTS tickets")
+        with self.conn() as conn:
+            for table in _TABLES:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
         self.init()
 
     def count(self) -> int:
-        with self._conn() as conn:
+        with self.conn() as conn:
             return conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]
 
+    def count_issues(self) -> int:
+        with self.conn() as conn:
+            return conn.execute("SELECT COUNT(*) FROM gh_items WHERE kind = 'issue'").fetchone()[0]
+
     def get_ticket(self, key: str) -> dict | None:
-        with self._conn() as conn:
+        with self.conn() as conn:
             row = conn.execute("SELECT * FROM tickets WHERE key = ?", (key,)).fetchone()
         return self._to_dict(row) if row else None
 
     def list_tickets(self, projects: list[str] | None) -> list[dict]:
-        with self._conn() as conn:
+        with self.conn() as conn:
             rows = conn.execute("SELECT * FROM tickets ORDER BY key").fetchall()
         tickets = [self._to_dict(row) for row in rows]
         if projects is None:
@@ -66,7 +87,7 @@ class Database:
         return [t for t in tickets if t["project"] in projects]
 
     def delete_for_test(self, key: str) -> None:
-        with self._conn() as conn:
+        with self.conn() as conn:
             conn.execute("DELETE FROM tickets WHERE key = ?", (key,))
 
     @staticmethod

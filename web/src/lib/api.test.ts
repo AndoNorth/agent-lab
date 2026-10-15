@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
-import { api, ApiError, errorMessage } from './api'
+import { api, ApiError, busyRunId, errorMessage } from './api'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -34,23 +34,23 @@ describe('api', () => {
   })
 
   it('posts the run request as JSON', async () => {
-    const spy = respond(202, '{"run_id":"run-HOOK-102-aaaaaaaa"}')
+    const spy = respond(202, '{"run_id":"run-2-aaaaaaaa"}')
 
     const result = await api.startRun('HOOK-102', '50k')
 
-    expect(result.run_id).toBe('run-HOOK-102-aaaaaaaa')
+    expect(result.run_id).toBe('run-2-aaaaaaaa')
     const [url, init] = spy.mock.calls[0]
     expect(url).toBe('/webhook/runs')
     expect(init?.method).toBe('POST')
-    expect(JSON.parse(init?.body as string)).toEqual({ ticket_key: 'HOOK-102', budget_preset: '50k' })
+    expect(JSON.parse(init?.body as string)).toEqual({ ticket_id: 'HOOK-102', budget_preset: '50k' })
   })
 
   it('encodes the run id in the query', async () => {
     const spy = respond(200, '{}')
 
-    await api.run('run-HOOK-102-aaaaaaaa')
+    await api.run('run-2-aaaaaaaa')
 
-    expect(spy.mock.calls[0][0]).toBe('/webhook/run?id=run-HOOK-102-aaaaaaaa')
+    expect(spy.mock.calls[0][0]).toBe('/webhook/run?id=run-2-aaaaaaaa')
   })
 })
 
@@ -71,5 +71,33 @@ describe('errorMessage', () => {
     expect(errorMessage(new ApiError(500, {}))).toBe('The server answered 500')
     expect(errorMessage(new TypeError('fetch failed'))).toBe('fetch failed')
     expect(errorMessage('boom')).toBe('Something went wrong')
+  })
+})
+
+describe('run-sync and profile', () => {
+  it('reads run-sync with the run id in the query', async () => {
+    const spy = respond(200, '{"in_sync":true}')
+
+    await api.runSync('run-2-aaaaaaaa')
+
+    expect(spy.mock.calls[0][0]).toBe('/webhook/run-sync?id=run-2-aaaaaaaa')
+  })
+
+  it('reapplies the status with a POST of the run id', async () => {
+    const spy = respond(200, '{"in_sync":true}')
+
+    await api.reapplyStatus('run-2-aaaaaaaa')
+
+    const init = spy.mock.calls[0][1]
+    expect(init?.method).toBe('POST')
+    expect(JSON.parse(init?.body as string)).toEqual({ run_id: 'run-2-aaaaaaaa' })
+    expect(spy.mock.calls[0][0]).toBe('/webhook/run-sync')
+  })
+
+  it('names the run that holds a busy ticket, and only for that error', () => {
+    expect(busyRunId(new ApiError(409, { error: 'ticket_busy', run_id: 'run-2-bbbbbbbb' }))).toBe('run-2-bbbbbbbb')
+    expect(busyRunId(new ApiError(409, { error: 'invalid_state', state: 'RUNNING' }))).toBeNull()
+    expect(busyRunId(new ApiError(400, { error: 'ticket_busy', run_id: 'x' }))).toBeNull()
+    expect(busyRunId(new Error('boom'))).toBeNull()
   })
 })

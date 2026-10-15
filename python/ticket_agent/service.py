@@ -7,11 +7,14 @@ from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
 from ticket_agent.budget import PRESETS
-from ticket_agent.models import GATE_ACTIONS, RunInput, RunState, RunSummary, RunView
+from ticket_agent.models import GATE_ACTIONS, TICKET_ID, RunInput, RunState, RunSummary, RunView
 from ticket_agent.workflows import TicketToMrWorkflow
 
-_TICKET_KEY = re.compile(r"[A-Z][A-Z0-9]*-[0-9]+")
-_RUN_ID = re.compile(r"run-[A-Z][A-Z0-9]*-[0-9]+-[0-9a-f]{8}")
+_TICKET_ID = re.compile(TICKET_ID)
+_RUN_ID = re.compile(rf"run-{TICKET_ID}-[0-9a-f]{{8}}")
+# A run list shows the most recent runs, and every run that is still going even when it is older.
+LIST_RECENT = 50
+LIST_RUNNING_MAX = 50
 
 
 class InvalidRequest(ValueError):
@@ -20,6 +23,14 @@ class InvalidRequest(ValueError):
 
 class WorkerUnavailable(Exception):
     pass
+
+
+class TicketBusy(Exception):
+    """A run for this ticket is still going, and a second one would race it on the branch and the labels."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(f"ticket_busy: {run_id}")
+        self.run_id = run_id
 
 
 class InvalidState(Exception):
@@ -38,21 +49,37 @@ class RunService:
         self._task_queue = task_queue
         self._query_timeout_s = query_timeout_s
 
-    async def start(self, ticket_key: str, preset: str) -> str:
-        if not _TICKET_KEY.fullmatch(ticket_key):
-            raise InvalidRequest("invalid ticket_key")
+    async def start(self, ticket_id: str, preset: str) -> str:
+        if not _TICKET_ID.fullmatch(ticket_id):
+            raise InvalidRequest("invalid ticket_id")
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
-        run_id = f"run-{ticket_key}-{uuid.uuid4().hex[:8]}"
+        busy = await self._running_run(ticket_id)
+        if busy:
+            raise TicketBusy(busy)
+        run_id = f"run-{ticket_id}-{uuid.uuid4().hex[:8]}"
         try:
             await self._client.start_workflow(
-                TicketToMrWorkflow.run, RunInput(ticket_key, preset), id=run_id, task_queue=self._task_queue
+                TicketToMrWorkflow.run, RunInput(ticket_id, preset), id=run_id, task_queue=self._task_queue
             )
         except RPCError as err:
             if err.status == RPCStatusCode.UNAVAILABLE:
                 raise WorkerUnavailable() from err
             raise
         return run_id
+
+    async def _running_run(self, ticket_id: str) -> str | None:
+        """The id of a run of this ticket that has not finished. The prefix also matches `HOOK-1-x`, so the suffix is checked."""
+        query = f'WorkflowType="TicketToMrWorkflow" AND ExecutionStatus="Running" AND WorkflowId STARTS_WITH "run-{ticket_id}-"'
+        try:
+            async for item in self._client.list_workflows(query):
+                if re.fullmatch(rf"run-{re.escape(ticket_id)}-[0-9a-f]{{8}}", item.id):
+                    return item.id
+        except RPCError as err:
+            if err.status == RPCStatusCode.UNAVAILABLE:
+                raise WorkerUnavailable() from err
+            raise
+        return None
 
     async def get(self, run_id: str) -> RunView | None:
         if not _RUN_ID.fullmatch(run_id):
@@ -101,10 +128,19 @@ class RunService:
             raise InvalidState(view.state.value) from err
 
     async def list(self) -> list[RunSummary]:
-        found = [
-            (item.id, item.start_time, item.close_time)
-            async for item in self._client.list_workflows('WorkflowType="TicketToMrWorkflow"')
-        ]
+        recent: list[tuple] = []
+        running: list[tuple] = []
+        async for item in self._client.list_workflows(
+            'WorkflowType="TicketToMrWorkflow"', limit=LIST_RECENT
+        ):
+            recent.append((item.id, item.start_time, item.close_time))
+        ids = {row[0] for row in recent}
+        async for item in self._client.list_workflows(
+            'WorkflowType="TicketToMrWorkflow" AND ExecutionStatus="Running"', limit=LIST_RUNNING_MAX
+        ):
+            if item.id not in ids:
+                running.append((item.id, item.start_time, item.close_time))
+        found = recent + running
         found.sort(key=lambda row: row[1], reverse=True)
         views = await asyncio.gather(*(self._safe_get(run_id) for run_id, _, _ in found))
         return [
@@ -121,15 +157,17 @@ class RunService:
 
 
 def _summarize(run_id, view: RunView | None, started, closed) -> RunSummary:
-    ticket_key = run_id.removeprefix("run-").rsplit("-", 1)[0]
+    ticket_id = run_id.removeprefix("run-").rsplit("-", 1)[0]
     started_at = started.isoformat() if started else None
     updated_at = (closed or started).isoformat() if (closed or started) else None
     if view is None:
-        return RunSummary(run_id, ticket_key, "", RunState.UNKNOWN, None, 0, 0, 0.0, started_at, updated_at)
+        return RunSummary(run_id, ticket_id, ticket_id, "", RunState.UNKNOWN, None, 0, 0, 0.0, started_at, updated_at)
+    ticket = view.ticket or {}
     return RunSummary(
         run_id=run_id,
-        ticket_key=ticket_key,
-        summary=view.ticket.summary if view.ticket else "",
+        ticket_id=ticket_id,
+        ticket_key=ticket.get("key") or ticket_id,
+        title=ticket.get("title", ""),
         state=view.state,
         current_step=view.current_step,
         spent_tokens=view.budget.spent_tokens,

@@ -2,28 +2,38 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { errorMessage } from '@/lib/api'
+import { Link } from 'react-router-dom'
+import { busyRunId, errorMessage } from '@/lib/api'
 import { useStartRun, useTickets } from '@/lib/queries'
-import { PRESETS, type Preset, type Ticket } from '@/lib/types'
+import { PRESETS, type Preset, type TicketSummary } from '@/lib/types'
 
-function groupByProject(tickets: Ticket[]): [string, Ticket[]][] {
-  const groups = new Map<string, Ticket[]>()
-  for (const ticket of tickets) groups.set(ticket.project, [...(groups.get(ticket.project) ?? []), ticket])
+// A tracker with no projects (a GitHub repo, a todo list) gets one unlabelled group.
+function groupByProject(tickets: TicketSummary[]): [string | null, TicketSummary[]][] {
+  const groups = new Map<string | null, TicketSummary[]>()
+  for (const ticket of tickets) {
+    const project = ticket.project ?? null
+    groups.set(project, [...(groups.get(project) ?? []), ticket])
+  }
   return [...groups.entries()]
+}
+
+function details(ticket: TicketSummary): string {
+  return [ticket.type, ticket.priority].filter(Boolean).join(' · ')
 }
 
 export function StartPage() {
   const tickets = useTickets()
   const start = useStartRun()
   const navigate = useNavigate()
-  const [ticketKey, setTicketKey] = useState<string | null>(null)
+  const [ticketId, setTicketId] = useState<string | null>(null)
   const [preset, setPreset] = useState<Preset | null>(null)
   const groups = useMemo(() => groupByProject(tickets.data ?? []), [tickets.data])
-  const canStart = ticketKey !== null && preset !== null && !start.isPending
+  const canStart = ticketId !== null && preset !== null && !start.isPending
+  const busyRun = busyRunId(start.error)
 
   function onStart() {
-    if (ticketKey === null || preset === null) return
-    start.mutate({ ticketKey, preset }, { onSuccess: ({ run_id }) => navigate(`/runs/${run_id}`) })
+    if (ticketId === null || preset === null) return
+    start.mutate({ ticketId, preset }, { onSuccess: ({ run_id }) => navigate(`/runs/${run_id}`) })
   }
 
   return (
@@ -41,30 +51,28 @@ export function StartPage() {
           ) : null}
           {tickets.isSuccess && groups.length === 0 ? <p className="text-muted-foreground">No tickets available.</p> : null}
           {groups.map(([project, items]) => (
-            <fieldset key={project} aria-label={project} className="flex flex-col gap-1">
-              <legend className="label mb-1">{project}</legend>
+            <fieldset key={project ?? ''} aria-label={project ?? 'Tickets'} className="flex flex-col gap-1">
+              {project ? <legend className="label mb-1">{project}</legend> : null}
               {items.map((ticket) => (
                 <label
-                  key={ticket.key}
+                  key={ticket.id}
                   className="grid cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md border border-transparent px-2 py-1.5 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring md:grid-cols-[16px_88px_minmax(0,1fr)_auto]"
                 >
                   <input
                     type="radio"
                     name="ticket"
-                    value={ticket.key}
-                    checked={ticketKey === ticket.key}
+                    value={ticket.id}
+                    checked={ticketId === ticket.id}
                     disabled={start.isPending}
                     onChange={() => {
-                      setTicketKey(ticket.key)
+                      setTicketId(ticket.id)
                       start.reset()
                     }}
                     className="accent-primary"
                   />
                   <span className="font-semibold">{ticket.key}</span>
-                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">{ticket.summary}</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {ticket.type} · {ticket.priority}
-                  </span>
+                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">{ticket.title}</span>
+                  <span className="text-[11px] text-muted-foreground">{details(ticket)}</span>
                 </label>
               ))}
             </fieldset>
@@ -110,7 +118,14 @@ export function StartPage() {
           ) : (
             <p className="text-[11px] text-muted-foreground">Choose a budget to enable Start.</p>
           )}
-          {start.isError ? (
+          {busyRun ? (
+            <p role="alert" className="text-s-fail">
+              This ticket already has a run in progress.{' '}
+              <Link to={`/runs/${busyRun}`} className="underline">
+                Open it
+              </Link>
+            </p>
+          ) : start.isError ? (
             <p role="alert" className="text-s-fail">
               Could not start the run: {errorMessage(start.error)}
             </p>

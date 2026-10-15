@@ -10,7 +10,11 @@ class IntegrationCaller(Protocol):
 
 
 class IntegrationClient:
-    """Calls n8n integration webhooks (`/webhook/int/<name>`) and classifies failures."""
+    """Calls a port operation (`POST <base_url>/<name>`) and classifies failures.
+
+    `base_url` is `TRACKER_BASE_URL`, `CODEHOST_BASE_URL` or n8n's `/webhook/int`, so the same client
+    reaches an n8n workflow or a local backend service.
+    """
 
     def __init__(
         self,
@@ -31,7 +35,7 @@ class IntegrationClient:
     async def call(self, name: str, payload: dict, timeout_s: float | None = None) -> Any:
         try:
             response = await self._http.post(
-                f"/webhook/int/{name}", json=payload, timeout=timeout_s if timeout_s is not None else httpx.USE_CLIENT_DEFAULT
+                f"/{name}", json=payload, timeout=timeout_s if timeout_s is not None else httpx.USE_CLIENT_DEFAULT
             )
         except httpx.TimeoutException as err:
             raise IntegrationError(504, f"timeout calling {name}", True) from err
@@ -58,6 +62,9 @@ class IntegrationClient:
                 err.get("retry_after_s"),
             )
         except (ValueError, KeyError, TypeError, AttributeError):
+            if response.status_code == 404:
+                # A webhook that is not active (during a redeploy) answers 404 with no contract body.
+                return IntegrationError(503, "the integration endpoint is not active, it may be redeploying", True)
             return IntegrationError(
                 response.status_code,
                 response.text[:200] or response.reason_phrase,

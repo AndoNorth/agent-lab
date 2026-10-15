@@ -24,7 +24,7 @@ class Step(StrEnum):
     comment = "comment"
 
 
-# The actions `act` accepts in this slice; cancel, pause, resume and extend_budget come with the guardrails.
+# The actions `act` accepts so far; cancel, pause, resume and extend_budget come with the guardrails.
 GATE_ACTIONS = ("approve_plan", "reject_plan", "approve_mr", "request_changes")
 
 
@@ -37,18 +37,14 @@ class StepStatus(StrEnum):
     failed = "failed"
 
 
+# The id every later call uses: a GitHub issue number, a JIRA key, or a todo item id.
+TICKET_ID = r"[A-Za-z0-9._-]{1,64}"
+
+
 @dataclass
 class RunInput:
-    ticket_key: str
+    ticket_id: str
     preset: str
-
-
-@dataclass
-class TicketRef:
-    key: str
-    summary: str
-    type: str
-    priority: str
 
 
 @dataclass
@@ -85,15 +81,17 @@ class RunView:
     run_id: str
     state: RunState
     budget: Budget
-    ticket: TicketRef | None = None
+    ticket: dict | None = None  # the neutral TicketSummary: the ticket without body and acceptance criteria
     current_step: Step | None = None
     pause_requested: bool = False
     pause: dict | None = None
     steps: list[StepRow] = field(default_factory=list)
     gate: dict | None = None
     retry: dict | None = None
+    mr: dict | None = None  # {id, url, branch, commits}
     result: dict | None = None
     error: dict | None = None
+    warnings: list[dict] = field(default_factory=list)  # {kind: "tracker_sync", message}
     rate: dict | None = None
     degraded: bool = False
 
@@ -101,8 +99,9 @@ class RunView:
 @dataclass
 class RunSummary:
     run_id: str
-    ticket_key: str
-    summary: str
+    ticket_id: str
+    ticket_key: str  # Ticket.key, the display string
+    title: str
     state: RunState
     current_step: Step | None
     spent_tokens: int
@@ -110,3 +109,7 @@ class RunSummary:
     cost_usd: float
     started_at: str | None
     updated_at: str | None
+
+
+# The neutral TicketStatus vocabulary a tracker maps to its own mechanism.
+TICKET_STATUSES = ("ready", "running", "needs-input", "in-review", "done", "failed")

@@ -6,7 +6,7 @@ from n8n_integration.errors import IntegrationError
 
 
 def make_client(handler) -> IntegrationClient:
-    return IntegrationClient("http://n8n", "secret", transport=httpx.MockTransport(handler))
+    return IntegrationClient("http://n8n/webhook/int", "secret", transport=httpx.MockTransport(handler))
 
 
 async def test_success_returns_json_and_sends_key_and_path():
@@ -18,17 +18,17 @@ async def test_success_returns_json_and_sends_key_and_path():
         seen["body"] = request.content
         return httpx.Response(200, json={"key": "HOOK-102"})
 
-    result = await make_client(handler).call("jira-get-issue", {"ticket_key": "HOOK-102"})
+    result = await make_client(handler).call("tracker-get-issue", {"ticket_id": "HOOK-102"})
 
     assert result == {"key": "HOOK-102"}
-    assert seen["url"] == "http://n8n/webhook/int/jira-get-issue"
+    assert seen["url"] == "http://n8n/webhook/int/tracker-get-issue"
     assert seen["key"] == "secret"
     assert b"HOOK-102" in seen["body"]
 
 
 async def test_list_results_are_returned():
     client = make_client(lambda request: httpx.Response(200, json=[{"key": "A-1"}]))
-    assert await client.call("jira-search", {}) == [{"key": "A-1"}]
+    assert await client.call("tracker-list-issues", {}) == [{"key": "A-1"}]
 
 
 async def test_contract_error_body_is_used():
@@ -117,3 +117,33 @@ async def test_a_call_can_override_the_client_timeout():
     await client.call("slow", {}, timeout_s=55.0)
 
     assert seen == [30.0, 55.0]
+
+
+async def test_a_404_with_no_contract_body_is_a_retryable_503_because_the_webhook_is_inactive():
+    client = make_client(lambda request: httpx.Response(404, json={"code": 404, "message": "not registered"}))
+
+    with pytest.raises(IntegrationError) as exc:
+        await client.call("tracker-get-issue", {})
+
+    assert (exc.value.status, exc.value.retryable) == (503, True)
+
+
+async def test_a_404_with_a_contract_body_stays_non_retryable():
+    body = {"error": {"status": 404, "retryable": False, "message": "no such issue"}}
+    client = make_client(lambda request: httpx.Response(404, json=body))
+
+    with pytest.raises(IntegrationError) as exc:
+        await client.call("tracker-get-issue", {})
+
+    assert (exc.value.status, exc.value.retryable) == (404, False)
+
+
+async def test_a_base_url_with_a_trailing_slash_and_a_local_backend_path_work():
+    seen = []
+    client = IntegrationClient("http://local-backend:8300/tracker/", "k", transport=httpx.MockTransport(
+        lambda request: seen.append(str(request.url)) or httpx.Response(200, json={})
+    ))
+
+    await client.call("tracker-comment", {})
+
+    assert seen == ["http://local-backend:8300/tracker/tracker-comment"]

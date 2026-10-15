@@ -13,11 +13,14 @@ as JSON files in the `workflows/` directory.
 
 ```
 http://localhost          ← Traefik (port 80) → n8n UI and webhooks
-http://localhost:8080     ← Traefik dashboard (inspect routing)
+http://localhost:8081     ← Traefik dashboard (inspect routing)
 http://localhost:5678     ← n8n direct access (fallback)
 localhost:7233            ← Temporal gRPC (stacks/temporal, independent of n8n)
 http://localhost:8233     ← Temporal UI
+http://localhost:8100     ← ticket-agent wrapper API (stacks/ticket-agent)
 ```
+
+Every published port is bound to 127.0.0.1 only.
 
 | Component   | Image           | Purpose                              |
 |-------------|-----------------|--------------------------------------|
@@ -26,8 +29,10 @@ http://localhost:8233     ← Temporal UI
 | Traefik     | traefik:v3.6    | Reverse proxy, routes port 80 → n8n  |
 | Temporal    | temporalio/temporal | Dev server (SQLite), durable workflows |
 
-Config lives in `stacks/n8n/` and `stacks/temporal/`. Credentials and secrets are in `stacks/n8n/.env`
+Config lives in `stacks/n8n/`, `stacks/temporal/` and `stacks/ticket-agent/`. Credentials and secrets are in `stacks/n8n/.env`
 (gitignored — never commit this file).
+
+Adding a tracker, code host, harness or model: [docs/agents/adding-a-provider.md](docs/agents/adding-a-provider.md).
 
 Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) then
 [docs/dev-env-setup.md](docs/dev-env-setup.md) (stacks up, MCP connected, gotchas).
@@ -141,6 +146,14 @@ docker compose -f stacks/n8n/compose.yaml down
 
 # Temporal dev server (gRPC :7233, UI :8233)
 docker compose -f stacks/temporal/compose.yaml up -d
+
+# All three stacks in one profile (live: GitHub sandbox + Ollama, mock: no network), with workflows deployed
+./scripts/stack.sh mock up
+./scripts/stack.sh live up
+
+# Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
+./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
+./scripts/check-ticket-agent.sh
 
 # View logs
 docker compose -f stacks/n8n/compose.yaml logs -f n8n

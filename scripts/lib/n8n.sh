@@ -4,6 +4,8 @@
 #   N8N_URL          default http://localhost
 #   N8N_API_KEY      env, or the "env" block of .claude/settings.local.json
 #   INTEGRATION_KEY  env, or stacks/n8n/.env (may be empty)
+#   GITHUB_TOKEN     env, or either stack's .env; GIT_TOKEN is read the same way and is the fallback.
+#                    The values are never printed.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # Gitignored config lives in the main checkout, not in a git worktree.
@@ -19,6 +21,20 @@ find_file() {
   done
 }
 
+# Prints the value of NAME from the first of the stacks' .env files that sets it, or nothing.
+env_file_value() {
+  local f line value
+  for f in "$(find_file stacks/n8n/.env)" "$(find_file stacks/ticket-agent/.env)"; do
+    [ -n "$f" ] || continue
+    line="$(grep "^$1=" "$f" | tail -n1 || true)"
+    value="${line#*=}"
+    # compose accepts a quoted value, so a quoted one has to read the same here
+    value="${value#\"}"; value="${value%\"}"; value="${value#\'}"; value="${value%\'}"
+    [ -n "$line" ] && [ -n "$value" ] && { printf '%s' "$value"; return 0; }
+  done
+  return 0
+}
+
 n8n_load_config() {
   local f
   if [ -z "${N8N_API_KEY:-}" ]; then
@@ -31,12 +47,16 @@ n8n_load_config() {
   fi
   : "${N8N_API_KEY:?N8N_API_KEY not found. Set it in the environment or in .claude/settings.local.json}"
   INTEGRATION_KEY="${INTEGRATION_KEY:-}"
+  [ -n "${GITHUB_TOKEN:-}" ] || GITHUB_TOKEN="$(env_file_value GITHUB_TOKEN)"
+  [ -n "${GIT_TOKEN:-}" ] || GIT_TOKEN="$(env_file_value GIT_TOKEN)"
+  GITHUB_TOKEN="${GITHUB_TOKEN:-}" GIT_TOKEN="${GIT_TOKEN:-}"
 }
 
 api() { curl -s -H "X-N8N-API-KEY: $N8N_API_KEY" -H "Content-Type: application/json" "$@"; }
 
-# The mock LLM admin endpoint (published by the ticket-agent stack). Scripts that run through the LLM
-# steps use the fixed-reply mode so they never depend on a model, and restore the mode when they end.
+# The mock service admin endpoint (published by the ticket-agent stack's mock profile). Scripts that run
+# through the LLM steps use the fixed-reply mode so they never depend on a model, and restore the mode
+# when they end. The live profile has no mock service, so these helpers only apply to the mock profile.
 MOCK_ADMIN_DIRECT_URL="${MOCK_ADMIN_DIRECT_URL:-http://localhost:8000/_admin}"
 
 set_llm_mode() {
@@ -46,7 +66,7 @@ set_llm_mode() {
 # Sets the fixed mode and remembers the previous one in LLM_MODE_BEFORE, for restore_llm_mode.
 llm_mode_fixed() {
   LLM_MODE_BEFORE="$(curl -s "$MOCK_ADMIN_DIRECT_URL/llm-mode" | jq -r '.mode // empty')"
-  [ -n "$LLM_MODE_BEFORE" ] || { echo "the mock LLM admin endpoint did not answer at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
+  [ -n "$LLM_MODE_BEFORE" ] || { echo "the mock admin endpoint did not answer at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
   set_llm_mode fixed
 }
 

@@ -834,7 +834,7 @@ So the runner never runs git in the agent's workspace:
 1. Clone the branch (creating it from the base if absent) into a publish directory, with the credential supplied to that one git command through an inline `-c credential.helper=...` setting, so it is not written to any config file.
    Then make the agent workspace as a local clone of the publish directory with its remote removed, so the workspace never holds the credential or the remote URL.
 2. Run the harness in the agent workspace as an unprivileged user, with an environment that holds no `GIT_TOKEN`, no `INTEGRATION_KEY`, and on the Haiku path only a placeholder key once the gateway exists.
-3. Copy the agent workspace into the publish directory as regular files only: no `.git`, symlinks rejected, deletions mirrored.
+3. Copy the agent workspace into the publish directory as regular files only: no `.git`, new or changed symlinks rejected, deletions mirrored.
 4. In the publish directory, with hooks disabled (`core.hooksPath=/dev/null`) and no system or user git config, compute `files_changed` from `git diff --stat`, commit with a fixed message and the `Job-Id` trailer, and push.
    The token is used by the runner's own git commands in steps 1 and 4 only, never by a process the agent controls.
 5. Never discard work.

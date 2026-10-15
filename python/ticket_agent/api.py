@@ -8,11 +8,11 @@ from pydantic import BaseModel
 from temporalio.client import Client
 
 from ticket_agent.config import Settings
-from ticket_agent.service import InvalidRequest, InvalidState, RunService, WorkerUnavailable
+from ticket_agent.service import InvalidRequest, InvalidState, RunService, TicketBusy, WorkerUnavailable
 
 
 class StartRequest(BaseModel):
-    ticket_key: str
+    ticket_id: str
     budget_preset: str
 
 
@@ -30,6 +30,7 @@ def create_app() -> FastAPI:
             raise RuntimeError("INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
         app.state.service = RunService(client, settings.task_queue)
+        app.state.settings = settings
         app.state.key = settings.integration_key
         yield
 
@@ -47,6 +48,10 @@ def create_app() -> FastAPI:
     async def invalid_state(request: Request, exc: InvalidState):
         return JSONResponse(status_code=409, content={"error": "invalid_state", "state": exc.state})
 
+    @app.exception_handler(TicketBusy)
+    async def busy(request: Request, exc: TicketBusy):
+        return JSONResponse(status_code=409, content={"error": "ticket_busy", "run_id": exc.run_id})
+
     @app.exception_handler(WorkerUnavailable)
     async def unavailable(request: Request, exc: WorkerUnavailable):
         return JSONResponse(status_code=503, content={"error": "worker_unavailable"})
@@ -55,9 +60,15 @@ def create_app() -> FastAPI:
     async def healthz():
         return {"status": "ok"}
 
+    @app.get("/config", dependencies=[Depends(require_key)])
+    async def config(request: Request):
+        """What the deployment runs, for the profile pill: the harness and the two models."""
+        s = request.app.state.settings
+        return {"harness": s.harness, "model_plan": s.model_plan, "model_implement": s.model_implement}
+
     @app.post("/runs", status_code=202, dependencies=[Depends(require_key)])
     async def start_run(body: StartRequest, request: Request):
-        run_id = await request.app.state.service.start(body.ticket_key, body.budget_preset)
+        run_id = await request.app.state.service.start(body.ticket_id, body.budget_preset)
         return {"run_id": run_id}
 
     @app.get("/runs", dependencies=[Depends(require_key)])

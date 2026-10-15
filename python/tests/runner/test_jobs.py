@@ -1,0 +1,533 @@
+import asyncio
+import os
+import subprocess
+import sys
+
+import pytest
+
+from agent_runner import workspace as ws
+from agent_runner.harness import AdapterOutput
+from agent_runner.harness.fake import FakeHarness
+from agent_runner.jobs import JobManager
+from agent_runner.models import Failure, JobState
+
+from .conftest import PATCHES, GIT_ENV, ScriptedHarness, finished, remote_branches, request, running, sh
+
+
+async def test_a_job_clones_applies_the_canned_patch_commits_and_pushes(manager, remote, settings, tmp_path):
+    await manager.start(request())
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    result = state.result
+    assert state.state == "done" and result.outcome == "done"
+    assert result.branch == "agent/2-aaaaaaaa" and result.commit_count == 1
+    assert {f.path for f in result.files_changed} >= {"src/acme/webhooks.py", "tests/test_webhooks.py", "docs/webhooks.md"}
+    assert all(f.additions > 0 for f in result.files_changed)
+    assert "canned patch for #2" in result.summary and result.usage.model == "fake"
+    assert remote_branches(remote) == ["agent/2-aaaaaaaa", "main"]
+    assert sh("rev-parse", "agent/2-aaaaaaaa", cwd=remote).strip() == result.commit_sha
+    message = sh("log", "-1", "--format=%B", "agent/2-aaaaaaaa", cwd=remote)
+    assert "Job-Id: run-2-aaaaaaaa-implement-1" in message
+    # The published branch is a working package: its own tests pass.
+    check = tmp_path / "check"
+    sh("clone", "--quiet", "--branch", "agent/2-aaaaaaaa", str(remote), str(check))
+    tests = subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=check, capture_output=True, text=True, env={**GIT_ENV, "PYTHONDONTWRITEBYTECODE": "1"})
+    assert tests.returncode == 0, tests.stdout
+    # Workspace and publish directories are deleted, and only the result stays.
+    assert sorted(p.name for p in (settings.jobs_dir / "run-2-aaaaaaaa-implement-1").iterdir()) == ["job.json"]
+
+
+async def test_the_branch_is_created_from_the_base_when_absent(manager, remote):
+    await manager.start(request())
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert sh("merge-base", "--is-ancestor", "main", "agent/2-aaaaaaaa", cwd=remote) == ""
+    assert sh("rev-list", "--count", "main..agent/2-aaaaaaaa", cwd=remote).strip() == "1"
+
+
+async def test_nothing_changed_is_no_changes_and_pushes_nothing(settings, remote):
+    manager = JobManager(settings, ScriptedHarness())
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "no_changes"
+    assert result.commit_sha is None and result.files_changed == []
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_rework_adds_one_commit_on_top_and_quotes_the_feedback(manager, remote):
+    await manager.start(request())
+    first = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+    await manager.start(request("run-2-aaaaaaaa-implement-2", feedback="missing tests"))
+
+    second = (await finished(manager, "run-2-aaaaaaaa-implement-2")).result
+
+    assert second.outcome == "done" and second.commit_count == 2 and second.commit_sha != first.commit_sha
+    assert [f.path for f in second.files_changed] == ["agent-notes/rework-1.md"]
+    assert "missing tests" in second.summary
+    assert sh("rev-list", "--count", "main..agent/2-aaaaaaaa", cwd=remote).strip() == "2"
+    assert "missing tests" in sh("show", "agent/2-aaaaaaaa:agent-notes/rework-1.md", cwd=remote)
+
+
+async def test_an_extension_that_adds_nothing_is_done_with_the_existing_tip(settings, remote):
+    first = JobManager(settings, FakeHarness(PATCHES))
+    await first.start(request())
+    tip = (await finished(first, "run-2-aaaaaaaa-implement-1")).result.commit_sha
+    second = JobManager(settings, ScriptedHarness())
+    await second.start(request("run-2-aaaaaaaa-implement-2"))
+
+    result = (await finished(second, "run-2-aaaaaaaa-implement-2")).result
+
+    assert result.outcome == "done" and result.commit_sha == tip and result.commit_count == 1 and result.files_changed == []
+
+
+async def test_a_retried_job_id_returns_the_stored_result_and_does_not_run_the_harness_again(settings):
+    harness = ScriptedHarness(lambda inp: asyncio.sleep(0, AdapterOutput("done", "ok")))
+    harness.script = None
+    fake = FakeHarness(PATCHES)
+    calls = []
+    original = fake.run
+
+    async def counting(inp):
+        calls.append(1)
+        return await original(inp)
+
+    fake.run = counting
+    manager = JobManager(settings, fake)
+    await manager.start(request())
+    first = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    again = await manager.start(request())
+
+    assert again.state == "done" and again.result == first.result and len(calls) == 1
+
+
+async def test_a_result_lost_after_the_push_is_rebuilt_from_the_branch_tip_without_running_the_harness(settings, remote):
+    fake = FakeHarness(PATCHES)
+    calls = []
+    original = fake.run
+
+    async def counting(inp):
+        calls.append(1)
+        return await original(inp)
+
+    fake.run = counting
+    manager = JobManager(settings, fake)
+    await manager.start(request())
+    first = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+    # The crash happened between the push and the stored result.
+    (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "job.json").write_text(JobState(state="lost").model_dump_json())
+
+    await manager.start(request())
+    again = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert len(calls) == 1
+    assert again.outcome == "done" and again.commit_sha == first.commit_sha and again.commit_count == 1
+    assert {f.path for f in again.files_changed} == {f.path for f in first.files_changed}
+
+
+async def test_a_lost_job_with_no_push_runs_again_from_the_branch_tip(settings, remote):
+    manager = JobManager(settings, FakeHarness(PATCHES))
+    job = settings.jobs_dir / "run-2-aaaaaaaa-implement-1"
+    job.mkdir(parents=True)
+    (job / "job.json").write_text(JobState(state="lost").model_dump_json())
+    (job / "workspace").mkdir()
+    (job / "workspace" / "stale.txt").write_text("left over")
+
+    await manager.start(request())
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done" and result.commit_count == 1
+    assert "stale.txt" not in [f.path for f in result.files_changed]
+
+
+async def test_the_harness_environment_and_workspace_hold_no_token_or_remote(settings, monkeypatch):
+    monkeypatch.setenv("GIT_TOKEN", "ghp_supersecret")
+    monkeypatch.setenv("INTEGRATION_KEY", "integration-secret")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-real")
+    seen = {}
+
+    async def script(inp):
+        seen["env"] = dict(inp.env)
+        seen["config"] = (inp.workspace / ".git" / "config").read_text()
+        (inp.workspace / "new.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    secret = settings.__class__(**{**settings.__dict__, "git_token": "ghp_supersecret"})
+    manager = JobManager(secret, ScriptedHarness(script))
+    await manager.start(request())
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    blob = " ".join([*seen["env"].keys(), *seen["env"].values()])
+    assert "ghp_supersecret" not in blob and "integration-secret" not in blob and "sk-real" not in blob
+    assert not {"GIT_TOKEN", "INTEGRATION_KEY", "ANTHROPIC_API_KEY"} & set(seen["env"])
+    assert seen["env"]["ANTHROPIC_AUTH_TOKEN"] == "placeholder"
+    assert "remote" not in seen["config"] and "ghp_supersecret" not in seen["config"]
+
+
+async def test_the_credential_is_passed_inline_and_never_written_to_the_publish_config(settings, monkeypatch):
+    recorded = []
+    real_git = ws.git
+
+    async def spying(args, cwd=None, creds=None, input_text=None):
+        if args[0] == "push" and creds:
+            recorded.append((creds.username, (cwd / ".git" / "config").read_text()))
+        return await real_git(args, cwd=cwd, creds=creds, input_text=input_text)
+
+    monkeypatch.setattr(ws, "git", spying)
+    secret = settings.__class__(**{**settings.__dict__, "git_token": "ghp_supersecret", "git_username": "x-access-token"})
+    manager = JobManager(secret, FakeHarness(PATCHES))
+    await manager.start(request())
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert recorded and recorded[0][0] == "x-access-token" and "ghp_supersecret" not in recorded[0][1]
+
+
+async def test_cancel_kills_the_harness_and_discards_the_workspace(settings, remote):
+    started = asyncio.Event()
+    cancelled = []
+
+    async def forever(inp):
+        started.set()
+        try:
+            await asyncio.sleep(3600)
+        except asyncio.CancelledError:
+            cancelled.append(True)
+            raise
+
+    manager = JobManager(settings, ScriptedHarness(forever))
+    await manager.start(request())
+    await started.wait()
+
+    state = await manager.cancel("run-2-aaaaaaaa-implement-1")
+
+    assert state.state == "cancelled" and cancelled == [True]
+    assert not (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "workspace").exists()
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_cancel_of_an_unknown_job_is_none(manager):
+    assert await manager.cancel("nope") is None
+
+
+async def test_a_job_whose_poller_goes_silent_is_killed_as_lost_and_pushes_nothing(settings, remote):
+    now = [1000.0]
+    started = asyncio.Event()
+
+    async def writes_then_hangs(inp):
+        (inp.workspace / "wip.txt").write_text("not published")
+        started.set()
+        await asyncio.sleep(3600)
+
+    manager = JobManager(settings, ScriptedHarness(writes_then_hangs), clock=lambda: now[0])
+    await manager.start(request())
+    await started.wait()
+    now[0] += 299
+    assert await manager.reap() == []
+    now[0] += 2
+
+    assert await manager.reap() == ["run-2-aaaaaaaa-implement-1"]
+    assert manager.get("run-2-aaaaaaaa-implement-1").state == "lost"
+    assert remote_branches(remote) == ["main"]
+    # The directory stays for 24 hours so a person can look at it.
+    assert (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "workspace" / "wip.txt").exists()
+
+
+async def test_polling_keeps_a_job_alive(settings):
+    now = [1000.0]
+    started = asyncio.Event()
+
+    async def hang(inp):
+        started.set()
+        await asyncio.sleep(3600)
+
+    manager = JobManager(settings, ScriptedHarness(hang), clock=lambda: now[0])
+    await manager.start(request())
+    await started.wait()
+    for _ in range(5):
+        now[0] += 200
+        manager.get("run-2-aaaaaaaa-implement-1")
+        assert await manager.reap() == []
+    await manager.cancel("run-2-aaaaaaaa-implement-1")
+
+
+async def test_a_running_job_when_the_runner_dies_is_lost_after_a_restart(settings):
+    job = settings.jobs_dir / "j1"
+    job.mkdir(parents=True)
+    (job / "job.json").write_text(JobState(state="running").model_dump_json())
+
+    JobManager(settings, FakeHarness(PATCHES)).recover()
+
+    assert JobManager(settings, FakeHarness(PATCHES)).get("j1").state == "lost"
+
+
+async def test_old_finished_jobs_are_pruned_and_lost_ones_keep_only_their_state(settings):
+    old = settings.jobs_dir / "old-done"
+    lost = settings.jobs_dir / "old-lost"
+    for job, state in ((old, "done"), (lost, "lost")):
+        (job / "workspace").mkdir(parents=True)
+        (job / "job.json").write_text(JobState(state=state, updated_at=1.0).model_dump_json())
+
+    JobManager(settings, FakeHarness(PATCHES)).recover()
+
+    assert not old.exists()
+    assert (lost / "job.json").exists() and not (lost / "workspace").exists()
+
+
+async def test_a_harness_timeout_commits_the_work_in_progress_and_fails_with_timeout(settings, remote):
+    async def slow(inp):
+        (inp.workspace / "partial.txt").write_text("half done")
+        await asyncio.sleep(3600)
+
+    manager = JobManager(settings, ScriptedHarness(slow))
+    await manager.start(request(timeout_s=0.3))
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "timeout"
+    assert [f.path for f in result.files_changed] == ["partial.txt"] and result.commit_count == 1
+    assert "agent/2-aaaaaaaa" in remote_branches(remote)
+
+
+async def test_an_interrupted_job_keeps_its_outcome_and_pushes_its_changes(settings, remote):
+    async def budget(inp):
+        (inp.workspace / "wip.txt").write_text("partial")
+        return AdapterOutput("interrupted", "stopped", failure=Failure(reason="budget", message="allowance spent"))
+
+    manager = JobManager(settings, ScriptedHarness(budget))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "interrupted" and result.failure.reason == "budget"
+    assert result.commit_count == 1 and "agent/2-aaaaaaaa" in remote_branches(remote)
+
+
+async def test_a_failed_harness_that_edited_files_still_pushes_them(settings, remote):
+    async def broken(inp):
+        (inp.workspace / "wip.txt").write_text("partial")
+        return AdapterOutput("failed", "oops", failure=Failure(reason="harness_error", message="crashed"))
+
+    manager = JobManager(settings, ScriptedHarness(broken))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error"
+    assert "agent/2-aaaaaaaa" in remote_branches(remote)
+
+
+async def test_a_crashing_harness_is_a_harness_error(settings):
+    async def crash(inp):
+        raise RuntimeError("boom")
+
+    manager = JobManager(settings, ScriptedHarness(crash))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "boom" in result.failure.message
+
+
+async def test_a_symlink_in_the_workspace_is_rejected_and_nothing_is_published(settings, remote):
+    async def plants(inp):
+        os.symlink("/etc/passwd", inp.workspace / "link")
+        (inp.workspace / "real.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(plants))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "symlink" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
+def track_symlink(remote, tmp_path, target="real.txt"):
+    clone = tmp_path / "linker"
+    sh("clone", str(remote), str(clone))
+    os.symlink(target, clone / "tracked-link")
+    sh("add", "-A", cwd=clone)
+    sh("commit", "-m", "add link", cwd=clone)
+    sh("push", "origin", "HEAD:main", cwd=clone)
+
+
+async def test_an_untouched_tracked_symlink_does_not_block_the_job(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def edits(inp):
+        assert (inp.workspace / "tracked-link").is_symlink()
+        (inp.workspace / "real.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(edits))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert [f.path for f in result.files_changed] == ["real.txt"]
+
+
+async def test_a_retargeted_tracked_symlink_is_rejected(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def retargets(inp):
+        (inp.workspace / "tracked-link").unlink()
+        os.symlink("/etc/passwd", inp.workspace / "tracked-link")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(retargets))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "symlink" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_a_tracked_symlink_replaced_by_a_file_is_published_as_a_file(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def replaces(inp):
+        (inp.workspace / "tracked-link").unlink()
+        (inp.workspace / "tracked-link").write_text("now a file")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(replaces))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert sh("ls-tree", "agent/2-aaaaaaaa", "tracked-link", cwd=remote).startswith("100644")
+
+
+async def test_a_special_file_in_the_workspace_is_rejected(settings, remote):
+    async def plants(inp):
+        os.mkfifo(inp.workspace / "pipe")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(plants))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "special file" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_a_hook_the_agent_plants_never_runs(settings, remote, tmp_path):
+    marker = tmp_path / "hook-ran"
+
+    async def plants(inp):
+        hook = inp.workspace / ".git" / "hooks" / "pre-commit"
+        hook.write_text(f"#!/bin/sh\ntouch {marker}\n")
+        hook.chmod(0o755)
+        (inp.workspace / ".git" / "config").write_text(f'[core]\n\thooksPath = {inp.workspace}/.git/hooks\n')
+        (inp.workspace / "real.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(plants))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done" and not marker.exists()
+    assert [f.path for f in result.files_changed] == ["real.txt"]
+
+
+async def test_deletions_are_mirrored(settings, remote):
+    async def deletes(inp):
+        (inp.workspace / "docs" / "webhooks.md").unlink()
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(deletes))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert [(f.path, f.additions, f.deletions) for f in result.files_changed] == [("docs/webhooks.md", 0, 3)]
+
+
+def reject_pushes(remote, message: str, tmp_path):
+    counter = tmp_path / "pushes"
+    hook = remote / "hooks" / "pre-receive"
+    hook.write_text(f"#!/bin/sh\necho x >> {counter}\necho '{message}' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    return counter
+
+
+async def test_a_rejected_credential_is_not_retried_and_the_directory_is_kept(settings, remote, tmp_path, monkeypatch):
+    monkeypatch.setattr(ws, "PUSH_BACKOFF_S", (0.0, 0.0))
+    counter = reject_pushes(remote, "remote: Invalid credentials", tmp_path)
+    manager = JobManager(settings, FakeHarness(PATCHES))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "git_failed"
+    assert "Invalid credentials" in result.failure.message
+    assert counter.read_text().count("x") == 1
+    assert (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "publish").exists()
+
+
+async def test_another_push_failure_is_tried_three_times(settings, remote, tmp_path, monkeypatch):
+    monkeypatch.setattr(ws, "PUSH_BACKOFF_S", (0.0, 0.0))
+    counter = reject_pushes(remote, "remote: the server is busy", tmp_path)
+    manager = JobManager(settings, FakeHarness(PATCHES))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.failure.reason == "git_failed" and counter.read_text().count("x") == 3
+
+
+async def test_a_missing_base_branch_or_remote_is_git_failed_with_nothing_to_keep(settings, tmp_path):
+    broken = settings.__class__(**{**settings.__dict__, "git_clone_url": str(tmp_path / "nowhere.git")})
+    manager = JobManager(broken, FakeHarness(PATCHES))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "git_failed"
+
+
+async def test_two_jobs_for_one_run_do_not_share_a_directory(settings, remote):
+    manager = JobManager(settings, FakeHarness(PATCHES))
+    other = {"id": "3", "key": "#3", "title": "BILL-203: Add a currency field to the invoice model"}
+    await manager.start(request())
+    await manager.start(request("run-3-bbbbbbbb-implement-1", branch="agent/3-bbbbbbbb", ticket=other))
+
+    one = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+    two = (await finished(manager, "run-3-bbbbbbbb-implement-1")).result
+
+    assert one.outcome == two.outcome == "done"
+    assert {f.path for f in two.files_changed} >= {"migrations/0002_add_invoice_currency.sql"}
+    assert remote_branches(remote) == ["agent/2-aaaaaaaa", "agent/3-bbbbbbbb", "main"]
+
+
+async def test_progress_is_reported_while_the_job_runs(settings):
+    release = asyncio.Event()
+
+    async def reports(inp):
+        inp.progress({"turns": 2, "tokens_so_far": 10, "last_tool": "read_file"})
+        await release.wait()
+        (inp.workspace / "a.txt").write_text("a")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(reports))
+    await manager.start(request())
+    await running(manager, "run-2-aaaaaaaa-implement-1")
+    for _ in range(100):
+        progress = manager.get("run-2-aaaaaaaa-implement-1").progress
+        if progress:
+            break
+        await asyncio.sleep(0.02)
+    release.set()
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert progress == {"turns": 2, "tokens_so_far": 10, "last_tool": "read_file"}

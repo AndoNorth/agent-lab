@@ -8,7 +8,8 @@ import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/api')>()
-  return { ...actual, api: { tickets: vi.fn(), startRun: vi.fn(), runs: vi.fn(), run: vi.fn(), act: vi.fn() } }
+  const { apiMock } = await import('@/test/mockApi')
+  return { ...actual, api: apiMock() }
 })
 
 beforeEach(() => {
@@ -19,14 +20,14 @@ beforeEach(() => {
 describe('RunPage', () => {
   it('renders a completed run', async () => {
     vi.mocked(api.run).mockResolvedValue(runView())
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByText('HOOK-102')).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: '#2' })).toHaveAttribute('href', 'https://github.com/acme/sandbox/issues/2')
     expect(screen.getByText('Sign webhook payloads with HMAC-SHA256')).toBeInTheDocument()
-    expect(screen.getByText('run-HOOK-102-aaaaaaaa')).toBeInTheDocument()
+    expect(screen.getByText('run-2-aaaaaaaa')).toBeInTheDocument()
     expect(screen.getByText('Completed')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem')).toHaveLength(5)
-    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'http://gitlab.mock/acme/app/-/merge_requests/1')
+    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/17')
     expect(screen.getByRole('progressbar', { name: 'Tokens' })).toHaveAttribute('aria-valuenow', '5500')
   })
 
@@ -34,7 +35,7 @@ describe('RunPage', () => {
     vi.mocked(api.run).mockResolvedValue(
       runView({ state: 'RUNNING', ticket: null, result: null, steps: [stepRow({ status: 'running', duration_ms: null })], current_step: 'fetch_ticket' }),
     )
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Running')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /merge request/i })).not.toBeInTheDocument()
@@ -49,7 +50,7 @@ describe('RunPage', () => {
         error: { step: 'fetch_ticket', message: 'Issue does not exist' },
       }),
     )
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Failed')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('fetch_ticket')
@@ -58,14 +59,14 @@ describe('RunPage', () => {
 
   it('says when the run does not exist', async () => {
     vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
-    renderAt('/runs/run-NOPE-1-aaaaaaaa')
+    renderAt('/runs/run-NOPE-aaaaaaaa')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('not found')
   })
 
   it('says when the worker is offline', async () => {
     vi.mocked(api.run).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('worker_unavailable')
   })
@@ -73,7 +74,7 @@ describe('RunPage', () => {
   it('keeps the last known state and shows a note when a refresh fails', async () => {
     const user = userEvent.setup()
     vi.mocked(api.run).mockResolvedValue(runView())
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByText('Completed')
 
     vi.mocked(api.run).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
@@ -87,7 +88,7 @@ describe('RunPage', () => {
 
   it('only links the merge request when it is an http(s) url', async () => {
     vi.mocked(api.run).mockResolvedValue(runView({ result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' } }))
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByText('Completed')
 
     expect(screen.queryByRole('link', { name: /merge request/i })).not.toBeInTheDocument()
@@ -96,7 +97,7 @@ describe('RunPage', () => {
   it('refreshes on demand', async () => {
     const user = userEvent.setup()
     vi.mocked(api.run).mockResolvedValue(runView())
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByText('Completed')
     const calls = vi.mocked(api.run).mock.calls.length
 
@@ -109,7 +110,7 @@ describe('RunPage', () => {
 describe('RunPage at a gate', () => {
   it('shows the waiting badge, the waiting step and the plan with its actions', async () => {
     vi.mocked(api.run).mockResolvedValue(awaitingPlan())
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Waiting for approval')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveFocus()
@@ -123,18 +124,18 @@ describe('RunPage at a gate', () => {
     const user = userEvent.setup()
     vi.mocked(api.run).mockResolvedValueOnce(awaitingPlan()).mockResolvedValue(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }))
     vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     await user.click(await screen.findByRole('button', { name: 'Approve' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'approve_plan', undefined)
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_plan', undefined)
     await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
     expect(screen.getByText('Running')).toBeInTheDocument()
   })
 
   it('shows the MR gate', async () => {
     vi.mocked(api.run).mockResolvedValue(awaitingMr())
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Waiting for approval')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Request changes' })).toBeInTheDocument()
@@ -153,7 +154,7 @@ describe('RunPage at a gate', () => {
         ],
       }),
     )
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
+    renderAt('/runs/run-2-aaaaaaaa')
 
     const steps = await screen.findByRole('list', { name: 'Steps' })
     expect(within(steps).getByText('“Too vague”')).toBeInTheDocument()
@@ -166,8 +167,8 @@ describe('RunPage at a gate', () => {
     ['a running run', runView({ state: 'RUNNING', result: null, gate: null })],
   ])('offers no actions for %s', async (_name, view) => {
     vi.mocked(api.run).mockResolvedValue(view)
-    renderAt('/runs/run-HOOK-102-aaaaaaaa')
-    await screen.findByText('HOOK-102')
+    renderAt('/runs/run-2-aaaaaaaa')
+    await screen.findByRole('link', { name: '#2' })
 
     expect(screen.queryByRole('button', { name: /approve|reject|request changes/i })).not.toBeInTheDocument()
   })

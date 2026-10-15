@@ -18,7 +18,7 @@ export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
 
 export function runView(overrides: Partial<RunView> = {}): RunView {
   return {
-    run_id: 'run-HOOK-102-aaaaaaaa',
+    run_id: 'run-2-aaaaaaaa',
     state: 'COMPLETED',
     budget: {
       preset: '50k',
@@ -27,7 +27,17 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
       cost_usd: 0.0305,
       phases: { plan: { allowance: 10_000, spent: 1_500 }, implement: { allowance: 40_000, spent: 4_000 } },
     },
-    ticket: { key: 'HOOK-102', summary: 'Sign webhook payloads with HMAC-SHA256', type: 'Story', priority: 'Medium' },
+    ticket: {
+      id: '2',
+      key: '#2',
+      title: 'Sign webhook payloads with HMAC-SHA256',
+      url: 'https://github.com/acme/sandbox/issues/2',
+      status: 'done',
+      labels: [],
+      type: 'Story',
+      priority: 'Medium',
+      project: 'HOOK',
+    },
     current_step: null,
     pause_requested: false,
     pause: null,
@@ -40,8 +50,10 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     ],
     gate: null,
     retry: null,
-    result: { mr_url: 'http://gitlab.mock/acme/app/-/merge_requests/1', comment_id: 'stub-1' },
+    mr: { id: '17', url: 'https://github.com/acme/sandbox/pull/17', branch: 'agent/2-aaaaaaaa', commits: 1 },
+    result: { mr_url: 'https://github.com/acme/sandbox/pull/17', comment_id: '1001' },
     error: null,
+    warnings: [],
     rate: null,
     degraded: false,
     ...overrides,
@@ -56,7 +68,7 @@ export const planGate: Gate = {
 
 export const mrGate: Gate = {
   kind: 'mr',
-  mr_url: 'http://gitlab.mock/acme/app/-/merge_requests/1',
+  mr_url: 'https://github.com/acme/sandbox/pull/17',
   summary: 'Signs webhook payloads with HMAC-SHA256.',
   files_changed: [
     { path: 'src/signing.py', additions: 24, deletions: 3 },

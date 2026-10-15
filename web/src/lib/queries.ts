@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { api, ApiError } from './api'
 import type { GateAction, Preset, RunState, RunView } from './types'
 
@@ -17,9 +18,13 @@ export function useTickets() {
   return useQuery({ queryKey: ['tickets'], queryFn: api.tickets, retry: retryNetworkErrors })
 }
 
+export function useProfile() {
+  return useQuery({ queryKey: ['profile'], queryFn: api.profile, retry: retryNetworkErrors, staleTime: 60_000 })
+}
+
 export function useStartRun() {
   return useMutation({
-    mutationFn: ({ ticketKey, preset }: { ticketKey: string; preset: Preset }) => api.startRun(ticketKey, preset),
+    mutationFn: ({ ticketId, preset }: { ticketId: string; preset: Preset }) => api.startRun(ticketId, preset),
   })
 }
 
@@ -42,5 +47,40 @@ export function useAct(runId: string) {
       client.setQueryData<RunView>(['run', runId], (view) => (view ? { ...view, state, gate: null } : view))
     },
     onSettled: () => client.invalidateQueries({ queryKey: ['run', runId] }),
+  })
+}
+
+// run-sync calls the tracker and the code host, so it is polled far more slowly than the run itself.
+export const SYNC_POLL_MS = 20_000
+
+/**
+ * The Tracker and MR check for a run. It refetches when the run changes state or gets its pull request,
+ * because that is when the tracker is expected to have changed, and otherwise every 20 seconds.
+ */
+export function useRunSync(runId: string, state: RunState, mrId: string | null) {
+  const query = useQuery({
+    queryKey: ['run-sync', runId],
+    queryFn: () => api.runSync(runId),
+    retry: retryNetworkErrors,
+    refetchInterval: SYNC_POLL_MS,
+  })
+  const { refetch } = query
+  const mounted = useRef(false)
+  useEffect(() => {
+    // The first fetch is the query's own, so the effect only reacts to later changes.
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    void refetch()
+  }, [state, mrId, refetch])
+  return query
+}
+
+export function useReapplyStatus(runId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.reapplyStatus(runId),
+    onSuccess: (sync) => client.setQueryData(['run-sync', runId], sync),
   })
 }

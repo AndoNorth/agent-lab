@@ -8,7 +8,8 @@ import { ActionPanel } from './ActionPanel'
 
 vi.mock('@/lib/api', async (importActual) => {
   const actual = await importActual<typeof import('@/lib/api')>()
-  return { ...actual, api: { tickets: vi.fn(), startRun: vi.fn(), runs: vi.fn(), run: vi.fn(), act: vi.fn() } }
+  const { apiMock } = await import('@/test/mockApi')
+  return { ...actual, api: apiMock() }
 })
 
 beforeEach(() => {
@@ -47,7 +48,7 @@ describe('ActionPanel at the plan gate', () => {
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'approve_plan', undefined)
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_plan', undefined)
   })
 
   it('opens the feedback dialog for Reject without sending anything yet', async () => {
@@ -71,7 +72,7 @@ describe('ActionPanel at the plan gate', () => {
     expect(within(dialog).getByRole('textbox', { name: 'Feedback' })).toHaveValue('Too vague')
     await user.click(within(dialog).getByRole('button', { name: 'Send and re-plan' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'reject_plan', { feedback: 'Too vague' })
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'reject_plan', { feedback: 'Too vague' })
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   })
 
@@ -171,7 +172,7 @@ describe('ActionPanel at the MR gate', () => {
     renderPanel(awaitingMr())
 
     expect(screen.getByText(/Waiting for your approval of the merge request/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'http://gitlab.mock/acme/app/-/merge_requests/1')
+    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/17')
     expect(screen.getByText('Signs webhook payloads with HMAC-SHA256.')).toBeInTheDocument()
     expect(screen.getByText(/1 commit · 2 files changed/)).toBeInTheDocument()
     const files = within(screen.getByRole('list', { name: 'Files changed' })).getAllByRole('listitem')
@@ -203,7 +204,7 @@ describe('ActionPanel at the MR gate', () => {
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'approve_mr', undefined)
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_mr', undefined)
   })
 
   it('requests changes with feedback from a chip', async () => {
@@ -215,7 +216,7 @@ describe('ActionPanel at the MR gate', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Missing tests' }))
     await user.click(within(dialog).getByRole('button', { name: 'Send and rework' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-HOOK-102-aaaaaaaa', 'request_changes', { feedback: 'Missing tests' })
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'request_changes', { feedback: 'Missing tests' })
   })
 
   it('only links the merge request when it is an http(s) url', () => {
