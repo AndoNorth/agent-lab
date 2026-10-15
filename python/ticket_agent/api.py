@@ -1,14 +1,14 @@
 import hmac
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from temporalio.client import Client
 
 from ticket_agent.config import Settings
-from ticket_agent.service import InvalidRequest, RunService, WorkerUnavailable
+from ticket_agent.service import InvalidRequest, InvalidState, RunService, WorkerUnavailable
 
 
 class StartRequest(BaseModel):
@@ -43,6 +43,10 @@ def create_app() -> FastAPI:
     async def invalid(request: Request, exc: InvalidRequest):
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
+    @app.exception_handler(InvalidState)
+    async def invalid_state(request: Request, exc: InvalidState):
+        return JSONResponse(status_code=409, content={"error": "invalid_state", "state": exc.state})
+
     @app.exception_handler(WorkerUnavailable)
     async def unavailable(request: Request, exc: WorkerUnavailable):
         return JSONResponse(status_code=503, content={"error": "worker_unavailable"})
@@ -66,5 +70,12 @@ def create_app() -> FastAPI:
         if view is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return view
+
+    @app.post("/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)])
+    async def act(run_id: str, action: str, request: Request, payload: dict | None = Body(default=None)):
+        result = await request.app.state.service.act(run_id, action, payload)
+        if result is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return result
 
     return app

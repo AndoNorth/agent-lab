@@ -1,20 +1,24 @@
 import pytest
 from temporalio.service import RPCError, RPCStatusCode
 
+from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient
 from ticket_agent.models import RunInput, RunState
-from ticket_agent.service import InvalidRequest, RunService, WorkerUnavailable
+from ticket_agent.service import InvalidRequest, InvalidState, RunService, WorkerUnavailable
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
 
 TASK_QUEUE = "service-test"
 
 
-async def test_start_runs_to_completion_and_is_listed(local_env, ticket, eventually):
-    n8n = FakeIntegrationClient(results={"jira-get-issue": ticket})
+async def test_start_runs_to_completion_and_is_listed(local_env, ticket, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        run_id = await service.start("HOOK-102", "50k")
+        run_id = await waiting_run(service, eventually)
+        await service.act(run_id, "approve_plan", None)
+        await waiting_run_state(service, run_id, RunState.AWAITING_MR_REVIEW, eventually)
+        await service.act(run_id, "approve_mr", None)
         await local_env.client.get_workflow_handle(run_id).result()
 
         view = await service.get(run_id)
@@ -35,14 +39,12 @@ async def test_start_runs_to_completion_and_is_listed(local_env, ticket, eventua
     assert rows[0].total_tokens == 50_000
 
 
-async def test_two_runs_on_one_ticket_get_distinct_ids(local_env, ticket, eventually):
-    n8n = FakeIntegrationClient(results={"jira-get-issue": ticket})
+async def test_two_runs_on_one_ticket_get_distinct_ids(local_env, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        first = await service.start("HOOK-102", "25k")
-        second = await service.start("HOOK-102", "25k")
-        for run_id in (first, second):
-            await local_env.client.get_workflow_handle(run_id).result()
+        first = await waiting_run(service, eventually)
+        second = await waiting_run(service, eventually)
 
         async def both_listed():
             rows = await service.list()
@@ -119,3 +121,114 @@ async def test_start_maps_an_unavailable_server_to_worker_unavailable():
 
     with pytest.raises(WorkerUnavailable):
         await RunService(Down(), TASK_QUEUE).start("HOOK-102", "50k")
+
+
+async def waiting_run(service, eventually, state: RunState = RunState.AWAITING_PLAN_APPROVAL):
+    run_id = await service.start("HOOK-102", "50k")
+
+    async def reached():
+        view = await service.get(run_id)
+        return view if view.state == state else None
+
+    await eventually(reached)
+    return run_id
+
+
+async def test_act_drives_a_run_through_both_gates(local_env, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        service = RunService(local_env.client, TASK_QUEUE)
+        run_id = await waiting_run(service, eventually)
+
+        assert await service.act(run_id, "approve_plan", None) == {"state": "RUNNING"}
+        await waiting_run_state(service, run_id, RunState.AWAITING_MR_REVIEW, eventually)
+        assert await service.act(run_id, "approve_mr", None) == {"state": "RUNNING"}
+        await local_env.client.get_workflow_handle(run_id).result()
+        view = await service.get(run_id)
+
+    assert view.state == RunState.COMPLETED
+
+
+async def waiting_run_state(service, run_id, state, eventually):
+    async def reached():
+        view = await service.get(run_id)
+        return view if view.state == state else None
+
+    return await eventually(reached)
+
+
+async def test_act_in_the_wrong_state_raises_invalid_state_with_the_state(local_env, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        service = RunService(local_env.client, TASK_QUEUE)
+        run_id = await waiting_run(service, eventually)
+
+        with pytest.raises(InvalidState) as excinfo:
+            await service.act(run_id, "approve_mr", None)
+
+        assert excinfo.value.state == "AWAITING_PLAN_APPROVAL"
+        assert (await service.get(run_id)).state == RunState.AWAITING_PLAN_APPROVAL
+
+
+async def test_act_on_a_finished_run_is_invalid_state_not_not_found(local_env):
+    n8n = FakeIntegrationClient(error=IntegrationError(404, "Issue does not exist", False))
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        service = RunService(local_env.client, TASK_QUEUE)
+        run_id = await service.start("HOOK-102", "50k")
+        await local_env.client.get_workflow_handle(run_id).result()
+        assert (await service.get(run_id)).state == RunState.FAILED
+
+        with pytest.raises(InvalidState) as excinfo:
+            await service.act(run_id, "approve_plan", None)
+
+    assert excinfo.value.state == "FAILED"
+
+
+async def test_act_with_bad_feedback_is_an_invalid_request(local_env, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        service = RunService(local_env.client, TASK_QUEUE)
+        run_id = await waiting_run(service, eventually)
+
+        with pytest.raises(InvalidRequest, match="invalid_payload"):
+            await service.act(run_id, "reject_plan", {"feedback": " "})
+
+
+async def test_act_on_an_unknown_or_malformed_run_is_none(local_env):
+    service = RunService(local_env.client, TASK_QUEUE)
+
+    assert await service.act("run-NOPE-1-aaaaaaaa", "approve_plan", None) is None
+    assert await service.act("rate-limiter", "approve_plan", None) is None
+
+
+async def test_act_rejects_unregistered_actions(local_env):
+    with pytest.raises(InvalidRequest, match="unknown_action"):
+        await RunService(local_env.client, TASK_QUEUE).act("run-HOOK-102-aaaaaaaa", "cancel", None)
+
+
+async def test_act_without_a_worker_raises_worker_unavailable(local_env):
+    run_id = "run-HOOK-102-cccccccc"
+    await local_env.client.start_workflow(
+        TicketToMrWorkflow.run, RunInput("HOOK-102", "50k"), id=run_id, task_queue=TASK_QUEUE
+    )
+    service = RunService(local_env.client, TASK_QUEUE, query_timeout_s=0.5)
+
+    with pytest.raises(WorkerUnavailable):
+        await service.act(run_id, "approve_plan", None)
+
+
+async def test_a_gate_survives_a_worker_restart(local_env, n8n_results, eventually):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    service = RunService(local_env.client, TASK_QUEUE)
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        run_id = await waiting_run(service, eventually)
+        before = (await service.get(run_id)).gate
+
+    async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
+        after = (await service.get(run_id)).gate
+        await service.act(run_id, "approve_plan", None)
+        await waiting_run_state(service, run_id, RunState.AWAITING_MR_REVIEW, eventually)
+
+    assert after == before
+    assert after["kind"] == "plan"
+    assert [name for name, _ in n8n.calls].count("llm-plan") == 1

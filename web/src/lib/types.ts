@@ -17,6 +17,7 @@ export interface StepRow {
   tokens: number
   cost_usd: number
   last_error: string | null
+  feedback: string | null
 }
 
 export interface PhaseBudget { allowance: number; spent: number }
@@ -29,6 +30,15 @@ export interface Budget {
   phases: { plan: PhaseBudget; implement: PhaseBudget }
 }
 
+export interface FileChange { path: string; additions: number; deletions: number }
+
+export type Gate =
+  | { kind: 'plan'; plan_md: string; confidence: number }
+  | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
+  | { kind: 'budget'; phase: string; default_extend_tokens: number }
+
+export type GateAction = 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes'
+
 export interface RunView {
   run_id: string
   state: RunState
@@ -38,7 +48,7 @@ export interface RunView {
   pause_requested: boolean
   pause: { reason: 'user' | 'rate_limit'; resume_after?: string } | null
   steps: StepRow[]
-  gate: Record<string, unknown> | null
+  gate: Gate | null
   retry: { step: Step; attempt: number; max_attempts: number; last_error: string; next_retry_at: string } | null
   result: { mr_url: string; comment_id: string } | null
   error: { step: Step; message: string } | null

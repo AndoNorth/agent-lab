@@ -1,0 +1,32 @@
+import { describe, expect, it } from 'vite-plus/test'
+import { actionsFor } from '@/lib/actions'
+import type { RunState } from '@/lib/types'
+
+describe('actionsFor', () => {
+  it('offers Approve (the default) and Reject at the plan gate', () => {
+    expect(actionsFor('AWAITING_PLAN_APPROVAL')).toEqual([
+      { action: 'approve_plan', label: 'Approve', primary: true },
+      { action: 'reject_plan', label: 'Reject', feedback: true },
+    ])
+  })
+
+  it('offers Approve (the default) and Request changes at the MR gate', () => {
+    expect(actionsFor('AWAITING_MR_REVIEW')).toEqual([
+      { action: 'approve_mr', label: 'Approve', primary: true },
+      { action: 'request_changes', label: 'Request changes', feedback: true },
+    ])
+  })
+
+  it.each<RunState>(['RUNNING', 'PAUSED', 'BUDGET_EXCEEDED', 'FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'])(
+    'offers nothing in %s',
+    (state) => {
+      expect(actionsFor(state)).toEqual([])
+    },
+  )
+
+  it('has exactly one primary action per gate', () => {
+    for (const state of ['AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW'] as const) {
+      expect(actionsFor(state).filter((a) => a.primary)).toHaveLength(1)
+    }
+  })
+})

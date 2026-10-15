@@ -103,3 +103,17 @@ async def test_non_json_success_is_a_non_retryable_502():
 def test_empty_key_is_rejected():
     with pytest.raises(ValueError):
         IntegrationClient("http://n8n", "")
+
+
+async def test_a_call_can_override_the_client_timeout():
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.extensions["timeout"]["read"])
+        return httpx.Response(200, json={})
+
+    client = make_client(handler)
+    await client.call("fast", {})
+    await client.call("slow", {}, timeout_s=55.0)
+
+    assert seen == [30.0, 55.0]

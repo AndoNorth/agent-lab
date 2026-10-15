@@ -24,6 +24,10 @@ class Step(StrEnum):
     comment = "comment"
 
 
+# The actions `act` accepts in this slice; cancel, pause, resume and extend_budget come with the guardrails.
+GATE_ACTIONS = ("approve_plan", "reject_plan", "approve_mr", "request_changes")
+
+
 class StepStatus(StrEnum):
     pending = "pending"
     running = "running"
@@ -58,6 +62,7 @@ class StepRow:
     tokens: int = 0
     cost_usd: float = 0.0
     last_error: str | None = None
+    feedback: str | None = None
 
 
 @dataclass
