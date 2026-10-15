@@ -346,6 +346,80 @@ async def test_a_symlink_in_the_workspace_is_rejected_and_nothing_is_published(s
     assert remote_branches(remote) == ["main"]
 
 
+def track_symlink(remote, tmp_path, target="real.txt"):
+    clone = tmp_path / "linker"
+    sh("clone", str(remote), str(clone))
+    os.symlink(target, clone / "tracked-link")
+    sh("add", "-A", cwd=clone)
+    sh("commit", "-m", "add link", cwd=clone)
+    sh("push", "origin", "HEAD:main", cwd=clone)
+
+
+async def test_an_untouched_tracked_symlink_does_not_block_the_job(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def edits(inp):
+        assert (inp.workspace / "tracked-link").is_symlink()
+        (inp.workspace / "real.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(edits))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert [f.path for f in result.files_changed] == ["real.txt"]
+
+
+async def test_a_retargeted_tracked_symlink_is_rejected(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def retargets(inp):
+        (inp.workspace / "tracked-link").unlink()
+        os.symlink("/etc/passwd", inp.workspace / "tracked-link")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(retargets))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "symlink" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_a_tracked_symlink_replaced_by_a_file_is_published_as_a_file(settings, remote, tmp_path):
+    track_symlink(remote, tmp_path)
+
+    async def replaces(inp):
+        (inp.workspace / "tracked-link").unlink()
+        (inp.workspace / "tracked-link").write_text("now a file")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(replaces))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert sh("ls-tree", "agent/2-aaaaaaaa", "tracked-link", cwd=remote).startswith("100644")
+
+
+async def test_a_special_file_in_the_workspace_is_rejected(settings, remote):
+    async def plants(inp):
+        os.mkfifo(inp.workspace / "pipe")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(plants))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error" and "special file" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
 async def test_a_hook_the_agent_plants_never_runs(settings, remote, tmp_path):
     marker = tmp_path / "hook-ran"
 

@@ -51,34 +51,48 @@ async def make_workspace(publish: Path, workspace: Path) -> None:
     await git(["remote", "remove", "origin"], cwd=workspace)
 
 
-def _files(root: Path) -> dict[str, Path]:
-    """Every regular file under root outside .git. A symlink or special file is refused."""
+def _entries(root: Path) -> dict[str, Path]:
+    """Every non-directory entry under root outside .git, symlinks included and never followed."""
     found: dict[str, Path] = {}
     for dirpath, dirnames, filenames in os.walk(root):
         if Path(dirpath) == root and ".git" in dirnames:
             dirnames.remove(".git")
         for name in [*dirnames, *filenames]:
             path = Path(dirpath) / name
-            mode = path.lstat().st_mode
-            rel = str(path.relative_to(root))
-            if stat.S_ISLNK(mode):
-                raise UnsafeWorkspace(f"the workspace contains a symlink: {rel}")
-            if stat.S_ISREG(mode):
-                found[rel] = path
-            elif not stat.S_ISDIR(mode):
-                raise UnsafeWorkspace(f"the workspace contains a special file: {rel}")
+            if not stat.S_ISDIR(path.lstat().st_mode):
+                found[str(path.relative_to(root))] = path
     return found
 
 
+def _unchanged_symlink(path: Path, tracked: Path | None) -> bool:
+    return tracked is not None and tracked.is_symlink() and os.readlink(tracked) == os.readlink(path)
+
+
 def mirror(workspace: Path, publish: Path) -> None:
-    """Copies the workspace files into the publish directory, as regular files only, mirroring deletions."""
-    wanted = _files(workspace)
-    for rel, path in _files(publish).items():
+    """Copies the workspace files into the publish directory, mirroring deletions.
+
+    Symlinks and special files are refused unless the repo already tracks the same symlink unchanged.
+    """
+    wanted = _entries(workspace)
+    tracked = _entries(publish)
+    copies = {}
+    for rel, path in wanted.items():
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            if not _unchanged_symlink(path, tracked.get(rel)):
+                raise UnsafeWorkspace(f"the workspace contains a new or changed symlink: {rel}")
+        elif stat.S_ISREG(mode):
+            copies[rel] = path
+        else:
+            raise UnsafeWorkspace(f"the workspace contains a special file: {rel}")
+    for rel, path in tracked.items():
         if rel not in wanted:
             path.unlink()
-    for rel, path in wanted.items():
+    for rel, path in copies.items():
         target = publish / rel
         target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink():
+            target.unlink()
         shutil.copyfile(path, target)
         target.chmod(0o755 if path.stat().st_mode & stat.S_IXUSR else 0o644)
 
