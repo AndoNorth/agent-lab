@@ -1,0 +1,15 @@
+{
+  "id": "truncate-suffix",
+  "title": "truncate() returns text longer than the requested width",
+  "repo_dir": "repo",
+  "issue_file": "ISSUE.md",
+  "plan": "Plan: read textkit/text.py and tests/test_text.py, change truncate() so the suffix counts toward width, run python -m pytest -q, and stop when it passes. Keep the change minimal.",
+  "verify_command": "python3 -m pytest -q -p no:cacheprovider",
+  "restore_before_verify": ["tests"],
+  "plan_checks": {
+    "names_file": "textkit/text.py",
+    "names_symbol": "truncate",
+    "mentions_edge_case": "smaller than|less than|shorter than|width\\s*<",
+    "mentions_verify": "pytest"
+  }
+}
