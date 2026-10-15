@@ -1,5 +1,6 @@
 import os
 import re
+import uuid
 from dataclasses import dataclass, field
 
 import httpx
@@ -31,12 +32,13 @@ class Message(BaseModel):
     content: str
 
 
-class ChatRequest(BaseModel):
+class MessagesRequest(BaseModel):
+    """The part of the Anthropic Messages request this mock reads."""
+
     messages: list[Message]
+    system: str | None = None
     max_tokens: int | None = None
     model: str | None = None
-    # The calling workflow names the step so the fixed mode can answer in the right shape.
-    metadata: dict[str, str] | None = None
 
 
 class ModeRequest(BaseModel):
@@ -47,11 +49,14 @@ def _tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
-def fixed_reply(step: str | None, prompt: str) -> str:
-    """A canned answer that quotes the reviewer feedback, so reworked output differs without a model."""
+def fixed_reply(prompt: str) -> str:
+    """A canned answer that quotes the reviewer feedback, so reworked output differs without a model.
+
+    The implement prompt is the one that asks for a unified diff, which tells the two steps apart.
+    """
     match = _FEEDBACK.search(prompt)
     feedback = match.group(1).strip() if match else None
-    if step == "implement":
+    if "unified diff" in prompt:
         note = f" ({feedback})" if feedback else ""
         return (
             f"Summary: Implements the change following the approved plan{note}.\n"
@@ -66,27 +71,31 @@ def fixed_reply(step: str | None, prompt: str) -> str:
     return "## Plan\n" + "\n".join(steps) + "\n\nConfidence: 0.9"
 
 
-def _completion(model: str, text: str, prompt_tokens: int, completion_tokens: int) -> dict:
+def _message(model: str, text: str, input_tokens: int, output_tokens: int) -> dict:
     return {
-        "object": "chat.completion",
+        "id": f"msg_mock_{uuid.uuid4().hex[:16]}",
+        "type": "message",
+        "role": "assistant",
         "model": model,
-        "choices": [{"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
-        "usage": {
-            "prompt_tokens": prompt_tokens,
-            "completion_tokens": completion_tokens,
-            "total_tokens": prompt_tokens + completion_tokens,
-        },
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
     }
 
 
 def _error(status: int, message: str) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"message": message, "type": "mock_llm_error"}})
+    kind = "api_error" if status >= 500 else "invalid_request_error"
+    return JSONResponse(status_code=status, content={"type": "error", "error": {"type": kind, "message": message}})
 
 
-async def _ollama(state: LlmState, body: ChatRequest) -> JSONResponse:
+async def _ollama(state: LlmState, body: MessagesRequest) -> JSONResponse:
+    messages = [m.model_dump() for m in body.messages]
+    if body.system:
+        messages.insert(0, {"role": "system", "content": body.system})
     payload = {
         "model": body.model or state.model,
-        "messages": [m.model_dump() for m in body.messages],
+        "messages": messages,
         "stream": False,
         # Without this the Gemma models spend the whole token budget on hidden thinking and return nothing.
         "think": False,
@@ -107,19 +116,19 @@ async def _ollama(state: LlmState, body: ChatRequest) -> JSONResponse:
     if not text.strip():
         return _error(502, "ollama returned empty text")
     return JSONResponse(
-        _completion(data.get("model", payload["model"]), text, data.get("prompt_eval_count", 0), data.get("eval_count", 0))
+        _message(data.get("model", payload["model"]), text, data.get("prompt_eval_count", 0), data.get("eval_count", 0))
     )
 
 
-@router.post("/v1/chat/completions")
-async def chat(body: ChatRequest, request: Request):
+@router.post("/v1/messages")
+async def messages(body: MessagesRequest, request: Request):
     state: LlmState = request.app.state.llm
     if state.mode == "fail":
         return _error(500, "injected failure")
     if state.mode == "fixed":
         prompt = "\n\n".join(m.content for m in body.messages)
-        text = fixed_reply((body.metadata or {}).get("step"), prompt)
-        return JSONResponse(_completion("mock-fixed", text, _tokens(prompt), _tokens(text)))
+        text = fixed_reply(prompt)
+        return JSONResponse(_message("mock-fixed", text, _tokens(prompt), _tokens(text)))
     return await _ollama(state, body)
 
 

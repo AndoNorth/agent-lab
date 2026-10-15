@@ -6,11 +6,11 @@ from fastapi.testclient import TestClient
 
 from mock_apis.app import create_app
 
-CHAT = "/llm/v1/chat/completions"
+CHAT = "/llm/v1/messages"
 PLAN_REQUEST = {
-    "messages": [{"role": "system", "content": "You plan."}, {"role": "user", "content": "Ticket HOOK-102"}],
+    "system": "You plan.",
+    "messages": [{"role": "user", "content": "Ticket HOOK-102"}],
     "max_tokens": 300,
-    "metadata": {"step": "plan"},
 }
 
 
@@ -56,15 +56,19 @@ def test_pass_mode_forwards_to_ollamas_native_chat_with_thinking_off(tmp_path):
     assert body["stream"] is False
     assert body["model"] == "gemma4:e2b"
     assert body["options"] == {"num_predict": 300}
+    # The Messages API carries the system prompt apart, and Ollama wants it as the first message.
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
+    assert body["messages"][0]["content"] == "You plan."
 
 
-def test_pass_mode_returns_text_usage_and_model_in_the_proxy_shape(tmp_path):
+def test_pass_mode_returns_the_anthropic_messages_shape(tmp_path):
     body = make_client(tmp_path).post(CHAT, json=PLAN_REQUEST).json()
 
-    assert body["choices"][0]["message"]["content"] == "## Plan\n1. Do it"
-    assert body["usage"] == {"prompt_tokens": 35, "completion_tokens": 89, "total_tokens": 124}
+    assert body["type"] == "message" and body["role"] == "assistant"
+    assert body["content"] == [{"type": "text", "text": "## Plan\n1. Do it"}]
+    assert body["usage"] == {"input_tokens": 35, "output_tokens": 89}
     assert body["model"] == "gemma4:e2b"
+    assert body["stop_reason"] == "end_turn"
 
 
 def test_the_ollama_host_and_model_come_from_the_environment(tmp_path, monkeypatch):
@@ -87,7 +91,7 @@ def test_fail_mode_answers_500_without_calling_ollama(tmp_path):
     response = client.post(CHAT, json=PLAN_REQUEST)
 
     assert response.status_code == 500
-    assert response.json()["error"]["message"] == "injected failure"
+    assert response.json() == {"type": "error", "error": {"type": "api_error", "message": "injected failure"}}
     assert ollama.requests == []
 
 
@@ -125,10 +129,10 @@ def test_fixed_mode_never_calls_ollama_and_is_deterministic(tmp_path):
     first = client.post(CHAT, json=PLAN_REQUEST).json()
     second = client.post(CHAT, json=PLAN_REQUEST).json()
 
-    assert first == second
+    assert (first["content"], first["usage"]) == (second["content"], second["usage"])
     assert ollama.requests == []
-    assert "## Plan" in first["choices"][0]["message"]["content"]
-    assert first["usage"]["prompt_tokens"] > 0 and first["usage"]["completion_tokens"] > 0
+    assert "## Plan" in first["content"][0]["text"]
+    assert first["usage"]["input_tokens"] > 0 and first["usage"]["output_tokens"] > 0
 
 
 def test_fixed_plan_quotes_the_feedback_so_a_second_plan_differs(tmp_path):
@@ -139,8 +143,8 @@ def test_fixed_plan_quotes_the_feedback_so_a_second_plan_differs(tmp_path):
         "messages": [{"role": "user", "content": "Ticket HOOK-102\n\nReviewer feedback: too vague\n\nReply with a plan."}],
     }
 
-    first = client.post(CHAT, json=PLAN_REQUEST).json()["choices"][0]["message"]["content"]
-    second = client.post(CHAT, json=reworked).json()["choices"][0]["message"]["content"]
+    first = client.post(CHAT, json=PLAN_REQUEST).json()["content"][0]["text"]
+    second = client.post(CHAT, json=reworked).json()["content"][0]["text"]
 
     assert first != second
     assert "too vague" in second
@@ -150,12 +154,13 @@ def test_fixed_plan_quotes_the_feedback_so_a_second_plan_differs(tmp_path):
 def test_fixed_implement_returns_a_summary_and_a_diff_that_change_with_feedback(tmp_path):
     client = make_client(tmp_path)
     client.post("/_admin/llm-mode", json={"mode": "fixed"})
-    request = {"messages": [{"role": "user", "content": "Implement."}], "metadata": {"step": "implement"}}
-    reworked = {"messages": [{"role": "user", "content": "Implement.\n\nReviewer feedback: missing tests"}],
-                "metadata": {"step": "implement"}}
+    ask = "Reply with a Summary line, then a unified diff."
+    request = {"messages": [{"role": "user", "content": f"Implement.\n\n{ask}"}], "max_tokens": 100}
+    reworked = {"messages": [{"role": "user", "content": f"Implement.\n\nReviewer feedback: missing tests\n\n{ask}"}],
+                "max_tokens": 100}
 
-    first = client.post(CHAT, json=request).json()["choices"][0]["message"]["content"]
-    second = client.post(CHAT, json=reworked).json()["choices"][0]["message"]["content"]
+    first = client.post(CHAT, json=request).json()["content"][0]["text"]
+    second = client.post(CHAT, json=reworked).json()["content"][0]["text"]
 
     assert first.startswith("Summary:")
     assert "```diff" in first and "+++ b/src/app.py" in first
