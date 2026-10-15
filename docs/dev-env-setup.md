@@ -61,9 +61,9 @@ A failed first deploy can leave a duplicate credential, so delete the extras in 
 
 ```bash
 cd web
-npm install
-npm run dev        # http://localhost:5173, proxies /webhook to http://localhost
-npm test
+vp install
+vp dev             # http://localhost:5173, proxies /webhook to http://localhost
+vp test run
 ```
 
 ## MCP Setup

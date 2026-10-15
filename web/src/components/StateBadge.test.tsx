@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vite-plus/test'
 import type { RunState } from '@/lib/types'
 import { badgeFor } from '@/lib/badge'
 import { StateBadge } from './StateBadge'
