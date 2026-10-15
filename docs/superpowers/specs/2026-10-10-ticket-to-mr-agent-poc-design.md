@@ -1,8 +1,8 @@
 ---
 status: approved
 date: 2026-10-10
-updated: 2026-10-10
-issues: []
+updated: 2026-10-15
+issues: [2]
 scope: [web, n8n, temporal, python, mock-apis]
 ---
 
@@ -144,12 +144,12 @@ RunView {
   run_id, ticket: {key, summary, type, priority},
   state, current_step,
   pause_requested, pause: null | {reason: "user"|"rate_limit", resume_after?},
-  steps: [{step, iteration, status, attempts, started_at, duration_ms, tokens, cost_usd, last_error}],
+  steps: [{step, iteration, status, attempts, started_at, duration_ms, tokens, cost_usd, last_error, feedback}],
   budget: {preset, total_tokens, spent_tokens, cost_usd,
            phases: {plan: {allowance, spent}, implement: {allowance, spent}}},
   gate: null
       | {kind: "plan", plan_md, confidence}
-      | {kind: "mr", mr_url, summary, files_changed}
+      | {kind: "mr", mr_url, summary, files_changed, commits}
       | {kind: "budget", phase, default_extend_tokens},
   retry: null | {step, attempt, max_attempts, last_error, next_retry_at},
   result: null | {mr_url, comment_id},
@@ -163,6 +163,7 @@ Rule { target: "llm"|"gitlab"|"jira", mode: "429"|"500"|"503"|"timeout",
 ```
 
 - The UI badge set has nine entries: running, waiting for approval (both awaiting states), paused, retrying, budget exceeded, failed, cancelled, completed, and offline (for `UNKNOWN`).
+- `feedback` on a step row is the reviewer text that caused that iteration (the `plan` row after a rejection, the `implement` row after a change request), and null otherwise. `commits` on the MR gate is the number of distinct commits on the run's MR.
 - "Retrying" is not a `RunState`. It is shown when `state = RUNNING` and `retry` is non-null.
 - The retry log shows, per step, the attempt count, the last error and the next retry time. Temporal does not record each failed attempt in history, so a per-attempt list is not available.
 - `steps` has one row per execution. A re-plan, a re-implement after rework, and a repeated `open_mr` each append a new row with the next `iteration` number (starting at 1). Tokens and cost on a row cover that execution only, and `budget` holds the totals.
@@ -198,7 +199,7 @@ All are `POST {N8N_BASE_URL}/webhook/int/<name>` with `X-Integration-Key`.
 | `fetch_ticket` | `jira-get-issue` | `{ticket_key}` | `{key, summary, description, type, priority, labels, acceptance_criteria}` |
 | `llm_plan` | `llm-plan` | `{ticket, feedback?, max_tokens}` | `{plan_md, confidence, usage: {input_tokens, output_tokens}, rate_limit: {tokens_remaining, tokens_reset_at}}` |
 | `llm_implement` | `llm-implement` | `{ticket, plan_md, feedback?, max_tokens}` | `{summary, files_changed: [{path, additions, deletions}], diff, usage, rate_limit: {tokens_remaining, tokens_reset_at}}` |
-| `open_mr` | `gitlab-create-mr` | `{run_id, ticket_key, title, description, diff}` | `{mr_iid, web_url, branch}` |
+| `open_mr` | `gitlab-create-mr` | `{run_id, ticket_key, title, description, diff}` | `{mr_iid, web_url, branch, commit_sha}` |
 | `comment_ticket` | `jira-comment` | `{ticket_key, body}` | `{comment_id}` |
 | (not an activity) | `jira-search` | `{project?, jql?}` | `[{key, summary, type, priority, labels, project}]` |
 
@@ -213,7 +214,7 @@ All are `POST {N8N_BASE_URL}/webhook/int/<name>` with `X-Integration-Key`.
 
 - JIRA: `GET /rest/api/3/issue/{key}`, `GET /rest/api/3/search?jql=...`, `POST /rest/api/3/issue/{key}/comment`.
 - GitLab: `POST /api/v4/projects/{id}/repository/branches`, `POST /api/v4/projects/{id}/repository/commits`, `POST /api/v4/projects/{id}/merge_requests`. `gitlab-create-mr` chains these, treats `400 Branch already exists` as success, and looks up an existing MR by source branch.
-- LLM: `POST /v1/messages` in the Anthropic Messages shape, with `usage.input_tokens` and `usage.output_tokens`, the `anthropic-ratelimit-tokens-remaining` and `anthropic-ratelimit-tokens-reset` response headers, and `retry-after` on a 429.
+- LLM (slice 2 as built: a minimal Ollama-backed mock, see Rollout): `POST {MOCK_LLM_URL}/v1/chat/completions` in the proxy shape (`choices[0].message.content`, `usage.prompt_tokens` and `completion_tokens`, `model`). The `int-llm-*` workflows map it to the activity contract above. The shape below and its rate-limit headers arrive with the guardrails slice. Target shape: `POST /v1/messages` in the Anthropic Messages shape, with `usage.input_tokens` and `usage.output_tokens`, the `anthropic-ratelimit-tokens-remaining` and `anthropic-ratelimit-tokens-reset` response headers, and `retry-after` on a 429.
 - Error shapes follow the real services, for example the Anthropic `{"type":"error","error":{"type":"rate_limit_error",...}}` body with a `retry-after` header on 429, and `{"message":"500 Internal Server Error"}` from GitLab.
 - Admin, mock only, relative to `MOCK_ADMIN_URL` (so served by the mock at `/_admin/...`): `POST /failures`, `POST /latency`, `POST /llm-limit`, `POST /reset`, `GET /config`.
 - n8n credentials are Header Auth credentials holding dummy tokens. Going real means replacing the token and the base-URL env var.
@@ -351,12 +352,29 @@ Predicted outcomes, to be run against the live stack and then appended as "Obser
 | Close the tab at a gate, reopen from run list | gate still waiting | durability |
 | Cancel while waiting at a gate | `CANCELLED` | cancel from any state |
 
+### Observed results (slice 2)
+
+Run on the live stack against the real Ollama (`gemma4:e2b`), with the web app at 1280px.
+
+| Case | Observed |
+|---|---|
+| HOOK-102, 50k, approve both gates | Stopped at both gates until approved, then `COMPLETED` |
+| Reject the plan with the "Too vague" chip plus detail | `plan` #2 with the feedback quoted on the row, and a different plan |
+| Request changes with the "Missing tests" chip | `implement` #2 and `open_mr` #2, the same MR url, "2 commits" |
+| Close the tab at the plan gate, restart the worker, reopen the run URL | Same plan and buttons, no second plan call, Approve moved the run on |
+| `approve_mr` at the plan gate, a repeated approve, an action on a finished run | 409 `invalid_state` each time, run unchanged |
+
 ## Rollout / Implementation slices
 
 Each slice gets its own implementation plan.
 
 1. **Skeleton end to end.** Shared network, wrapper, worker, minimal mock, n8n `runs`, `run`, `tickets` workflows, a workflow with stub steps, a bare SPA (start, status). Proves the layering before more is built.
-2. **Human gates.** Plan and MR gates, signals, feedback loops, `run-action` workflow, action panel.
+2. **Human gates.** Plan and MR gates, the `act` update, feedback loops, `run-action` workflow, action panel. As built:
+   - `act` registers only the four gate actions. Anything else is a 400 `unknown_action` at the wrapper, so `cancel`, `pause`, `resume` and `extend_budget` stay with slice 3. A reject or change request needs 1 to 2000 characters of feedback, else 400 `invalid_payload`.
+   - A finished run answers an action with 409 `invalid_state`, and an unknown run with 404.
+   - A minimal mock LLM lands here, because the gates need real plan and MR text: `mock_apis/llm.py`, backed by the host Ollama (`gemma4:e2b`, `think: false`, native `/api/chat`). Modes `pass`, `fail` (500, so retries show) and `fixed` (a canned reply that quotes the feedback, no model), toggled at `/_admin/llm-mode`. Tests and scripts use `fixed`. `ollama-relay` lets a container reach a loopback-only Ollama.
+   - `int-llm-plan` and `int-llm-implement` are real hops. The reject and request-changes loops count tokens for display only, and enforcement stays in slice 3.
+   - `open_mr` and `comment_ticket` are still stubs. The stub MR is the same for every call of a run, and the commit sha changes with the diff, so a change request adds a commit to the same MR. JIRA writebacks and the full mock GitLab are a later slice.
 3. **Guardrails.** Worker-offline behaviour from the offline section (`POST /runs` returns `503 worker_unavailable` and starts no run; `GET /runs/{id}` returns a degraded 200 `RunView` from `describe()`; both deferred from slice 1, where start returns 202 and read returns 503), budgets and gate, rate limiter workflow with the shared LLM limit guard, retry policies and error contract, pause and cancel, Dev drawer and failure injection.
 4. **Polish.** Full seed data and demo behaviours, final theme and badges, narrow layout, demo script.
 

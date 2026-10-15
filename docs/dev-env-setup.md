@@ -41,7 +41,7 @@ SQLite-backed dev server, data persists in the `temporal_data` volume.
 
 ## 3. Ticket-agent stack
 
-Runs the mock APIs, the Temporal worker and the wrapper API.
+Runs the mock APIs (including the mock LLM), the Temporal worker, the wrapper API and a small Ollama relay.
 It needs the shared network and an `INTEGRATION_KEY` that matches `stacks/n8n/.env`.
 
 ```bash
@@ -51,11 +51,38 @@ docker compose -f stacks/ticket-agent/compose.yaml up -d --build
 ./scripts/check-ticket-agent.sh                    # end-to-end check through n8n
 ```
 
+A run stops at the plan gate and the MR gate until a person acts in the web app (or posts to `/webhook/run-action`).
+`./scripts/check-ticket-agent.sh` drives a run through both gates, with a rejection and a change request.
+
 The deploy script creates the `Integration Key` credential once and finds it again through the workflows that reference it.
 To rotate the key, delete the credential and the workflows that reference it, then rerun the deploy script.
 Alternatively, change the credential value in the n8n editor.
 Deleting only the credential is not enough, because the script would still find the old id on the deployed workflows.
 A failed first deploy can leave a duplicate credential, so delete the extras in the n8n editor.
+
+### Mock LLM
+
+The plan and implement steps call the mock LLM (`mock-apis`, path `/llm`), which forwards to the Ollama on the host.
+It needs `gemma4:e2b` pulled (`ollama pull gemma4:e2b`), and `OLLAMA_MODEL` in `stacks/ticket-agent/.env` changes the model.
+The first call loads the model, which takes about 15s, and warm replies take about a second.
+
+A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
+The `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and the mock reaches that as `host.docker.internal`.
+If your Ollama already listens on a docker-reachable address, skip the relay (`up -d wrapper worker mock-apis`) and set `OLLAMA_HOST` to that address.
+If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
+
+The mock has three modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
+
+| Mode    | Behaviour                                                                                          |
+|---------|----------------------------------------------------------------------------------------------------|
+| `pass`  | Forwards to Ollama (the default).                                                                  |
+| `fixed` | A canned plan or diff that quotes the reviewer feedback, with no model. Tests and scripts use it. |
+| `fail`  | Answers 500, so the LLM retry shows up.                                                            |
+
+```bash
+curl -s localhost:8000/_admin/llm-mode                                  # current mode
+curl -s -X POST localhost:8000/_admin/llm-mode -H 'Content-Type: application/json' -d '{"mode":"fixed"}'
+```
 
 ## 4. Web app
 

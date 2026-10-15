@@ -15,7 +15,7 @@ async def test_start_runs_to_completion_and_is_listed(local_env, ticket, n8n_res
     n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        run_id = await waiting_run(local_env, service, eventually)
+        run_id = await waiting_run(service, eventually)
         await service.act(run_id, "approve_plan", None)
         await waiting_run_state(service, run_id, RunState.AWAITING_MR_REVIEW, eventually)
         await service.act(run_id, "approve_mr", None)
@@ -43,8 +43,8 @@ async def test_two_runs_on_one_ticket_get_distinct_ids(local_env, n8n_results, e
     n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        first = await waiting_run(local_env, service, eventually)
-        second = await waiting_run(local_env, service, eventually)
+        first = await waiting_run(service, eventually)
+        second = await waiting_run(service, eventually)
 
         async def both_listed():
             rows = await service.list()
@@ -123,7 +123,7 @@ async def test_start_maps_an_unavailable_server_to_worker_unavailable():
         await RunService(Down(), TASK_QUEUE).start("HOOK-102", "50k")
 
 
-async def waiting_run(env, service, eventually, state: RunState = RunState.AWAITING_PLAN_APPROVAL):
+async def waiting_run(service, eventually, state: RunState = RunState.AWAITING_PLAN_APPROVAL):
     run_id = await service.start("HOOK-102", "50k")
 
     async def reached():
@@ -138,7 +138,7 @@ async def test_act_drives_a_run_through_both_gates(local_env, n8n_results, event
     n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        run_id = await waiting_run(local_env, service, eventually)
+        run_id = await waiting_run(service, eventually)
 
         assert await service.act(run_id, "approve_plan", None) == {"state": "RUNNING"}
         await waiting_run_state(service, run_id, RunState.AWAITING_MR_REVIEW, eventually)
@@ -161,7 +161,7 @@ async def test_act_in_the_wrong_state_raises_invalid_state_with_the_state(local_
     n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        run_id = await waiting_run(local_env, service, eventually)
+        run_id = await waiting_run(service, eventually)
 
         with pytest.raises(InvalidState) as excinfo:
             await service.act(run_id, "approve_mr", None)
@@ -188,7 +188,7 @@ async def test_act_with_bad_feedback_is_an_invalid_request(local_env, n8n_result
     n8n = FakeIntegrationClient(results=n8n_results)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
         service = RunService(local_env.client, TASK_QUEUE)
-        run_id = await waiting_run(local_env, service, eventually)
+        run_id = await waiting_run(service, eventually)
 
         with pytest.raises(InvalidRequest, match="invalid_payload"):
             await service.act(run_id, "reject_plan", {"feedback": " "})
@@ -221,7 +221,7 @@ async def test_a_gate_survives_a_worker_restart(local_env, n8n_results, eventual
     n8n = FakeIntegrationClient(results=n8n_results)
     service = RunService(local_env.client, TASK_QUEUE)
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
-        run_id = await waiting_run(local_env, service, eventually)
+        run_id = await waiting_run(service, eventually)
         before = (await service.get(run_id)).gate
 
     async with build_worker(local_env.client, n8n, TASK_QUEUE, stub_delay_s=0):
