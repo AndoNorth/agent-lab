@@ -1,0 +1,101 @@
+# The file tracker (TRACKER_BACKEND=file). Same seeds as the live GitHub sandbox, one item each.
+# Edit it by hand while the stack runs: the service reads it on every request, so a new item shows on
+# the Start page after a refresh, and comments in this file survive the agent's own writes.
+#
+#   id                  required, [A-Za-z0-9._-]{1,64}. Equal to the name of the canned patch the `fake`
+#                       harness applies (seeds/canned-patches/<id>.patch)
+#   key                 display string, defaults to id
+#   status              ready | running | needs-input | in-review | done | failed. Only `ready` items are listed.
+#   comments            written by the agent: {id, body, marker, at}
+
+tickets:
+  - id: HOOK-102
+    key: HOOK-102
+    title: "Sign webhook payloads with HMAC-SHA256"
+    body: |-
+      Receivers cannot verify that a payload came from us. Add an X-Signature header holding an HMAC of the raw body, computed with a per-endpoint secret.
+    status: ready
+    type: Story
+    priority: Medium
+    project: HOOK
+    labels: ["sim:small", "webhooks", "security"]
+    acceptance_criteria:
+      - "Header is the hex HMAC-SHA256 of the raw body"
+      - "The secret is stored per endpoint"
+      - "The webhook guide documents verification"
+    comments: []
+
+  - id: BILL-203
+    key: BILL-203
+    title: "Add a currency field to the invoice model"
+    body: |-
+      Invoices assume USD. Add a currency column with a migration so other currencies can follow.
+    status: ready
+    type: Task
+    priority: Low
+    project: BILL
+    labels: ["sim:small", "billing", "database"]
+    acceptance_criteria:
+      - "The migration adds currency with default USD"
+      - "Existing invoices are backfilled"
+      - "The model and serializer expose the field"
+    comments: []
+
+  - id: AUTH-303
+    key: AUTH-303
+    title: "Rate-limit login attempts per IP address"
+    body: |-
+      Login can be tried without limit. Throttle repeated failures from one address.
+    status: ready
+    type: Task
+    priority: Medium
+    project: AUTH
+    labels: ["sim:small", "auth", "security"]
+    acceptance_criteria:
+      - "Block after 10 failures in 5 minutes"
+      - "Answer 429 with a Retry-After header"
+      - "A successful login resets the counter"
+    comments: []
+
+  - id: BUG-401
+    key: BUG-401
+    title: "Invoice total is off by one cent after rounding"
+    body: |-
+      Totals are rounded per line, so some invoices differ from the sum of their lines by one cent.
+    status: ready
+    type: Bug
+    priority: Medium
+    project: BUG
+    labels: ["sim:small", "billing", "bug"]
+    acceptance_criteria:
+      - "Round once, on the invoice total"
+      - "Add a regression test with a three-line invoice"
+    comments: []
+
+  - id: BUG-403
+    key: BUG-403
+    title: "Login page returns 500 when the email contains a plus sign"
+    body: |-
+      Emails like name+tag@example.com make the login page fail with a server error.
+    status: ready
+    type: Bug
+    priority: High
+    project: BUG
+    labels: ["sim:small", "auth", "bug"]
+    acceptance_criteria:
+      - "Emails containing + log in normally"
+      - "Add a regression test for the login form"
+    comments: []
+
+  - id: BUG-404
+    key: BUG-404
+    title: "Fix the flaky thing in checkout"
+    body: |-
+      Checkout sometimes fails. Make it stable.
+    status: ready
+    type: Bug
+    priority: Low
+    project: BUG
+    labels: ["sim:ambiguous", "checkout", "bug"]
+    acceptance_criteria: []
+    comments: []

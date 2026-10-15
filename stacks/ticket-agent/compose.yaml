@@ -3,6 +3,9 @@ name: ticket-agent
 # Wrapper API, Temporal worker and agent runner for the ticket-to-MR PoC, plus by profile:
 #   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
 #   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
+# and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
+#   file-tracker  - tickets in a json or yaml file (TRACKER_BACKEND=file), served by local-backend
+#   local-git     - a bare repo and an MR record per branch (CODEHOST_BACKEND=local), served by local-backend
 # Start it with scripts/stack.sh, which picks the profile and the env files for all three stacks.
 # Needs the shared network: docker network create ai-atm
 x-python: &python
@@ -57,12 +60,14 @@ services:
       - agent-net
     volumes:
       - runner_jobs:/jobs
-      - git_data:/git
+      # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
+      - ${RUNNER_GIT_MOUNT:-git_data:/git}
       - ../../seeds:/seeds:ro
     environment:
       - GIT_CLONE_URL=${GIT_CLONE_URL:-https://github.com/${GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
       - GIT_USERNAME=${GIT_USERNAME:-x-access-token}
-      - GIT_TOKEN=${GIT_TOKEN:-${GITHUB_TOKEN:-}}
+      # RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
+      - GIT_TOKEN=${RUNNER_GIT_TOKEN-${GIT_TOKEN:-${GITHUB_TOKEN:-}}}
       - HARNESS=${HARNESS:-fake}
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
@@ -71,6 +76,9 @@ services:
       - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
     depends_on:
       git-init:
+        condition: service_completed_successfully
+        required: false
+      local-git-init:
         condition: service_completed_successfully
         required: false
 
@@ -174,6 +182,71 @@ services:
         git push -q /git/repo.git main
         chown -R 10001:10001 /git
 
+  # ── profiles file-tracker and local-git ───────────────────────────────────────
+  # Serves the two ports that need no outside account. It answers the same operations as the n8n workflows
+  # of a backend, so the worker and n8n reach it through TRACKER_BASE_URL and CODEHOST_BASE_URL, and
+  # TRACKER_BACKEND and CODEHOST_BACKEND decide which group of routes it exposes. It runs as the host user
+  # (LOCAL_UID), so the ticket file a person edits on the host stays theirs after a rewrite. It never joins
+  # agent-net, so the harness cannot reach it, and the runner does not mount `mrs`.
+  local-backend:
+    <<: *python
+    build:
+      context: ../../python
+      target: runner   # it reads the repo with git
+    profiles: [file-tracker, local-git]
+    user: "${LOCAL_UID:-10001}:${LOCAL_GID:-10001}"
+    command: uvicorn local_backend.app:from_env --factory --host 0.0.0.0 --port 8300
+    networks:
+      - ai-atm
+    volumes:
+      - ${TICKETS_DIR:-./data/tickets}:/tickets   # a directory, because a rewrite replaces the file by rename
+      - local_repo:/local-git/repo.git
+      - local_mrs:/local-git/mrs
+    environment:
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - TRACKER_BACKEND=${TRACKER_BACKEND:-github}
+      - CODEHOST_BACKEND=${CODEHOST_BACKEND:-github}
+      - TRACKER_FILE=/tickets/${TRACKER_FILE_NAME:-tickets.yaml}
+      - LOCAL_GIT_DIR=/local-git
+    ports:
+      - "127.0.0.1:${LOCAL_BACKEND_PORT:-8300}:8300"   # direct access for check-ports.sh and debugging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    depends_on:
+      local-git-init:
+        condition: service_completed_successfully
+        required: false
+
+  # Creates the bare repo the local code host serves, from the package the sandbox repo is seeded with, so a
+  # local run and a live run edit the same files. It gives the repo to the runner's user (10001), installs the
+  # pre-receive hook that rejects pushes to the base branch, and gives mrs/ to local-backend's user. Runs once
+  # and exits, and running it again keeps the commits and the MR records.
+  local-git-init:
+    <<: *python
+    build:
+      context: ../../python
+      target: runner
+    profiles: [local-git]
+    restart: "no"
+    user: root
+    networks: []
+    network_mode: none
+    volumes:
+      - local_repo:/local-git/repo.git
+      - local_mrs:/local-git/mrs
+      - ../../seeds:/seeds:ro
+    command:
+      - python
+      - -m
+      - local_backend.seed
+      - --root=/local-git
+      - --sandbox=/seeds/sandbox-package
+      - --repo-uid=10001
+      - --mrs-uid=${LOCAL_UID:-10001}
+
 networks:
   # Shared with stacks/n8n and stacks/temporal (docker network create ai-atm).
   # AI_ATM_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
@@ -187,4 +260,7 @@ volumes:
   mock_data:
   runner_jobs:
   git_data:
+  # The local code host: the bare repo (the only thing the runner mounts) and the MR records.
+  local_repo:
+  local_mrs:
   ollama_models:

@@ -11,7 +11,14 @@
 #   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
 #
 # Environment (shell variables rank above the env files, so these choose the providers):
-#   TRACKER_BACKEND, CODEHOST_BACKEND   which backend serves each port, default github
+#   TRACKER_BACKEND, CODEHOST_BACKEND   which backend serves each port, default github. `file` (a json or
+#                                       yaml ticket file) and `local` (a bare repo with an MR record per
+#                                       branch) need no account: local-backend serves them, and the
+#                                       file-tracker and local-git compose profiles are added for you
+#   TRACKER_FILE=path                   file tracker only: the ticket file on this host, default
+#                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
+#                                       in seeds/file-tracker when missing). The extension picks the format,
+#                                       and tickets.json is the json sample
 #   OLLAMA=host                         live only: use the Ollama on this host through ollama-relay
 #                                       instead of starting one in compose. OLLAMA_RELAY=skip leaves the
 #                                       relay out when something already forwards the host's Ollama to
@@ -20,7 +27,8 @@
 #   STACK_SUFFIX=-x                     runs a second, isolated copy: project names, networks and the
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
 #                                       N8N_HOST_PORT), and the ports must be set too (N8N_HOST_PORT,
-#                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT)
+#                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT,
+#                                       and LOCAL_BACKEND_PORT with a local backend)
 #   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
 #
@@ -112,10 +120,43 @@ if [ "$CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
   export GITHUB_REPO="$repo"
 fi
 
+# The file tracker and the local code host are answered by one service, local-backend, on the ai-atm network.
+# Everything they need is chosen here, before any stack starts, because n8n reads its base URLs at creation.
+LOCAL_BACKEND_URL="http://local-backend:8300"
+LOCAL_BACKEND_PORT="${LOCAL_BACKEND_PORT:-8300}"
+PROFILES="$PROFILE_NAME"
+[ "$TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
+[ "$CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
+
+use_local_backends() {
+  if [ "$TRACKER_BACKEND" = file ]; then
+    local file="${TRACKER_FILE:-$ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}" sample
+    case "$file" in /*) ;; *) file="$PWD/$file" ;; esac
+    mkdir -p "$(dirname "$file")"
+    if [ ! -f "$file" ]; then
+      sample="$ROOT/seeds/file-tracker/$(basename "$file")"
+      [ -f "$sample" ] || { echo "no ticket file $file, and seeds/file-tracker has no sample named $(basename "$file")" >&2; exit 1; }
+      cp "$sample" "$file"
+      echo "created $file from its sample"
+    fi
+    # The service runs as this user, so a rewrite keeps the file editable here. Its directory is mounted
+    # whole, because a rewrite replaces the file by rename.
+    export TICKETS_DIR TRACKER_FILE_NAME TRACKER_BASE_URL
+    TICKETS_DIR="$(dirname "$file")" TRACKER_FILE_NAME="$(basename "$file")" TRACKER_BASE_URL="$LOCAL_BACKEND_URL"
+  fi
+  if [ "$CODEHOST_BACKEND" = local ]; then
+    # The runner clones and pushes to the repo by path, with no token, and mounts that repo alone.
+    export CODEHOST_BASE_URL="$LOCAL_BACKEND_URL" GIT_CLONE_URL=/git/repo.git RUNNER_GIT_MOUNT=local_repo:/git/repo.git RUNNER_GIT_TOKEN=
+  fi
+  export LOCAL_UID LOCAL_GID LOCAL_BACKEND_PORT
+  LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+}
+
 agent_services() {
   if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
     # Naming the services turns on the host-ollama profile and leaves the compose ollama out.
     if [ "${OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
+    [ "$PROFILES" = "$PROFILE_NAME" ] || echo local-backend
   fi
 }
 
@@ -146,6 +187,7 @@ case "$ACTION" in
     ;;
 
   up)
+    use_local_backends
     docker network inspect "$AI_ATM_NETWORK" >/dev/null 2>&1 || docker network create "$AI_ATM_NETWORK" >/dev/null
     want="profile=$PROFILE_NAME
 tracker=$TRACKER_BACKEND
@@ -167,8 +209,11 @@ codehost=$CODEHOST_BACKEND"
       compose n8n "$N8N_PROJECT" up -d --wait
     fi
     # shellcheck disable=SC2046
-    COMPOSE_PROFILES="$PROFILE_NAME" compose ticket-agent "$AGENT_PROJECT" up -d --build $(agent_services)
+    COMPOSE_PROFILES="$PROFILES" compose ticket-agent "$AGENT_PROJECT" up -d --build $(agent_services)
     remember
+    if [ "$PROFILES" != "$PROFILE_NAME" ]; then
+      for _ in $(seq 1 90); do curl -fs -m 2 "http://localhost:$LOCAL_BACKEND_PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
+    fi
 
     # What the deploy script sees. Mock gets the profile's dummies, so a real token never reaches its
     # n8n credentials. Live gets the real ones from the gitignored env files (GIT_TOKEN is the fallback).
