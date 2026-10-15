@@ -1,30 +1,46 @@
 #!/usr/bin/env bash
 # deploy-workflows.sh
 #
-# Upserts every workflows/*.json into n8n through the REST API and activates it.
+# Upserts the workflows into n8n through the REST API and activates them.
 # An existing workflow (matched by name) is deactivated, updated, then reactivated,
 # so an active workflow is never edited in place.
+#
+# What is deployed:
+#   workflows/lib-*.json, int-llm-plan and api-*.json            always
+#   workflows/backends/$TRACKER_BACKEND/int-tracker-*.json       the tracker port's backend
+#   workflows/backends/$CODEHOST_BACKEND/int-codehost-*.json     the code host port's backend
+# Both backends default to github. A value with no folder (file, local, or a custom one served by
+# another service) deploys nothing for that port. Every int-* workflow in n8n that is not in the
+# selected set is deleted, so switching backend leaves no stale webhook behind.
 #
 # Order is lib-*, int-*, api-*, so shared sub-workflows exist before their callers.
 # Placeholders in the JSON are resolved at deploy time:
 #   __CRED_INTEGRATION_KEY__   id of the "Integration Key" Header Auth credential
+#   __CRED_GITHUB_TOKEN__      id of the "GitHub Token" Header Auth credential
 #   __WF:<name>__              id of the deployed workflow with that name
 #
-# The credential is created once, from INTEGRATION_KEY, and found again through the
-# workflows that reference it. To rotate the key, delete the credential AND the
-# workflows that reference it (or change the credential in the n8n editor), then run
-# this script again.
+# The Integration Key credential is created once, from INTEGRATION_KEY, and found again through
+# the workflows that reference it. To rotate the key, delete the credential AND the workflows that
+# reference it (or change the credential in the n8n editor), then run this script again.
+# The GitHub Token credential is rewritten on every run from GITHUB_TOKEN (GIT_TOKEN when that is
+# unset), because the token differs per profile and a switch must not leave a stale one behind.
 #
 # Usage:
 #   ./scripts/deploy-workflows.sh
+#   TRACKER_BACKEND=jira CODEHOST_BACKEND=github ./scripts/deploy-workflows.sh
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
 : "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 
+TRACKER_BACKEND="${TRACKER_BACKEND:-github}"
+CODEHOST_BACKEND="${CODEHOST_BACKEND:-github}"
 CRED_NAME="Integration Key"
+GITHUB_CRED_NAME="GitHub Token"
 WORKFLOWS_DIR="$REPO_ROOT/workflows"
+USES_GITHUB=false
+[ "$TRACKER_BACKEND" = github ] || [ "$CODEHOST_BACKEND" = github ] && USES_GITHUB=true
 
 workflow_id_by_name() {
   api "$N8N_URL/api/v1/workflows?limit=250" \
@@ -48,6 +64,7 @@ resolve_placeholders() {
   local text wf wid
   text="$(cat "$1")"
   text="${text//__CRED_INTEGRATION_KEY__/$CRED_ID}"
+  text="${text//__CRED_GITHUB_TOKEN__/${GITHUB_CRED_ID:-}}"
   while [[ $text =~ __WF:([a-z0-9-]+)__ ]]; do
     wf="${BASH_REMATCH[1]}"
     wid="$(workflow_id_by_name "$wf")"
@@ -77,11 +94,62 @@ deploy_one() {
   echo "  deployed $name ($id)"
 }
 
-CRED_ID="$(ensure_credential)"
-echo "Deploying workflows to $N8N_URL"
-for prefix in lib int api; do
-  for file in "$WORKFLOWS_DIR/$prefix"-*.json; do
-    [ -f "$file" ] && deploy_one "$file"
+# The deploy files for this run, in order. Each line is a path.
+selected_files() {
+  local f
+  for f in "$WORKFLOWS_DIR"/lib-*.json; do
+    case "$(basename "$f")" in
+      lib-github-request.json) $USES_GITHUB && echo "$f" ;;
+      *) echo "$f" ;;
+    esac
   done
-done
+  for f in "$WORKFLOWS_DIR/backends/$TRACKER_BACKEND"/int-tracker-*.json \
+           "$WORKFLOWS_DIR/backends/$CODEHOST_BACKEND"/int-codehost-*.json \
+           "$WORKFLOWS_DIR"/int-*.json; do
+    [ -f "$f" ] && echo "$f"
+  done
+  for f in "$WORKFLOWS_DIR"/api-*.json; do
+    echo "$f"
+  done
+}
+
+delete_unselected_int() {
+  local keep="$1" id name
+  while IFS=$'\t' read -r id name; do
+    [ -n "$id" ] || continue
+    if ! grep -qxF "$name" <<<"$keep"; then
+      api -X POST "$N8N_URL/api/v1/workflows/$id/deactivate" >/dev/null
+      api -X DELETE "$N8N_URL/api/v1/workflows/$id" >/dev/null
+      echo "  removed $name ($id), not part of the selected backends"
+    fi
+  done < <(api "$N8N_URL/api/v1/workflows?limit=250" | jq -r '.data[]? | select(.name | startswith("int-")) | [.id, .name] | @tsv')
+}
+
+ensure_github_credential() {
+  local token="${GITHUB_TOKEN:-${GIT_TOKEN:-}}" id res
+  [ -n "$token" ] || { echo "GITHUB_TOKEN (or GIT_TOKEN) is not set, and the github backend is selected" >&2; exit 1; }
+  id="$(api "$N8N_URL/api/v1/workflows?limit=250" \
+    | jq -r --arg n "$GITHUB_CRED_NAME" '[.data[]?.nodes[]? | .credentials.httpHeaderAuth? | select(.name == $n) | .id][0] // empty')"
+  if [ -n "$id" ]; then
+    # The public API cannot update a credential, so it is replaced. The workflows that used the old
+    # one are redeployed below with the new id.
+    api -X DELETE "$N8N_URL/api/v1/credentials/$id" >/dev/null || true
+  fi
+  res="$(api -X POST "$N8N_URL/api/v1/credentials" -d "$(jq -n --arg n "$GITHUB_CRED_NAME" --arg v "Bearer $token" \
+    '{name: $n, type: "httpHeaderAuth", data: {name: "Authorization", value: $v}}')")"
+  id="$(jq -r '.id // empty' <<<"$res")"
+  [ -n "$id" ] || { echo "could not create the $GITHUB_CRED_NAME credential" >&2; exit 1; }
+  echo "  wrote credential \"$GITHUB_CRED_NAME\" ($id)" >&2
+  echo "$id"
+}
+
+CRED_ID="$(ensure_credential)"
+GITHUB_CRED_ID=""
+$USES_GITHUB && GITHUB_CRED_ID="$(ensure_github_credential)"
+echo "Deploying workflows to $N8N_URL (tracker: $TRACKER_BACKEND, codehost: $CODEHOST_BACKEND)"
+FILES="$(selected_files)"
+delete_unselected_int "$(while IFS= read -r f; do jq -r '.name' "$f"; done <<<"$FILES" | grep '^int-' || true)"
+while IFS= read -r file; do
+  [ -f "$file" ] && deploy_one "$file"
+done <<<"$FILES"
 echo "Done."

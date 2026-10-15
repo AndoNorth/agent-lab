@@ -1,62 +1,190 @@
 name: ticket-agent
 
-# Wrapper API, Temporal worker and mock external APIs for the ticket-to-MR PoC.
-# The mock LLM (mock-apis, /llm) is backed by the Ollama running on the host, see ollama-relay below.
+# Wrapper API, Temporal worker and agent runner for the ticket-to-MR PoC, plus by profile:
+#   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
+#   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
+# Start it with scripts/stack.sh, which picks the profile and the env files for all three stacks.
 # Needs the shared network: docker network create ai-atm
 x-python: &python
   build:
     context: ../../python
   restart: unless-stopped
-  networks:
-    - ai-atm
 
 services:
   wrapper:
     <<: *python
     command: uvicorn ticket_agent.api:create_app --factory --host 0.0.0.0 --port 8100
+    networks:
+      - ai-atm
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
       - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - HARNESS=${HARNESS:-fake}
+      - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - RATE_CAP_PER_HOUR=${RATE_CAP_PER_HOUR:-5}
     ports:
-      - "127.0.0.1:8100:8100"   # direct access for debugging
+      - "127.0.0.1:${WRAPPER_PORT:-8100}:8100"   # direct access for debugging
 
+  # Joins both networks: it reaches n8n and Temporal on ai-atm and the runner on agent-net.
   worker:
     <<: *python
     command: python -m ticket_agent.worker
+    networks:
+      - ai-atm
+      - agent-net
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
       - N8N_BASE_URL=http://n8n:5678
+      - TRACKER_BASE_URL=${TRACKER_BASE_URL:-}
+      - CODEHOST_BASE_URL=${CODEHOST_BASE_URL:-}
+      - RUNNER_URL=http://agent-runner:8200
       - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - HARNESS=${HARNESS:-fake}
+      - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - LLM_PLAN_TIMEOUT_S=${LLM_PLAN_TIMEOUT_S:-300}
+      - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
 
-  mock-apis:
+  # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks, Temporal or the
+  # wrapper, and it holds no INTEGRATION_KEY. It keeps the git token for the push and nothing else.
+  agent-runner:
     <<: *python
-    command: uvicorn mock_apis.app:create_app --factory --host 0.0.0.0 --port 8000
+    build:
+      context: ../../python
+      target: runner
+    networks:
+      - agent-net
     volumes:
-      - mock_data:/data
+      - runner_jobs:/jobs
+      - git_data:/git
+      - ../../seeds:/seeds:ro
     environment:
-      - MOCK_DB_PATH=/data/mock.db
-      - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
-      - OLLAMA_MODEL=${OLLAMA_MODEL:-gemma4:e2b}
-      - MOCK_LLM_MODE=${MOCK_LLM_MODE:-pass}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"   # the docker0 address of this host, where ollama-relay listens
-    ports:
-      - "127.0.0.1:8000:8000"   # direct access for debugging
+      - GIT_CLONE_URL=${GIT_CLONE_URL:-https://github.com/${GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
+      - GIT_USERNAME=${GIT_USERNAME:-x-access-token}
+      - GIT_TOKEN=${GIT_TOKEN:-${GITHUB_TOKEN:-}}
+      - HARNESS=${HARNESS:-fake}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
+      - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
+      - CANNED_PATCH_DIR=/seeds/canned-patches
+      - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
+    depends_on:
+      git-init:
+        condition: service_completed_successfully
+        required: false
 
+  # ── profile live ──────────────────────────────────────────────────────────────
+  # The server's default context is set here, because Ollama's own default of 4096 truncates a repo digest.
+  ollama:
+    image: ollama/ollama:0.20.5
+    profiles: [live]
+    restart: unless-stopped
+    networks:
+      - ai-atm
+      - agent-net
+    volumes:
+      - ollama_models:/root/.ollama
+    environment:
+      - OLLAMA_CONTEXT_LENGTH=${OLLAMA_CONTEXT_LENGTH:-32768}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # A GPU is added by compose.gpu.yaml, which scripts/stack.sh includes when nvidia-smi is present.
+
+  # Pulls the model tags MODEL_PLAN and MODEL_IMPLEMENT name, then exits.
+  ollama-pull:
+    image: ollama/ollama:0.20.5
+    profiles: [live]
+    restart: "no"
+    networks:
+      - ai-atm
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+      - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for m in "$$MODEL_PLAN" "$$MODEL_IMPLEMENT"; do
+          case "$$m" in ollama/*) ollama pull "$${m#ollama/}" || exit 1 ;; esac
+        done
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # ── profile host-ollama ───────────────────────────────────────────────────────
   # A stock Ollama listens on 127.0.0.1 only, which a container cannot reach. This forwards the docker0
-  # address of the host to it, so the default OLLAMA_HOST works without reconfiguring Ollama.
-  # It is not exposed beyond this machine. Skip it with `up -d wrapper worker mock-apis` if Ollama
-  # already listens on a docker-reachable address, or set OLLAMA_HOST to wherever it does.
+  # address of the host to it, so Ollama on the host works without reconfiguring it. Not exposed beyond
+  # this machine. Use it with live.env's OLLAMA_HOST and LLM_URL pointed at http://host.docker.internal:11434.
   ollama-relay:
     image: alpine/socat
+    profiles: [host-ollama]
     restart: unless-stopped
     network_mode: host
     command: TCP-LISTEN:11434,fork,reuseaddr,bind=${OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:11434
 
+  # ── profile mock ──────────────────────────────────────────────────────────────
+  mock-apis:
+    <<: *python
+    profiles: [mock]
+    command: uvicorn mock_apis.app:create_app --factory --host 0.0.0.0 --port 8000
+    networks:
+      - ai-atm
+    volumes:
+      - mock_data:/data
+      - ../../seeds:/seeds:ro
+    environment:
+      - MOCK_DB_PATH=/data/mock.db
+      - SEEDS_DIR=/seeds
+      - SANDBOX_DIR=/seeds/sandbox-package
+      - MOCK_LLM_MODE=${MOCK_LLM_MODE:-fixed}
+    ports:
+      - "127.0.0.1:${MOCK_APIS_PORT:-8000}:8000"   # direct access for debugging and failure injection
+
+  # Creates the bare repo the mock profile pushes to, from the same package the sandbox repo is seeded
+  # with, so a mock run and a live run edit the same files. Runs once and exits.
+  git-init:
+    <<: *python
+    build:
+      context: ../../python
+      target: runner
+    profiles: [mock]
+    restart: "no"
+    user: root
+    networks: []
+    network_mode: none
+    volumes:
+      - git_data:/git
+      - ../../seeds:/seeds:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        [ -d /git/repo.git ] && exit 0
+        git init -q --bare -b main /git/repo.git
+        work="$$(mktemp -d)"
+        cp -r /seeds/sandbox-package/. "$$work"
+        cd "$$work"
+        git init -q -b main
+        git add -A
+        git -c user.name=seed -c user.email=seed@example.test commit -q -m "Initial commit"
+        git push -q /git/repo.git main
+        chown -R 10001:10001 /git
+
 networks:
+  # Shared with stacks/n8n and stacks/temporal (docker network create ai-atm).
+  # AI_ATM_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
   ai-atm:
+    name: ${AI_ATM_NETWORK:-ai-atm}
     external: true
+  # The runner's own network: ordinary outbound access, but none of n8n, Temporal or the wrapper.
+  agent-net: {}
 
 volumes:
   mock_data:
+  runner_jobs:
+  git_data:
+  ollama_models:

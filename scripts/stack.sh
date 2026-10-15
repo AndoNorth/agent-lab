@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# stack.sh
+#
+# Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n
+# workflows for the selected backends.
+#
+#   live  - real GitHub (the repo in GITHUB_REPO) and a real Ollama
+#   mock  - GitHub-shaped fakes, a bare git remote and a canned LLM: no network, no GPU, no token
+#
+# Usage:
+#   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
+#
+# Environment (shell variables rank above the env files, so these choose the providers):
+#   TRACKER_BACKEND, CODEHOST_BACKEND   which backend serves each port, default github
+#   OLLAMA=host                         live only: use the Ollama on this host through ollama-relay
+#                                       instead of starting one in compose. OLLAMA_RELAY=skip leaves the
+#                                       relay out when something already forwards the host's Ollama to
+#                                       host.docker.internal:11434 (for example another copy of this stack)
+#   MODEL_PLAN, MODEL_IMPLEMENT         override the models of the profile; both stacks get the same values
+#   STACK_SUFFIX=-x                     runs a second, isolated copy: project names, networks and the
+#                                       stack-state file get the suffix, Traefik is left out (n8n is on
+#                                       N8N_HOST_PORT), and the ports must be set too (N8N_HOST_PORT,
+#                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT)
+#   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
+#                                       stacks/ticket-agent/.env
+#
+# Secrets stay in the gitignored env files. The profile's own settings come from live.env or mock.env in
+# each stack, passed after .env so the profile wins for every name it defines. `mock` unsets the real
+# secret names in this shell, so no real token reaches its containers or its n8n credentials.
+#
+# Switching profile or either backend recreates the Temporal volume, so the run list never mixes histories
+# whose ticket ids and branches belong to different systems. It refuses while a run is still going,
+# unless --force is given.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROFILE_NAME="${1:-}"
+ACTION="${2:-}"
+FORCE=false
+[ "${3:-}" = "--force" ] && FORCE=true
+case "$PROFILE_NAME:$ACTION" in
+  live:up | live:down | live:status | mock:up | mock:down | mock:status) ;;
+  *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac
+
+SUFFIX="${STACK_SUFFIX:-}"
+export AI_ATM_NETWORK="${AI_ATM_NETWORK:-ai-atm$SUFFIX}"
+export N8N_DEFAULT_NETWORK="${N8N_DEFAULT_NETWORK:-n8n-compose_default$SUFFIX}"
+TRACKER_BACKEND="${TRACKER_BACKEND:-github}"
+CODEHOST_BACKEND="${CODEHOST_BACKEND:-github}"
+N8N_ENV_FILE="${N8N_ENV_FILE:-$ROOT/stacks/n8n/.env}"
+AGENT_ENV_FILE="${AGENT_ENV_FILE:-$ROOT/stacks/ticket-agent/.env}"
+STATE_FILE="$ROOT/stacks/.stack-state$SUFFIX"
+WRAPPER_PORT="${WRAPPER_PORT:-8100}"
+TEMPORAL_PROJECT="temporal$SUFFIX"
+N8N_PROJECT="n8n-compose$SUFFIX"
+AGENT_PROJECT="ticket-agent$SUFFIX"
+
+# NAME=value lines of an env file, ignoring comments. Prints the value of one name.
+file_value() {
+  local value
+  [ -f "$2" ] || return 0
+  value="$({ grep -E "^$1=" "$2" || true; } | tail -n1 | cut -d= -f2-)"
+  # compose accepts a quoted value, so a quoted one has to read the same here
+  value="${value#\"}"; value="${value%\"}"; value="${value#\'}"; value="${value%\'}"
+  printf '%s' "$value"
+}
+
+compose() {  # compose <stack> <project> <args...>
+  local stack="$1" project="$2" env_file files=()
+  shift 2
+  if [ "$stack" = n8n ]; then env_file="$N8N_ENV_FILE"; else env_file="$AGENT_ENV_FILE"; fi
+  files=(-f "$ROOT/stacks/$stack/compose.yaml")
+  if [ "$stack" = ticket-agent ] && [ "$GPU" = true ]; then files+=(-f "$ROOT/stacks/ticket-agent/compose.gpu.yaml"); fi
+  local envs=()
+  [ -f "$env_file" ] && envs+=(--env-file "$env_file")
+  [ -f "$ROOT/stacks/$stack/$PROFILE_NAME.env" ] && envs+=(--env-file "$ROOT/stacks/$stack/$PROFILE_NAME.env")
+  docker compose -p "$project" "${files[@]}" "${envs[@]}" "$@"
+}
+
+GPU=false
+if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" != host ] && command -v nvidia-smi >/dev/null 2>&1; then GPU=true; fi
+
+# The models are one setting for the plan call in n8n, the worker and the runner.
+profile_model() {
+  local name="$1" value
+  value="${!name:-}"
+  [ -n "$value" ] || value="$(file_value "$name" "$ROOT/stacks/ticket-agent/$PROFILE_NAME.env")"
+  [ -n "$value" ] || value="$(file_value "$name" "$AGENT_ENV_FILE")"
+  printf '%s' "$value"
+}
+
+if [ "$PROFILE_NAME" = mock ]; then
+  # The profile defines a dummy for each of these. Unsetting the real values first means a token in
+  # the caller's shell cannot outrank them.
+  unset GITHUB_TOKEN GIT_TOKEN GITLAB_TOKEN JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+fi
+MODEL_PLAN="$(profile_model MODEL_PLAN)"
+MODEL_IMPLEMENT="$(profile_model MODEL_IMPLEMENT)"
+export MODEL_PLAN MODEL_IMPLEMENT TRACKER_BACKEND CODEHOST_BACKEND
+
+if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
+  export OLLAMA_HOST="${OLLAMA_HOST:-http://host.docker.internal:11434}"
+  export LLM_URL="${LLM_URL:-http://host.docker.internal:11434}"
+fi
+
+# The runner's git settings follow the code host. GitHub is the only host with a folder so far.
+if [ "$CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
+  repo="${GITHUB_REPO:-$(file_value GITHUB_REPO "$AGENT_ENV_FILE")}"
+  repo="${repo:-AndoNorth/ai-atm-sandbox}"
+  export GITHUB_REPO="$repo"
+fi
+
+agent_services() {
+  if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
+    # Naming the services turns on the host-ollama profile and leaves the compose ollama out.
+    if [ "${OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
+  fi
+}
+
+active_runs() {
+  # The wrapper has no /runs/active yet, so count the runs that are not finished.
+  local key
+  key="$(file_value INTEGRATION_KEY "$AGENT_ENV_FILE")"
+  curl -fs -m 5 -H "X-Integration-Key: $key" "http://localhost:$WRAPPER_PORT/runs" 2>/dev/null \
+    | jq '[.[] | select(.state | IN("RUNNING", "AWAITING_PLAN_APPROVAL", "AWAITING_MR_REVIEW", "PAUSED", "BUDGET_EXCEEDED"))] | length' 2>/dev/null \
+    || echo 0
+}
+
+remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$TRACKER_BACKEND" "$CODEHOST_BACKEND" >"$STATE_FILE"; }
+
+case "$ACTION" in
+  status)
+    for pair in "temporal:$TEMPORAL_PROJECT" "n8n:$N8N_PROJECT" "ticket-agent:$AGENT_PROJECT"; do
+      echo "== ${pair%%:*}"
+      compose "${pair%%:*}" "${pair##*:}" ps --format 'table {{.Service}}\t{{.State}}\t{{.Ports}}' || true
+    done
+    [ -f "$STATE_FILE" ] && { echo "== last profile"; cat "$STATE_FILE"; }
+    ;;
+
+  down)
+    compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
+    compose n8n "$N8N_PROJECT" down --remove-orphans
+    compose temporal "$TEMPORAL_PROJECT" down --remove-orphans
+    ;;
+
+  up)
+    docker network inspect "$AI_ATM_NETWORK" >/dev/null 2>&1 || docker network create "$AI_ATM_NETWORK" >/dev/null
+    want="profile=$PROFILE_NAME
+tracker=$TRACKER_BACKEND
+codehost=$CODEHOST_BACKEND"
+    if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" != "$want" ]; then
+      echo "profile or backend changed since the last start: Temporal history will be reset"
+      if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
+        echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
+        exit 1
+      fi
+      compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
+      compose temporal "$TEMPORAL_PROJECT" down --remove-orphans -v
+    fi
+
+    compose temporal "$TEMPORAL_PROJECT" up -d --wait
+    if [ -n "$SUFFIX" ]; then
+      TRAEFIK_ENABLE=false compose n8n "$N8N_PROJECT" up -d --wait postgres n8n
+    else
+      compose n8n "$N8N_PROJECT" up -d --wait
+    fi
+    # shellcheck disable=SC2046
+    COMPOSE_PROFILES="$PROFILE_NAME" compose ticket-agent "$AGENT_PROJECT" up -d --build $(agent_services)
+    remember
+
+    # What the deploy script sees. Mock gets the profile's dummies, so a real token never reaches its
+    # n8n credentials. Live gets the real ones from the gitignored env files (GIT_TOKEN is the fallback).
+    export INTEGRATION_KEY="${INTEGRATION_KEY:-$(file_value INTEGRATION_KEY "$N8N_ENV_FILE")}"
+    if [ "$PROFILE_NAME" = mock ]; then
+      export GITHUB_TOKEN GIT_TOKEN
+      GITHUB_TOKEN="$(file_value GITHUB_TOKEN "$ROOT/stacks/n8n/mock.env")"
+      GIT_TOKEN="$(file_value GIT_TOKEN "$ROOT/stacks/n8n/mock.env")"
+    else
+      export GITHUB_TOKEN GIT_TOKEN
+      GITHUB_TOKEN="${GITHUB_TOKEN:-$(file_value GITHUB_TOKEN "$AGENT_ENV_FILE")}"
+      GIT_TOKEN="${GIT_TOKEN:-$(file_value GIT_TOKEN "$AGENT_ENV_FILE")}"
+    fi
+    export N8N_URL="${N8N_URL:-http://localhost:${N8N_HOST_PORT:-5678}}"
+    # n8n has no healthcheck of its own: a recreated container is "running" well before its public API
+    # answers, and /healthz comes up earlier still, so wait for the API.
+    if [ -n "${N8N_API_KEY:-}" ]; then
+      for _ in $(seq 1 120); do
+        curl -fs -m 3 -H "X-N8N-API-KEY: $N8N_API_KEY" "$N8N_URL/api/v1/workflows?limit=1" >/dev/null 2>&1 && break
+        sleep 1
+      done
+    else
+      for _ in $(seq 1 90); do curl -fs -m 2 "$N8N_URL/healthz" >/dev/null 2>&1 && break; sleep 1; done
+    fi
+    "$ROOT/scripts/deploy-workflows.sh"
+    echo "$PROFILE_NAME stack is up (tracker: $TRACKER_BACKEND, codehost: $CODEHOST_BACKEND)"
+    ;;
+esac

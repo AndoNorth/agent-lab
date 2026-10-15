@@ -1,0 +1,10 @@
+# Reserves the NVIDIA GPU for Ollama. scripts/stack.sh adds this file when nvidia-smi is present.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

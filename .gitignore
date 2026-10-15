@@ -18,6 +18,8 @@ __pycache__/
 !.claude/skills/pr-format/
 .agents/
 stacks/ticket-agent/.env
+# Which profile and backends the stacks were last started with (scripts/stack.sh)
+stacks/.stack-state*
 
 # Git worktrees
 .worktrees/

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # check-ticket-agent.sh
 #
-# End-to-end check of the ticket-agent system through n8n. It needs the n8n, temporal and
-# ticket-agent stacks running and the workflows deployed (./scripts/deploy-workflows.sh).
-# It covers the JIRA integration workflows, the LLM integration workflows, the web-facing workflows
-# and a run through both human gates (plan approval, MR review), with a rejection and a change request.
+# End-to-end check of the ticket-agent system through n8n, on the mock profile. It needs the three
+# stacks up (./scripts/stack.sh mock up) and covers the web-facing workflows, the plan call, and a run
+# through both human gates (plan approval, MR review) with a rejection and a change request. The run
+# opens a pull request on the mock GitHub, pushes a branch to the bare repo with the canned `fake`
+# edit, labels the ticket as it goes, and the Tracker and MR check (run-sync) agrees with it at the end.
+# The port operations themselves are checked by scripts/check-ports.sh.
 #
-# The mock LLM is switched to its fixed-reply mode for the checks, so none of them needs Ollama,
-# and put back to the mode it was in when the script ends.
+# The mock tracker is reset to its seeds first. The mock LLM is switched to its fixed-reply mode for the
+# checks, so none of them needs Ollama, and put back to the mode it was in when the script ends.
 #
 # Usage:
 #   ./scripts/check-ticket-agent.sh
+#   N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin ./scripts/check-ticket-agent.sh
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -18,6 +21,10 @@ n8n_load_config
 : "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 llm_mode_fixed
 trap restore_llm_mode EXIT
+# Start from the seeded mock tracker, so the check gives the same answer on a second run.
+curl -fs -X POST "$MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
+# The seeded ticket the run works on: mock issue 2, "Sign webhook payloads", which has a canned patch.
+TICKET_ID=2
 
 FAILS=0
 STATUS=""
@@ -48,47 +55,31 @@ check() {
 
 echo "ticket-agent check against $N8N_URL"
 
-echo "integration workflows"
-req POST /webhook/int/jira-get-issue '{"ticket_key":"HOOK-102"}' "$INTEGRATION_KEY"
-check "jira-get-issue returns a flat ticket" 200 '.key == "HOOK-102" and (.description | contains("HMAC")) and (.acceptance_criteria | length) > 0 and .type == "Story"'
-req POST /webhook/int/jira-get-issue '{"ticket_key":"BUG-404"}' "$INTEGRATION_KEY"
-check "a ticket without acceptance criteria maps to an empty list" 200 '.acceptance_criteria == []'
-req POST /webhook/int/jira-get-issue '{"ticket_key":"NOPE-1"}' "$INTEGRATION_KEY"
-check "an unknown ticket gives a non-retryable 404 contract error" 404 '.error.retryable == false and .error.status == 404'
-req POST /webhook/int/jira-get-issue '{"ticket_key":"../admin"}' "$INTEGRATION_KEY"
-[ "$STATUS" != "200" ] && pass "a path-traversal key is not served (status $STATUS)" || fail "a path-traversal key returned 200"
-req POST /webhook/int/jira-get-issue '{"ticket_key":"HOOK-102"}'
-[ "$STATUS" = "403" ] && pass "no integration key is rejected with 403" || fail "no key returned $STATUS"
-req POST /webhook/int/jira-get-issue '{"ticket_key":"HOOK-102"}' "wrong"
-[ "$STATUS" = "403" ] && pass "a wrong integration key is rejected with 403" || fail "wrong key returned $STATUS"
-req POST /webhook/int/jira-search '{}' "$INTEGRATION_KEY"
-check "jira-search lists the 16 seeded tickets" 200 'length == 16 and (["key", "summary", "type", "priority", "labels", "project"] - (.[0] | keys)) == []'
-req POST /webhook/int/jira-search '{"jql":"project = BUG"}' "$INTEGRATION_KEY"
-check "jira-search filters by project" 200 'length == 4 and all(.[]; .project == "BUG")'
-
 echo "web-facing workflows"
+req GET /webhook/profile
+check "profile reports the mock profile and its providers" 200 '.profile == "mock" and .tracker == "github" and .codehost == "github" and .harness == "fake" and .model_plan == "mock/fixed"'
 req GET /webhook/tickets
-check "GET /webhook/tickets lists 16 tickets" 200 'length == 16'
-req POST /webhook/runs '{"ticket_key":"hook-102","budget_preset":"50k"}'
-check "a lowercase ticket key is a 400" 400 '.error == "invalid ticket_key"'
-req POST /webhook/runs '{"ticket_key":"HOOK-102","budget_preset":"25K"}'
+check "GET /webhook/tickets lists the 16 ready issues as summaries" 200 'length == 16 and all(.[]; has("id") and has("key") and has("title") and (has("body") | not))'
+req POST /webhook/runs '{"ticket_id":"a/b","budget_preset":"50k"}'
+check "a ticket id with a slash is a 400" 400 '.error == "invalid ticket_id"'
+req POST /webhook/runs '{"ticket_id":"2","budget_preset":"25K"}'
 check "an unknown preset is a 400" 400 '.error == "invalid budget_preset"'
-req GET "/webhook/run?id=run-NOPE-1-aaaaaaaa"
+req GET "/webhook/run?id=run-NOPE-aaaaaaaa"
 check "an unknown run is a 404" 404 '.error == "not_found"'
+req GET "/webhook/run-sync?id=run-NOPE-aaaaaaaa"
+check "run-sync on an unknown run is a 404" 404 '.error == "not_found"'
 
-echo "LLM integration workflows"
-TICKET="$(curl -s -X POST "$N8N_URL/webhook/int/jira-get-issue" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"ticket_key":"HOOK-102"}')"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" '{ticket: $t, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
-check "llm-plan returns a plan, a confidence and usage" 200 '(.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and (.rate_limit | has("tokens_remaining"))'
-PLAN_MD="$(jq -r '.plan_md // empty' <<<"$BODY")"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" '{ticket: $t, feedback: "too vague", max_tokens: 3000}')" "$INTEGRATION_KEY"
+echo "plan call"
+TICKET="$(curl -s -X POST "$N8N_URL/webhook/int/tracker-get-issue" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\"}")"
+DIGEST="$(curl -s -X POST "$N8N_URL/webhook/int/codehost-get-digest" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"hint_paths":["src/acme/webhooks.py"]}')"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
+check "llm-plan returns a plan, a confidence and usage with the model" 200 '(.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and .usage.model == "mock/fixed"'
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan passes the feedback into the next plan" 200 '(.plan_md | contains("too vague"))'
-req POST /webhook/int/llm-implement "$(jq -nc --argjson t "$TICKET" --arg p "$PLAN_MD" '{ticket: $t, plan_md: $p, feedback: null, max_tokens: 9000}')" "$INTEGRATION_KEY"
-check "llm-implement returns a summary, files changed, a diff and usage" 200 '(.summary | length) > 0 and .files_changed[0].path == "src/app.py" and .files_changed[0].additions > 0 and (.diff | contains("+++ b/src/app.py")) and .usage.output_tokens > 0'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" '{ticket: $t, feedback: null, max_tokens: 3000}')"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')"
 [ "$STATUS" = "403" ] && pass "llm-plan without an integration key is rejected with 403" || fail "llm-plan without a key returned $STATUS"
 set_llm_mode fail
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" '{ticket: $t, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "a failing LLM gives a retryable 500 contract error" 500 '.error.retryable == true and .error.status == 500'
 set_llm_mode fixed
 
@@ -105,12 +96,17 @@ wait_run() {
 act() { req POST /webhook/run-action "$(jq -nc --arg id "$RUN_ID" --arg a "$1" --argjson p "${2:-null}" '{run_id: $id, action: $a, payload: $p}')"; }
 
 echo "a run through both gates"
-req POST /webhook/runs '{"ticket_key":"HOOK-102","budget_preset":"50k"}'
-check "POST /webhook/runs returns 202 and a run id" 202 '.run_id | startswith("run-HOOK-102-")'
+req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"50k\"}"
+check "POST /webhook/runs returns 202 and a run id" 202 '.run_id | startswith("run-2-")'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 check "the run stops at the plan gate with the plan and confidence" 200 '.state == "AWAITING_PLAN_APPROVAL" and .gate.kind == "plan" and (.gate.plan_md | contains("## Plan")) and .gate.confidence == 0.9 and .steps[-1].step == "approve_plan" and .steps[-1].status == "waiting"'
 FIRST_PLAN="$(jq -r '.gate.plan_md // empty' <<<"$BODY")"
+req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"50k\"}"
+check "a second run on the same ticket is a 409 ticket_busy naming the running one" 409 ".error == \"ticket_busy\" and .run_id == \"$RUN_ID\""
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "at the plan gate the ticket is needs-input and in sync" 200 '.in_sync == true and .tracker.status == "needs-input" and .tracker.expected == "needs-input" and .mr == null'
+req GET "/webhook/run?id=$RUN_ID"
 sleep 3
 req GET "/webhook/run?id=$RUN_ID"
 check "it is still waiting a moment later" 200 '.state == "AWAITING_PLAN_APPROVAL"'
@@ -133,8 +129,13 @@ check "approve_plan is accepted" 202 '.state == "RUNNING"'
 act approve_plan
 check "a repeated approve is a 409 invalid_state" 409 '.error == "invalid_state"'
 wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
-check "the run stops at the MR gate with link, summary, files and commits" 200 '.state == "AWAITING_MR_REVIEW" and .gate.kind == "mr" and (.gate.mr_url | startswith("http")) and (.gate.summary | length) > 0 and (.gate.files_changed | length) > 0 and .gate.commits == 1'
+check "the run stops at the MR gate with link, summary, files and commits" 200 '.state == "AWAITING_MR_REVIEW" and .gate.kind == "mr" and (.gate.mr_url | startswith("http")) and (.gate.summary | length) > 0 and (.gate.files_changed | length) > 0 and .gate.commits == 1 and .mr.branch == ("agent/2-" + (.run_id[-8:])) and .ticket.key == "#2"'
 FIRST_MR="$(jq -r '.gate.mr_url // empty' <<<"$BODY")"
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "at the MR gate the ticket is in-review, the pull request is open, and both are in sync" 200 '.in_sync == true and .tracker.status == "in-review" and .mr.state == "open" and .mr.in_sync == true'
+req POST /webhook/run-sync "{\"run_id\":\"$RUN_ID\"}"
+check "Reapply status answers with the same shape" 200 '.in_sync == true and (.checked_at | length) > 0'
+req GET "/webhook/run?id=$RUN_ID"
 act approve_plan
 check "approve_plan at the MR gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_MR_REVIEW"'
 act request_changes '{"feedback":"missing tests"}'
@@ -148,17 +149,19 @@ check "approve_mr is accepted" 202 '.state == "RUNNING"'
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "the run completes after the comment step" 200 '.state == "COMPLETED" and .result.mr_url != null and .gate == null'
 check "every step ended done" 200 '[.steps[].step] == ["fetch_ticket","plan","approve_plan","plan","approve_plan","implement","open_mr","review_mr","implement","open_mr","review_mr","comment"] and all(.steps[]; .status == "done")'
-check "tokens were counted for both phases, rework included" 200 '.budget.phases.plan.spent > 0 and .budget.phases.implement.spent > 0 and .budget.spent_tokens == (.budget.phases.plan.spent + .budget.phases.implement.spent)'
-check "the ticket is on the view" 200 '.ticket.key == "HOOK-102"'
+check "plan tokens were counted, re-plan included, and the total adds up (the fake harness uses no model)" 200 '.budget.phases.plan.spent > 0 and .budget.spent_tokens == (.budget.phases.plan.spent + .budget.phases.implement.spent)'
+check "the ticket and pull request are on the view" 200 '.ticket.id == "2" and .ticket.key == "#2" and .mr.url != null and .mr.commits == 2 and .warnings == []'
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "after approval the ticket is done and still in sync" 200 '.in_sync == true and .tracker.status == "done"'
 act approve_mr
 check "an action on a completed run is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "COMPLETED"'
-req POST /webhook/run-action '{"run_id":"run-NOPE-1-aaaaaaaa","action":"approve_plan"}'
+req POST /webhook/run-action '{"run_id":"run-NOPE-aaaaaaaa","action":"approve_plan"}'
 check "an action on an unknown run is a 404" 404 '.error == "not_found"'
 req GET /webhook/runs
 if jq -e --arg id "$RUN_ID" 'any(.[]; .run_id == $id)' <<<"$BODY" >/dev/null; then pass "the run is in the list"; else fail "the run is missing from the list: ${BODY:0:200}"; fi
 
 echo "a run that fails"
-req POST /webhook/runs '{"ticket_key":"NOPE-1","budget_preset":"25k"}'
+req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"25k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 echo "  (an unknown ticket fails fast; this takes a few seconds)"
 for _ in $(seq 1 30); do
