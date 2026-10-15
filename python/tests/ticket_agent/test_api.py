@@ -4,7 +4,8 @@ from fastapi.testclient import TestClient
 from ticket_agent.api import create_app
 from ticket_agent.budget import new_budget
 from ticket_agent.models import RunState, RunSummary, RunView
-from ticket_agent.service import InvalidRequest, InvalidState, WorkerUnavailable
+from ticket_agent.config import Settings
+from ticket_agent.service import InvalidRequest, InvalidState, TicketBusy, WorkerUnavailable
 
 KEY = "test-key"
 HEADERS = {"X-Integration-Key": KEY}
@@ -18,10 +19,12 @@ class FakeService:
         self.state: str | None = None
         self.acted: list[tuple[str, str, dict | None]] = []
 
-    async def start(self, ticket_key: str, preset: str) -> str:
-        if ticket_key == "bad":
-            raise InvalidRequest("invalid ticket_key")
-        self.started.append((ticket_key, preset))
+    async def start(self, ticket_id: str, preset: str) -> str:
+        if ticket_id == "bad":
+            raise InvalidRequest("invalid ticket_id")
+        if ticket_id == "busy":
+            raise TicketBusy("run-busy-bbbbbbbb")
+        self.started.append((ticket_id, preset))
         return "run-HOOK-102-aaaaaaaa"
 
     async def get(self, run_id: str):
@@ -42,7 +45,7 @@ class FakeService:
         return {"state": "RUNNING"}
 
     async def list(self):
-        return [RunSummary("run-HOOK-102-aaaaaaaa", "HOOK-102", "Sign payloads", RunState.RUNNING, None, 0, 50_000, 0.0, None, None)]
+        return [RunSummary("run-HOOK-102-aaaaaaaa", "HOOK-102", "HOOK-102", "Sign payloads", RunState.RUNNING, None, 0, 50_000, 0.0, None, None)]
 
 
 @pytest.fixture
@@ -55,6 +58,7 @@ def client(service) -> TestClient:
     app = create_app()
     app.state.service = service
     app.state.key = KEY
+    app.state.settings = Settings.from_env()
     return TestClient(app)
 
 
@@ -65,11 +69,11 @@ def test_health_needs_no_key(client):
 @pytest.mark.parametrize("headers", [{}, {"X-Integration-Key": "wrong"}, {"X-Integration-Key": ""}])
 def test_runs_require_the_integration_key(client, headers):
     assert client.get("/runs", headers=headers).status_code == 403
-    assert client.post("/runs", json={"ticket_key": "HOOK-102", "budget_preset": "50k"}, headers=headers).status_code == 403
+    assert client.post("/runs", json={"ticket_id": "HOOK-102", "budget_preset": "50k"}, headers=headers).status_code == 403
 
 
 def test_start_returns_202_and_the_run_id(client, service):
-    response = client.post("/runs", json={"ticket_key": "HOOK-102", "budget_preset": "50k"}, headers=HEADERS)
+    response = client.post("/runs", json={"ticket_id": "HOOK-102", "budget_preset": "50k"}, headers=HEADERS)
 
     assert response.status_code == 202
     assert response.json() == {"run_id": "run-HOOK-102-aaaaaaaa"}
@@ -77,14 +81,31 @@ def test_start_returns_202_and_the_run_id(client, service):
 
 
 def test_start_validation_returns_400(client):
-    response = client.post("/runs", json={"ticket_key": "bad", "budget_preset": "50k"}, headers=HEADERS)
+    response = client.post("/runs", json={"ticket_id": "bad", "budget_preset": "50k"}, headers=HEADERS)
 
     assert response.status_code == 400
-    assert response.json() == {"error": "invalid ticket_key"}
+    assert response.json() == {"error": "invalid ticket_id"}
+
+
+def test_start_on_a_busy_ticket_is_a_409_naming_the_running_run(client):
+    response = client.post("/runs", json={"ticket_id": "busy", "budget_preset": "50k"}, headers=HEADERS)
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "ticket_busy", "run_id": "run-busy-bbbbbbbb"}
+
+
+def test_config_reports_the_harness_and_models(client, monkeypatch):
+    client.app.state.settings = Settings.from_env()
+
+    response = client.get("/config", headers=HEADERS)
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"harness", "model_plan", "model_implement"}
+    assert client.get("/config").status_code == 403
 
 
 def test_start_with_a_missing_field_is_a_400(client):
-    response = client.post("/runs", json={"ticket_key": "HOOK-102"}, headers=HEADERS)
+    response = client.post("/runs", json={"ticket_id": "HOOK-102"}, headers=HEADERS)
 
     assert response.status_code == 400
     assert "error" in response.json()
@@ -122,7 +143,7 @@ def test_list_returns_summaries(client):
     response = client.get("/runs", headers=HEADERS)
 
     assert response.status_code == 200
-    assert response.json()[0]["ticket_key"] == "HOOK-102"
+    assert response.json()[0]["ticket_id"] == "HOOK-102"
 
 
 RUN = "run-HOOK-102-aaaaaaaa"

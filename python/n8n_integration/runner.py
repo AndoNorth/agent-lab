@@ -1,0 +1,52 @@
+from typing import Any, Protocol
+
+import httpx
+
+from n8n_integration.errors import IntegrationError, is_retryable_status
+
+
+class JobRunner(Protocol):
+    async def start(self, job: dict) -> dict: ...
+    async def get(self, job_id: str) -> dict: ...
+    async def cancel(self, job_id: str) -> None: ...
+
+
+class RunnerClient:
+    """Talks to the agent runner (`POST /jobs`, `GET /jobs/{id}`, `DELETE /jobs/{id}`)."""
+
+    def __init__(self, base_url: str, timeout_s: float = 20.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self._http = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout_s, transport=transport)
+
+    async def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        try:
+            response = await self._http.request(method, path, **kwargs)
+        except httpx.TimeoutException as err:
+            raise IntegrationError(504, "the agent runner timed out", True) from err
+        except httpx.TransportError as err:
+            raise IntegrationError(503, f"cannot reach the agent runner: {err}", True) from err
+        return response
+
+    @staticmethod
+    def _fail(response: httpx.Response) -> IntegrationError:
+        text = response.text[:200] or response.reason_phrase
+        # A job unknown to the runner after a restart is an infrastructure fault, so it is retried.
+        retryable = response.status_code == 404 or is_retryable_status(response.status_code)
+        return IntegrationError(response.status_code, f"agent runner answered {response.status_code}: {text}", retryable)
+
+    async def start(self, job: dict) -> dict:
+        response = await self._send("POST", "/jobs", json=job)
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()
+
+    async def get(self, job_id: str) -> dict:
+        response = await self._send("GET", f"/jobs/{job_id}")
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()
+
+    async def cancel(self, job_id: str) -> None:
+        await self._send("DELETE", f"/jobs/{job_id}")
+
+    async def aclose(self) -> None:
+        await self._http.aclose()

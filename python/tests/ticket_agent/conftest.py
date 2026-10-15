@@ -19,38 +19,74 @@ async def local_env():
 @pytest.fixture
 def ticket() -> dict:
     return {
+        "id": "HOOK-102",
         "key": "HOOK-102",
-        "summary": "Sign webhook payloads with HMAC-SHA256",
-        "description": "Receivers cannot verify a payload.",
-        "type": "Story",
-        "priority": "Medium",
+        "title": "Sign webhook payloads with HMAC-SHA256",
+        "body": "Receivers cannot verify a payload.",
+        "url": "https://example.test/HOOK-102",
+        "status": "ready",
         "labels": ["webhooks"],
         "acceptance_criteria": ["Header is the hex HMAC of the raw body"],
+        "type": "Story",
+        "priority": "Medium",
     }
 
 
 @pytest.fixture
-def n8n_results(ticket) -> dict:
-    """Canned n8n answers. The LLM ones echo the feedback they were given, so a reworked result differs."""
-    usage = {"input_tokens": 900, "output_tokens": 600}
-    rate_limit = {"tokens_remaining": None, "tokens_reset_at": None}
+def digest() -> dict:
+    return {
+        "default_branch": "main",
+        "files": ["README.md", "src/acme/webhooks.py"],
+        "readme": "# acme",
+        "snippets": [{"path": "src/acme/webhooks.py", "text": "def send(): ..."}],
+    }
+
+
+@pytest.fixture
+def n8n_results(ticket, digest) -> dict:
+    """Canned answers for every port operation. The plan one echoes the feedback, so a re-plan differs."""
+    usage = {"input_tokens": 900, "output_tokens": 600, "model": "mock/fixed"}
 
     def plan(payload: dict) -> dict:
         feedback = payload["feedback"]
         plan_md = f"## Plan\n1. Do it\n2. Address: {feedback}" if feedback else "## Plan\n1. Do it"
-        return {"plan_md": plan_md, "confidence": 0.9, "usage": usage, "rate_limit": rate_limit}
+        return {"plan_md": plan_md, "confidence": 0.9, "usage": usage}
 
-    def implement(payload: dict) -> dict:
-        feedback = payload["feedback"]
+    def open_mr(payload: dict) -> dict:
         return {
-            "summary": f"Implements it ({feedback})" if feedback else "Implements it",
-            "files_changed": [{"path": "src/app.py", "additions": 24, "deletions": 3}],
-            "diff": f"+# change {feedback}\n",
-            "usage": {"input_tokens": 2_400, "output_tokens": 1_600},
-            "rate_limit": rate_limit,
+            "id": "17", "url": "https://example.test/pull/17", "branch": payload["branch"], "base": "main",
+            "title": payload["title"], "state": "open", "head_sha": "abc123",
         }
 
-    return {"jira-get-issue": ticket, "llm-plan": plan, "llm-implement": implement}
+    return {
+        "tracker-get-issue": ticket,
+        "tracker-set-status": lambda payload: {"status": payload["status"]},
+        "tracker-comment": {"comment_id": "c1"},
+        "codehost-get-digest": digest,
+        "llm-plan": plan,
+        "codehost-open-mr": open_mr,
+        "codehost-comment-mr": {"comment_id": "m1"},
+    }
+
+
+@pytest.fixture
+def job_result():
+    """What the runner reports for a finished job. A callable takes the job so a rework differs."""
+
+    def make(job: dict) -> dict:
+        feedback = job["feedback"]
+        round_no = job["job_id"].rsplit("-", 1)[1]
+        return {
+            "outcome": "done",
+            "summary": f"Implements it ({feedback})" if feedback else "Implements it",
+            "branch": job["repo"]["branch"],
+            "commit_sha": "abc123",
+            "commit_count": int(round_no),
+            "files_changed": [{"path": "src/app.py", "additions": 24, "deletions": 3}],
+            "usage": {"input_tokens": 2_400, "output_tokens": 1_600, "requests": 3, "model": "mock/fixed"},
+        }
+
+    return make
 
 
 @pytest.fixture

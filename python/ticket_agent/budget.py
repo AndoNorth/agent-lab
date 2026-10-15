@@ -20,5 +20,8 @@ def new_budget(preset: str) -> Budget:
     )
 
 
-def cost_usd(input_tokens: int, output_tokens: int) -> float:
+def cost_usd(input_tokens: int, output_tokens: int, model: str | None = None) -> float:
+    """Display only. Local models cost nothing, so only a hosted `anthropic/` model is priced."""
+    if model is not None and not model.startswith("anthropic/"):
+        return 0.0
     return round(input_tokens * INPUT_USD_PER_TOKEN + output_tokens * OUTPUT_USD_PER_TOKEN, 6)

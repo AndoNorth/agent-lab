@@ -1,73 +1,139 @@
 import asyncio
-import hashlib
+import re
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
+from n8n_integration.runner import JobRunner
 from n8n_integration.temporal import to_application_error
 
-_TICKET_KEYS = ("key", "summary", "type", "priority")
+_TICKET_KEYS = ("id", "key", "title", "body", "labels", "acceptance_criteria")
+_DIGEST_KEYS = ("default_branch", "files", "readme", "snippets")
 _PLAN_KEYS = ("plan_md", "confidence", "usage")
-_IMPLEMENT_KEYS = ("summary", "files_changed", "diff", "usage")
-# A cold Ollama model load takes about 15s, so an LLM hop gets longer than the 30s default.
-# It stays inside the workflow's 60s start-to-close timeout for LLM activities.
-_LLM_TIMEOUT_S = 55.0
+_MR_KEYS = ("id", "url", "branch", "state", "head_sha")
+_RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
+# Paths a ticket body names, so the plan prompt gets those files and not only the tree.
+_PATH = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w.-]+\.\w+|[\w-]+\.(?:py|md|sql|toml|json|ya?ml|txt))(?![\w/-])")
+
+
+def hint_paths(ticket: dict, limit: int = 5) -> list[str]:
+    found = dict.fromkeys(m.group(1) for m in _PATH.finditer(f"{ticket.get('title', '')}\n{ticket.get('body', '')}"))
+    return list(found)[:limit]
 
 
 class Activities:
     """One method per workflow step, each with its final name and result shape.
 
-    `fetch_ticket`, `llm_plan` and `llm_implement` call n8n. The others return canned data in the
-    integration contract's shape, so a later change only swaps what happens inside a method.
+    The tracker and code host activities call a port operation at their own base URL, so they are
+    blind to which backend answers. `llm_plan` goes to n8n's `int-llm-plan`, and `implement` to the
+    agent runner, an internal service because a job of many minutes does not suit a webhook.
     """
 
-    def __init__(self, n8n: IntegrationCaller, stub_delay_s: float) -> None:
-        self._n8n = n8n
-        self._delay = stub_delay_s
+    def __init__(
+        self,
+        tracker: IntegrationCaller,
+        codehost: IntegrationCaller,
+        llm: IntegrationCaller,
+        runner: JobRunner,
+        *,
+        llm_timeout_s: float = 295.0,
+        harness_timeout_s: float = 900.0,
+        poll_interval_s: float = 3.0,
+    ) -> None:
+        self._tracker = tracker
+        self._codehost = codehost
+        self._llm = llm
+        self._runner = runner
+        self._llm_timeout_s = llm_timeout_s
+        self._harness_timeout_s = harness_timeout_s
+        self._poll_interval_s = poll_interval_s
 
-    async def _call(self, name: str, payload: dict, required: tuple[str, ...], timeout_s: float | None = None) -> dict:
+    @staticmethod
+    async def _call(
+        port: IntegrationCaller, name: str, payload: dict, required: tuple[str, ...], timeout_s: float | None = None
+    ) -> dict:
         try:
-            result = await self._n8n.call(name, payload, timeout_s)
+            result = await port.call(name, payload, timeout_s)
         except IntegrationError as err:
             raise to_application_error(err) from err
         missing = [k for k in required if not isinstance(result, dict) or k not in result]
         if missing:
             raise ApplicationError(
-                f"n8n {name} payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+                f"{name} payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
             )
         return result
 
     @activity.defn
-    async def fetch_ticket(self, ticket_key: str) -> dict:
-        return await self._call("jira-get-issue", {"ticket_key": ticket_key}, _TICKET_KEYS)
+    async def fetch_ticket(self, ticket_id: str) -> dict:
+        return await self._call(self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS)
 
     @activity.defn
-    async def llm_plan(self, ticket: dict, feedback: str | None, max_tokens: int) -> dict:
-        payload = {"ticket": ticket, "feedback": feedback, "max_tokens": max_tokens}
-        return await self._call("llm-plan", payload, _PLAN_KEYS, _LLM_TIMEOUT_S)
+    async def sync_tracker_status(self, ticket_id: str, status: str) -> dict:
+        return await self._call(self._tracker, "tracker-set-status", {"ticket_id": ticket_id, "status": status}, ("status",))
 
     @activity.defn
-    async def llm_implement(self, ticket: dict, plan_md: str, feedback: str | None, max_tokens: int) -> dict:
-        payload = {"ticket": ticket, "plan_md": plan_md, "feedback": feedback, "max_tokens": max_tokens}
-        return await self._call("llm-implement", payload, _IMPLEMENT_KEYS, _LLM_TIMEOUT_S)
+    async def get_digest(self, ticket: dict) -> dict:
+        return await self._call(self._codehost, "codehost-get-digest", {"hint_paths": hint_paths(ticket)}, _DIGEST_KEYS)
 
     @activity.defn
-    async def open_mr(self, run_id: str, ticket_key: str, title: str, description: str, diff: str) -> dict:
-        await asyncio.sleep(self._delay)
-        suffix = run_id.rsplit("-", 1)[1]
-        branch = f"agent/{ticket_key}-{suffix}"
-        # ponytail: stands in for gitlab-create-mr. The MR is a function of the branch, so a second call
-        # for the same run is the same MR, and the commit sha is the only thing a new diff changes.
-        return {
-            "mr_iid": 1,
-            "web_url": f"http://gitlab.mock/acme/app/-/merge_requests/1?branch={branch}",
-            "branch": branch,
-            "commit_sha": hashlib.sha1(diff.encode()).hexdigest()[:8],
+    async def llm_plan(self, run_id: str, ticket: dict, digest: dict, feedback: str | None, max_tokens: int) -> dict:
+        payload = {"run_id": run_id, "ticket": ticket, "digest": digest, "feedback": feedback, "max_tokens": max_tokens}
+        return await self._call(self._llm, "llm-plan", payload, _PLAN_KEYS, self._llm_timeout_s)
+
+    @activity.defn
+    async def implement(
+        self, run_id: str, job_id: str, ticket: dict, plan_md: str, feedback: str | None, base: str, branch: str, max_tokens: int
+    ) -> dict:
+        """Starts the runner job and polls it. Every job outcome is a result, only infrastructure faults raise."""
+        job = {
+            "job_id": job_id, "run_id": run_id, "repo": {"base": base, "branch": branch}, "ticket": ticket,
+            "plan_md": plan_md, "feedback": feedback, "allow_questions": False,
+            "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
+        try:
+            await self._runner.start(job)
+            while True:
+                activity.heartbeat(job_id)
+                state = await self._runner.get(job_id)
+                if state["state"] == "done":
+                    return self._checked(state["result"])
+                if state["state"] in ("lost", "cancelled"):
+                    raise ApplicationError(f"agent runner job {job_id} is {state['state']}", type="JobLost")
+                await asyncio.sleep(self._poll_interval_s)
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        except asyncio.CancelledError:
+            # The workflow stopped waiting, so the harness must not keep running on the GPU.
+            await asyncio.shield(self._runner.cancel(job_id))
+            raise
+
+    @staticmethod
+    def _checked(result: dict) -> dict:
+        missing = [k for k in _RESULT_KEYS if k not in result]
+        if missing:
+            raise ApplicationError(
+                f"agent runner result is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+            )
+        return result
 
     @activity.defn
-    async def comment_ticket(self, ticket_key: str, body: str) -> dict:
-        await asyncio.sleep(self._delay)
-        return {"comment_id": "stub-1"}
+    async def open_mr(self, ticket_id: str, branch: str, title: str, body: str) -> dict:
+        payload = {"ticket_id": ticket_id, "branch": branch, "title": title, "body": body}
+        return await self._call(self._codehost, "codehost-open-mr", payload, _MR_KEYS)
+
+    @activity.defn
+    async def comment_mr(self, mr_id: str, body: str, marker: str) -> dict:
+        return await self._call(self._codehost, "codehost-comment-mr", {"mr_id": mr_id, "body": body, "marker": marker}, ("comment_id",))
+
+    @activity.defn
+    async def comment_ticket(self, ticket_id: str, body: str, marker: str) -> dict:
+        return await self._call(self._tracker, "tracker-comment", {"ticket_id": ticket_id, "body": body, "marker": marker}, ("comment_id",))
+
+    @property
+    def all(self) -> list:
+        return [
+            self.fetch_ticket, self.sync_tracker_status, self.get_digest, self.llm_plan, self.implement,
+            self.open_mr, self.comment_mr, self.comment_ticket,
+        ]

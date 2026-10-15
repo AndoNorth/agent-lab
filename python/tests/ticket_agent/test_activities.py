@@ -1,10 +1,12 @@
+import asyncio
+
 import pytest
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from n8n_integration.errors import IntegrationError
-from n8n_integration.testing import FakeIntegrationClient
-from ticket_agent.activities import Activities
+from n8n_integration.testing import FakeIntegrationClient, FakeRunner
+from ticket_agent.activities import Activities, hint_paths
 
 
 class RecordingClient(FakeIntegrationClient):
@@ -17,70 +19,190 @@ class RecordingClient(FakeIntegrationClient):
         return await super().call(name, payload, timeout_s)
 
 
+def acts(n8n, runner=None, **kwargs) -> Activities:
+    return Activities(n8n, n8n, n8n, runner or FakeRunner(), poll_interval_s=0, **kwargs)
+
+
 async def run(fn, *args):
     return await ActivityEnvironment().run(fn, *args)
 
 
-async def test_llm_plan_calls_n8n_with_the_feedback_and_a_long_timeout(ticket, n8n_results):
+async def test_fetch_ticket_asks_the_tracker_port_by_id(ticket, n8n_results):
     n8n = RecordingClient(results=n8n_results)
 
-    result = await run(Activities(n8n, 0).llm_plan, ticket, "too vague", 4_000)
+    assert await run(acts(n8n).fetch_ticket, "HOOK-102") == ticket
+    assert n8n.calls == [("tracker-get-issue", {"ticket_id": "HOOK-102"})]
 
-    assert n8n.calls == [("llm-plan", {"ticket": ticket, "feedback": "too vague", "max_tokens": 4_000})]
-    assert n8n.timeouts == [55.0]
+
+async def test_the_activities_use_the_port_each_belongs_to(n8n_results):
+    tracker, codehost, llm = (FakeIntegrationClient(results=n8n_results) for _ in range(3))
+    a = Activities(tracker, codehost, llm, FakeRunner(), poll_interval_s=0)
+
+    await run(a.sync_tracker_status, "7", "running")
+    await run(a.comment_ticket, "7", "hi", "m")
+    await run(a.get_digest, {"title": "t", "body": ""})
+    await run(a.open_mr, "7", "agent/7-aaaaaaaa", "t", "b")
+    await run(a.comment_mr, "17", "hi", "m")
+    await run(a.llm_plan, "run-7-aaaaaaaa", {"title": "t"}, {"default_branch": "main"}, None, 100)
+
+    assert [n for n, _ in tracker.calls] == ["tracker-set-status", "tracker-comment"]
+    assert [n for n, _ in codehost.calls] == ["codehost-get-digest", "codehost-open-mr", "codehost-comment-mr"]
+    assert [n for n, _ in llm.calls] == ["llm-plan"]
+
+
+async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(ticket, digest, n8n_results):
+    n8n = RecordingClient(results=n8n_results)
+
+    result = await run(acts(n8n, llm_timeout_s=295.0).llm_plan, "run-HOOK-102-aaaaaaaa", ticket, digest, "too vague", 4_000)
+
+    assert n8n.calls == [
+        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "ticket": ticket, "digest": digest, "feedback": "too vague", "max_tokens": 4_000})
+    ]
+    assert n8n.timeouts == [295.0]
     assert "too vague" in result["plan_md"]
 
 
-async def test_llm_implement_calls_n8n_with_the_plan_and_feedback(ticket, n8n_results):
+async def test_get_digest_sends_the_paths_the_ticket_names(n8n_results):
     n8n = RecordingClient(results=n8n_results)
+    ticket = {"title": "Fix src/acme/billing.py", "body": "See docs/webhooks.md and also README.md."}
 
-    result = await run(Activities(n8n, 0).llm_implement, ticket, "## Plan", "missing tests", 9_000)
+    await run(acts(n8n).get_digest, ticket)
 
-    assert n8n.calls == [
-        ("llm-implement", {"ticket": ticket, "plan_md": "## Plan", "feedback": "missing tests", "max_tokens": 9_000})
-    ]
-    assert result["files_changed"][0]["path"] == "src/app.py"
+    assert n8n.calls == [("codehost-get-digest", {"hint_paths": ["src/acme/billing.py", "docs/webhooks.md", "README.md"]})]
+
+
+def test_hint_paths_ignores_urls_and_caps_the_list():
+    ticket = {"title": "t", "body": "see https://example.com/a/b.html and " + " ".join(f"f{n}.py" for n in range(9))}
+
+    paths = hint_paths(ticket)
+
+    assert paths == ["f0.py", "f1.py", "f2.py", "f3.py", "f4.py"]
 
 
 @pytest.mark.parametrize(
-    ("method", "args", "bad", "missing"),
+    ("name", "args", "bad", "missing"),
     [
-        ("llm_plan", lambda t: (t, None, 100), {"plan_md": "x", "confidence": 1}, "usage"),
-        ("llm_implement", lambda t: (t, "plan", None, 100), {"summary": "x", "usage": {}}, "diff"),
+        ("llm_plan", lambda t: ("r", t, {}, None, 100), {"plan_md": "x", "confidence": 1}, "usage"),
+        ("fetch_ticket", lambda t: ("HOOK-102",), {"id": "1", "key": "#1"}, "title"),
+        ("open_mr", lambda t: ("1", "agent/1-aaaaaaaa", "t", "b"), {"id": "1", "branch": "x"}, "head_sha"),
+        ("comment_ticket", lambda t: ("1", "b", "m"), {}, "comment_id"),
     ],
 )
-async def test_a_llm_payload_missing_fields_is_non_retryable(ticket, method, args, bad, missing):
-    name = "llm-plan" if method == "llm_plan" else "llm-implement"
-    acts = Activities(FakeIntegrationClient(results={name: bad}), 0)
+async def test_a_payload_missing_fields_is_non_retryable(ticket, name, args, bad, missing):
+    port = {
+        "llm_plan": "llm-plan", "fetch_ticket": "tracker-get-issue", "open_mr": "codehost-open-mr",
+        "comment_ticket": "tracker-comment",
+    }[name]
+    a = acts(FakeIntegrationClient(results={port: bad}))
 
     with pytest.raises(ApplicationError) as excinfo:
-        await run(getattr(acts, method), *args(ticket))
+        await run(getattr(a, name), *args(ticket))
 
     assert excinfo.value.non_retryable
     assert missing in str(excinfo.value)
 
 
 @pytest.mark.parametrize(("status", "retryable"), [(500, True), (504, True), (429, True), (400, False)])
-async def test_llm_errors_keep_their_retry_classification(ticket, status, retryable):
-    acts = Activities(FakeIntegrationClient(error=IntegrationError(status, "boom", retryable)), 0)
+async def test_errors_keep_their_retry_classification(ticket, status, retryable):
+    a = acts(FakeIntegrationClient(error=IntegrationError(status, "boom", retryable)))
 
     with pytest.raises(ApplicationError) as excinfo:
-        await run(acts.llm_plan, ticket, None, 100)
+        await run(a.fetch_ticket, "HOOK-102")
 
     assert excinfo.value.non_retryable is (not retryable)
 
 
-async def test_open_mr_is_the_same_mr_for_a_run_and_only_a_new_diff_makes_a_new_commit():
-    acts = Activities(FakeIntegrationClient(), 0)
-    args = ("run-HOOK-102-aaaaaaaa", "HOOK-102", "title", "desc")
+async def test_open_mr_passes_the_branch_title_and_body_to_the_code_host(n8n_results):
+    n8n = RecordingClient(results=n8n_results)
 
-    first = await run(acts.open_mr, *args, "+one\n")
-    again = await run(acts.open_mr, *args, "+one\n")
-    changed = await run(acts.open_mr, *args, "+two\n")
-    other_run = await run(acts.open_mr, "run-HOOK-102-bbbbbbbb", *args[1:], "+one\n")
+    mr = await run(acts(n8n).open_mr, "HOOK-102", "agent/HOOK-102-aaaaaaaa", "title", "body")
 
-    assert first == again
-    assert changed["web_url"] == first["web_url"] and changed["mr_iid"] == first["mr_iid"]
-    assert changed["commit_sha"] != first["commit_sha"]
-    assert first["branch"] == "agent/HOOK-102-aaaaaaaa"
-    assert other_run["web_url"] != first["web_url"]
+    assert n8n.calls == [
+        ("codehost-open-mr", {"ticket_id": "HOOK-102", "branch": "agent/HOOK-102-aaaaaaaa", "title": "title", "body": "body"})
+    ]
+    assert mr["url"] == "https://example.test/pull/17"
+
+
+def job_args(**over):
+    args = dict(
+        run_id="run-HOOK-102-aaaaaaaa", job_id="run-HOOK-102-aaaaaaaa-implement-1", ticket={"id": "HOOK-102"},
+        plan_md="## Plan", feedback=None, base="main", branch="agent/HOOK-102-aaaaaaaa", max_tokens=9_000,
+    )
+    args.update(over)
+    return list(args.values())
+
+
+async def test_implement_starts_the_job_polls_it_and_returns_the_result(job_result):
+    runner = FakeRunner(job_result, polls_before_done=2)
+
+    result = await run(acts(FakeIntegrationClient(), runner, harness_timeout_s=600.0).implement, *job_args())
+
+    (job,) = runner.started
+    assert job["job_id"] == "run-HOOK-102-aaaaaaaa-implement-1"
+    assert job["repo"] == {"base": "main", "branch": "agent/HOOK-102-aaaaaaaa"}
+    assert job["limits"] == {"max_tokens": 9_000, "timeout_s": 600.0}
+    assert job["allow_questions"] is False
+    assert result["outcome"] == "done"
+    assert runner._polls["run-HOOK-102-aaaaaaaa-implement-1"] == 3
+
+
+async def test_implement_returns_a_failed_job_as_a_result_not_an_exception():
+    failed = {
+        "outcome": "failed", "branch": "b", "commit_count": 0, "files_changed": [], "usage": {},
+        "failure": {"reason": "timeout", "message": "took too long"},
+    }
+
+    result = await run(acts(FakeIntegrationClient(), FakeRunner(failed)).implement, *job_args())
+
+    assert result["failure"]["reason"] == "timeout"
+
+
+@pytest.mark.parametrize("state", ["lost", "cancelled"])
+async def test_implement_raises_a_retryable_error_when_the_job_is_gone(state):
+    runner = FakeRunner()
+
+    async def get(job_id):
+        return {"state": state}
+
+    runner.get = get
+
+    with pytest.raises(ApplicationError) as excinfo:
+        await run(acts(FakeIntegrationClient(), runner).implement, *job_args())
+
+    assert excinfo.value.type == "JobLost"
+    assert not excinfo.value.non_retryable
+
+
+async def test_implement_maps_runner_errors_to_their_retry_class():
+    runner = FakeRunner()
+    runner.error = IntegrationError(503, "runner down", True)
+
+    with pytest.raises(ApplicationError) as excinfo:
+        await run(acts(FakeIntegrationClient(), runner).implement, *job_args())
+
+    assert not excinfo.value.non_retryable
+
+
+async def test_cancelling_the_activity_cancels_the_job_on_the_runner():
+    runner = FakeRunner(polls_before_done=10**9)
+    a = acts(FakeIntegrationClient(), runner)
+    a._poll_interval_s = 0.01
+
+    task = asyncio.ensure_future(ActivityEnvironment().run(a.implement, *job_args()))
+    while not runner.started:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert runner.cancelled == ["run-HOOK-102-aaaaaaaa-implement-1"]
+
+
+async def test_a_result_missing_fields_is_a_non_retryable_contract_error():
+    runner = FakeRunner({"outcome": "done"})
+
+    with pytest.raises(ApplicationError) as excinfo:
+        await run(acts(FakeIntegrationClient(), runner).implement, *job_args())
+
+    assert excinfo.value.non_retryable
+    assert "branch" in str(excinfo.value)

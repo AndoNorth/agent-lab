@@ -20,3 +20,32 @@ class FakeIntegrationClient:
             raise self.error
         result = self.results[name]
         return result(payload) if callable(result) else result
+
+
+class FakeRunner:
+    """Stands in for the agent runner in tests. `results` maps a job id to the result it ends with."""
+
+    def __init__(self, result=None, polls_before_done: int = 0) -> None:
+        self.result = result
+        self.polls_before_done = polls_before_done
+        self.started: list[dict] = []
+        self.cancelled: list[str] = []
+        self._polls: dict[str, int] = {}
+        self.error: IntegrationError | None = None
+
+    async def start(self, job: dict) -> dict:
+        if self.error is not None:
+            raise self.error
+        self.started.append(job)
+        return {"job_id": job["job_id"], "state": "queued"}
+
+    async def get(self, job_id: str) -> dict:
+        self._polls[job_id] = self._polls.get(job_id, 0) + 1
+        if self._polls[job_id] <= self.polls_before_done:
+            return {"state": "running", "progress": {"turns": 1, "tokens_so_far": 0, "last_tool": "read_file"}}
+        job = next(j for j in self.started if j["job_id"] == job_id)
+        result = self.result(job) if callable(self.result) else self.result
+        return {"state": "done", "result": result}
+
+    async def cancel(self, job_id: str) -> None:
+        self.cancelled.append(job_id)
