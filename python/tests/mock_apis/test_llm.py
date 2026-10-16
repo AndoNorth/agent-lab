@@ -17,7 +17,10 @@ def client(tmp_path):
 
 
 def test_the_default_mode_is_fixed_and_needs_no_model(client):
-    assert client.get("/_admin/llm-mode").json() == {"mode": "fixed", "modes": ["fail", "fixed", "ask", "ask-always"]}
+    assert client.get("/_admin/llm-mode").json() == {
+        "mode": "fixed",
+        "modes": ["fail", "fixed", "ask", "ask-always"],
+    }
 
     response = client.post(CHAT, json=PLAN_REQUEST)
 
@@ -45,7 +48,12 @@ def test_fixed_mode_is_deterministic(client):
 def test_fixed_plan_quotes_the_feedback_so_a_second_plan_differs(client):
     reworked = {
         **PLAN_REQUEST,
-        "messages": [{"role": "user", "content": "Ticket HOOK-102\n\nReviewer feedback: too vague\n\nReply with a plan."}],
+        "messages": [
+            {
+                "role": "user",
+                "content": "Ticket HOOK-102\n\nReviewer feedback: too vague\n\nReply with a plan.",
+            }
+        ],
     }
 
     first = client.post(CHAT, json=PLAN_REQUEST).json()["content"][0]["text"]
@@ -61,7 +69,10 @@ def test_fail_mode_answers_500_in_the_anthropic_error_shape(client):
     response = client.post(CHAT, json=PLAN_REQUEST)
 
     assert response.status_code == 500
-    assert response.json() == {"type": "error", "error": {"type": "api_error", "message": "injected failure"}}
+    assert response.json() == {
+        "type": "error",
+        "error": {"type": "api_error", "message": "injected failure"},
+    }
 
 
 def test_the_mode_toggles_at_runtime(client):
@@ -84,7 +95,10 @@ def test_an_unknown_mode_is_a_400_and_changes_nothing(client, mode):
 def test_the_initial_mode_comes_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("MOCK_LLM_MODE", "fail")
 
-    assert TestClient(create_app(str(tmp_path / "mock.db"))).get("/_admin/llm-mode").json()["mode"] == "fail"
+    assert (
+        TestClient(create_app(str(tmp_path / "mock.db"))).get("/_admin/llm-mode").json()["mode"]
+        == "fail"
+    )
 
 
 def plan_request(content: str) -> dict:
@@ -93,7 +107,9 @@ def plan_request(content: str) -> dict:
 
 def text_of(client, content: str, scenario: str | None = None) -> str:
     headers = {"X-Sim-Scenario": scenario} if scenario else {}
-    return client.post(CHAT, json=plan_request(content), headers=headers).json()["content"][0]["text"]
+    return client.post(CHAT, json=plan_request(content), headers=headers).json()["content"][0][
+        "text"
+    ]
 
 
 ANSWERED = "Ticket BUG-404\n\nClarifying questions you asked, with the answers:\nQ: Which step?\nA: the payment\nQ: How often?\nA: Use your best judgement.\n\nReply."

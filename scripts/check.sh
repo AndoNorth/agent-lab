@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Local quality gate for the Python and web code: format check, lint, type check and unit tests.
+# Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv and the web deps (`cd web && vp install`).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== python: format, lint, tests"
+(
+  cd python
+  uv run --frozen ruff format --check
+  uv run --frozen ruff check
+  uv run --frozen pytest -q
+)
+
+echo "== web: format, lint, types, tests"
+(
+  cd web
+  npm run --silent fmt:check
+  npm run --silent lint
+  npx tsc -b
+  npm test --silent
+)
+
+echo "All checks passed."

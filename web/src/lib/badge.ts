@@ -1,4 +1,15 @@
-import { Ban, CheckCircle2, CircleDollarSign, Hourglass, Loader, Pause, RefreshCw, WifiOff, XCircle, type LucideIcon } from 'lucide-react'
+import {
+  Ban,
+  CheckCircle2,
+  CircleDollarSign,
+  Hourglass,
+  Loader,
+  Pause,
+  RefreshCw,
+  WifiOff,
+  XCircle,
+  type LucideIcon,
+} from 'lucide-react'
 import type { RunState } from '@/lib/types'
 
 export interface BadgeSpec {
@@ -8,7 +19,8 @@ export interface BadgeSpec {
 }
 
 export function badgeFor(state: RunState, retrying = false): BadgeSpec {
-  if (state === 'RUNNING' && retrying) return { label: 'Retrying', token: '--s-retry', icon: RefreshCw }
+  if (state === 'RUNNING' && retrying)
+    return { label: 'Retrying', token: '--s-retry', icon: RefreshCw }
   switch (state) {
     case 'RUNNING':
       return { label: 'Running', token: '--s-run', icon: Loader }

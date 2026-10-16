@@ -39,5 +39,6 @@ class Settings:
             retention_s=float(os.environ.get("JOB_RETENTION_S", str(24 * 3600))),
             inference_url=os.environ.get("INFERENCE_URL", ""),
             harness_uid=int(os.environ["HARNESS_UID"]) if os.environ.get("HARNESS_UID") else None,
-            harness_gid=int(os.environ.get("HARNESS_GID") or os.environ.get("HARNESS_UID") or 0) or None,
+            harness_gid=int(os.environ.get("HARNESS_GID") or os.environ.get("HARNESS_UID") or 0)
+            or None,
         )

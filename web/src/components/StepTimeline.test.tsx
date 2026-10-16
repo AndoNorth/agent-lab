@@ -19,7 +19,10 @@ describe('StepTimeline', () => {
   it('lists steps with readable names and durations', () => {
     render(
       <StepTimeline
-        steps={[stepRow({ step: 'fetch_ticket', duration_ms: 2100 }), stepRow({ step: 'open_mr', status: 'running', duration_ms: null })]}
+        steps={[
+          stepRow({ step: 'fetch_ticket', duration_ms: 2100 }),
+          stepRow({ step: 'open_mr', status: 'running', duration_ms: null }),
+        ]}
         current="open_mr"
       />,
     )
@@ -32,20 +35,35 @@ describe('StepTimeline', () => {
   })
 
   it('marks the running step as current', () => {
-    render(<StepTimeline steps={[stepRow({ step: 'plan', status: 'running', duration_ms: null })]} current="plan" />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'plan', status: 'running', duration_ms: null })]}
+        current="plan"
+      />,
+    )
 
     expect(screen.getByRole('listitem')).toHaveAttribute('aria-current', 'step')
   })
 
   it('shows retries and a repeated iteration', () => {
-    render(<StepTimeline steps={[stepRow({ step: 'plan', iteration: 2, attempts: 3 })]} current={null} />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'plan', iteration: 2, attempts: 3 })]}
+        current={null}
+      />,
+    )
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Plan #2')
     expect(screen.getByRole('listitem')).toHaveTextContent('2 retries')
   })
 
   it('shows the error of a failed step', () => {
-    render(<StepTimeline steps={[stepRow({ status: 'failed', last_error: 'Issue does not exist' })]} current={null} />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ status: 'failed', last_error: 'Issue does not exist' })]}
+        current={null}
+      />,
+    )
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Issue does not exist')
   })
@@ -55,7 +73,11 @@ describe('StepTimeline', () => {
       <StepTimeline
         steps={[
           stepRow({ step: 'answer', status: 'waiting', duration_ms: null }),
-          stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'Which step?', answer: 'the payment' }] }),
+          stepRow({
+            step: 'plan',
+            iteration: 2,
+            answers: [{ question: 'Which step?', answer: 'the payment' }],
+          }),
         ]}
         current="answer"
       />,
@@ -69,7 +91,12 @@ describe('StepTimeline', () => {
   })
 
   it('marks a gate that is waiting for a person as current', () => {
-    render(<StepTimeline steps={[stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })]} current="approve_plan" />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })]}
+        current="approve_plan"
+      />,
+    )
 
     const item = screen.getByRole('listitem')
     expect(item).toHaveAttribute('aria-current', 'step')
@@ -77,7 +104,12 @@ describe('StepTimeline', () => {
   })
 
   it('quotes the feedback that caused a new iteration', () => {
-    render(<StepTimeline steps={[stepRow({ step: 'plan', iteration: 2, feedback: 'Too vague' })]} current={null} />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'plan', iteration: 2, feedback: 'Too vague' })]}
+        current={null}
+      />,
+    )
 
     expect(screen.getByRole('listitem')).toHaveTextContent('Plan #2')
     expect(screen.getByRole('listitem')).toHaveTextContent('“Too vague”')
@@ -86,16 +118,29 @@ describe('StepTimeline', () => {
   it('shows the model, tokens, turns and tool calls of an agent step', () => {
     render(
       <StepTimeline
-        steps={[stepRow({ step: 'implement', tokens: 54_000, detail: { model: 'ollama/gemma4:latest', turns: 1, tool_calls: 1, job_id: 'j' } })]}
+        steps={[
+          stepRow({
+            step: 'implement',
+            tokens: 54_000,
+            detail: { model: 'ollama/gemma4:latest', turns: 1, tool_calls: 1, job_id: 'j' },
+          }),
+        ]}
         current={null}
       />,
     )
 
-    expect(screen.getByRole('listitem')).toHaveTextContent('ollama/gemma4:latest · 54,000 tokens · 1 turn · 1 tool call')
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      'ollama/gemma4:latest · 54,000 tokens · 1 turn · 1 tool call',
+    )
   })
 
   it('shows the model of a plan step that has no turns', () => {
-    render(<StepTimeline steps={[stepRow({ step: 'plan', tokens: 900, detail: { model: 'ollama/gemma4:latest' } })]} current={null} />)
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'plan', tokens: 900, detail: { model: 'ollama/gemma4:latest' } })]}
+        current={null}
+      />,
+    )
 
     expect(screen.getByRole('listitem')).toHaveTextContent('ollama/gemma4:latest · 900 tokens')
     expect(screen.getByRole('listitem')).not.toHaveTextContent('turn')

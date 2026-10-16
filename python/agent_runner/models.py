@@ -9,7 +9,9 @@ _BRANCH = re.compile(r"agent/[A-Za-z0-9._-]{1,100}")
 _BASE = re.compile(r"[A-Za-z0-9._/-]{1,100}")
 
 Outcome = Literal["done", "needs_input", "failed", "interrupted"]
-FailureReason = Literal["no_changes", "timeout", "budget", "rate_limit", "git_failed", "harness_error"]
+FailureReason = Literal[
+    "no_changes", "timeout", "budget", "rate_limit", "git_failed", "harness_error"
+]
 
 
 class Repo(BaseModel):

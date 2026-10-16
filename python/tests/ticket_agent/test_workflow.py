@@ -87,10 +87,15 @@ async def test_happy_path_stops_at_both_gates_and_completes(skip_env, n8n_result
         assert view.gate["kind"] == "mr"
         assert view.gate["mr_url"] == "https://example.test/pull/17"
         assert view.gate["summary"] == "Implements it"
-        assert view.gate["files_changed"] == [{"path": "src/app.py", "additions": 24, "deletions": 3}]
+        assert view.gate["files_changed"] == [
+            {"path": "src/app.py", "additions": 24, "deletions": 3}
+        ]
         assert view.gate["commits"] == 1
         assert view.mr == {
-            "id": "17", "url": "https://example.test/pull/17", "branch": "agent/HOOK-102-aaaaaaaa", "commits": 1,
+            "id": "17",
+            "url": "https://example.test/pull/17",
+            "branch": "agent/HOOK-102-aaaaaaaa",
+            "commits": 1,
         }
         assert view.steps[-1].step == Step.review_mr
         assert view.steps[-1].status == StepStatus.waiting
@@ -101,7 +106,13 @@ async def test_happy_path_stops_at_both_gates_and_completes(skip_env, n8n_result
     assert view.state == RunState.COMPLETED
     assert view.gate is None
     assert [s.step for s in view.steps] == [
-        Step.fetch_ticket, Step.plan, Step.approve_plan, Step.implement, Step.open_mr, Step.review_mr, Step.comment,
+        Step.fetch_ticket,
+        Step.plan,
+        Step.approve_plan,
+        Step.implement,
+        Step.open_mr,
+        Step.review_mr,
+        Step.comment,
     ]
     assert all(s.status == StepStatus.done for s in view.steps)
     assert view.result == {"mr_url": "https://example.test/pull/17", "comment_id": "c1"}
@@ -117,7 +128,13 @@ async def test_the_ports_receive_neutral_requests(skip_env, n8n_results, job_res
         await approve_through(handle)
 
     assert calls(n8n, "tracker-get-issue") == [{"ticket_id": "HOOK-102"}]
-    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == ["running", "needs-input", "running", "in-review", "done"]
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
+        "running",
+        "needs-input",
+        "running",
+        "in-review",
+        "done",
+    ]
     assert calls(n8n, "codehost-get-digest") == [{"hint_paths": []}]
     plan_call = calls(n8n, "llm-plan")[0]
     assert plan_call["run_id"] == RUN_ID
@@ -157,7 +174,9 @@ async def test_a_gate_waits_with_no_timeout(skip_env, n8n_results, job_result):
         assert (await view_of(handle)).state == MR_GATE
 
 
-async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(skip_env, n8n_results, job_result):
+async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -172,7 +191,14 @@ async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(sk
 
 async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     n8n_results["llm-plan"] = lambda payload: {
-        "outcome": "plan", "plan_md": "p", "confidence": 0.5, "usage": {"input_tokens": 1_000, "output_tokens": 100, "model": "anthropic/claude-sonnet-5-5"},
+        "outcome": "plan",
+        "plan_md": "p",
+        "confidence": 0.5,
+        "usage": {
+            "input_tokens": 1_000,
+            "output_tokens": 100,
+            "model": "anthropic/claude-sonnet-5-5",
+        },
     }
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
@@ -183,7 +209,9 @@ async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     assert view.budget.cost_usd == pytest.approx(0.0045)
 
 
-async def test_rejecting_the_plan_replans_with_the_feedback_and_reuses_the_digest(skip_env, n8n_results, job_result):
+async def test_rejecting_the_plan_replans_with_the_feedback_and_reuses_the_digest(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -197,7 +225,10 @@ async def test_rejecting_the_plan_replans_with_the_feedback_and_reuses_the_diges
         plans = [s for s in second.steps if s.step == Step.plan]
         gates = [s for s in second.steps if s.step == Step.approve_plan]
         assert [(s.iteration, s.feedback) for s in plans] == [(1, None), (2, "too vague")]
-        assert [(s.iteration, s.status) for s in gates] == [(1, StepStatus.done), (2, StepStatus.waiting)]
+        assert [(s.iteration, s.status) for s in gates] == [
+            (1, StepStatus.done),
+            (2, StepStatus.waiting),
+        ]
         assert second.budget.phases["plan"].spent == 3_000
 
         await act(handle, "approve_plan")
@@ -213,7 +244,9 @@ async def test_rejecting_the_plan_replans_with_the_feedback_and_reuses_the_diges
     assert "too vague" in runner.started[0]["plan_md"]
 
 
-async def test_requesting_changes_runs_another_job_on_the_same_branch_and_comments_on_the_mr(skip_env, n8n_results, job_result):
+async def test_requesting_changes_runs_another_job_on_the_same_branch_and_comments_on_the_mr(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -234,7 +267,10 @@ async def test_requesting_changes_runs_another_job_on_the_same_branch_and_commen
         reviews = [s for s in second.steps if s.step == Step.review_mr]
         assert [(s.iteration, s.feedback) for s in implements] == [(1, None), (2, "missing tests")]
         assert [s.iteration for s in mrs] == [1, 2]
-        assert [(s.iteration, s.status) for s in reviews] == [(1, StepStatus.done), (2, StepStatus.waiting)]
+        assert [(s.iteration, s.status) for s in reviews] == [
+            (1, StepStatus.done),
+            (2, StepStatus.waiting),
+        ]
         assert second.budget.phases["implement"].spent == 8_000
         # The plan is not redone.
         assert [s.iteration for s in second.steps if s.step == Step.plan] == [1]
@@ -243,7 +279,10 @@ async def test_requesting_changes_runs_another_job_on_the_same_branch_and_commen
         view = await handle.result()
 
     assert view.state == RunState.COMPLETED
-    assert [j["job_id"] for j in runner.started] == [f"{RUN_ID}-implement-1", f"{RUN_ID}-implement-2"]
+    assert [j["job_id"] for j in runner.started] == [
+        f"{RUN_ID}-implement-1",
+        f"{RUN_ID}-implement-2",
+    ]
     assert [j["feedback"] for j in runner.started] == [None, "missing tests"]
     assert {j["repo"]["branch"] for j in runner.started} == {"agent/HOOK-102-aaaaaaaa"}
     assert len(calls(n8n, "llm-plan")) == 1
@@ -252,11 +291,19 @@ async def test_requesting_changes_runs_another_job_on_the_same_branch_and_commen
     assert rework["marker"] == f"<!-- ticket-agent run={RUN_ID} kind=rework-1 -->"
     assert "missing tests" in rework["body"]
     assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
-        "running", "needs-input", "running", "in-review", "running", "in-review", "done",
+        "running",
+        "needs-input",
+        "running",
+        "in-review",
+        "running",
+        "in-review",
+        "done",
     ]
 
 
-async def test_a_failing_rework_comment_is_a_warning_not_a_failure(skip_env, n8n_results, job_result):
+async def test_a_failing_rework_comment_is_a_warning_not_a_failure(
+    skip_env, n8n_results, job_result
+):
     def broken(payload):
         raise IntegrationError(404, "no such pull request", False)
 
@@ -277,9 +324,13 @@ async def test_a_failing_rework_comment_is_a_warning_not_a_failure(skip_env, n8n
     assert done.state == RunState.COMPLETED
 
 
-async def test_a_tracker_sync_failure_is_a_warning_and_the_run_carries_on(skip_env, n8n_results, job_result):
+async def test_a_tracker_sync_failure_is_a_warning_and_the_run_carries_on(
+    skip_env, n8n_results, job_result
+):
     def broken(payload):
-        raise IntegrationError(403, "GitHub rejected the token or the token lacks a permission", False)
+        raise IntegrationError(
+            403, "GitHub rejected the token or the token lacks a permission", False
+        )
 
     n8n_results["tracker-set-status"] = broken
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -295,14 +346,20 @@ async def test_a_tracker_sync_failure_is_a_warning_and_the_run_carries_on(skip_e
     )
 
 
-async def test_an_action_for_another_state_is_rejected_and_changes_nothing(skip_env, n8n_results, job_result):
+async def test_an_action_for_another_state_is_rejected_and_changes_nothing(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
         handle = await start(skip_env)
         before = await at_state(handle, PLAN_GATE)
 
-        for action, payload in [("approve_mr", None), ("request_changes", {"feedback": "x"}), ("nope", None)]:
+        for action, payload in [
+            ("approve_mr", None),
+            ("request_changes", {"feedback": "x"}),
+            ("nope", None),
+        ]:
             with pytest.raises(WorkflowUpdateFailedError) as excinfo:
                 await act(handle, action, payload)
             error = update_error(excinfo)
@@ -344,7 +401,10 @@ async def test_two_simultaneous_approves_let_exactly_one_through(skip_env, n8n_r
     assert sorted(type(r).__name__ for r in results) == ["WorkflowUpdateFailedError", "dict"]
 
 
-@pytest.mark.parametrize("payload", [None, {}, {"feedback": ""}, {"feedback": "   "}, {"feedback": 3}, {"feedback": "x" * 2001}])
+@pytest.mark.parametrize(
+    "payload",
+    [None, {}, {"feedback": ""}, {"feedback": "   "}, {"feedback": 3}, {"feedback": "x" * 2001}],
+)
 async def test_feedback_actions_need_feedback(skip_env, n8n_results, job_result, payload):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
@@ -359,12 +419,17 @@ async def test_feedback_actions_need_feedback(skip_env, n8n_results, job_result,
         assert (await view_of(handle)).state == PLAN_GATE
 
 
-async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ticket(skip_env, n8n_results):
+async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ticket(
+    skip_env, n8n_results
+):
     def failed(job):
         return {
-            "outcome": "failed", "branch": job["repo"]["branch"], "usage": {"input_tokens": 5, "output_tokens": 5},
+            "outcome": "failed",
+            "branch": job["repo"]["branch"],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
             "failure": {"reason": "no_changes", "message": "the harness changed nothing"},
-            "commit_count": 0, "files_changed": [],
+            "commit_count": 0,
+            "files_changed": [],
         }
 
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -380,7 +445,8 @@ async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ti
     assert view.gate is None
     assert view.error == {"step": "implement", "message": "the harness changed nothing"}
     assert [(s.step, s.status) for s in view.steps][-2:] == [
-        (Step.approve_plan, StepStatus.done), (Step.implement, StepStatus.failed),
+        (Step.approve_plan, StepStatus.done),
+        (Step.implement, StepStatus.failed),
     ]
     assert view.budget.phases["implement"].spent == 10
     assert calls(n8n, "tracker-set-status")[-1] == {"ticket_id": "HOOK-102", "status": "failed"}
@@ -388,12 +454,20 @@ async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ti
     assert queried.state == RunState.FAILED
 
 
-async def test_an_interrupted_job_is_not_handled_in_this_build_and_fails_the_run(skip_env, n8n_results):
+async def test_an_interrupted_job_is_not_handled_in_this_build_and_fails_the_run(
+    skip_env, n8n_results
+):
     outcome = "interrupted"
     n8n = FakeIntegrationClient(results=n8n_results)
-    runner = FakeRunner(lambda job: {
-        "outcome": outcome, "branch": job["repo"]["branch"], "usage": {}, "commit_count": 0, "files_changed": [],
-    })
+    runner = FakeRunner(
+        lambda job: {
+            "outcome": outcome,
+            "branch": job["repo"]["branch"],
+            "usage": {},
+            "commit_count": 0,
+            "files_changed": [],
+        }
+    )
     async with worker(skip_env, n8n, runner):
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)
@@ -404,7 +478,9 @@ async def test_an_interrupted_job_is_not_handled_in_this_build_and_fails_the_run
     assert outcome in view.error["message"]
 
 
-async def test_a_step_failing_after_a_gate_ends_the_run_failed_with_no_gate(skip_env, n8n_results, job_result):
+async def test_a_step_failing_after_a_gate_ends_the_run_failed_with_no_gate(
+    skip_env, n8n_results, job_result
+):
     def broken(payload):
         raise IntegrationError(422, "Validation Failed", False)
 
@@ -480,7 +556,9 @@ async def test_retryable_errors_stop_after_five_attempts(skip_env):
 
 async def test_contract_breaking_ticket_payload_fails_the_run(skip_env, ticket):
     broken = {k: v for k, v in ticket.items() if k != "title"}
-    n8n = FakeIntegrationClient(results={"tracker-get-issue": broken, "tracker-set-status": {"status": "failed"}})
+    n8n = FakeIntegrationClient(
+        results={"tracker-get-issue": broken, "tracker-set-status": {"status": "failed"}}
+    )
     async with worker(skip_env, n8n, FakeRunner()):
         view = await (await start(skip_env)).result()
 
@@ -500,7 +578,9 @@ async def test_contract_breaking_llm_payload_fails_the_run(skip_env, n8n_results
     assert "confidence" in view.error["message"]
 
 
-async def test_cancel_at_the_plan_gate_ends_the_run_and_puts_the_ticket_back_to_ready(skip_env, n8n_results, job_result):
+async def test_cancel_at_the_plan_gate_ends_the_run_and_puts_the_ticket_back_to_ready(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -538,7 +618,9 @@ async def test_cancel_during_implement_stops_the_harness_job(skip_env, n8n_resul
     assert [c["status"] for c in calls(n8n, "tracker-set-status")][-1] == "ready"
 
 
-async def test_cancel_at_the_mr_gate_and_a_second_cancel_is_rejected(skip_env, n8n_results, job_result):
+async def test_cancel_at_the_mr_gate_and_a_second_cancel_is_rejected(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -554,7 +636,9 @@ async def test_cancel_at_the_mr_gate_and_a_second_cancel_is_rejected(skip_env, n
     assert view.steps[-1].step == Step.review_mr
 
 
-async def test_a_tracker_that_is_down_does_not_hold_a_cancelled_run_open(skip_env, n8n_results, job_result):
+async def test_a_tracker_that_is_down_does_not_hold_a_cancelled_run_open(
+    skip_env, n8n_results, job_result
+):
     def tracker_status(payload: dict):
         if payload["status"] == "ready":
             raise IntegrationError(503, "tracker down", True)
@@ -569,7 +653,11 @@ async def test_a_tracker_that_is_down_does_not_hold_a_cancelled_run_open(skip_en
         view = await handle.result()
 
     assert view.state == RunState.CANCELLED
-    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == ["running", "needs-input", "ready"]  # one attempt at ready
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
+        "running",
+        "needs-input",
+        "ready",
+    ]  # one attempt at ready
     assert [w["kind"] for w in view.warnings] == ["tracker_sync"]
 
 
@@ -583,7 +671,9 @@ async def test_cancel_is_rejected_once_the_run_has_finished(skip_env, n8n_result
             await act(handle, "cancel")
 
 
-async def test_steps_carry_the_model_and_the_job_for_the_run_page(skip_env, n8n_results, job_result):
+async def test_steps_carry_the_model_and_the_job_for_the_run_page(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(lambda job: {**job_result(job), "turns": 4, "tool_calls": 7})
     async with worker(skip_env, n8n, runner):
@@ -594,7 +684,12 @@ async def test_steps_carry_the_model_and_the_job_for_the_run_page(skip_env, n8n_
     implement = next(s for s in view.steps if s.step == Step.implement)
     assert plan.detail == {"model": "mock/fixed", "input_tokens": 900, "output_tokens": 600}
     assert implement.detail == {
-        "job_id": f"{RUN_ID}-implement-1", "model": "mock/fixed", "input_tokens": 2_400, "output_tokens": 1_600, "turns": 4, "tool_calls": 7,
+        "job_id": f"{RUN_ID}-implement-1",
+        "model": "mock/fixed",
+        "input_tokens": 2_400,
+        "output_tokens": 1_600,
+        "turns": 4,
+        "tool_calls": 7,
     }
 
 
@@ -613,17 +708,28 @@ def asking_model(n8n_results, rounds: int, *, obeys_cap: bool = True):
         asked = len(answers) // 2
         if asked < rounds and (payload["allow_questions"] or not obeys_cap):
             return {
-                "outcome": "questions", "usage": USAGE,
-                "questions": [{"id": "x", "text": f"Round {asked + 1}: which payment?"}, {"id": "y", "text": "Which currency?"}],
+                "outcome": "questions",
+                "usage": USAGE,
+                "questions": [
+                    {"id": "x", "text": f"Round {asked + 1}: which payment?"},
+                    {"id": "y", "text": "Which currency?"},
+                ],
             }
         quoted = "; ".join(a["answer"] for a in answers) or "no answers"
-        return {"outcome": "plan", "plan_md": f"## Plan\n1. Use {quoted}", "confidence": 0.8, "usage": USAGE}
+        return {
+            "outcome": "plan",
+            "plan_md": f"## Plan\n1. Use {quoted}",
+            "confidence": 0.8,
+            "usage": USAGE,
+        }
 
     n8n_results["llm-plan"] = plan
 
 
 def answers_for(view, text: str = "card") -> dict:
-    return {"answers": [{"id": q["id"], "text": f"{text} {q['id']}"} for q in view.gate["questions"]]}
+    return {
+        "answers": [{"id": q["id"], "text": f"{text} {q['id']}"} for q in view.gate["questions"]]
+    }
 
 
 async def _next_gate(handle, round_no: int):
@@ -636,7 +742,9 @@ async def _next_gate(handle, round_no: int):
     raise AssertionError(f"round {round_no} never asked")
 
 
-async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(skip_env, n8n_results, job_result):
+async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(
+    skip_env, n8n_results, job_result
+):
     asking_model(n8n_results, rounds=1)
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -644,11 +752,19 @@ async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(skip_
 
         view = await at_state(handle, ANSWER_GATE)
         assert view.gate == {
-            "kind": "questions", "asked_by": "plan", "round": 1,
-            "questions": [{"id": "q1", "text": "Round 1: which payment?"}, {"id": "q2", "text": "Which currency?"}],
+            "kind": "questions",
+            "asked_by": "plan",
+            "round": 1,
+            "questions": [
+                {"id": "q1", "text": "Round 1: which payment?"},
+                {"id": "q2", "text": "Which currency?"},
+            ],
         }
         assert view.current_step == Step.answer
-        assert [(s.step, s.status) for s in view.steps][-2:] == [(Step.plan, StepStatus.done), (Step.answer, StepStatus.waiting)]
+        assert [(s.step, s.status) for s in view.steps][-2:] == [
+            (Step.plan, StepStatus.done),
+            (Step.answer, StepStatus.waiting),
+        ]
         assert view.budget.phases["plan"].spent == 1_500
 
         assert await act(handle, "answer", answers_for(view)) == {"state": "RUNNING"}
@@ -657,7 +773,13 @@ async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(skip_
         plans = [s for s in view.steps if s.step == Step.plan]
         assert [(s.iteration, s.answers) for s in plans] == [
             (1, None),
-            (2, [{"question": "Round 1: which payment?", "answer": "card q1"}, {"question": "Which currency?", "answer": "card q2"}]),
+            (
+                2,
+                [
+                    {"question": "Round 1: which payment?", "answer": "card q1"},
+                    {"question": "Which currency?", "answer": "card q2"},
+                ],
+            ),
         ]
         assert view.budget.phases["plan"].spent == 3_000
         await act(handle, "approve_plan")
@@ -668,19 +790,32 @@ async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(skip_
     assert done.state == RunState.COMPLETED
     assert [c["allow_questions"] for c in calls(n8n, "llm-plan")] == [True, True]
     assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
-        "running", "needs-input", "running", "needs-input", "running", "in-review", "done",
+        "running",
+        "needs-input",
+        "running",
+        "needs-input",
+        "running",
+        "in-review",
+        "done",
     ]
     assert len(calls(n8n, "codehost-get-digest")) == 1
 
 
-async def test_a_run_waiting_for_answers_survives_a_worker_restart(skip_env, n8n_results, job_result):
+async def test_a_run_waiting_for_answers_survives_a_worker_restart(
+    skip_env, n8n_results, job_result
+):
     asking_model(n8n_results, rounds=1)
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0)
     # The first process caches no workflow, so it leaves no sticky queue behind that the next one would wait out.
-    first = Worker(skip_env.client, task_queue=TASK_QUEUE, workflows=[TicketToMrWorkflow], activities=acts.all,
-                   max_cached_workflows=0)
+    first = Worker(
+        skip_env.client,
+        task_queue=TASK_QUEUE,
+        workflows=[TicketToMrWorkflow],
+        activities=acts.all,
+        max_cached_workflows=0,
+    )
 
     async with first:
         handle = await start(skip_env)
@@ -711,7 +846,13 @@ async def test_a_run_waiting_for_answers_survives_a_worker_restart(skip_env, n8n
         {"answers": [{"id": "q1", "text": "card"}]},
         {"answers": [{"id": "q1", "text": "card"}, {"id": "q1", "text": "again"}]},
         {"answers": [{"id": "q1", "text": "card"}, {"id": "q9", "text": "card"}]},
-        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "card"}, {"id": "q3", "text": "card"}]},
+        {
+            "answers": [
+                {"id": "q1", "text": "card"},
+                {"id": "q2", "text": "card"},
+                {"id": "q3", "text": "card"},
+            ]
+        },
         {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": ""}]},
         {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "   "}]},
         {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "x" * 2001}]},
@@ -719,7 +860,9 @@ async def test_a_run_waiting_for_answers_survives_a_worker_restart(skip_env, n8n
         {"answers": [{"id": "q1", "text": "card"}, "q2"]},
     ],
 )
-async def test_bad_answers_are_rejected_and_the_run_keeps_waiting(skip_env, n8n_results, job_result, payload):
+async def test_bad_answers_are_rejected_and_the_run_keeps_waiting(
+    skip_env, n8n_results, job_result, payload
+):
     asking_model(n8n_results, rounds=1)
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -735,14 +878,20 @@ async def test_bad_answers_are_rejected_and_the_run_keeps_waiting(skip_env, n8n_
         assert await act(handle, "answer", good) == {"state": "RUNNING"}
 
 
-async def test_actions_for_the_wrong_state_are_rejected_around_a_question(skip_env, n8n_results, job_result):
+async def test_actions_for_the_wrong_state_are_rejected_around_a_question(
+    skip_env, n8n_results, job_result
+):
     asking_model(n8n_results, rounds=1)
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         handle = await start(skip_env)
         view = await at_state(handle, ANSWER_GATE)
 
-        for action, payload in [("approve_plan", None), ("reject_plan", {"feedback": "x"}), ("approve_mr", None)]:
+        for action, payload in [
+            ("approve_plan", None),
+            ("reject_plan", {"feedback": "x"}),
+            ("approve_mr", None),
+        ]:
             with pytest.raises(WorkflowUpdateFailedError) as excinfo:
                 await act(handle, action, payload)
             assert update_error(excinfo).type == "invalid_state"
@@ -756,7 +905,9 @@ async def test_actions_for_the_wrong_state_are_rejected_around_a_question(skip_e
         assert update_error(excinfo).details == ("AWAITING_PLAN_APPROVAL",)
 
 
-async def test_the_round_cap_tells_the_model_to_stop_asking_and_a_plan_follows(skip_env, n8n_results, job_result):
+async def test_the_round_cap_tells_the_model_to_stop_asking_and_a_plan_follows(
+    skip_env, n8n_results, job_result
+):
     asking_model(n8n_results, rounds=9)
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -775,7 +926,9 @@ async def test_the_round_cap_tells_the_model_to_stop_asking_and_a_plan_follows(s
     assert [s.step for s in planned.steps].count(Step.answer) == 2
 
 
-async def test_a_model_that_keeps_asking_past_the_cap_still_gets_a_plan_the_gate_flags(skip_env, n8n_results, job_result):
+async def test_a_model_that_keeps_asking_past_the_cap_still_gets_a_plan_the_gate_flags(
+    skip_env, n8n_results, job_result
+):
     asking_model(n8n_results, rounds=99, obeys_cap=False)
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -797,11 +950,17 @@ async def test_a_model_that_keeps_asking_past_the_cap_still_gets_a_plan_the_gate
     assert [c["allow_questions"] for c in calls(n8n, "llm-plan")] == [True, True, False]
 
 
-async def test_questions_are_limited_in_number_and_length_and_get_ids_from_the_workflow(skip_env, n8n_results, job_result):
+async def test_questions_are_limited_in_number_and_length_and_get_ids_from_the_workflow(
+    skip_env, n8n_results, job_result
+):
     n8n_results["llm-plan"] = lambda payload: (
         {"outcome": "plan", "plan_md": "p", "confidence": 0.5, "usage": USAGE}
         if payload["answers"]
-        else {"outcome": "questions", "usage": USAGE, "questions": ["", "  ", *[f"{n} " + "x" * 400 for n in range(7)]]}
+        else {
+            "outcome": "questions",
+            "usage": USAGE,
+            "questions": ["", "  ", *[f"{n} " + "x" * 400 for n in range(7)]],
+        }
     )
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -813,8 +972,14 @@ async def test_questions_are_limited_in_number_and_length_and_get_ids_from_the_w
     assert all(len(q["text"]) == 300 for q in questions)
 
 
-async def test_a_reply_with_no_usable_question_becomes_a_plan_and_not_an_empty_gate(skip_env, n8n_results, job_result):
-    n8n_results["llm-plan"] = lambda payload: {"outcome": "questions", "usage": USAGE, "questions": [" "]}
+async def test_a_reply_with_no_usable_question_becomes_a_plan_and_not_an_empty_gate(
+    skip_env, n8n_results, job_result
+):
+    n8n_results["llm-plan"] = lambda payload: {
+        "outcome": "questions",
+        "usage": USAGE,
+        "questions": [" "],
+    }
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         handle = await start(skip_env)
@@ -831,16 +996,26 @@ def asking_job(rounds: int, *, obeys_cap: bool = True):
         asked = len(job["answers"] or []) // 2
         if asked < rounds and (job["allow_questions"] or not obeys_cap):
             return {
-                "outcome": "needs_input", "branch": job["repo"]["branch"], "commit_count": 0, "files_changed": [],
+                "outcome": "needs_input",
+                "branch": job["repo"]["branch"],
+                "commit_count": 0,
+                "files_changed": [],
                 "questions": [{"id": "z", "text": "Which retry limit?"}, "Which backoff?"],
-                "usage": {"input_tokens": 500, "output_tokens": 100, "requests": 1, "model": "mock/fixed"},
+                "usage": {
+                    "input_tokens": 500,
+                    "output_tokens": 100,
+                    "requests": 1,
+                    "model": "mock/fixed",
+                },
             }
         return done(job)
 
     return make
 
 
-async def test_an_implement_job_that_needs_input_asks_and_the_next_job_gets_the_answers(skip_env, n8n_results, job_result):
+async def test_an_implement_job_that_needs_input_asks_and_the_next_job_gets_the_answers(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(lambda job: asking_job(1)(job, job_result))
     async with worker(skip_env, n8n, runner):
@@ -850,8 +1025,13 @@ async def test_an_implement_job_that_needs_input_asks_and_the_next_job_gets_the_
 
         view = await at_state(handle, ANSWER_GATE)
         assert view.gate == {
-            "kind": "questions", "asked_by": "implement", "round": 1,
-            "questions": [{"id": "q1", "text": "Which retry limit?"}, {"id": "q2", "text": "Which backoff?"}],
+            "kind": "questions",
+            "asked_by": "implement",
+            "round": 1,
+            "questions": [
+                {"id": "q1", "text": "Which retry limit?"},
+                {"id": "q2", "text": "Which backoff?"},
+            ],
         }
         assert view.budget.phases["implement"].spent == 600
         assert not calls(n8n, "codehost-open-mr")
@@ -861,21 +1041,33 @@ async def test_an_implement_job_that_needs_input_asks_and_the_next_job_gets_the_
         done = await handle.result()
 
     assert done.state == RunState.COMPLETED
-    assert [j["job_id"] for j in runner.started] == [f"{RUN_ID}-implement-1", f"{RUN_ID}-implement-2"]
+    assert [j["job_id"] for j in runner.started] == [
+        f"{RUN_ID}-implement-1",
+        f"{RUN_ID}-implement-2",
+    ]
     assert [j["allow_questions"] for j in runner.started] == [True, True]
     assert runner.started[0]["answers"] is None
     assert runner.started[1]["answers"] == [
-        {"question": "Which retry limit?", "answer": "five q1"}, {"question": "Which backoff?", "answer": "five q2"},
+        {"question": "Which retry limit?", "answer": "five q1"},
+        {"question": "Which backoff?", "answer": "five q2"},
     ]
     implements = [s for s in done.steps if s.step == Step.implement]
     assert [(s.iteration, s.answers is not None) for s in implements] == [(1, False), (2, True)]
     assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
-        "running", "needs-input", "running", "needs-input", "running", "in-review", "done",
+        "running",
+        "needs-input",
+        "running",
+        "needs-input",
+        "running",
+        "in-review",
+        "done",
     ]
     assert len(calls(n8n, "llm-plan")) == 1
 
 
-async def test_an_implement_job_that_asks_past_the_cap_fails_the_run(skip_env, n8n_results, job_result):
+async def test_an_implement_job_that_asks_past_the_cap_fails_the_run(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(lambda job: asking_job(99, obeys_cap=False)(job, job_result))
     async with worker(skip_env, n8n, runner):
@@ -890,15 +1082,27 @@ async def test_an_implement_job_that_asks_past_the_cap_fails_the_run(skip_env, n
 
     assert [j["allow_questions"] for j in runner.started] == [True, True, False]
     assert view.state == RunState.FAILED
-    assert view.error == {"step": "implement", "message": "the agent asked for input after the question limit"}
+    assert view.error == {
+        "step": "implement",
+        "message": "the agent asked for input after the question limit",
+    }
     assert calls(n8n, "tracker-set-status")[-1]["status"] == "failed"
 
 
-async def test_an_implement_job_that_needs_input_without_a_question_fails_the_run(skip_env, n8n_results):
+async def test_an_implement_job_that_needs_input_without_a_question_fails_the_run(
+    skip_env, n8n_results
+):
     n8n = FakeIntegrationClient(results=n8n_results)
-    runner = FakeRunner(lambda job: {
-        "outcome": "needs_input", "branch": job["repo"]["branch"], "commit_count": 0, "files_changed": [], "usage": {}, "questions": [],
-    })
+    runner = FakeRunner(
+        lambda job: {
+            "outcome": "needs_input",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {},
+            "questions": [],
+        }
+    )
     async with worker(skip_env, n8n, runner):
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)

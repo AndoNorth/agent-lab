@@ -7,7 +7,10 @@ def test_ollama_is_keyless_and_uses_the_host_setting():
     resolved = resolve_model("ollama/gemma4:e2b", {"OLLAMA_HOST": "http://box:11434/"})
 
     assert (resolved.provider, resolved.model, resolved.base_url, resolved.key_var) == (
-        "ollama", "gemma4:e2b", "http://box:11434", None,
+        "ollama",
+        "gemma4:e2b",
+        "http://box:11434",
+        None,
     )
 
 
@@ -27,7 +30,9 @@ def test_anthropic_needs_a_key_variable():
 
 
 def test_mock_uses_the_mock_llm_url():
-    assert resolve_model("mock/fixed", {"MOCK_LLM_URL": "http://m:1/llm"}).base_url == "http://m:1/llm"
+    assert (
+        resolve_model("mock/fixed", {"MOCK_LLM_URL": "http://m:1/llm"}).base_url == "http://m:1/llm"
+    )
 
 
 @pytest.mark.parametrize("spec", ["", "gemma4", "ollama/", "ollama/  ", "openai/gpt-4", "/model"])
@@ -37,13 +42,19 @@ def test_a_bad_spec_is_rejected(spec):
 
 
 def test_an_anthropic_model_with_no_key_stops_startup_naming_the_variable():
-    with pytest.raises(ModelConfigError, match="MODEL_IMPLEMENT=anthropic/claude-haiku-5-5 needs ANTHROPIC_API_KEY"):
-        require_model_keys({"MODEL_PLAN": "ollama/gemma4:e2b", "MODEL_IMPLEMENT": "anthropic/claude-haiku-5-5"}, {})
+    with pytest.raises(
+        ModelConfigError, match="MODEL_IMPLEMENT=anthropic/claude-haiku-5-5 needs ANTHROPIC_API_KEY"
+    ):
+        require_model_keys(
+            {"MODEL_PLAN": "ollama/gemma4:e2b", "MODEL_IMPLEMENT": "anthropic/claude-haiku-5-5"}, {}
+        )
 
 
 def test_keyless_models_and_a_set_key_pass():
     require_model_keys({"MODEL_PLAN": "ollama/gemma4:e2b", "MODEL_IMPLEMENT": "mock/fixed"}, {})
-    require_model_keys({"MODEL_IMPLEMENT": "anthropic/claude-haiku-5-5"}, {"ANTHROPIC_API_KEY": "k"})
+    require_model_keys(
+        {"MODEL_IMPLEMENT": "anthropic/claude-haiku-5-5"}, {"ANTHROPIC_API_KEY": "k"}
+    )
 
 
 def test_an_unknown_provider_names_the_setting():

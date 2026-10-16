@@ -28,7 +28,9 @@ async def local_git(tmp_path):
 
 async def test_a_job_pushes_its_branch_to_the_local_repo_with_the_commit(settings, local_git):
     repo = local_git / "repo.git"
-    manager = JobManager(dataclasses.replace(settings, git_clone_url=str(repo)), FakeHarness(PATCHES))
+    manager = JobManager(
+        dataclasses.replace(settings, git_clone_url=str(repo)), FakeHarness(PATCHES)
+    )
 
     await manager.start(request(branch="agent/HOOK-102-aaaaaaaa", ticket=TICKET))
     result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
@@ -77,5 +79,7 @@ def test_a_process_running_as_another_user_cannot_write_the_repo(tmp_path):
         os.setuid(10002)
 
     for target in ("repo.git/planted", "repo.git/refs/heads/planted", "repo.git/hooks/pre-receive"):
-        tried = subprocess.run(["sh", "-c", f"echo x > {root / target}"], preexec_fn=as_harness, capture_output=True)
+        tried = subprocess.run(
+            ["sh", "-c", f"echo x > {root / target}"], preexec_fn=as_harness, capture_output=True
+        )
         assert tried.returncode != 0

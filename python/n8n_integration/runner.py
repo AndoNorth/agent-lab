@@ -16,8 +16,15 @@ class JobRunner(Protocol):
 class RunnerClient:
     """Talks to the agent runner (`POST /jobs`, `GET /jobs/{id}`, `DELETE /jobs/{id}`)."""
 
-    def __init__(self, base_url: str, timeout_s: float = 20.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self._http = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout_s, transport=transport)
+    def __init__(
+        self,
+        base_url: str,
+        timeout_s: float = 20.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._http = httpx.AsyncClient(
+            base_url=base_url.rstrip("/"), timeout=timeout_s, transport=transport
+        )
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         try:
@@ -38,7 +45,9 @@ class RunnerClient:
             pass
         # A job unknown to the runner after a restart is an infrastructure fault, so it is retried.
         retryable = response.status_code == 404 or is_retryable_status(response.status_code)
-        return IntegrationError(response.status_code, f"agent runner answered {response.status_code}: {text}", retryable)
+        return IntegrationError(
+            response.status_code, f"agent runner answered {response.status_code}: {text}", retryable
+        )
 
     async def start(self, job: dict) -> dict:
         response = await self._send("POST", "/jobs", json=job)

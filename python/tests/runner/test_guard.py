@@ -4,11 +4,16 @@ from agent_runner.guard import refusal
 
 
 def test_a_clean_environment_is_allowed_for_a_local_model():
-    assert refusal({"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "placeholder"}, "ollama/gemma4:latest") is None
+    assert (
+        refusal({"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "placeholder"}, "ollama/gemma4:latest")
+        is None
+    )
     assert refusal({"ANTHROPIC_API_KEY": "mock-key-not-a-secret"}, "mock/fixed") is None
 
 
-@pytest.mark.parametrize("model", ["ollama/gemma4:latest", "anthropic/claude-haiku-5-5", "mock/fixed"])
+@pytest.mark.parametrize(
+    "model", ["ollama/gemma4:latest", "anthropic/claude-haiku-5-5", "mock/fixed"]
+)
 def test_an_oauth_token_is_refused_whatever_the_model(model):
     why = refusal({"CLAUDE_CODE_OAUTH_TOKEN": "anything"}, model)
 
@@ -30,8 +35,13 @@ def test_a_real_key_beside_a_local_model_is_refused(name):
 
 
 def test_the_api_key_of_an_anthropic_model_is_the_deliberate_haiku_switch():
-    assert refusal({"ANTHROPIC_API_KEY": "sk-ant-api03-realrealreal"}, "anthropic/claude-haiku-5-5") is None
+    assert (
+        refusal({"ANTHROPIC_API_KEY": "sk-ant-api03-realrealreal"}, "anthropic/claude-haiku-5-5")
+        is None
+    )
 
 
 def test_an_auth_token_is_still_refused_with_an_anthropic_model():
-    assert refusal({"ANTHROPIC_AUTH_TOKEN": "sk-ant-api03-realrealreal"}, "anthropic/claude-haiku-5-5")
+    assert refusal(
+        {"ANTHROPIC_AUTH_TOKEN": "sk-ant-api03-realrealreal"}, "anthropic/claude-haiku-5-5"
+    )

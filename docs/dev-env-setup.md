@@ -136,6 +136,10 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
 
 ### Checks
 
+`./scripts/check.sh` is the quick local gate for the Python and web code: `ruff format --check`, `ruff check` and `pytest` in `python/`, then `npm run fmt:check`, `npm run lint`, `tsc -b` and the unit tests in `web/`.
+It does not start any stack, so run it before every push.
+Fix formatting with `cd python && uv run ruff format && uv run ruff check --fix` and `cd web && npm run fmt`.
+
 CI runs these same checks on every PR, see [ci.md](ci.md).
 
 ```bash

@@ -33,7 +33,9 @@ def refusal(environ: Mapping[str, str], model_implement: str) -> str | None:
     except ModelConfigError:
         anthropic_model = False
     for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
-        if _REAL_KEY.match(environ.get(name, "")) and not (anthropic_model and name == "ANTHROPIC_API_KEY"):
+        if _REAL_KEY.match(environ.get(name, "")) and not (
+            anthropic_model and name == "ANTHROPIC_API_KEY"
+        ):
             return (
                 f"{name} holds a real Anthropic key, but MODEL_IMPLEMENT={model_implement} is not an anthropic/ model. "
                 f"Remove the key, or set MODEL_IMPLEMENT=anthropic/<model> to use it on purpose."

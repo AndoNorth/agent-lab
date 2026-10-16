@@ -16,7 +16,9 @@ class UnsafeWorkspace(Exception):
     """The agent left something in its workspace that must not be published."""
 
 
-async def clone_branch(url: str, base: str, branch: str, publish: Path, creds: Credentials | None) -> int:
+async def clone_branch(
+    url: str, base: str, branch: str, publish: Path, creds: Credentials | None
+) -> int:
     """Clones into `publish` on `branch`, created from `base` when absent. Returns the commits ahead of the base."""
     await git(["clone", "--no-tags", "--quiet", url, str(publish)], creds=creds)
     try:
@@ -24,7 +26,9 @@ async def clone_branch(url: str, base: str, branch: str, publish: Path, creds: C
     except GitError as err:
         raise GitError(f"the base branch {base} does not exist in the remote") from err
     try:
-        await git(["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], cwd=publish)
+        await git(
+            ["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], cwd=publish
+        )
         await git(["checkout", "--quiet", "-B", branch, f"origin/{branch}"], cwd=publish)
     except GitError:
         await git(["checkout", "--quiet", "-b", branch, f"origin/{base}"], cwd=publish)
@@ -73,7 +77,9 @@ def _entries(root: Path) -> dict[str, Path]:
 
 
 def _unchanged_symlink(path: Path, tracked: Path | None) -> bool:
-    return tracked is not None and tracked.is_symlink() and os.readlink(tracked) == os.readlink(path)
+    return (
+        tracked is not None and tracked.is_symlink() and os.readlink(tracked) == os.readlink(path)
+    )
 
 
 def mirror(workspace: Path, publish: Path) -> None:
@@ -111,7 +117,11 @@ def parse_numstat(output: str) -> list[FileChange]:
         added, deleted, path = row.split("\t", 2)
         # A binary file shows `-` for both counts.
         changes.append(
-            FileChange(path=path, additions=int(added) if added.isdigit() else 0, deletions=int(deleted) if deleted.isdigit() else 0)
+            FileChange(
+                path=path,
+                additions=int(added) if added.isdigit() else 0,
+                deletions=int(deleted) if deleted.isdigit() else 0,
+            )
         )
     return changes
 
@@ -127,13 +137,17 @@ async def commit(publish: Path, message: str, job_id: str) -> str:
 
 
 async def push(
-    publish: Path, branch: str, creds: Credentials | None,
+    publish: Path,
+    branch: str,
+    creds: Credentials | None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:
     """Pushes the branch, three tries with backoff. A rejected credential is raised at once."""
     for attempt in range(3):
         try:
-            await git(["push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], cwd=publish, creds=creds)
+            await git(
+                ["push", "--quiet", "origin", f"HEAD:refs/heads/{branch}"], cwd=publish, creds=creds
+            )
             return
         except GitError as err:
             if err.auth or attempt == 2:

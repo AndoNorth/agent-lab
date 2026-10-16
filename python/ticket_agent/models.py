@@ -28,7 +28,15 @@ class Step(StrEnum):
 
 # Every action `act` accepts. Which of them applies depends on the state the run is in.
 ACTIONS = (
-    "answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "extend_budget", "pause", "resume", "cancel",
+    "answer",
+    "approve_plan",
+    "reject_plan",
+    "approve_mr",
+    "request_changes",
+    "extend_budget",
+    "pause",
+    "resume",
+    "cancel",
 )
 
 
@@ -93,7 +101,9 @@ class RunView:
     run_id: str
     state: RunState
     budget: Budget
-    ticket: dict | None = None  # the neutral TicketSummary: the ticket without body and acceptance criteria
+    ticket: dict | None = (
+        None  # the neutral TicketSummary: the ticket without body and acceptance criteria
+    )
     current_step: Step | None = None
     pause_requested: bool = False
     pause: dict | None = None

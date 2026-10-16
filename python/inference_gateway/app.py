@@ -63,7 +63,10 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
-        return JSONResponse(status_code=400, content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]})
+        return JSONResponse(
+            status_code=400,
+            content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]},
+        )
 
     @app.get("/healthz")
     async def healthz():
@@ -93,14 +96,23 @@ def create_app(
     async def allowance(run_id: str, body: Allowance, request: Request):
         gw: Gateway = request.app.state.gateway
         tokens = gw.ledger.set_allowance(run_id, body.job_id, body.tokens)
-        return {"run_id": run_id, "job_id": body.job_id, "tokens": tokens, "used": gw.ledger.usage(run_id, body.job_id).total}
+        return {
+            "run_id": run_id,
+            "job_id": body.job_id,
+            "tokens": tokens,
+            "used": gw.ledger.usage(run_id, body.job_id).total,
+        }
 
     @app.get("/runs/{run_id}/usage", dependencies=[Depends(require_key)])
     async def usage(run_id: str, request: Request, job_id: str | None = None):
         u = request.app.state.gateway.ledger.usage(run_id, job_id)
         return {
-            "run_id": run_id, "job_id": job_id, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
-            "requests": u.requests, "estimated": u.estimated,
+            "run_id": run_id,
+            "job_id": job_id,
+            "input_tokens": u.input_tokens,
+            "output_tokens": u.output_tokens,
+            "requests": u.requests,
+            "estimated": u.estimated,
         }
 
     return app

@@ -15,9 +15,21 @@ vi.mock('@/lib/api', async (importActual) => {
 
 const outOfSync: RunSync = {
   in_sync: false,
-  reason: 'The ticket is labelled done, but this run is awaiting mr review, which expects in-review.',
-  tracker: { status: 'done', expected: 'in-review', in_sync: false, url: 'https://github.com/acme/sandbox/issues/2' },
-  mr: { state: 'closed', expected: 'open', in_sync: false, url: 'https://github.com/acme/sandbox/pull/17', head_sha: 'abc123' },
+  reason:
+    'The ticket is labelled done, but this run is awaiting mr review, which expects in-review.',
+  tracker: {
+    status: 'done',
+    expected: 'in-review',
+    in_sync: false,
+    url: 'https://github.com/acme/sandbox/issues/2',
+  },
+  mr: {
+    state: 'closed',
+    expected: 'open',
+    in_sync: false,
+    url: 'https://github.com/acme/sandbox/pull/17',
+    head_sha: 'abc123',
+  },
   checked_at: '2026-10-10T12:00:00Z',
 }
 
@@ -33,7 +45,10 @@ describe('Tracker and MR strip', () => {
 
     const ticket = await screen.findByRole('link', { name: 'done' })
     expect(ticket).toHaveAttribute('href', 'https://github.com/acme/sandbox/issues/2')
-    expect(screen.getByRole('link', { name: 'open' })).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/17')
+    expect(screen.getByRole('link', { name: 'open' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/sandbox/pull/17',
+    )
     expect(screen.getAllByText('in sync')).toHaveLength(2)
     expect(screen.queryByRole('button', { name: /reapply status/i })).not.toBeInTheDocument()
   })
@@ -41,7 +56,10 @@ describe('Tracker and MR strip', () => {
   it('shows what is out of sync with the reason, and offers Reapply status', async () => {
     const user = userEvent.setup()
     vi.mocked(api.runSync).mockResolvedValue(outOfSync)
-    vi.mocked(api.reapplyStatus).mockResolvedValue({ ...inSync, tracker: { ...inSync.tracker, status: 'in-review', expected: 'in-review' } })
+    vi.mocked(api.reapplyStatus).mockResolvedValue({
+      ...inSync,
+      tracker: { ...inSync.tracker, status: 'in-review', expected: 'in-review' },
+    })
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText(/which expects in-review/)).toBeInTheDocument()
@@ -67,8 +85,14 @@ describe('Tracker and MR strip', () => {
   })
 
   it('says there is no merge request yet before one is opened', async () => {
-    vi.mocked(api.run).mockResolvedValue(runView({ state: 'RUNNING', mr: null, result: null, current_step: 'implement' }))
-    vi.mocked(api.runSync).mockResolvedValue({ ...inSync, tracker: { ...inSync.tracker, status: 'running', expected: 'running' }, mr: null })
+    vi.mocked(api.run).mockResolvedValue(
+      runView({ state: 'RUNNING', mr: null, result: null, current_step: 'implement' }),
+    )
+    vi.mocked(api.runSync).mockResolvedValue({
+      ...inSync,
+      tracker: { ...inSync.tracker, status: 'running', expected: 'running' },
+      mr: null,
+    })
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('No merge request yet.')).toBeInTheDocument()
@@ -76,15 +100,26 @@ describe('Tracker and MR strip', () => {
 
   it('lists the warnings the run recorded, such as a failed label update', async () => {
     vi.mocked(api.run).mockResolvedValue(
-      awaitingMr({ warnings: [{ kind: 'tracker_sync', message: 'could not set the ticket to in-review: GitHub rejected the token' }] }),
+      awaitingMr({
+        warnings: [
+          {
+            kind: 'tracker_sync',
+            message: 'could not set the ticket to in-review: GitHub rejected the token',
+          },
+        ],
+      }),
     )
     renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByRole('list', { name: 'Warnings' })).toHaveTextContent('GitHub rejected the token')
+    expect(await screen.findByRole('list', { name: 'Warnings' })).toHaveTextContent(
+      'GitHub rejected the token',
+    )
   })
 
   it('says so when the tracker cannot be checked, and keeps the rest of the page', async () => {
-    vi.mocked(api.runSync).mockRejectedValue(new ApiError(502, { error: 'tracker_unavailable', message: 'the tracker did not answer' }))
+    vi.mocked(api.runSync).mockRejectedValue(
+      new ApiError(502, { error: 'tracker_unavailable', message: 'the tracker did not answer' }),
+    )
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByRole('status')).toHaveTextContent('the tracker did not answer')

@@ -17,7 +17,13 @@ class PortError(Exception):
 
     def body(self) -> dict:
         # 5xx is retryable, the rest is not. This service has no rate limit to report.
-        return {"error": {"status": self.status, "retryable": self.status >= 500, "message": self.message}}
+        return {
+            "error": {
+                "status": self.status,
+                "retryable": self.status >= 500,
+                "message": self.message,
+            }
+        }
 
 
 def now() -> str:
@@ -45,7 +51,9 @@ def upsert_comment(comments: list, body: str, marker: str | None) -> str:
             if comment.get("marker") == marker:
                 comment["body"], comment["at"] = body, now()
                 return str(comment["id"])
-    numbers = [int(str(c["id"])[1:]) for c in comments if re.fullmatch(r"c\d+", str(c.get("id", "")))]
+    numbers = [
+        int(str(c["id"])[1:]) for c in comments if re.fullmatch(r"c\d+", str(c.get("id", "")))
+    ]
     comment = {"id": f"c{max(numbers, default=0) + 1}", "body": body, "at": now()}
     if marker:
         comment["marker"] = marker

@@ -18,7 +18,9 @@ beforeEach(() => {
 })
 
 function renderPanel(view = awaitingPlan()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   return render(
     <QueryClientProvider client={client}>
       <ActionPanel view={view} />
@@ -132,7 +134,9 @@ describe('ActionPanel at the plan gate', () => {
 
   it('shows a clear message in the dialog and keeps it open when the action no longer applies', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.act).mockRejectedValue(new ApiError(409, { error: 'invalid_state', state: 'AWAITING_MR_REVIEW' }))
+    vi.mocked(api.act).mockRejectedValue(
+      new ApiError(409, { error: 'invalid_state', state: 'AWAITING_MR_REVIEW' }),
+    )
     renderPanel()
     await user.click(screen.getByRole('button', { name: 'Reject' }))
     const dialog = screen.getByRole('dialog')
@@ -140,7 +144,9 @@ describe('ActionPanel at the plan gate', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Send and re-plan' }))
 
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('no longer applies (the run is awaiting mr review)')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'no longer applies (the run is awaiting mr review)',
+    )
   })
 
   it('shows the error beside the buttons when Approve fails', async () => {
@@ -150,7 +156,9 @@ describe('ActionPanel at the plan gate', () => {
 
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not send the action: worker_unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not send the action: worker_unavailable',
+    )
   })
 
   it('disables the buttons while an action is in flight', async () => {
@@ -172,10 +180,15 @@ describe('ActionPanel at the MR gate', () => {
     renderPanel(awaitingMr())
 
     expect(screen.getByText(/Waiting for your approval of the merge request/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/17')
+    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/sandbox/pull/17',
+    )
     expect(screen.getByText('Signs webhook payloads with HMAC-SHA256.')).toBeInTheDocument()
     expect(screen.getByText(/1 commit · 2 files changed/)).toBeInTheDocument()
-    const files = within(screen.getByRole('list', { name: 'Files changed' })).getAllByRole('listitem')
+    const files = within(screen.getByRole('list', { name: 'Files changed' })).getAllByRole(
+      'listitem',
+    )
     expect(files).toHaveLength(2)
     expect(files[0]).toHaveTextContent('src/signing.py')
     expect(files[0]).toHaveTextContent('+24')
@@ -195,7 +208,10 @@ describe('ActionPanel at the MR gate', () => {
     renderPanel(awaitingMr())
 
     expect(screen.getByRole('button', { name: 'Approve' })).toHaveFocus()
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Approve', 'Request changes'])
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Approve',
+      'Request changes',
+    ])
   })
 
   it('approves the MR', async () => {
@@ -216,7 +232,9 @@ describe('ActionPanel at the MR gate', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Missing tests' }))
     await user.click(within(dialog).getByRole('button', { name: 'Send and rework' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'request_changes', { feedback: 'Missing tests' })
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'request_changes', {
+      feedback: 'Missing tests',
+    })
   })
 
   it('only links the merge request when it is an http(s) url', () => {
@@ -230,13 +248,18 @@ describe('ActionPanel at the MR gate', () => {
 })
 
 describe('ActionPanel in every other state', () => {
-  it.each(['RUNNING', 'PAUSED', 'BUDGET_EXCEEDED', 'FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'] as const)(
-    'renders nothing in %s',
-    (state) => {
-      const { container } = renderPanel(runView({ state, gate: null }))
+  it.each([
+    'RUNNING',
+    'PAUSED',
+    'BUDGET_EXCEEDED',
+    'FAILED',
+    'CANCELLED',
+    'COMPLETED',
+    'UNKNOWN',
+  ] as const)('renders nothing in %s', (state) => {
+    const { container } = renderPanel(runView({ state, gate: null }))
 
-      expect(container).toBeEmptyDOMElement()
-      expect(screen.queryByRole('button')).not.toBeInTheDocument()
-    },
-  )
+    expect(container).toBeEmptyDOMElement()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
 })

@@ -16,13 +16,21 @@ ROOT = Path(__file__).resolve().parents[3]
 SAMPLES = ROOT / "seeds" / "file-tracker"
 SANDBOX = ROOT / "seeds" / "sandbox-package"
 KEY = {"X-Integration-Key": "test-key"}
-GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin:/usr/local/bin"}
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "PATH": "/usr/bin:/bin:/usr/local/bin",
+}
 
 
 def sh(*args: str, cwd: Path) -> str:
     return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "safe.directory=*", *args],
-        cwd=cwd, env=GIT_ENV, check=True, capture_output=True, text=True,
+        cwd=cwd,
+        env=GIT_ENV,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
 
 
@@ -46,7 +54,10 @@ def git_root(tmp_path) -> Path:
 
 @pytest.fixture
 def client(ticket_file, git_root) -> TestClient:
-    return TestClient(create_app(FileTracker(ticket_file), LocalCodeHost(git_root), key=KEY["X-Integration-Key"]), headers=KEY)
+    return TestClient(
+        create_app(FileTracker(ticket_file), LocalCodeHost(git_root), key=KEY["X-Integration-Key"]),
+        headers=KEY,
+    )
 
 
 def push_branch(git_root: Path, branch: str, *, commit: bool = True) -> str:

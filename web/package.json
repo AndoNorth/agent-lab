@@ -8,6 +8,8 @@
     "build": "tsc -b && vp build",
     "test": "vp test run",
     "lint": "vp lint",
+    "fmt": "vp fmt",
+    "fmt:check": "vp fmt --check",
     "preview": "vp preview"
   },
   "dependencies": {

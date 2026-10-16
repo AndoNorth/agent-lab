@@ -18,7 +18,14 @@ async def test_a_plain_reply_is_routed_by_prefix_and_counted(stack):
     # The prefix is stripped, so the model server only sees its own id, and the run header is not forwarded.
     assert sent["which"] == "mock" and sent["body"]["model"] == "fixed"
     usage = (await stack.admin("GET", "/runs/run-1/usage?job_id=run-1-plan-1")).json()
-    assert usage == {"run_id": "run-1", "job_id": "run-1-plan-1", "input_tokens": 100, "output_tokens": 50, "requests": 1, "estimated": False}
+    assert usage == {
+        "run_id": "run-1",
+        "job_id": "run-1-plan-1",
+        "input_tokens": 100,
+        "output_tokens": 50,
+        "requests": 1,
+        "estimated": False,
+    }
 
 
 async def test_every_provider_prefix_has_its_own_upstream_and_only_anthropic_gets_the_key(stack):
@@ -55,12 +62,16 @@ async def test_a_streamed_reply_reads_input_from_the_start_and_output_from_the_l
     assert (usage["input_tokens"], usage["output_tokens"], usage["estimated"]) == (200, 40, False)
 
 
-async def test_a_client_that_leaves_mid_stream_aborts_the_upstream_and_is_counted_as_an_estimate(stack):
+async def test_a_client_that_leaves_mid_stream_aborts_the_upstream_and_is_counted_as_an_estimate(
+    stack,
+):
     await stack.allow()
     stack.up.mode = "stream-slow"
 
     async with stack.client.stream(
-        "POST", "/v1/messages", headers={"X-Run-Id": "run-1", "X-Job-Id": "run-1-plan-1"},
+        "POST",
+        "/v1/messages",
+        headers={"X-Run-Id": "run-1", "X-Job-Id": "run-1-plan-1"},
         json={"model": "mock/fixed", "stream": True, "messages": []},
     ) as reply:
         chunks = reply.aiter_raw()
@@ -78,7 +89,9 @@ async def test_a_client_that_leaves_mid_stream_aborts_the_upstream_and_is_counte
     assert (usage["input_tokens"], usage["output_tokens"], usage["estimated"]) == (200, 10, True)
 
 
-async def test_an_upstream_that_would_gzip_is_asked_for_a_plain_reply_so_its_usage_is_counted(stack):
+async def test_an_upstream_that_would_gzip_is_asked_for_a_plain_reply_so_its_usage_is_counted(
+    stack,
+):
     await stack.allow()
     stack.up.compress = True
 
@@ -97,7 +110,9 @@ async def test_a_reply_with_no_usage_is_estimated_from_text_length(stack):
     await stack.call()
 
     usage = (await stack.admin("GET", "/runs/run-1/usage")).json()
-    assert usage["output_tokens"] == 100 and usage["input_tokens"] > 0 and usage["estimated"] is True
+    assert (
+        usage["output_tokens"] == 100 and usage["input_tokens"] > 0 and usage["estimated"] is True
+    )
 
 
 async def test_a_call_with_no_allowance_is_refused_with_the_stop_status(stack):
@@ -134,13 +149,17 @@ async def test_an_allowance_belongs_to_its_run(stack):
     assert (await stack.call(run="run-2", job="job-a")).status_code == STOP
 
 
-async def test_a_full_token_window_refuses_with_429_and_a_wait_and_shows_blocked_until(stack, clock):
+async def test_a_full_token_window_refuses_with_429_and_a_wait_and_shows_blocked_until(
+    stack, clock
+):
     await stack.admin("PUT", "/limits", json={"tokens_per_minute": 100})
     await stack.allow()
     await stack.call()  # 150 tokens, over the limit of 100
 
     status = (await stack.admin("GET", "/status")).json()
-    assert status["window_tokens"] == 150 and status["blocked_until"].startswith("1970-01-12T13:47:40")
+    assert status["window_tokens"] == 150 and status["blocked_until"].startswith(
+        "1970-01-12T13:47:40"
+    )
     refused = await stack.call()
     assert refused.status_code == 429
     assert refused.headers["retry-after"] == "60"
@@ -215,7 +234,9 @@ async def test_calls_queue_in_order_up_to_the_concurrency_cap(stack):
     assert (await stack.admin("GET", "/status")).json()["in_flight"] == 0
 
 
-async def test_a_call_that_waits_too_long_for_a_slot_gets_429_without_a_block(tmp_path, upstream, clock):
+async def test_a_call_that_waits_too_long_for_a_slot_gets_429_without_a_block(
+    tmp_path, upstream, clock
+):
     async with stack_of(tmp_path, upstream, clock, queue_wait_s=0.3) as stack:
         await stack.allow()
         upstream.hold.clear()
@@ -243,25 +264,39 @@ async def test_an_upstream_that_sends_nothing_is_cut_and_frees_its_slot(tmp_path
 
     assert plain.status_code == 504
     # Claude Code retries a 504 for minutes, so the harness is stopped with the status it does not retry.
-    assert harness.status_code == STOP and "[gateway:upstream_timeout]" in harness.json()["error"]["message"]
+    assert (
+        harness.status_code == STOP
+        and "[gateway:upstream_timeout]" in harness.json()["error"]["message"]
+    )
     assert in_flight == 0
 
 
 async def test_admin_routes_need_the_integration_key_and_the_model_route_does_not(stack):
-    for method, path in [("GET", "/status"), ("PUT", "/limits"), ("PUT", "/runs/r/allowance"), ("GET", "/runs/r/usage")]:
+    for method, path in [
+        ("GET", "/status"),
+        ("PUT", "/limits"),
+        ("PUT", "/runs/r/allowance"),
+        ("GET", "/runs/r/usage"),
+    ]:
         reply = await stack.client.request(method, path, json={})
         assert reply.status_code == 403 and reply.json() == {"error": "forbidden"}
     wrong = await stack.client.get("/status", headers={"X-Integration-Key": "nope"})
     assert wrong.status_code == 403
-    assert (await stack.call()).status_code == STOP  # reached the route, then refused for want of an allowance
+    assert (
+        await stack.call()
+    ).status_code == STOP  # reached the route, then refused for want of an allowance
 
 
-async def test_an_anthropic_model_without_a_key_stops_the_startup_naming_the_variable(tmp_path, upstream, clock):
+async def test_an_anthropic_model_without_a_key_stops_the_startup_naming_the_variable(
+    tmp_path, upstream, clock
+):
     from inference_gateway.app import create_app
     from inference_gateway.config import Settings
     from providers.model import ModelConfigError
 
-    settings = Settings(str(tmp_path / "g.db"), KEY, 1000, 1, 1.0, 1.0, {"MODEL_PLAN": "anthropic/claude-haiku-5-5"})
+    settings = Settings(
+        str(tmp_path / "g.db"), KEY, 1000, 1, 1.0, 1.0, {"MODEL_PLAN": "anthropic/claude-haiku-5-5"}
+    )
     app = create_app(settings, {})
 
     with pytest.raises(ModelConfigError, match="ANTHROPIC_API_KEY"):

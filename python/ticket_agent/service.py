@@ -2,12 +2,16 @@ import asyncio
 import re
 import time
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from temporalio.api.enums.v1 import TaskQueueType
 from temporalio.api.taskqueue.v1 import TaskQueue
 from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
-from temporalio.client import Client, WorkflowUpdateFailedError, WorkflowUpdateRPCTimeoutOrCancelledError
+from temporalio.client import (
+    Client,
+    WorkflowUpdateFailedError,
+    WorkflowUpdateRPCTimeoutOrCancelledError,
+)
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
@@ -15,7 +19,16 @@ from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
 from ticket_agent.budget import PRESETS, new_budget
-from ticket_agent.models import ACTIONS, TICKET_ID, RunInput, RunState, RunSummary, RunView, Step, StepStatus
+from ticket_agent.models import (
+    ACTIONS,
+    TICKET_ID,
+    RunInput,
+    RunState,
+    RunSummary,
+    RunView,
+    Step,
+    StepStatus,
+)
 from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 
 _TICKET_ID = re.compile(TICKET_ID)
@@ -30,8 +43,13 @@ POLLER_FRESH_S = 75
 RATE_CACHE_S = 5
 # Which step a pending activity belongs to. The tracker sync belongs to whatever step is running.
 _ACTIVITY_STEP = {
-    "fetch_ticket": Step.fetch_ticket, "get_digest": Step.plan, "llm_plan": Step.plan, "implement": Step.implement,
-    "open_mr": Step.open_mr, "comment_mr": Step.open_mr, "comment_ticket": Step.comment,
+    "fetch_ticket": Step.fetch_ticket,
+    "get_digest": Step.plan,
+    "llm_plan": Step.plan,
+    "implement": Step.implement,
+    "open_mr": Step.open_mr,
+    "comment_mr": Step.open_mr,
+    "comment_ticket": Step.comment,
 }
 
 
@@ -127,19 +145,34 @@ class RunService:
             raise HarnessRefused(refusal)
         rate = await self.rate(fresh=True)
         if rate["used"] >= rate["cap"]:
-            raise RateLimited("rate_cap", {
-                "error": "rate_cap", "used": rate["used"], "cap": rate["cap"], "retry_after_s": rate["resets_in_s"] or 1,
-            })
+            raise RateLimited(
+                "rate_cap",
+                {
+                    "error": "rate_cap",
+                    "used": rate["used"],
+                    "cap": rate["cap"],
+                    "retry_after_s": rate["resets_in_s"] or 1,
+                },
+            )
         if rate["llm_blocked_until"]:
-            raise RateLimited("llm_limit", {
-                "error": "llm_limit", "used": rate["window_tokens"], "cap": rate["tpm_limit"],
-                "retry_after_s": max(1, _seconds_until(rate["llm_blocked_until"])), "blocked_until": rate["llm_blocked_until"],
-            })
+            raise RateLimited(
+                "llm_limit",
+                {
+                    "error": "llm_limit",
+                    "used": rate["window_tokens"],
+                    "cap": rate["tpm_limit"],
+                    "retry_after_s": max(1, _seconds_until(rate["llm_blocked_until"])),
+                    "blocked_until": rate["llm_blocked_until"],
+                },
+            )
         run_id = f"run-{ticket_id}-{uuid.uuid4().hex[:8]}"
         try:
             await self._client.start_workflow(
-                TicketToMrWorkflow.run, RunInput(ticket_id, preset, self._harness_timeout_s, self._min_llm_tokens),
-                id=run_id, task_queue=self._task_queue, memo={"preset": preset},
+                TicketToMrWorkflow.run,
+                RunInput(ticket_id, preset, self._harness_timeout_s, self._min_llm_tokens),
+                id=run_id,
+                task_queue=self._task_queue,
+                memo={"preset": preset},
             )
         except RPCError as err:
             if err.status == RPCStatusCode.UNAVAILABLE:
@@ -163,11 +196,14 @@ class RunService:
     async def _worker_online(self) -> bool:
         """True when the task queue has a poller that polled recently. Servers that cannot say count as online."""
         request = DescribeTaskQueueRequest(
-            namespace=self._client.namespace, task_queue=TaskQueue(name=self._task_queue),
+            namespace=self._client.namespace,
+            task_queue=TaskQueue(name=self._task_queue),
             task_queue_type=TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
         )
         try:
-            response = await self._client.workflow_service.describe_task_queue(request, timeout=timedelta(seconds=self._query_timeout_s))
+            response = await self._client.workflow_service.describe_task_queue(
+                request, timeout=timedelta(seconds=self._query_timeout_s)
+            )
         except RPCError as err:
             if err.status == RPCStatusCode.UNIMPLEMENTED:
                 return True
@@ -175,7 +211,10 @@ class RunService:
                 raise WorkerUnavailable() from err
             raise
         now = time.time()
-        return any(now - poller.last_access_time.ToSeconds() < POLLER_FRESH_S for poller in response.pollers)
+        return any(
+            now - poller.last_access_time.ToSeconds() < POLLER_FRESH_S
+            for poller in response.pollers
+        )
 
     async def active(self) -> int:
         """How many runs have not finished. Visibility answers it, so it needs no worker."""
@@ -199,7 +238,7 @@ class RunService:
         now = time.monotonic()
         if not fresh and self._rate_cache and now - self._rate_cache[0] < RATE_CACHE_S:
             return self._rate_cache[1]
-        since = datetime.now(timezone.utc) - timedelta(seconds=RATE_WINDOW_S)
+        since = datetime.now(UTC) - timedelta(seconds=RATE_WINDOW_S)
         query = f'WorkflowType="TicketToMrWorkflow" AND StartTime > "{since.strftime("%Y-%m-%dT%H:%M:%SZ")}"'
         used = await self._count(query)
         resets_in = 0
@@ -209,7 +248,9 @@ class RunService:
             async for item in self._client.list_workflows(query, limit=max(used, 1)):
                 oldest = min(item.start_time, oldest) if oldest else item.start_time
             if oldest:
-                resets_in = max(0, int(RATE_WINDOW_S - (datetime.now(timezone.utc) - oldest).total_seconds()))
+                resets_in = max(
+                    0, int(RATE_WINDOW_S - (datetime.now(UTC) - oldest).total_seconds())
+                )
         degraded = False
         status: dict = {}
         if self._gateway is not None:
@@ -218,8 +259,12 @@ class RunService:
             except IntegrationError:
                 degraded = True
         result = {
-            "used": used, "cap": self._rate_cap, "window_s": RATE_WINDOW_S, "resets_in_s": resets_in,
-            "llm_blocked_until": status.get("blocked_until"), "window_tokens": status.get("window_tokens", 0),
+            "used": used,
+            "cap": self._rate_cap,
+            "window_s": RATE_WINDOW_S,
+            "resets_in_s": resets_in,
+            "llm_blocked_until": status.get("blocked_until"),
+            "window_tokens": status.get("window_tokens", 0),
             "tpm_limit": status.get("tpm_limit"),
         }
         if degraded or (self._check_worker and not await self._safe_worker_online()):
@@ -238,7 +283,9 @@ class RunService:
             return None
         handle = self._client.get_workflow_handle(run_id)
         try:
-            view = await asyncio.wait_for(handle.query(TicketToMrWorkflow.get_view), self._query_timeout_s)
+            view = await asyncio.wait_for(
+                handle.query(TicketToMrWorkflow.get_view), self._query_timeout_s
+            )
         except (TimeoutError, RPCError) as err:
             if isinstance(err, RPCError):
                 if err.status == RPCStatusCode.NOT_FOUND:
@@ -255,7 +302,9 @@ class RunService:
         None when Temporal has no such run. Temporal itself being down is `WorkerUnavailable`, as before.
         """
         try:
-            description = await asyncio.wait_for(self._client.get_workflow_handle(run_id).describe(), self._query_timeout_s)
+            description = await asyncio.wait_for(
+                self._client.get_workflow_handle(run_id).describe(), self._query_timeout_s
+            )
         except (TimeoutError, RPCError) as err:
             if isinstance(err, RPCError) and err.status == RPCStatusCode.NOT_FOUND:
                 return None
@@ -263,7 +312,9 @@ class RunService:
         memo = await description.memo()
         preset = memo.get("preset") if memo.get("preset") in PRESETS else "100k"
         ticket_id = run_id.removeprefix("run-").rsplit("-", 1)[0]
-        view = RunView(run_id=run_id, state=RunState.UNKNOWN, budget=new_budget(preset), degraded=True)
+        view = RunView(
+            run_id=run_id, state=RunState.UNKNOWN, budget=new_budget(preset), degraded=True
+        )
         view.ticket = {"id": ticket_id, "key": ticket_id}
         return view
 
@@ -274,13 +325,17 @@ class RunService:
         """
         if view.state not in FINISHED:
             try:
-                view.rate = {k: (await self.rate())[k] for k in ("used", "cap", "llm_blocked_until")}
+                view.rate = {
+                    k: (await self.rate())[k] for k in ("used", "cap", "llm_blocked_until")
+                }
             except Exception:
                 view.rate = None
         if view.state != RunState.RUNNING:
             return
         try:
-            pending = (await asyncio.wait_for(handle.describe(), self._query_timeout_s)).raw_description.pending_activities
+            pending = (
+                await asyncio.wait_for(handle.describe(), self._query_timeout_s)
+            ).raw_description.pending_activities
         except Exception:
             return
         for info in pending:
@@ -289,12 +344,26 @@ class RunService:
             step = _ACTIVITY_STEP.get(info.activity_type.name, view.current_step)
             if step is None:
                 continue
-            retry_at = info.next_attempt_schedule_time.ToDatetime(tzinfo=timezone.utc) if info.HasField("next_attempt_schedule_time") else None
+            retry_at = (
+                info.next_attempt_schedule_time.ToDatetime(tzinfo=UTC)
+                if info.HasField("next_attempt_schedule_time")
+                else None
+            )
             view.retry = {
-                "step": step.value, "attempt": info.attempt, "max_attempts": info.maximum_attempts or None,
-                "last_error": info.last_failure.message, "next_retry_at": retry_at.isoformat() if retry_at else None,
+                "step": step.value,
+                "attempt": info.attempt,
+                "max_attempts": info.maximum_attempts or None,
+                "last_error": info.last_failure.message,
+                "next_retry_at": retry_at.isoformat() if retry_at else None,
             }
-            row = next((r for r in reversed(view.steps) if r.step == step and r.status == StepStatus.running), None)
+            row = next(
+                (
+                    r
+                    for r in reversed(view.steps)
+                    if r.step == step and r.status == StepStatus.running
+                ),
+                None,
+            )
             if row is not None:
                 row.status = StepStatus.retrying
                 row.attempts = info.attempt
@@ -305,7 +374,9 @@ class RunService:
         view = await self.get(run_id)
         if view is None:
             return None
-        row = next((r for r in view.steps if r.step.value == step and r.iteration == iteration), None)
+        row = next(
+            (r for r in view.steps if r.step.value == step and r.iteration == iteration), None
+        )
         if row is None:
             return None
         job_id = (row.detail or {}).get("job_id")
@@ -328,7 +399,8 @@ class RunService:
         handle = self._client.get_workflow_handle(run_id)
         try:
             return await asyncio.wait_for(
-                handle.execute_update(TicketToMrWorkflow.act, args=[action, payload]), self._query_timeout_s
+                handle.execute_update(TicketToMrWorkflow.act, args=[action, payload]),
+                self._query_timeout_s,
             )
         except (TimeoutError, WorkflowUpdateRPCTimeoutOrCancelledError) as err:
             raise WorkerUnavailable() from err
@@ -361,7 +433,8 @@ class RunService:
             recent.append((item.id, item.start_time, item.close_time))
         ids = {row[0] for row in recent}
         async for item in self._client.list_workflows(
-            'WorkflowType="TicketToMrWorkflow" AND ExecutionStatus="Running"', limit=LIST_RUNNING_MAX
+            'WorkflowType="TicketToMrWorkflow" AND ExecutionStatus="Running"',
+            limit=LIST_RUNNING_MAX,
         ):
             if item.id not in ids:
                 running.append((item.id, item.start_time, item.close_time))
@@ -386,7 +459,19 @@ def _summarize(run_id, view: RunView | None, started, closed) -> RunSummary:
     started_at = started.isoformat() if started else None
     updated_at = (closed or started).isoformat() if (closed or started) else None
     if view is None or view.degraded:
-        return RunSummary(run_id, ticket_id, ticket_id, "", RunState.UNKNOWN, None, None, None, None, started_at, updated_at)
+        return RunSummary(
+            run_id,
+            ticket_id,
+            ticket_id,
+            "",
+            RunState.UNKNOWN,
+            None,
+            None,
+            None,
+            None,
+            started_at,
+            updated_at,
+        )
     ticket = view.ticket or {}
     return RunSummary(
         run_id=run_id,
@@ -405,5 +490,5 @@ def _summarize(run_id, view: RunView | None, started, closed) -> RunSummary:
 
 def _seconds_until(iso: str) -> int:
     when = datetime.fromisoformat(iso)
-    when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
-    return int((when - datetime.now(timezone.utc)).total_seconds()) + 1
+    when = when if when.tzinfo else when.replace(tzinfo=UTC)
+    return int((when - datetime.now(UTC)).total_seconds()) + 1

@@ -8,7 +8,14 @@ from n8n_integration.testing import FakeGateway, FakeIntegrationClient, FakeRunn
 from ticket_agent.activities import Activities
 from ticket_agent.models import RunInput, RunState
 from ticket_agent.service import (
-    HarnessRefused, InvalidRequest, InvalidState, RateLimited, ResumeLocked, RunnerUnavailable, RunService, TicketBusy,
+    HarnessRefused,
+    InvalidRequest,
+    InvalidState,
+    RateLimited,
+    ResumeLocked,
+    RunnerUnavailable,
+    RunService,
+    TicketBusy,
     WorkerUnavailable,
 )
 from ticket_agent.worker import build_worker
@@ -22,7 +29,9 @@ def worker(env, n8n, runner=None, gateway=None):
     return build_worker(env.client, acts, TASK_QUEUE)
 
 
-async def test_start_runs_to_completion_and_is_listed(local_env, ticket, n8n_results, job_result, eventually):
+async def test_start_runs_to_completion_and_is_listed(
+    local_env, ticket, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(local_env, n8n, runner):
@@ -53,12 +62,22 @@ async def test_start_runs_to_completion_and_is_listed(local_env, ticket, n8n_res
 
 
 async def test_unknown_run_is_none(local_env):
-    assert await RunService(local_env.client, TASK_QUEUE, check_worker=False).get("run-NOPE-aaaaaaaa") is None
+    assert (
+        await RunService(local_env.client, TASK_QUEUE, check_worker=False).get("run-NOPE-aaaaaaaa")
+        is None
+    )
 
 
 @pytest.mark.parametrize(
     ("ticket_id", "preset"),
-    [("HOOK-102; x", "200k"), ("a/b", "200k"), ("a" * 65, "200k"), ("", "200k"), ("HOOK-102", "100K"), ("HOOK-102", "")],
+    [
+        ("HOOK-102; x", "200k"),
+        ("a/b", "200k"),
+        ("a" * 65, "200k"),
+        ("", "200k"),
+        ("HOOK-102", "100K"),
+        ("HOOK-102", ""),
+    ],
 )
 async def test_start_rejects_invalid_requests(local_env, ticket_id, preset):
     service = RunService(local_env.client, TASK_QUEUE, check_worker=False)
@@ -166,7 +185,9 @@ async def waiting_run_state(service, run_id, state, eventually):
     return await eventually(reached)
 
 
-async def test_act_in_the_wrong_state_raises_invalid_state_with_the_state(local_env, n8n_results, job_result, eventually):
+async def test_act_in_the_wrong_state_raises_invalid_state_with_the_state(
+    local_env, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(local_env, n8n, runner):
@@ -195,7 +216,9 @@ async def test_act_on_a_finished_run_is_invalid_state_not_not_found(local_env):
     assert excinfo.value.state == "FAILED"
 
 
-async def test_act_with_bad_feedback_is_an_invalid_request(local_env, n8n_results, job_result, eventually):
+async def test_act_with_bad_feedback_is_an_invalid_request(
+    local_env, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(local_env, n8n, runner):
@@ -215,7 +238,9 @@ async def test_act_on_an_unknown_or_malformed_run_is_none(local_env):
 
 async def test_act_rejects_unregistered_actions(local_env):
     with pytest.raises(InvalidRequest, match="unknown_action"):
-        await RunService(local_env.client, TASK_QUEUE, check_worker=False).act("run-HOOK-102-aaaaaaaa", "explode", None)
+        await RunService(local_env.client, TASK_QUEUE, check_worker=False).act(
+            "run-HOOK-102-aaaaaaaa", "explode", None
+        )
 
 
 async def test_act_without_a_worker_raises_worker_unavailable(local_env):
@@ -232,7 +257,9 @@ async def test_act_without_a_worker_raises_worker_unavailable(local_env):
 async def test_act_with_no_poller_on_the_task_queue_is_worker_unavailable_without_sending_the_update():
     class NoPollers:
         namespace = "default"
-        workflow_service = SimpleNamespace(describe_task_queue=lambda request, timeout=None: _no_pollers())
+        workflow_service = SimpleNamespace(
+            describe_task_queue=lambda request, timeout=None: _no_pollers()
+        )
 
         def get_workflow_handle(self, _):
             raise AssertionError("an update must not be sent to a queue nobody polls")
@@ -262,7 +289,9 @@ async def test_a_gate_survives_a_worker_restart(local_env, n8n_results, job_resu
     assert [name for name, _ in n8n.calls].count("llm-plan") == 1
 
 
-async def test_a_second_run_on_a_running_ticket_is_busy_and_a_finished_one_is_not(local_env, n8n_results, job_result, eventually):
+async def test_a_second_run_on_a_running_ticket_is_busy_and_a_finished_one_is_not(
+    local_env, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(local_env, n8n, runner):
@@ -321,7 +350,9 @@ async def test_start_is_refused_while_the_runner_guard_refuses(local_env):
         await service.start("HOOK-102", "200k")
 
 
-async def test_trace_of_a_step_comes_from_the_runner_by_job_id(local_env, n8n_results, job_result, eventually):
+async def test_trace_of_a_step_comes_from_the_runner_by_job_id(
+    local_env, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     entries = [{"seq": 1, "kind": "tool_call", "tool": "Read", "summary": "Read a.py"}]
@@ -343,7 +374,9 @@ async def test_trace_of_a_step_comes_from_the_runner_by_job_id(local_env, n8n_re
         await service.act(run_id, "cancel", None)
 
 
-async def test_cancel_through_the_service_ends_a_waiting_run(local_env, n8n_results, job_result, eventually):
+async def test_cancel_through_the_service_ends_a_waiting_run(
+    local_env, n8n_results, job_result, eventually
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(local_env, n8n, FakeRunner(job_result)):
         service = RunService(local_env.client, TASK_QUEUE, check_worker=False)
@@ -357,12 +390,18 @@ async def test_cancel_through_the_service_ends_a_waiting_run(local_env, n8n_resu
             await service.act(run_id, "cancel", None)
 
 
-async def test_answer_is_checked_against_the_questions_the_run_is_waiting_on(local_env, n8n_results, job_result, eventually):
+async def test_answer_is_checked_against_the_questions_the_run_is_waiting_on(
+    local_env, n8n_results, job_result, eventually
+):
     usage = {"input_tokens": 10, "output_tokens": 5, "model": "mock/fixed"}
     n8n_results["llm-plan"] = lambda payload: (
         {"outcome": "plan", "plan_md": "p", "confidence": 0.9, "usage": usage}
         if payload["answers"]
-        else {"outcome": "questions", "questions": ["Which payment?", "Which currency?"], "usage": usage}
+        else {
+            "outcome": "questions",
+            "questions": ["Which payment?", "Which currency?"],
+            "usage": usage,
+        }
     )
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(local_env, n8n, FakeRunner(job_result)):
@@ -372,8 +411,12 @@ async def test_answer_is_checked_against_the_questions_the_run_is_waiting_on(loc
         with pytest.raises(InvalidState) as wrong_state:
             await service.act(run_id, "approve_plan", None)
         assert wrong_state.value.state == "AWAITING_ANSWER"
-        for bad in (None, {"answers": [{"id": "q1", "text": "card"}]}, {"answers": [{"id": "q1", "text": "a"}, {"id": "q9", "text": "b"}]},
-                    {"answers": [{"id": "q1", "text": "a"}, {"id": "q2", "text": ""}]}):
+        for bad in (
+            None,
+            {"answers": [{"id": "q1", "text": "card"}]},
+            {"answers": [{"id": "q1", "text": "a"}, {"id": "q9", "text": "b"}]},
+            {"answers": [{"id": "q1", "text": "a"}, {"id": "q2", "text": ""}]},
+        ):
             with pytest.raises(InvalidRequest, match="invalid_payload"):
                 await service.act(run_id, "answer", bad)
         view = await service.get(run_id)
@@ -393,7 +436,11 @@ async def started_without_worker(env, ticket_id: str):
     """A run that exists in Temporal while no worker is running, which is what an offline worker leaves behind."""
     run_id = f"run-{ticket_id}-bbbbbbbb"
     await env.client.start_workflow(
-        TicketToMrWorkflow.run, RunInput(ticket_id, "200k"), id=run_id, task_queue=TASK_QUEUE, memo={"preset": "400k"}
+        TicketToMrWorkflow.run,
+        RunInput(ticket_id, "200k"),
+        id=run_id,
+        task_queue=TASK_QUEUE,
+        memo={"preset": "400k"},
     )
     return run_id
 
@@ -427,7 +474,9 @@ async def test_a_degraded_view_keeps_the_preset_from_the_memo(local_env):
     assert view.budget.preset == "400k"
 
 
-async def test_the_run_list_shows_a_run_it_cannot_read_as_unknown_with_no_spend(local_env, eventually):
+async def test_the_run_list_shows_a_run_it_cannot_read_as_unknown_with_no_spend(
+    local_env, eventually
+):
     run_id = await started_without_worker(local_env, "HOOK-102")
     service = RunService(local_env.client, TASK_QUEUE, query_timeout_s=0.5, check_worker=False)
 
@@ -436,10 +485,18 @@ async def test_the_run_list_shows_a_run_it_cannot_read_as_unknown_with_no_spend(
 
     row = (await eventually(listed))[0]
 
-    assert (row.run_id, row.state, row.spent_tokens, row.total_tokens, row.cost_usd) == (run_id, RunState.UNKNOWN, None, None, None)
+    assert (row.run_id, row.state, row.spent_tokens, row.total_tokens, row.cost_usd) == (
+        run_id,
+        RunState.UNKNOWN,
+        None,
+        None,
+        None,
+    )
 
 
-async def test_rate_counts_the_runs_started_in_the_last_hour_without_a_worker(local_env, eventually):
+async def test_rate_counts_the_runs_started_in_the_last_hour_without_a_worker(
+    local_env, eventually
+):
     await started_without_worker(local_env, "HOOK-101")
     await started_without_worker(local_env, "HOOK-102")
     service = RunService(local_env.client, TASK_QUEUE, rate_cap=5, gateway=FakeGateway())
@@ -455,7 +512,9 @@ async def test_rate_counts_the_runs_started_in_the_last_hour_without_a_worker(lo
     assert await service.active() == 2
 
 
-async def test_the_sixth_start_in_an_hour_is_refused_with_the_cap_and_when_it_frees(local_env, eventually):
+async def test_the_sixth_start_in_an_hour_is_refused_with_the_cap_and_when_it_frees(
+    local_env, eventually
+):
     service = RunService(local_env.client, TASK_QUEUE, rate_cap=2, check_worker=False)
     await service.start("HOOK-101", "100k")
     await service.start("HOOK-102", "100k")
@@ -485,7 +544,9 @@ async def test_a_start_while_the_shared_limit_holds_is_refused_as_llm_limit(loca
     assert excinfo.value.body["retry_after_s"] > 0
 
 
-async def test_a_failing_call_shows_as_a_retry_on_the_run_and_its_row(local_env, n8n_results, eventually):
+async def test_a_failing_call_shows_as_a_retry_on_the_run_and_its_row(
+    local_env, n8n_results, eventually
+):
     n8n_results["tracker-get-issue"] = _failing(IntegrationError(503, "tracker down", True))
     async with worker(local_env, FakeIntegrationClient(results=n8n_results)):
         service = RunService(local_env.client, TASK_QUEUE, check_worker=False)
@@ -501,10 +562,15 @@ async def test_a_failing_call_shows_as_a_retry_on_the_run_and_its_row(local_env,
     assert view.retry["attempt"] >= 2 and view.retry["max_attempts"] == 5
     assert "tracker down" in view.retry["last_error"]
     assert view.retry["next_retry_at"]
-    assert (view.steps[0].status.value, view.steps[0].attempts) == ("retrying", view.retry["attempt"])
+    assert (view.steps[0].status.value, view.steps[0].attempts) == (
+        "retrying",
+        view.retry["attempt"],
+    )
 
 
-async def test_a_locked_resume_raises_resume_locked_with_the_time(local_env, n8n_results, eventually):
+async def test_a_locked_resume_raises_resume_locked_with_the_time(
+    local_env, n8n_results, eventually
+):
     gateway = FakeGateway()
     gateway.blocked_until = "2999-01-01T00:00:00+00:00"
     async with worker(local_env, FakeIntegrationClient(results=n8n_results), gateway=gateway):

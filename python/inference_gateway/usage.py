@@ -70,7 +70,11 @@ class UsageReader:
                 self.input_tokens = usage["input_tokens"]
         elif kind == "content_block_delta":
             delta = event.get("delta") or {}
-            self.text_chars += len(delta.get("text") or "") + len(delta.get("thinking") or "") + len(delta.get("partial_json") or "")
+            self.text_chars += (
+                len(delta.get("text") or "")
+                + len(delta.get("thinking") or "")
+                + len(delta.get("partial_json") or "")
+            )
 
     def _read_message(self, raw: bytes | bytearray) -> None:
         try:

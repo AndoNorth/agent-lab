@@ -15,13 +15,13 @@ Needs the tools from [repo-setup.md](repo-setup.md#prerequisites).
 **Python tests**
 
 ```bash
-cd python && uv run --frozen pytest
+cd python && uv run --frozen ruff format --check && uv run --frozen ruff check && uv run --frozen pytest
 ```
 
 **Web tests, lint and build**
 
 ```bash
-cd web && vp install && npm test && npm run lint && npm run build
+cd web && vp install && npm run fmt:check && npm test && npm run lint && npm run build
 ```
 
 **Mock stack checks**

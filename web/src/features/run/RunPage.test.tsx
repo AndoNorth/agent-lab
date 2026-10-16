@@ -22,18 +22,35 @@ describe('RunPage', () => {
     vi.mocked(api.run).mockResolvedValue(runView())
     renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByRole('link', { name: '#2' })).toHaveAttribute('href', 'https://github.com/acme/sandbox/issues/2')
+    expect(await screen.findByRole('link', { name: '#2' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/sandbox/issues/2',
+    )
     expect(screen.getByText('Sign webhook payloads with HMAC-SHA256')).toBeInTheDocument()
     expect(screen.getByText('run-2-aaaaaaaa')).toBeInTheDocument()
     expect(screen.getByText('Completed')).toBeInTheDocument()
-    expect(within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem')).toHaveLength(5)
-    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute('href', 'https://github.com/acme/sandbox/pull/17')
-    expect(screen.getByRole('progressbar', { name: 'Tokens' })).toHaveAttribute('aria-valuenow', '5500')
+    expect(
+      within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem'),
+    ).toHaveLength(5)
+    expect(screen.getByRole('link', { name: /merge request/i })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/sandbox/pull/17',
+    )
+    expect(screen.getByRole('progressbar', { name: 'Tokens' })).toHaveAttribute(
+      'aria-valuenow',
+      '5500',
+    )
   })
 
   it('renders a run without a ticket yet', async () => {
     vi.mocked(api.run).mockResolvedValue(
-      runView({ state: 'RUNNING', ticket: null, result: null, steps: [stepRow({ status: 'running', duration_ms: null })], current_step: 'fetch_ticket' }),
+      runView({
+        state: 'RUNNING',
+        ticket: null,
+        result: null,
+        steps: [stepRow({ status: 'running', duration_ms: null })],
+        current_step: 'fetch_ticket',
+      }),
     )
     renderAt('/runs/run-2-aaaaaaaa')
 
@@ -87,7 +104,9 @@ describe('RunPage', () => {
   })
 
   it('only links the merge request when it is an http(s) url', async () => {
-    vi.mocked(api.run).mockResolvedValue(runView({ result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' } }))
+    vi.mocked(api.run).mockResolvedValue(
+      runView({ result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' } }),
+    )
     renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByText('Completed')
 
@@ -122,14 +141,18 @@ describe('RunPage at a gate', () => {
 
   it('moves on when Approve is pressed, without waiting for the next poll', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.run).mockResolvedValueOnce(awaitingPlan()).mockResolvedValue(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }))
+    vi.mocked(api.run)
+      .mockResolvedValueOnce(awaitingPlan())
+      .mockResolvedValue(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }))
     vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
     renderAt('/runs/run-2-aaaaaaaa')
 
     await user.click(await screen.findByRole('button', { name: 'Approve' }))
 
     expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_plan', undefined)
-    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument())
+    await vi.waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument(),
+    )
     expect(screen.getByText('Running')).toBeInTheDocument()
   })
 
@@ -137,16 +160,28 @@ describe('RunPage at a gate', () => {
     const user = userEvent.setup()
     vi.mocked(api.run)
       .mockResolvedValueOnce(awaitingAnswer())
-      .mockResolvedValue(awaitingPlan({ steps: [stepRow({ step: 'answer' }), stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'q', answer: 'a' }] }), stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })] }))
+      .mockResolvedValue(
+        awaitingPlan({
+          steps: [
+            stepRow({ step: 'answer' }),
+            stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'q', answer: 'a' }] }),
+            stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null }),
+          ],
+        }),
+      )
     vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Waiting for your answer')).toBeInTheDocument()
-    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ })) await user.click(chip)
+    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ }))
+      await user.click(chip)
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
     expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
-      answers: [{ id: 'q1', text: 'Use your best judgement.' }, { id: 'q2', text: 'Use your best judgement.' }],
+      answers: [
+        { id: 'q1', text: 'Use your best judgement.' },
+        { id: 'q2', text: 'Use your best judgement.' },
+      ],
     })
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
     expect(screen.queryByText('The agent has questions')).not.toBeInTheDocument()
@@ -181,7 +216,15 @@ describe('RunPage at a gate', () => {
   })
 
   it.each([
-    ['a failed run', runView({ state: 'FAILED', result: null, gate: null, error: { step: 'implement', message: 'bad' } })],
+    [
+      'a failed run',
+      runView({
+        state: 'FAILED',
+        result: null,
+        gate: null,
+        error: { step: 'implement', message: 'bad' },
+      }),
+    ],
     ['a completed run', runView()],
     ['a running run', runView({ state: 'RUNNING', result: null, gate: null })],
   ])('offers no actions for %s', async (_name, view) => {
@@ -189,7 +232,9 @@ describe('RunPage at a gate', () => {
     renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByRole('link', { name: '#2' })
 
-    expect(screen.queryByRole('button', { name: /approve|reject|request changes/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /approve|reject|request changes/i }),
+    ).not.toBeInTheDocument()
   })
 })
 
@@ -222,9 +267,11 @@ describe('retryNetworkErrors', () => {
 describe('cancelling a run', () => {
   it('is offered while the run is going, asks first, and sends cancel', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.run).mockResolvedValueOnce(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' })).mockResolvedValue(
-      runView({ state: 'CANCELLED', result: null, current_step: null }),
-    )
+    vi.mocked(api.run)
+      .mockResolvedValueOnce(
+        awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }),
+      )
+      .mockResolvedValue(runView({ state: 'CANCELLED', result: null, current_step: null }))
     vi.mocked(api.act).mockResolvedValue({ state: 'CANCELLED' })
     renderAt('/runs/run-2-aaaaaaaa')
 
@@ -252,7 +299,9 @@ describe('cancelling a run', () => {
   it('shows why a cancel failed', async () => {
     const user = userEvent.setup()
     vi.mocked(api.run).mockResolvedValue(awaitingPlan())
-    vi.mocked(api.act).mockRejectedValue(new ApiError(409, { error: 'invalid_state', state: 'FAILED' }))
+    vi.mocked(api.act).mockRejectedValue(
+      new ApiError(409, { error: 'invalid_state', state: 'FAILED' }),
+    )
     renderAt('/runs/run-2-aaaaaaaa')
 
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
@@ -261,11 +310,14 @@ describe('cancelling a run', () => {
     expect(await screen.findByText(/Could not cancel: invalid_state/)).toBeInTheDocument()
   })
 
-  it.each(['COMPLETED', 'FAILED', 'CANCELLED'] as const)('is not offered once the run is %s', async (state) => {
-    vi.mocked(api.run).mockResolvedValue(runView({ state }))
-    renderAt('/runs/run-2-aaaaaaaa')
-    await screen.findByRole('list', { name: 'Steps' })
+  it.each(['COMPLETED', 'FAILED', 'CANCELLED'] as const)(
+    'is not offered once the run is %s',
+    async (state) => {
+      vi.mocked(api.run).mockResolvedValue(runView({ state }))
+      renderAt('/runs/run-2-aaaaaaaa')
+      await screen.findByRole('list', { name: 'Steps' })
 
-    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
+    },
+  )
 })

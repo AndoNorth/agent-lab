@@ -34,7 +34,9 @@ def test_unknown_issue_is_a_jira_style_404(client):
     response = client.get("/jira/rest/api/3/issue/NOPE-1")
 
     assert response.status_code == 404
-    assert response.json()["errorMessages"] == ["Issue does not exist or you do not have permission to see it."]
+    assert response.json()["errorMessages"] == [
+        "Issue does not exist or you do not have permission to see it."
+    ]
 
 
 def test_ticket_without_acceptance_criteria(client):

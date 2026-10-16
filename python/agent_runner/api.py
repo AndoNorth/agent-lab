@@ -44,18 +44,28 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
-        return JSONResponse(status_code=400, content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]})
+        return JSONResponse(
+            status_code=400,
+            content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]},
+        )
 
     @app.exception_handler(HarnessRefused)
     async def refused(request: Request, exc: HarnessRefused):
-        return JSONResponse(status_code=403, content={"error": "subscription_guard", "message": str(exc)})
+        return JSONResponse(
+            status_code=403, content={"error": "subscription_guard", "message": str(exc)}
+        )
 
     @app.get("/healthz")
     async def healthz(request: Request):
         # A refusing runner is up but not ready, so the wrapper can refuse a run before it starts one.
         if request.app.state.jobs.refusal:
             return JSONResponse(
-                status_code=503, content={"status": "refused", "error": "subscription_guard", "message": request.app.state.jobs.refusal}
+                status_code=503,
+                content={
+                    "status": "refused",
+                    "error": "subscription_guard",
+                    "message": request.app.state.jobs.refusal,
+                },
             )
         return {"status": "ok"}
 

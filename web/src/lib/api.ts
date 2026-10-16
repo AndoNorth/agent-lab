@@ -1,10 +1,25 @@
 import type {
-  DevConfig, FailureMode, FailureRule, FailureTarget, GateAction, Preset, Profile, Rate, RunState, RunSummary, RunSync, RunView,
-  TicketSummary, TraceEntry,
+  DevConfig,
+  FailureMode,
+  FailureRule,
+  FailureTarget,
+  GateAction,
+  Preset,
+  Profile,
+  Rate,
+  RunState,
+  RunSummary,
+  RunSync,
+  RunView,
+  TicketSummary,
+  TraceEntry,
 } from './types'
 
 export class ApiError extends Error {
-  constructor(public status: number, public body: unknown) {
+  constructor(
+    public status: number,
+    public body: unknown,
+  ) {
     super(`request failed with status ${status}`)
   }
 }
@@ -43,19 +58,48 @@ export const api = {
     request<RunSync>('/webhook/run-sync', { method: 'POST', body: JSON.stringify({ run_id: id }) }),
   rate: () => request<Rate>('/webhook/rate'),
   devConfig: () => request<DevConfig>('/webhook/dev/config'),
-  injectFailure: (rule: { target: FailureTarget; mode: FailureMode; count?: number; until_cleared?: boolean }) =>
-    request<{ failures: FailureRule[] }>('/webhook/dev/failures', { method: 'POST', body: JSON.stringify(rule) }),
-  clearFailures: () => request<{ failures: FailureRule[] }>('/webhook/dev/failures', { method: 'POST', body: JSON.stringify({ clear: true }) }),
+  injectFailure: (rule: {
+    target: FailureTarget
+    mode: FailureMode
+    count?: number
+    until_cleared?: boolean
+  }) =>
+    request<{ failures: FailureRule[] }>('/webhook/dev/failures', {
+      method: 'POST',
+      body: JSON.stringify(rule),
+    }),
+  clearFailures: () =>
+    request<{ failures: FailureRule[] }>('/webhook/dev/failures', {
+      method: 'POST',
+      body: JSON.stringify({ clear: true }),
+    }),
   setLatency: (target: FailureTarget, ms: number) =>
-    request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', { method: 'POST', body: JSON.stringify({ target, ms }) }),
-  resetLatency: () => request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', { method: 'POST', body: JSON.stringify({ reset: true }) }),
+    request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', {
+      method: 'POST',
+      body: JSON.stringify({ target, ms }),
+    }),
+  resetLatency: () =>
+    request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', {
+      method: 'POST',
+      body: JSON.stringify({ reset: true }),
+    }),
   setTokenWindow: (tokensPerMinute: number) =>
-    request<{ tpm_limit: number }>('/webhook/dev/llm-limit', { method: 'POST', body: JSON.stringify({ tokens_per_minute: tokensPerMinute }) }),
-  resetData: (force = false) => request<{ status: string }>('/webhook/dev/reset', { method: 'POST', body: JSON.stringify({ force }) }),
+    request<{ tpm_limit: number }>('/webhook/dev/llm-limit', {
+      method: 'POST',
+      body: JSON.stringify({ tokens_per_minute: tokensPerMinute }),
+    }),
+  resetData: (force = false) =>
+    request<{ status: string }>('/webhook/dev/reset', {
+      method: 'POST',
+      body: JSON.stringify({ force }),
+    }),
   act: (
     runId: string,
     action: GateAction,
-    payload?: { feedback: string } | { answers: { id: string; text: string }[] } | { tokens: number },
+    payload?:
+      | { feedback: string }
+      | { answers: { id: string; text: string }[] }
+      | { tokens: number },
   ) =>
     request<{ state: RunState }>('/webhook/run-action', {
       method: 'POST',
@@ -91,7 +135,12 @@ export function formatWait(seconds: number): string {
  */
 export function startRefusal(error: unknown): string | null {
   if (!(error instanceof ApiError)) return null
-  const body = error.body as { error?: string; used?: number; cap?: number; retry_after_s?: number } | null
+  const body = error.body as {
+    error?: string
+    used?: number
+    cap?: number
+    retry_after_s?: number
+  } | null
   if (error.status === 429 && body?.error === 'rate_cap') {
     return `Run cap reached: ${body.used} of ${body.cap} runs started in the last hour. The next slot frees up in ${formatWait(body.retry_after_s ?? 0)}.`
   }
@@ -106,7 +155,10 @@ export function startRefusal(error: unknown): string | null {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const body = error.body as { error?: string | { message?: string }; message?: string } | string | null
+    const body = error.body as
+      | { error?: string | { message?: string }; message?: string }
+      | string
+      | null
     if (typeof body === 'string') return body.slice(0, 200)
     // A refusal such as harness_refused explains itself in `message`, which reads better than its error code.
     if (typeof body?.message === 'string' && body.message) return body.message

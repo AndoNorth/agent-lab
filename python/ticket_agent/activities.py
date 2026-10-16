@@ -17,18 +17,25 @@ _PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",), "b
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
 # Paths a ticket body names, so the plan prompt gets those files and not only the tree.
-_PATH = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w.-]+\.\w+|[\w-]+\.(?:py|md|sql|toml|json|ya?ml|txt))(?![\w/-])")
+_PATH = re.compile(
+    r"(?<![\w./-])((?:[\w-]+/)+[\w.-]+\.\w+|[\w-]+\.(?:py|md|sql|toml|json|ya?ml|txt))(?![\w/-])"
+)
 
 
 def rate_limited(blocked_until: str) -> ApplicationError:
     """The shared inference limit is in force. Not retried: the run pauses until the person resumes it after `blocked_until`."""
     return ApplicationError(
-        f"the shared inference limit is reached until {blocked_until}", blocked_until, type="LlmRateLimited", non_retryable=True
+        f"the shared inference limit is reached until {blocked_until}",
+        blocked_until,
+        type="LlmRateLimited",
+        non_retryable=True,
     )
 
 
 def hint_paths(ticket: dict, limit: int = 5) -> list[str]:
-    found = dict.fromkeys(m.group(1) for m in _PATH.finditer(f"{ticket.get('title', '')}\n{ticket.get('body', '')}"))
+    found = dict.fromkeys(
+        m.group(1) for m in _PATH.finditer(f"{ticket.get('title', '')}\n{ticket.get('body', '')}")
+    )
     return list(found)[:limit]
 
 
@@ -64,7 +71,11 @@ class Activities:
 
     @staticmethod
     async def _call(
-        port: IntegrationCaller, name: str, payload: dict, required: tuple[str, ...], timeout_s: float | None = None
+        port: IntegrationCaller,
+        name: str,
+        payload: dict,
+        required: tuple[str, ...],
+        timeout_s: float | None = None,
     ) -> dict:
         try:
             result = await port.call(name, payload, timeout_s)
@@ -73,7 +84,9 @@ class Activities:
         missing = [k for k in required if not isinstance(result, dict) or k not in result]
         if missing:
             raise ApplicationError(
-                f"{name} payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+                f"{name} payload is missing: {', '.join(missing)}",
+                type="InvalidIntegrationResponse",
+                non_retryable=True,
             )
         return result
 
@@ -104,20 +117,33 @@ class Activities:
 
     @staticmethod
     def _ledger_usage(used: dict, model: str | None) -> dict:
-        usage = {"input_tokens": used["input_tokens"], "output_tokens": used["output_tokens"], "model": model}
+        usage = {
+            "input_tokens": used["input_tokens"],
+            "output_tokens": used["output_tokens"],
+            "model": model,
+        }
         return {**usage, "estimated": True} if used.get("estimated") else usage
 
     @activity.defn
     async def fetch_ticket(self, ticket_id: str) -> dict:
-        return await self._call(self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS)
+        return await self._call(
+            self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS
+        )
 
     @activity.defn
     async def sync_tracker_status(self, ticket_id: str, status: str) -> dict:
-        return await self._call(self._tracker, "tracker-set-status", {"ticket_id": ticket_id, "status": status}, ("status",))
+        return await self._call(
+            self._tracker,
+            "tracker-set-status",
+            {"ticket_id": ticket_id, "status": status},
+            ("status",),
+        )
 
     @activity.defn
     async def get_digest(self, ticket: dict) -> dict:
-        return await self._call(self._codehost, "codehost-get-digest", {"hint_paths": hint_paths(ticket)}, _DIGEST_KEYS)
+        return await self._call(
+            self._codehost, "codehost-get-digest", {"hint_paths": hint_paths(ticket)}, _DIGEST_KEYS
+        )
 
     @activity.defn
     async def llm_plan(
@@ -136,15 +162,26 @@ class Activities:
         if job_id:
             await self._admit(run_id, job_id, max_tokens)
         payload = {
-            "run_id": run_id, "job_id": job_id, "ticket": ticket, "digest": digest, "feedback": feedback, "answers": answers,
-            "allow_questions": allow_questions, "max_tokens": max_tokens,
+            "run_id": run_id,
+            "job_id": job_id,
+            "ticket": ticket,
+            "digest": digest,
+            "feedback": feedback,
+            "answers": answers,
+            "allow_questions": allow_questions,
+            "max_tokens": max_tokens,
         }
         try:
             result = await self._call_llm(payload)
         except IntegrationError as err:
             if job_id and err.status == 402:
                 used = await self._ledger(run_id, job_id)
-                return {"outcome": "budget", "usage": self._ledger_usage(used or {"input_tokens": 0, "output_tokens": 0}, None)}
+                return {
+                    "outcome": "budget",
+                    "usage": self._ledger_usage(
+                        used or {"input_tokens": 0, "output_tokens": 0}, None
+                    ),
+                }
             if job_id and err.status == 429 and self._gateway is not None:
                 # A 429 while the shared limit is in force pauses the run. One from a full queue is an ordinary retry.
                 try:
@@ -161,16 +198,26 @@ class Activities:
 
     async def _call_llm(self, payload: dict) -> dict:
         result = await self._llm.call("llm-plan", payload, self._llm_timeout_s)
-        missing = [k for k in ("outcome", "usage") if not isinstance(result, dict) or k not in result]
+        missing = [
+            k for k in ("outcome", "usage") if not isinstance(result, dict) or k not in result
+        ]
         if missing:
             raise ApplicationError(
-                f"llm-plan payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+                f"llm-plan payload is missing: {', '.join(missing)}",
+                type="InvalidIntegrationResponse",
+                non_retryable=True,
             )
         outcome = result["outcome"]
         missing = [k for k in _PLAN_KEYS.get(outcome, ()) if k not in result]
         if outcome not in _PLAN_KEYS or missing:
-            detail = f"is missing: {', '.join(missing)}" if missing else f"has unknown outcome {outcome!r}"
-            raise ApplicationError(f"llm-plan payload {detail}", type="InvalidIntegrationResponse", non_retryable=True)
+            detail = (
+                f"is missing: {', '.join(missing)}"
+                if missing
+                else f"has unknown outcome {outcome!r}"
+            )
+            raise ApplicationError(
+                f"llm-plan payload {detail}", type="InvalidIntegrationResponse", non_retryable=True
+            )
         return result
 
     @activity.defn
@@ -189,8 +236,14 @@ class Activities:
     ) -> dict:
         """Starts the runner job and polls it. Every job outcome is a result, only infrastructure faults raise."""
         job = {
-            "job_id": job_id, "run_id": run_id, "repo": {"base": base, "branch": branch}, "ticket": ticket,
-            "plan_md": plan_md, "feedback": feedback, "answers": answers, "allow_questions": allow_questions,
+            "job_id": job_id,
+            "run_id": run_id,
+            "repo": {"base": base, "branch": branch},
+            "ticket": ticket,
+            "plan_md": plan_md,
+            "feedback": feedback,
+            "answers": answers,
+            "allow_questions": allow_questions,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
         await self._admit(run_id, job_id, job["limits"]["max_tokens"])
@@ -202,7 +255,9 @@ class Activities:
                 if state["state"] == "done":
                     return await self._settled(run_id, job_id, self._checked(state["result"]))
                 if state["state"] in ("lost", "cancelled"):
-                    raise ApplicationError(f"agent runner job {job_id} is {state['state']}", type="JobLost")
+                    raise ApplicationError(
+                        f"agent runner job {job_id} is {state['state']}", type="JobLost"
+                    )
                 await asyncio.sleep(self._poll_interval_s)
         except IntegrationError as err:
             raise to_application_error(err) from err
@@ -214,9 +269,16 @@ class Activities:
     async def _settled(self, run_id: str, job_id: str, result: dict) -> dict:
         """The job's result with the gateway's count of its tokens in place of the harness's own, when the gateway has one."""
         if (used := await self._ledger(run_id, job_id)) is not None:
-            result["usage"] = {**result.get("usage", {}), **self._ledger_usage(used, (result.get("usage") or {}).get("model"))}
+            result["usage"] = {
+                **result.get("usage", {}),
+                **self._ledger_usage(used, (result.get("usage") or {}).get("model")),
+            }
         failure = result.get("failure") or {}
-        if result.get("outcome") == "interrupted" and failure.get("reason") == "rate_limit" and self._gateway is not None:
+        if (
+            result.get("outcome") == "interrupted"
+            and failure.get("reason") == "rate_limit"
+            and self._gateway is not None
+        ):
             try:
                 result["blocked_until"] = (await self._gateway.status()).get("blocked_until")
             except IntegrationError:
@@ -228,7 +290,9 @@ class Activities:
         missing = [k for k in _RESULT_KEYS if k not in result]
         if missing:
             raise ApplicationError(
-                f"agent runner result is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+                f"agent runner result is missing: {', '.join(missing)}",
+                type="InvalidIntegrationResponse",
+                non_retryable=True,
             )
         return result
 
@@ -239,15 +303,31 @@ class Activities:
 
     @activity.defn
     async def comment_mr(self, mr_id: str, body: str, marker: str) -> dict:
-        return await self._call(self._codehost, "codehost-comment-mr", {"mr_id": mr_id, "body": body, "marker": marker}, ("comment_id",))
+        return await self._call(
+            self._codehost,
+            "codehost-comment-mr",
+            {"mr_id": mr_id, "body": body, "marker": marker},
+            ("comment_id",),
+        )
 
     @activity.defn
     async def comment_ticket(self, ticket_id: str, body: str, marker: str) -> dict:
-        return await self._call(self._tracker, "tracker-comment", {"ticket_id": ticket_id, "body": body, "marker": marker}, ("comment_id",))
+        return await self._call(
+            self._tracker,
+            "tracker-comment",
+            {"ticket_id": ticket_id, "body": body, "marker": marker},
+            ("comment_id",),
+        )
 
     @property
     def all(self) -> list:
         return [
-            self.fetch_ticket, self.sync_tracker_status, self.get_digest, self.llm_plan, self.implement,
-            self.open_mr, self.comment_mr, self.comment_ticket,
+            self.fetch_ticket,
+            self.sync_tracker_status,
+            self.get_digest,
+            self.llm_plan,
+            self.implement,
+            self.open_mr,
+            self.comment_mr,
+            self.comment_ticket,
         ]

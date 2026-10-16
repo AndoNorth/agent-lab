@@ -51,8 +51,17 @@ class Database:
                 conn.executemany(
                     "INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     [
-                        (t["key"], t["project"], t["summary"], t["type"], t["priority"],
-                         json.dumps(t["labels"]), t["description"], json.dumps(t["acceptance"]), t["sim"])
+                        (
+                            t["key"],
+                            t["project"],
+                            t["summary"],
+                            t["type"],
+                            t["priority"],
+                            json.dumps(t["labels"]),
+                            t["description"],
+                            json.dumps(t["acceptance"]),
+                            t["sim"],
+                        )
                         for t in SEED_TICKETS
                     ],
                 )

@@ -1,9 +1,24 @@
 export type RunState =
-  | 'RUNNING' | 'AWAITING_ANSWER' | 'AWAITING_PLAN_APPROVAL' | 'AWAITING_MR_REVIEW' | 'PAUSED'
-  | 'BUDGET_EXCEEDED' | 'FAILED' | 'CANCELLED' | 'COMPLETED' | 'UNKNOWN'
+  | 'RUNNING'
+  | 'AWAITING_ANSWER'
+  | 'AWAITING_PLAN_APPROVAL'
+  | 'AWAITING_MR_REVIEW'
+  | 'PAUSED'
+  | 'BUDGET_EXCEEDED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'COMPLETED'
+  | 'UNKNOWN'
 
 export type Step =
-  | 'fetch_ticket' | 'plan' | 'answer' | 'approve_plan' | 'implement' | 'open_mr' | 'review_mr' | 'comment'
+  | 'fetch_ticket'
+  | 'plan'
+  | 'answer'
+  | 'approve_plan'
+  | 'implement'
+  | 'open_mr'
+  | 'review_mr'
+  | 'comment'
 
 export type StepStatus = 'pending' | 'running' | 'retrying' | 'waiting' | 'done' | 'failed'
 
@@ -33,9 +48,15 @@ export interface StepRow {
   answers: QuestionAnswer[] | null
 }
 
-export interface QuestionAnswer { question: string; answer: string }
+export interface QuestionAnswer {
+  question: string
+  answer: string
+}
 
-export interface PhaseBudget { allowance: number; spent: number }
+export interface PhaseBudget {
+  allowance: number
+  spent: number
+}
 
 export interface Budget {
   preset: string
@@ -45,22 +66,43 @@ export interface Budget {
   phases: { plan: PhaseBudget; implement: PhaseBudget }
 }
 
-export interface FileChange { path: string; additions: number; deletions: number }
+export interface FileChange {
+  path: string
+  additions: number
+  deletions: number
+}
 
 export type TicketStatus = 'ready' | 'running' | 'needs-input' | 'in-review' | 'done' | 'failed'
 
 export type MrState = 'open' | 'merged' | 'closed'
 
-export interface Question { id: string; text: string }
+export interface Question {
+  id: string
+  text: string
+}
 
 export type Gate =
   | { kind: 'questions'; asked_by: 'plan' | 'implement'; round: number; questions: Question[] }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
-  | { kind: 'budget'; phase: string; spent: number; allowance: number; default_extend_tokens: number }
+  | {
+      kind: 'budget'
+      phase: string
+      spent: number
+      allowance: number
+      default_extend_tokens: number
+    }
 
 export type GateAction =
-  | 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes' | 'extend_budget' | 'pause' | 'resume' | 'cancel'
+  | 'answer'
+  | 'approve_plan'
+  | 'reject_plan'
+  | 'approve_mr'
+  | 'request_changes'
+  | 'extend_budget'
+  | 'pause'
+  | 'resume'
+  | 'cancel'
 
 export interface RunView {
   run_id: string
@@ -72,7 +114,13 @@ export interface RunView {
   pause: { reason: 'user' | 'rate_limit'; resume_after?: string } | null
   steps: StepRow[]
   gate: Gate | null
-  retry: { step: Step; attempt: number; max_attempts: number | null; last_error: string; next_retry_at: string | null } | null
+  retry: {
+    step: Step
+    attempt: number
+    max_attempts: number | null
+    last_error: string
+    next_retry_at: string | null
+  } | null
   mr: { id: string; url: string | null; branch: string; commits: number } | null
   result: { mr_url: string; comment_id: string } | null
   error: { step: Step; message: string } | null
@@ -117,8 +165,20 @@ export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>
 export interface RunSync {
   in_sync: boolean
   reason?: string
-  tracker: { status: TicketStatus | null; expected: TicketStatus | null; in_sync: boolean; url: string | null }
-  mr: { state: MrState; expected: MrState; in_sync: boolean; url: string | null; head_sha: string; ci?: 'passing' | 'failing' | 'pending' } | null
+  tracker: {
+    status: TicketStatus | null
+    expected: TicketStatus | null
+    in_sync: boolean
+    url: string | null
+  }
+  mr: {
+    state: MrState
+    expected: MrState
+    in_sync: boolean
+    url: string | null
+    head_sha: string
+    ci?: 'passing' | 'failing' | 'pending'
+  } | null
   checked_at: string
 }
 

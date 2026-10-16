@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from temporalio import workflow
@@ -134,35 +134,49 @@ class TicketToMrWorkflow:
         state = self._view.state
         if action == "cancel":
             if state in FINISHED:
-                raise ApplicationError(f"cancel does not apply in {state.value}", state.value, type="invalid_state")
+                raise ApplicationError(
+                    f"cancel does not apply in {state.value}", state.value, type="invalid_state"
+                )
             return
         valid = VALID_ACTIONS.get(state, set())
         if not self._guardrails:
             valid = valid - GUARDRAIL_ACTIONS
         if action not in valid:
-            raise ApplicationError(f"{action} does not apply in {state.value}", state.value, type="invalid_state")
+            raise ApplicationError(
+                f"{action} does not apply in {state.value}", state.value, type="invalid_state"
+            )
         if action == "resume":
             resume_after = (self._view.pause or {}).get("resume_after")
             if resume_after and workflow.now() < _parse_time(resume_after):
                 # The shared inference limit still holds, and a resume now would only be refused at the next call.
                 raise ApplicationError(
-                    f"resume waits for the shared inference limit until {resume_after}", resume_after, type="rate_limited"
+                    f"resume waits for the shared inference limit until {resume_after}",
+                    resume_after,
+                    type="rate_limited",
                 )
         if action == "extend_budget":
             tokens = (payload or {}).get("tokens")
             if tokens is not None and (
-                isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 < tokens <= MAX_EXTEND_TOKENS
+                isinstance(tokens, bool)
+                or not isinstance(tokens, int)
+                or not 0 < tokens <= MAX_EXTEND_TOKENS
             ):
                 raise ApplicationError(
-                    f"extend_budget needs tokens between 1 and {MAX_EXTEND_TOKENS}", type="invalid_payload"
+                    f"extend_budget needs tokens between 1 and {MAX_EXTEND_TOKENS}",
+                    type="invalid_payload",
                 )
         if action == "answer":
             _check_answers(self._view.gate["questions"], payload)
         if action in FEEDBACK_ACTIONS:
             feedback = (payload or {}).get("feedback")
-            if not isinstance(feedback, str) or not feedback.strip() or len(feedback) > MAX_FEEDBACK_CHARS:
+            if (
+                not isinstance(feedback, str)
+                or not feedback.strip()
+                or len(feedback) > MAX_FEEDBACK_CHARS
+            ):
                 raise ApplicationError(
-                    f"{action} needs feedback of 1 to {MAX_FEEDBACK_CHARS} characters", type="invalid_payload"
+                    f"{action} needs feedback of 1 to {MAX_FEEDBACK_CHARS} characters",
+                    type="invalid_payload",
                 )
 
     @workflow.run
@@ -187,7 +201,10 @@ class TicketToMrWorkflow:
                 row.last_error = "Cancelled"
         try:
             await workflow.execute_activity(
-                "sync_tracker_status", args=[ticket_id, "ready"], result_type=dict, start_to_close_timeout=CANCEL_SYNC_TIMEOUT,
+                "sync_tracker_status",
+                args=[ticket_id, "ready"],
+                result_type=dict,
+                start_to_close_timeout=CANCEL_SYNC_TIMEOUT,
                 retry_policy=RetryPolicy(maximum_attempts=1),
             )
         except ActivityError as err:
@@ -196,18 +213,23 @@ class TicketToMrWorkflow:
     async def _execute(self, inp: RunInput) -> RunView:
         view = self._view
         try:
-            ticket = await self._step(Step.fetch_ticket, lambda: self._call("fetch_ticket", inp.ticket_id))
+            ticket = await self._step(
+                Step.fetch_ticket, lambda: self._call("fetch_ticket", inp.ticket_id)
+            )
             view.ticket = {k: ticket.get(k) for k in _SUMMARY_KEYS if ticket.get(k) is not None}
             await self._sync(inp.ticket_id, "running")
 
             feedback = None
             while True:
                 plan = await self._ask(
-                    "plan", lambda answers, allow: self._plan(ticket, feedback, answers, allow), feedback=feedback
+                    "plan",
+                    lambda answers, allow: self._plan(ticket, feedback, answers, allow),
+                    feedback=feedback,
                 )
                 await self._sync(inp.ticket_id, "needs-input")
                 action, payload = await self._gate(
-                    RunState.AWAITING_PLAN_APPROVAL, Step.approve_plan,
+                    RunState.AWAITING_PLAN_APPROVAL,
+                    Step.approve_plan,
                     {"kind": "plan", "plan_md": plan["plan_md"], "confidence": plan["confidence"]},
                 )
                 await self._sync(inp.ticket_id, "running")
@@ -223,27 +245,50 @@ class TicketToMrWorkflow:
                 impl = await self._ask(
                     "implement",
                     lambda answers, allow: self._call(
-                        "implement", view.run_id, self._job_id(), ticket, plan["plan_md"], feedback,
-                        base, branch, self._remaining("implement"), answers, allow, kind="implement",
+                        "implement",
+                        view.run_id,
+                        self._job_id(),
+                        ticket,
+                        plan["plan_md"],
+                        feedback,
+                        base,
+                        branch,
+                        self._remaining("implement"),
+                        answers,
+                        allow,
+                        kind="implement",
                     ),
-                    feedback=feedback, check=_implement_failure,
+                    feedback=feedback,
+                    check=_implement_failure,
                 )
                 mr = await self._step(
                     Step.open_mr,
                     lambda: self._call(
-                        "open_mr", inp.ticket_id, branch, mr_text.mr_title(ticket),
+                        "open_mr",
+                        inp.ticket_id,
+                        branch,
+                        mr_text.mr_title(ticket),
                         mr_text.mr_body(ticket, plan["plan_md"], impl["summary"], impl["usage"]),
                     ),
                 )
                 if round_no:
                     await self._comment_mr(mr["id"], round_no, feedback, impl)
-                view.mr = {"id": mr["id"], "url": mr["url"], "branch": branch, "commits": impl["commit_count"]}
+                view.mr = {
+                    "id": mr["id"],
+                    "url": mr["url"],
+                    "branch": branch,
+                    "commits": impl["commit_count"],
+                }
                 await self._sync(inp.ticket_id, "in-review")
                 action, payload = await self._gate(
-                    RunState.AWAITING_MR_REVIEW, Step.review_mr,
+                    RunState.AWAITING_MR_REVIEW,
+                    Step.review_mr,
                     {
-                        "kind": "mr", "mr_url": mr["url"], "summary": impl["summary"],
-                        "files_changed": impl["files_changed"], "commits": impl["commit_count"],
+                        "kind": "mr",
+                        "mr_url": mr["url"],
+                        "summary": impl["summary"],
+                        "files_changed": impl["files_changed"],
+                        "commits": impl["commit_count"],
                     },
                 )
                 if action == "approve_mr":
@@ -267,9 +312,13 @@ class TicketToMrWorkflow:
         view.result = {"mr_url": mr["url"], "comment_id": comment["comment_id"]}
         return view
 
-    async def _comment_mr(self, mr_id: str, round_no: int, feedback: str | None, impl: dict) -> None:
+    async def _comment_mr(
+        self, mr_id: str, round_no: int, feedback: str | None, impl: dict
+    ) -> None:
         """Records a rework round on the MR. Best effort: the branch already holds the work."""
-        body = mr_text.rework_comment(round_no, feedback or "", impl["summary"], impl["commit_count"])
+        body = mr_text.rework_comment(
+            round_no, feedback or "", impl["summary"], impl["commit_count"]
+        )
         marker = mr_text.marker(self._view.run_id, f"rework-{round_no}")
         try:
             await self._call("comment_mr", mr_id, body, marker)
@@ -277,13 +326,23 @@ class TicketToMrWorkflow:
             self._stop_if_cancelled(err)
             self._warn("mr_comment", err)
 
-    async def _plan(self, ticket: dict, feedback: str | None, answers: list[dict] | None, allow_questions: bool) -> dict:
+    async def _plan(
+        self, ticket: dict, feedback: str | None, answers: list[dict] | None, allow_questions: bool
+    ) -> dict:
         """The repo digest is read once per run, and every re-plan reuses it."""
         if self._digest is None:
             self._digest = await self._call("get_digest", ticket)
         return await self._call(
-            "llm_plan", self._view.run_id, ticket, self._digest, feedback, answers, allow_questions,
-            self._remaining("plan"), self._job_id(Step.plan), kind="llm",
+            "llm_plan",
+            self._view.run_id,
+            ticket,
+            self._digest,
+            feedback,
+            answers,
+            allow_questions,
+            self._remaining("plan"),
+            self._job_id(Step.plan),
+            kind="llm",
         )
 
     def _job_id(self, step: Step = Step.implement) -> str:
@@ -308,7 +367,11 @@ class TicketToMrWorkflow:
             allow = self._rounds[phase] < MAX_QUESTION_ROUNDS
             answers = list(self._answers[phase]) or None
             result = await self._step(
-                step, lambda: call(answers, allow), phase=phase, feedback=feedback, answers=answers,
+                step,
+                lambda: call(answers, allow),
+                phase=phase,
+                feedback=feedback,
+                answers=answers,
                 check=(lambda r: check(r, allow)) if check else None,
             )
             if result["outcome"] != _ASKS[phase]:
@@ -319,12 +382,20 @@ class TicketToMrWorkflow:
             self._rounds[phase] += 1
             await self._sync(self._ticket_id, "needs-input")
             _, payload = await self._gate(
-                RunState.AWAITING_ANSWER, Step.answer,
-                {"kind": "questions", "asked_by": phase, "round": self._rounds[phase], "questions": questions},
+                RunState.AWAITING_ANSWER,
+                Step.answer,
+                {
+                    "kind": "questions",
+                    "asked_by": phase,
+                    "round": self._rounds[phase],
+                    "questions": questions,
+                },
             )
             await self._sync(self._ticket_id, "running")
             given = {a["id"]: a["text"].strip() for a in payload["answers"]}
-            self._answers[phase] += [{"question": q["text"], "answer": given[q["id"]]} for q in questions]
+            self._answers[phase] += [
+                {"question": q["text"], "answer": given[q["id"]]} for q in questions
+            ]
 
     async def _call(self, activity: str, *args: Any, kind: str = "integration") -> dict:
         timeout, retry = {
@@ -341,7 +412,9 @@ class TicketToMrWorkflow:
             heartbeat_timeout=IMPLEMENT_HEARTBEAT_TIMEOUT if kind == "implement" else None,
             # A cancel stops waiting for a short call at once and lets it finish upstream with its result discarded.
             # A harness job is different: it runs for minutes on the GPU, so it is asked to stop and kills the process.
-            cancellation_type=ActivityCancellationType.TRY_CANCEL if kind == "implement" else ActivityCancellationType.ABANDON,
+            cancellation_type=ActivityCancellationType.TRY_CANCEL
+            if kind == "implement"
+            else ActivityCancellationType.ABANDON,
         )
 
     def _stop_if_cancelled(self, err: ActivityError) -> None:
@@ -363,14 +436,20 @@ class TicketToMrWorkflow:
 
     def _warn(self, kind: str, err: ActivityError, prefix: str = "") -> None:
         message = getattr(err.cause, "message", None) or str(err)
-        self._view.warnings.append({"kind": kind, "message": f"{prefix}: {message}" if prefix else message})
+        self._view.warnings.append(
+            {"kind": kind, "message": f"{prefix}: {message}" if prefix else message}
+        )
 
     def _remaining(self, phase: str) -> int:
         budget = self._view.budget.phases[phase]
         return budget.allowance - budget.spent
 
     def _new_row(
-        self, step: Step, status: StepStatus, feedback: str | None = None, answers: list[dict] | None = None
+        self,
+        step: Step,
+        status: StepStatus,
+        feedback: str | None = None,
+        answers: list[dict] | None = None,
     ) -> StepRow:
         view = self._view
         row = StepRow(
@@ -449,7 +528,11 @@ class TicketToMrWorkflow:
             if stop is not None:
                 reason, until = stop
                 row.status = StepStatus.failed
-                row.last_error = "Stopped: budget exhausted" if reason == "budget" else "Stopped by the shared inference limit"
+                row.last_error = (
+                    "Stopped: budget exhausted"
+                    if reason == "budget"
+                    else "Stopped by the shared inference limit"
+                )
                 if reason == "budget":
                     await self._budget_gate(phase or step.value)
                 else:
@@ -468,7 +551,9 @@ class TicketToMrWorkflow:
     def _note_attempts(row: StepRow, err: ActivityError) -> None:
         """A call that ran out of attempts shows the attempts it used, not the one the row started with."""
         if err.retry_state == RetryState.MAXIMUM_ATTEMPTS_REACHED:
-            policy = {"llm_plan": LLM_RETRY, "implement": IMPLEMENT_RETRY}.get(err.activity_type, INTEGRATION_RETRY)
+            policy = {"llm_plan": LLM_RETRY, "implement": IMPLEMENT_RETRY}.get(
+                err.activity_type, INTEGRATION_RETRY
+            )
             row.attempts = policy.maximum_attempts
 
     async def _pause_point(self) -> None:
@@ -482,7 +567,10 @@ class TicketToMrWorkflow:
 
     async def _rate_pause(self, until: str | None) -> None:
         """The shared inference limit stopped this run. Resume is refused until the limit has had time to clear."""
-        self._view.pause = {"reason": "rate_limit", "resume_after": until or workflow.now().isoformat()}
+        self._view.pause = {
+            "reason": "rate_limit",
+            "resume_after": until or workflow.now().isoformat(),
+        }
         await self._paused()
 
     async def _paused(self) -> None:
@@ -500,7 +588,10 @@ class TicketToMrWorkflow:
         view.pause_requested = False
         view.state = RunState.BUDGET_EXCEEDED
         view.gate = {
-            "kind": "budget", "phase": phase, "spent": budget.spent, "allowance": budget.allowance,
+            "kind": "budget",
+            "phase": phase,
+            "spent": budget.spent,
+            "allowance": budget.allowance,
             "default_extend_tokens": default_extend_tokens(view.budget.preset, phase),
         }
         await workflow.wait_condition(lambda: self._decision is not None)
@@ -521,7 +612,10 @@ class TicketToMrWorkflow:
         row.tokens += tokens
         row.cost_usd = round(row.cost_usd + cost, 6)
         row.detail = {
-            **(row.detail or {}), "model": usage.get("model"), "input_tokens": input_tokens, "output_tokens": output_tokens,
+            **(row.detail or {}),
+            "model": usage.get("model"),
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
             # A harness job also says how many model turns and tool calls it made, a plan call has neither.
             **{k: result[k] for k in ("turns", "tool_calls") if k in result},
         }
@@ -529,7 +623,7 @@ class TicketToMrWorkflow:
 
 def _parse_time(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _rate_limited_until(err: ActivityError) -> str | None:
@@ -554,10 +648,12 @@ def _check_answers(questions: list[dict], payload: dict | None) -> None:
     """Every question answered once, each answer 1 to MAX_ANSWER_CHARS characters, and no unknown id."""
     answers = (payload or {}).get("answers")
     invalid = ApplicationError(
-        f"answer needs one answer of 1 to {MAX_ANSWER_CHARS} characters for each question", type="invalid_payload"
+        f"answer needs one answer of 1 to {MAX_ANSWER_CHARS} characters for each question",
+        type="invalid_payload",
     )
     if not isinstance(answers, list) or not all(
-        isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("text"), str) for a in answers
+        isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("text"), str)
+        for a in answers
     ):
         raise invalid
     if sorted(a["id"] for a in answers) != sorted(q["id"] for q in questions):
@@ -568,7 +664,11 @@ def _check_answers(questions: list[dict], payload: dict | None) -> None:
 
 def _clean_questions(raw: Any) -> list[dict]:
     """Questions from a model or a harness, as `{id, text}` with ids this workflow assigns and the limits applied."""
-    texts = [q.get("text") if isinstance(q, dict) else q for q in raw if q] if isinstance(raw, list) else []
+    texts = (
+        [q.get("text") if isinstance(q, dict) else q for q in raw if q]
+        if isinstance(raw, list)
+        else []
+    )
     texts = [t.strip()[:MAX_QUESTION_CHARS] for t in texts if isinstance(t, str) and t.strip()]
     return [{"id": f"q{i}", "text": t} for i, t in enumerate(texts[:MAX_QUESTIONS], 1)]
 
@@ -592,7 +692,11 @@ def _implement_failure(result: dict, allow_questions: bool) -> str | None:
     if result["outcome"] == "needs_input":
         if not allow_questions:
             return "the agent asked for input after the question limit"
-        return None if _clean_questions(result.get("questions")) else "the agent asked for input without a question"
+        return (
+            None
+            if _clean_questions(result.get("questions"))
+            else "the agent asked for input without a question"
+        )
     if result["outcome"] == "interrupted":
         return f"agent runner outcome {result['outcome']} is not supported in this build"
     return (result.get("failure") or {}).get("message") or "the agent failed without a reason"

@@ -27,7 +27,13 @@ _ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 # does not retry, and prints the message of, is 402, so that is how a run is stopped. A harness reaches the
 # gateway through a /run/<run_id> path, and gets 402 for every refusal that would otherwise be retried.
 STOP_STATUS = 402
-_FORWARD_HEADERS = ("content-type", "accept", "anthropic-version", "anthropic-beta", "x-sim-scenario")
+_FORWARD_HEADERS = (
+    "content-type",
+    "accept",
+    "anthropic-version",
+    "anthropic-beta",
+    "x-sim-scenario",
+)
 _RETURN_HEADERS = ("content-type", "retry-after", "request-id", "anthropic-request-id")
 
 
@@ -35,10 +41,20 @@ def iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, UTC).isoformat()
 
 
-def error_response(status: int, message: str, kind: str | None = None, headers: Mapping[str, str] | None = None) -> JSONResponse:
-    kind = kind or ("api_error" if status >= 500 else "rate_limit_error" if status == 429 else "invalid_request_error")
+def error_response(
+    status: int, message: str, kind: str | None = None, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
+    kind = kind or (
+        "api_error"
+        if status >= 500
+        else "rate_limit_error"
+        if status == 429
+        else "invalid_request_error"
+    )
     return JSONResponse(
-        status_code=status, content={"type": "error", "error": {"type": kind, "message": message}}, headers=dict(headers or {})
+        status_code=status,
+        content={"type": "error", "error": {"type": kind, "message": message}},
+        headers=dict(headers or {}),
     )
 
 
@@ -62,7 +78,9 @@ class Gateway:
         self.ledger = Ledger(settings.db_path, clock)
         self.gate = Gate(settings.max_concurrent)
         self.tpm_limit = settings.tpm_limit
-        self._http = httpx.AsyncClient(timeout=httpx.Timeout(settings.upstream_timeout_s, connect=10.0), transport=transport)
+        self._http = httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.upstream_timeout_s, connect=10.0), transport=transport
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -107,7 +125,11 @@ class Gateway:
             self.gate.wake()
 
     def check_key(self, supplied: str | None) -> bool:
-        return bool(self._s.integration_key and supplied and hmac.compare_digest(supplied, self._s.integration_key))
+        return bool(
+            self._s.integration_key
+            and supplied
+            and hmac.compare_digest(supplied, self._s.integration_key)
+        )
 
     # -- one model call -----------------------------------------------------------------------------
 
@@ -116,7 +138,8 @@ class Gateway:
         allowance = self.ledger.allowance(run_id, job_id)
         if allowance is None:
             return error_response(
-                STOP_STATUS, f"This job has no token allowance, so the inference gateway refused the call. [gateway:no_allowance]"
+                STOP_STATUS,
+                "This job has no token allowance, so the inference gateway refused the call. [gateway:no_allowance]",
             )
         spent = self.ledger.usage(run_id, job_id).total
         if spent >= allowance:
@@ -138,7 +161,10 @@ class Gateway:
         run_id = path_run or request.headers.get("x-run-id", "")
         job_id = request.headers.get("x-job-id", "")
         if not _ID.fullmatch(run_id) or not _ID.fullmatch(job_id):
-            return error_response(400, "A model call needs a run (X-Run-Id or a /run/<run_id> path) and a job (X-Job-Id).")
+            return error_response(
+                400,
+                "A model call needs a run (X-Run-Id or a /run/<run_id> path) and a job (X-Job-Id).",
+            )
         raw = await request.body()
         try:
             body = json.loads(raw)
@@ -149,7 +175,9 @@ class Gateway:
         except (ValueError, KeyError, TypeError):
             return error_response(400, "The request is not a Messages request with a model.")
         if target.key_var and not self._env.get(target.key_var):
-            return error_response(400, f"{target.provider} needs {target.key_var}, which is not set on the gateway")
+            return error_response(
+                400, f"{target.provider} needs {target.key_var}, which is not set on the gateway"
+            )
         body["model"] = target.model
 
         if (refused := self._refusal(run_id, job_id, harness)) is not None:
@@ -189,7 +217,15 @@ class Gateway:
         self.ledger.record(run_id, job_id, model, 0, 0, status, False)
 
     async def _forward(
-        self, request: Request, run_id: str, job_id: str, spec: str, target, body: dict, request_chars: int, harness: bool
+        self,
+        request: Request,
+        run_id: str,
+        job_id: str,
+        spec: str,
+        target,
+        body: dict,
+        request_chars: int,
+        harness: bool,
     ) -> Response:
         headers = {k: v for k, v in request.headers.items() if k.lower() in _FORWARD_HEADERS}
         headers["accept-encoding"] = "identity"
@@ -197,11 +233,17 @@ class Gateway:
             headers["x-api-key"] = self._env[target.key_var]
         if "anthropic-version" not in {k.lower() for k in headers}:
             headers["anthropic-version"] = "2023-06-01"
-        upstream_request = self._http.build_request("POST", f"{target.base_url}/v1/messages", headers=headers, json=body)
+        upstream_request = self._http.build_request(
+            "POST", f"{target.base_url}/v1/messages", headers=headers, json=body
+        )
         send = asyncio.ensure_future(self._http.send(upstream_request, stream=True))
         watch = asyncio.ensure_future(_disconnected(request))
         try:
-            done, _ = await asyncio.wait({send, watch}, timeout=self._s.upstream_timeout_s, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(
+                {send, watch},
+                timeout=self._s.upstream_timeout_s,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
             if send not in done:
                 # The client left, or the model sent no headers in time. Either way the generation must stop.
                 send.cancel()
@@ -216,7 +258,9 @@ class Gateway:
         except httpx.HTTPError as err:
             self.gate.release()
             self.ledger.record(run_id, job_id, spec, 0, 0, 502, False)
-            return error_response(502, f"The {target.provider} model server could not be reached: {err}")
+            return error_response(
+                502, f"The {target.provider} model server could not be reached: {err}"
+            )
         except BaseException:
             send.cancel()
             self.gate.release()
@@ -231,7 +275,13 @@ class Gateway:
         return error_response(STOP_STATUS if harness else 504, message)
 
     def _relay(
-        self, upstream: httpx.Response, run_id: str, job_id: str, spec: str, request_chars: int, harness: bool
+        self,
+        upstream: httpx.Response,
+        run_id: str,
+        job_id: str,
+        spec: str,
+        request_chars: int,
+        harness: bool,
     ) -> Response:
         headers = {k: v for k, v in upstream.headers.items() if k.lower() in _RETURN_HEADERS}
         streamed = "text/event-stream" in upstream.headers.get("content-type", "")
@@ -265,7 +315,9 @@ class Gateway:
                     if not complete and status == 200:
                         status = 499
                     # A cut call still spent the tokens it used, so it is counted, and marked as a guess.
-                    self.ledger.record(run_id, job_id, spec, input_tokens, output_tokens, status, estimated)
+                    self.ledger.record(
+                        run_id, job_id, spec, input_tokens, output_tokens, status, estimated
+                    )
                 else:
                     self.ledger.record(run_id, job_id, spec, 0, 0, status, False)
                 # Closing the upstream response is what aborts a generation the client no longer wants.

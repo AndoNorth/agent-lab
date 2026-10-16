@@ -29,6 +29,8 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: python/uv.lock
+      - run: uv run --frozen ruff format --check
+      - run: uv run --frozen ruff check
       - run: uv run --frozen pytest
 
   web:
@@ -45,6 +47,7 @@ jobs:
           working-directory: web
           cache: true
       # The npm scripts call the project's own vp, so they match the local commands in web/README.md.
+      - run: npm run fmt:check
       - run: npm test
       - run: npm run lint
       - run: npm run build

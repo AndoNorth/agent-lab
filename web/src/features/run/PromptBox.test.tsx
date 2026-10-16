@@ -18,7 +18,9 @@ beforeEach(() => {
 })
 
 function renderPanel(view = awaitingAnswer()) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   return render(
     <QueryClientProvider client={client}>
       <ActionPanel view={view} />
@@ -41,7 +43,16 @@ describe('the prompt box', () => {
   })
 
   it('says implementing when the harness asked', () => {
-    renderPanel(awaitingAnswer({ gate: { kind: 'questions', asked_by: 'implement', round: 2, questions: [{ id: 'q1', text: 'Which limit?' }] } }))
+    renderPanel(
+      awaitingAnswer({
+        gate: {
+          kind: 'questions',
+          asked_by: 'implement',
+          round: 2,
+          questions: [{ id: 'q1', text: 'Which limit?' }],
+        },
+      }),
+    )
 
     expect(screen.getByText('Asked while implementing · round 2')).toBeInTheDocument()
   })
@@ -65,7 +76,10 @@ describe('the prompt box', () => {
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
     expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
-      answers: [{ id: 'q1', text: 'the payment' }, { id: 'q2', text: 'yes' }],
+      answers: [
+        { id: 'q1', text: 'the payment' },
+        { id: 'q2', text: 'yes' },
+      ],
     })
   })
 
@@ -87,11 +101,15 @@ describe('the prompt box', () => {
     const user = userEvent.setup()
     renderPanel()
 
-    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ })) await user.click(chip)
+    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ }))
+      await user.click(chip)
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
     expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
-      answers: [{ id: 'q1', text: 'Use your best judgement.' }, { id: 'q2', text: 'Use your best judgement.' }],
+      answers: [
+        { id: 'q1', text: 'Use your best judgement.' },
+        { id: 'q2', text: 'Use your best judgement.' },
+      ],
     })
   })
 
@@ -99,7 +117,8 @@ describe('the prompt box', () => {
     const user = userEvent.setup()
     vi.mocked(api.act).mockReturnValue(new Promise(() => {}))
     renderPanel()
-    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ })) await user.click(chip)
+    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ }))
+      await user.click(chip)
 
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
@@ -109,14 +128,18 @@ describe('the prompt box', () => {
 
   it('keeps the typed answers and says the action no longer applies on a 409', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.act).mockRejectedValue(new ApiError(409, { error: 'invalid_state', state: 'AWAITING_PLAN_APPROVAL' }))
+    vi.mocked(api.act).mockRejectedValue(
+      new ApiError(409, { error: 'invalid_state', state: 'AWAITING_PLAN_APPROVAL' }),
+    )
     renderPanel()
     await user.type(screen.getByRole('textbox', { name: FIRST }), 'the payment')
     await user.type(screen.getByRole('textbox', { name: SECOND }), 'yes')
 
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('That action no longer applies (the run is awaiting plan approval)')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That action no longer applies (the run is awaiting plan approval)',
+    )
     expect(screen.getByRole('textbox', { name: FIRST })).toHaveValue('the payment')
   })
 

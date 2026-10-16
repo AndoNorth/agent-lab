@@ -56,11 +56,18 @@ def failure_response(target: str, mode: str) -> JSONResponse:
     """An error shaped like the real service: Anthropic's body for the model, GitHub's for the rest."""
     status = {"429": 429, "403_rate_limit": 403, "500": 500, "503": 503, "timeout": 504}[mode]
     if target == "llm":
-        kind = {429: "rate_limit_error", 500: "api_error", 503: "overloaded_error", 504: "api_error"}.get(status, "api_error")
+        kind = {
+            429: "rate_limit_error",
+            500: "api_error",
+            503: "overloaded_error",
+            504: "api_error",
+        }.get(status, "api_error")
         body = {"type": "error", "error": {"type": kind, "message": f"injected {mode}"}}
     elif mode == "403_rate_limit":
         # GitHub's secondary limit: a 403 with this message and no retry-after.
-        body = {"message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}
+        body = {
+            "message": "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+        }
     elif mode == "429":
         body = {"message": "API rate limit exceeded"}
     else:

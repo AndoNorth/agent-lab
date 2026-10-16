@@ -5,7 +5,9 @@ from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/jira")
 
-_PROJECT_CLAUSE = re.compile(r"project\s*(?:=|in)\s*\(?([^)]*?)\)?\s*(?:and\b|order\b|$)", re.IGNORECASE)
+_PROJECT_CLAUSE = re.compile(
+    r"project\s*(?:=|in)\s*\(?([^)]*?)\)?\s*(?:and\b|order\b|$)", re.IGNORECASE
+)
 
 
 def parse_projects(jql: str) -> list[str] | None:
@@ -17,7 +19,11 @@ def parse_projects(jql: str) -> list[str] | None:
 
 
 def _adf(text: str) -> dict:
-    return {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}
+    return {
+        "type": "doc",
+        "version": 1,
+        "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}],
+    }
 
 
 def to_issue(ticket: dict) -> dict:
@@ -45,7 +51,10 @@ def get_issue(key: str, request: Request):
     if ticket is None:
         return JSONResponse(
             status_code=404,
-            content={"errorMessages": ["Issue does not exist or you do not have permission to see it."], "errors": {}},
+            content={
+                "errorMessages": ["Issue does not exist or you do not have permission to see it."],
+                "errors": {},
+            },
         )
     return to_issue(ticket)
 
@@ -53,4 +62,9 @@ def get_issue(key: str, request: Request):
 @router.get("/rest/api/3/search")
 def search(request: Request, jql: str = "", maxResults: int = 50):
     tickets = request.app.state.db.list_tickets(parse_projects(jql))[:maxResults]
-    return {"startAt": 0, "maxResults": maxResults, "total": len(tickets), "issues": [to_issue(t) for t in tickets]}
+    return {
+        "startAt": 0,
+        "maxResults": maxResults,
+        "total": len(tickets),
+        "issues": [to_issue(t) for t in tickets],
+    }

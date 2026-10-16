@@ -18,7 +18,11 @@ export function DevDrawer({ onClose }: { onClose: () => void }) {
   const mock = data?.profile === 'mock'
 
   return (
-    <aside role="dialog" aria-label="Dev drawer" className="fixed top-[49px] right-0 z-20 flex h-[calc(100vh-49px)] w-[340px] max-w-full flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 shadow-lg">
+    <aside
+      role="dialog"
+      aria-label="Dev drawer"
+      className="fixed top-[49px] right-0 z-20 flex h-[calc(100vh-49px)] w-[340px] max-w-full flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 shadow-lg"
+    >
       <div className="flex items-center justify-between">
         <h2 className="font-bold">Dev drawer</h2>
         <Button variant="outline" onClick={onClose}>
@@ -34,18 +38,34 @@ export function DevDrawer({ onClose }: { onClose: () => void }) {
       {data ? (
         <>
           <TokenWindow data={data} actions={actions} />
-          {mock ? <Failures data={data} actions={actions} /> : <p className="text-[11px] text-muted-foreground">Failure injection and data reset only exist on the mock profile.</p>}
+          {mock ? (
+            <Failures data={data} actions={actions} />
+          ) : (
+            <p className="text-[11px] text-muted-foreground">
+              Failure injection and data reset only exist on the mock profile.
+            </p>
+          )}
           {mock ? <Latency data={data} actions={actions} /> : null}
           {mock ? <ResetData actions={actions} /> : null}
           <section className="flex flex-col gap-1">
             <h3 className="label">Inspect</h3>
             {data.links.temporal_ui ? (
-              <a className="underline" href={data.links.temporal_ui} target="_blank" rel="noreferrer">
+              <a
+                className="underline"
+                href={data.links.temporal_ui}
+                target="_blank"
+                rel="noreferrer"
+              >
                 Temporal UI
               </a>
             ) : null}
             {data.links.n8n ? (
-              <a className="underline" href={`${data.links.n8n}/home/executions`} target="_blank" rel="noreferrer">
+              <a
+                className="underline"
+                href={`${data.links.n8n}/home/executions`}
+                target="_blank"
+                rel="noreferrer"
+              >
                 n8n executions
               </a>
             ) : null}
@@ -63,7 +83,9 @@ function TokenWindow({ data, actions }: DrawerProps) {
     <section className="flex flex-col gap-2">
       <h3 className="label">Inference limit</h3>
       <p className="text-[11px] text-muted-foreground">
-        {(data?.window_tokens ?? 0).toLocaleString()} of {data?.tpm_limit ? data.tpm_limit.toLocaleString() : 'no limit'} tokens used in the last minute
+        {(data?.window_tokens ?? 0).toLocaleString()} of{' '}
+        {data?.tpm_limit ? data.tpm_limit.toLocaleString() : 'no limit'} tokens used in the last
+        minute
         {data?.blocked_until ? `, blocked until ${formatClock(data.blocked_until)}` : ''}
       </p>
       <form
@@ -73,7 +95,14 @@ function TokenWindow({ data, actions }: DrawerProps) {
           if (valid) actions.tokenWindow.mutate(Number(tpm))
         }}
       >
-        <input aria-label="Tokens per minute" inputMode="numeric" placeholder="tokens per minute" value={tpm} onChange={(e) => setTpm(e.target.value)} className={`${field} min-w-0 flex-1`} />
+        <input
+          aria-label="Tokens per minute"
+          inputMode="numeric"
+          placeholder="tokens per minute"
+          value={tpm}
+          onChange={(e) => setTpm(e.target.value)}
+          className={`${field} min-w-0 flex-1`}
+        />
         <Button type="submit" disabled={!valid || actions.tokenWindow.isPending}>
           Set
         </Button>
@@ -94,12 +123,22 @@ function Failures({ data, actions }: DrawerProps) {
     <section className="flex flex-col gap-2">
       <h3 className="label">Failure injection</h3>
       <div className="flex gap-2">
-        <select aria-label="Failure target" value={target} onChange={(e) => setTarget(e.target.value as FailureTarget)} className={field}>
+        <select
+          aria-label="Failure target"
+          value={target}
+          onChange={(e) => setTarget(e.target.value as FailureTarget)}
+          className={field}
+        >
           {TARGETS.map((t) => (
             <option key={t}>{t}</option>
           ))}
         </select>
-        <select aria-label="Failure mode" value={mode} onChange={(e) => setMode(e.target.value as FailureMode)} className={`${field} flex-1`}>
+        <select
+          aria-label="Failure mode"
+          value={mode}
+          onChange={(e) => setMode(e.target.value as FailureMode)}
+          className={`${field} flex-1`}
+        >
           {MODES.map((m) => (
             <option key={m}>{m}</option>
           ))}
@@ -107,21 +146,51 @@ function Failures({ data, actions }: DrawerProps) {
       </div>
       <div className="flex items-center gap-2">
         <label className="flex items-center gap-1">
-          <input type="radio" name="inject-length" checked={!until} onChange={() => setUntil(false)} className="accent-primary" />
+          <input
+            type="radio"
+            name="inject-length"
+            checked={!until}
+            onChange={() => setUntil(false)}
+            className="accent-primary"
+          />
           next
         </label>
-        <input aria-label="Failure count" inputMode="numeric" disabled={until} value={count} onChange={(e) => setCount(e.target.value)} className={`${field} w-14`} />
+        <input
+          aria-label="Failure count"
+          inputMode="numeric"
+          disabled={until}
+          value={count}
+          onChange={(e) => setCount(e.target.value)}
+          className={`${field} w-14`}
+        />
         <span>calls</span>
         <label className="ml-auto flex items-center gap-1">
-          <input type="radio" name="inject-length" checked={until} onChange={() => setUntil(true)} className="accent-primary" />
+          <input
+            type="radio"
+            name="inject-length"
+            checked={until}
+            onChange={() => setUntil(true)}
+            className="accent-primary"
+          />
           until cleared
         </label>
       </div>
       <div className="flex gap-2">
-        <Button disabled={!valid || actions.inject.isPending} onClick={() => actions.inject.mutate(until ? { target, mode, until_cleared: true } : { target, mode, count: n })}>
+        <Button
+          disabled={!valid || actions.inject.isPending}
+          onClick={() =>
+            actions.inject.mutate(
+              until ? { target, mode, until_cleared: true } : { target, mode, count: n },
+            )
+          }
+        >
           Inject
         </Button>
-        <Button variant="outline" disabled={rules.length === 0 || actions.clear.isPending} onClick={() => actions.clear.mutate()}>
+        <Button
+          variant="outline"
+          disabled={rules.length === 0 || actions.clear.isPending}
+          onClick={() => actions.clear.mutate()}
+        >
           Clear all
         </Button>
       </div>
@@ -131,7 +200,9 @@ function Failures({ data, actions }: DrawerProps) {
         </p>
       ) : null}
       <ul aria-label="Active failure rules" className="flex flex-col gap-0.5 text-[11px]">
-        {rules.length === 0 ? <li className="text-muted-foreground">No failures injected.</li> : null}
+        {rules.length === 0 ? (
+          <li className="text-muted-foreground">No failures injected.</li>
+        ) : null}
         {rules.map((r) => (
           <li key={`${r.target}-${r.mode}`}>
             {r.target} {r.mode}: {r.until_cleared ? 'until cleared' : `${r.count} more`}
@@ -178,7 +249,9 @@ function ResetData({ actions }: Pick<DrawerProps, 'actions'>) {
   return (
     <section className="flex flex-col gap-2">
       <h3 className="label">Reset data</h3>
-      <p className="text-[11px] text-muted-foreground">Puts the mock tracker and code host back to their seed data.</p>
+      <p className="text-[11px] text-muted-foreground">
+        Puts the mock tracker and code host back to their seed data.
+      </p>
       {running !== null ? (
         <p role="alert" className="text-s-fail">
           {running} run{running === 1 ? ' is' : 's are'} still going. Resetting now strands them.

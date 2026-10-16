@@ -7,7 +7,7 @@ from agent_runner.api import create_app
 from agent_runner.harness.fake import FakeHarness
 from agent_runner.jobs import JobManager
 
-from .conftest import PATCHES, request, remote_branches
+from .conftest import PATCHES, remote_branches, request
 
 
 @pytest.fixture
@@ -36,7 +36,11 @@ def test_start_poll_and_a_repeated_start_return_the_same_result(client, remote):
     again = client.post("/jobs", json=body()).json()
 
     assert started.status_code == 202 and started.json()["job_id"] == "run-2-aaaaaaaa-implement-1"
-    assert done["state"] == "done" and done["result"]["outcome"] == "done" and done["result"]["commit_count"] == 1
+    assert (
+        done["state"] == "done"
+        and done["result"]["outcome"] == "done"
+        and done["result"]["commit_count"] == 1
+    )
     assert again["state"] == "done" and again["result"] == done["result"]
     assert "agent/2-aaaaaaaa" in remote_branches(remote)
 
@@ -76,11 +80,15 @@ def test_the_trace_of_a_job_is_served_on_demand_in_the_neutral_shape(client):
     trace = client.get("/jobs/run-2-aaaaaaaa-implement-1/trace").json()
 
     assert trace["job_id"] == "run-2-aaaaaaaa-implement-1"
-    assert [(e["seq"], e["kind"], e["tool"], e["category"], e["ok"], e["ref"]) for e in trace["entries"]] == [
+    assert [
+        (e["seq"], e["kind"], e["tool"], e["category"], e["ok"], e["ref"]) for e in trace["entries"]
+    ] == [
         (1, "tool_call", "apply_patch", "edit", None, None),
         (2, "tool_result", "apply_patch", "edit", True, 1),
     ]
-    assert trace["entries"][0]["args"] == {"patch": "HOOK-102.patch"} and trace["entries"][0]["ts"] > 0
+    assert (
+        trace["entries"][0]["args"] == {"patch": "HOOK-102.patch"} and trace["entries"][0]["ts"] > 0
+    )
     assert done["result"]["turns"] == 1 and done["result"]["tool_calls"] == 1
 
 
@@ -95,7 +103,11 @@ def test_a_runner_with_a_subscription_token_is_not_ready_and_refuses_every_job(s
         health = client.get("/healthz")
         started = client.post("/jobs", json=body())
 
-    assert health.status_code == 503 and health.json()["error"] == "subscription_guard" and "subscription" in health.json()["message"]
+    assert (
+        health.status_code == 503
+        and health.json()["error"] == "subscription_guard"
+        and "subscription" in health.json()["message"]
+    )
     assert started.status_code == 403 and started.json()["error"] == "subscription_guard"
     assert not settings.jobs_dir.exists() or not any(settings.jobs_dir.iterdir())
 

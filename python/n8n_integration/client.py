@@ -35,7 +35,9 @@ class IntegrationClient:
     async def call(self, name: str, payload: dict, timeout_s: float | None = None) -> Any:
         try:
             response = await self._http.post(
-                f"/{name}", json=payload, timeout=timeout_s if timeout_s is not None else httpx.USE_CLIENT_DEFAULT
+                f"/{name}",
+                json=payload,
+                timeout=timeout_s if timeout_s is not None else httpx.USE_CLIENT_DEFAULT,
             )
         except httpx.TimeoutException as err:
             raise IntegrationError(504, f"timeout calling {name}", True) from err
@@ -64,7 +66,9 @@ class IntegrationClient:
         except (ValueError, KeyError, TypeError, AttributeError):
             if response.status_code == 404:
                 # A webhook that is not active (during a redeploy) answers 404 with no contract body.
-                return IntegrationError(503, "the integration endpoint is not active, it may be redeploying", True)
+                return IntegrationError(
+                    503, "the integration endpoint is not active, it may be redeploying", True
+                )
             return IntegrationError(
                 response.status_code,
                 response.text[:200] or response.reason_phrase,

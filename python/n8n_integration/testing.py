@@ -9,7 +9,9 @@ class FakeIntegrationClient:
     A result may be a callable that takes the request payload, so a test can vary its answer per call.
     """
 
-    def __init__(self, results: dict[str, Any] | None = None, error: IntegrationError | None = None) -> None:
+    def __init__(
+        self, results: dict[str, Any] | None = None, error: IntegrationError | None = None
+    ) -> None:
         self.results = results or {}
         self.error = error
         self.calls: list[tuple[str, dict]] = []
@@ -52,7 +54,10 @@ class FakeRunner:
     async def get(self, job_id: str) -> dict:
         self._polls[job_id] = self._polls.get(job_id, 0) + 1
         if self._polls[job_id] <= self.polls_before_done:
-            return {"state": "running", "progress": {"turns": 1, "tokens_so_far": 0, "last_tool": "read_file"}}
+            return {
+                "state": "running",
+                "progress": {"turns": 1, "tokens_so_far": 0, "last_tool": "read_file"},
+            }
         job = next(j for j in self.started if j["job_id"] == job_id)
         result = self.result(job) if callable(self.result) else self.result
         return {"state": "done", "result": result}
@@ -74,16 +79,27 @@ class FakeGateway:
         self.error: IntegrationError | None = None
         self.calls: list[tuple[str, tuple]] = []
 
-    def spend(self, job_id: str, input_tokens: int, output_tokens: int, estimated: bool = False) -> None:
+    def spend(
+        self, job_id: str, input_tokens: int, output_tokens: int, estimated: bool = False
+    ) -> None:
         self.usages[job_id] = {
-            "input_tokens": input_tokens, "output_tokens": output_tokens, "requests": 1, "estimated": estimated,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "requests": 1,
+            "estimated": estimated,
         }
 
     async def status(self) -> dict:
         self.calls.append(("status", ()))
         if self.error is not None:
             raise self.error
-        return {"window_tokens": 0, "tpm_limit": 600_000, "in_flight": 0, "queued": 0, "blocked_until": self.blocked_until}
+        return {
+            "window_tokens": 0,
+            "tpm_limit": 600_000,
+            "in_flight": 0,
+            "queued": 0,
+            "blocked_until": self.blocked_until,
+        }
 
     async def set_allowance(self, run_id: str, job_id: str, tokens: int) -> dict:
         self.calls.append(("set_allowance", (run_id, job_id, tokens)))
@@ -96,4 +112,6 @@ class FakeGateway:
         self.calls.append(("usage", (run_id, job_id)))
         if self.error is not None:
             raise self.error
-        return self.usages.get(job_id or "", {"input_tokens": 0, "output_tokens": 0, "requests": 0, "estimated": False})
+        return self.usages.get(
+            job_id or "", {"input_tokens": 0, "output_tokens": 0, "requests": 0, "estimated": False}
+        )

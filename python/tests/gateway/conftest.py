@@ -52,12 +52,22 @@ class Upstream:
             if self.mode == "stream" or self.mode == "stream-slow":
                 return StreamingResponse(self._events(), media_type="text/event-stream")
             await self.hold.wait()
-            message = {"id": "m", "type": "message", "role": "assistant", "model": body["model"],
-                       "content": [{"type": "text", "text": self.text}], "stop_reason": "end_turn"}
+            message = {
+                "id": "m",
+                "type": "message",
+                "role": "assistant",
+                "model": body["model"],
+                "content": [{"type": "text", "text": self.text}],
+                "stop_reason": "end_turn",
+            }
             if self.usage is not None:
                 message["usage"] = self.usage
             if self.compress and "gzip" in request.headers.get("accept-encoding", ""):
-                return Response(gzip.compress(json.dumps(message).encode()), media_type="application/json", headers={"content-encoding": "gzip"})
+                return Response(
+                    gzip.compress(json.dumps(message).encode()),
+                    media_type="application/json",
+                    headers={"content-encoding": "gzip"},
+                )
             return JSONResponse(message)
 
         @app.post("/llm/v1/messages")
@@ -79,8 +89,13 @@ class Upstream:
             return f"event: {kind}\ndata: {json.dumps({'type': kind, **data})}\n\n".encode()
 
         try:
-            yield event("message_start", {"message": {"id": "m", "usage": {"input_tokens": 200, "output_tokens": 1}}})
-            yield event("content_block_delta", {"delta": {"type": "text_delta", "text": "abcd" * 10}})
+            yield event(
+                "message_start",
+                {"message": {"id": "m", "usage": {"input_tokens": 200, "output_tokens": 1}}},
+            )
+            yield event(
+                "content_block_delta", {"delta": {"type": "text_delta", "text": "abcd" * 10}}
+            )
             if self.mode == "stream-slow":
                 await asyncio.sleep(30)
             yield event("message_delta", {"usage": {"output_tokens": 40}})
@@ -100,7 +115,16 @@ async def serve(app: FastAPI):
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
     sock.close()
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error", lifespan="on", timeout_graceful_shutdown=1))
+    server = uvicorn.Server(
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=port,
+            log_level="error",
+            lifespan="on",
+            timeout_graceful_shutdown=1,
+        )
+    )
     task = asyncio.create_task(server.serve())
     while not server.started:
         await asyncio.sleep(0.01)
@@ -133,13 +157,21 @@ class Stack:
         return self.client.request(method, path, headers={"X-Integration-Key": KEY}, **kwargs)
 
     async def allow(self, run: str = "run-1", job: str = "run-1-plan-1", tokens: int = 10_000):
-        r = await self.admin("PUT", f"/runs/{run}/allowance", json={"job_id": job, "tokens": tokens})
+        r = await self.admin(
+            "PUT", f"/runs/{run}/allowance", json={"job_id": job, "tokens": tokens}
+        )
         assert r.status_code == 200
         return r.json()
 
     def call(
-        self, model: str = "mock/fixed", run: str = "run-1", job: str = "run-1-plan-1", stream: bool = False, harness: bool = False,
-        headers: dict | None = None, **kw,
+        self,
+        model: str = "mock/fixed",
+        run: str = "run-1",
+        job: str = "run-1-plan-1",
+        stream: bool = False,
+        harness: bool = False,
+        headers: dict | None = None,
+        **kw,
     ):
         headers = {"X-Job-Id": job, **(headers or {})}
         path = "/v1/messages"
@@ -147,7 +179,12 @@ class Stack:
             path = f"/run/{run}/v1/messages"
         else:
             headers["X-Run-Id"] = run
-        body = {"model": model, "max_tokens": 100, "messages": [{"role": "user", "content": "hi"}], **({"stream": True} if stream else {})}
+        body = {
+            "model": model,
+            "max_tokens": 100,
+            "messages": [{"role": "user", "content": "hi"}],
+            **({"stream": True} if stream else {}),
+        }
         return self.client.post(path, json=body, headers=headers, **kw)
 
 
@@ -155,11 +192,21 @@ class Stack:
 async def stack_of(tmp_path, up: Upstream, clock: Clock, **overrides):
     async with serve(up.app()) as up_url:
         settings = Settings(
-            db_path=str(tmp_path / "gateway.db"), integration_key=KEY, tpm_limit=overrides.pop("tpm_limit", 100_000),
-            max_concurrent=overrides.pop("max_concurrent", 1), queue_wait_s=overrides.pop("queue_wait_s", 5.0),
-            upstream_timeout_s=overrides.pop("upstream_timeout_s", 5.0), models={},
+            db_path=str(tmp_path / "gateway.db"),
+            integration_key=KEY,
+            tpm_limit=overrides.pop("tpm_limit", 100_000),
+            max_concurrent=overrides.pop("max_concurrent", 1),
+            queue_wait_s=overrides.pop("queue_wait_s", 5.0),
+            upstream_timeout_s=overrides.pop("upstream_timeout_s", 5.0),
+            models={},
         )
-        env = {"MOCK_LLM_URL": f"{up_url}/llm", "OLLAMA_HOST": f"{up_url}/ollama", "ANTHROPIC_API_URL": up_url, "ANTHROPIC_API_KEY": "sk-ant-real", **overrides}
+        env = {
+            "MOCK_LLM_URL": f"{up_url}/llm",
+            "OLLAMA_HOST": f"{up_url}/ollama",
+            "ANTHROPIC_API_URL": up_url,
+            "ANTHROPIC_API_KEY": "sk-ant-real",
+            **overrides,
+        }
         app = create_app(settings, env, clock=clock)
         async with serve(app) as base:
             async with httpx.AsyncClient(base_url=base, timeout=20) as client:

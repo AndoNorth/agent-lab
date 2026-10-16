@@ -32,9 +32,13 @@ def resolve_model(spec: str, env: Mapping[str, str] | None = None) -> ResolvedMo
     env = os.environ if env is None else env
     provider, sep, model = spec.partition("/")
     if not sep or not model.strip():
-        raise ModelConfigError(f"model {spec!r} must look like provider/model, for example ollama/gemma4:e2b")
+        raise ModelConfigError(
+            f"model {spec!r} must look like provider/model, for example ollama/gemma4:e2b"
+        )
     if provider not in _PROVIDERS:
-        raise ModelConfigError(f"model {spec!r} has an unknown provider {provider!r}, use one of {', '.join(_PROVIDERS)}")
+        raise ModelConfigError(
+            f"model {spec!r} has an unknown provider {provider!r}, use one of {', '.join(_PROVIDERS)}"
+        )
     url_var, default_url, key_var = _PROVIDERS[provider]
     base_url = (env.get(url_var) if url_var else None) or default_url
     return ResolvedModel(provider, model.strip(), base_url.rstrip("/"), key_var)

@@ -38,20 +38,65 @@ def event(**kw) -> str:
 
 
 ASSISTANT = lambda msg_id, *blocks, tokens=(10, 5): event(
-    type="assistant", message={"id": msg_id, "role": "assistant", "content": list(blocks), "usage": {"input_tokens": tokens[0], "output_tokens": tokens[1]}}
+    type="assistant",
+    message={
+        "id": msg_id,
+        "role": "assistant",
+        "content": list(blocks),
+        "usage": {"input_tokens": tokens[0], "output_tokens": tokens[1]},
+    },
 )
 USER = lambda *blocks: event(type="user", message={"role": "user", "content": list(blocks)})
 RESULT = lambda **kw: event(
-    **{"type": "result", "subtype": "success", "is_error": False, "result": "Changed webhooks.py.", "num_turns": 3,
-       "total_cost_usd": 0.05, "usage": {"input_tokens": 900, "output_tokens": 120}, **kw}
+    **{
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "result": "Changed webhooks.py.",
+        "num_turns": 3,
+        "total_cost_usd": 0.05,
+        "usage": {"input_tokens": 900, "output_tokens": 120},
+        **kw,
+    }
 )
 
 HAPPY = [
-    ASSISTANT("m1", {"type": "thinking", "thinking": "hmm"}, {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "src/acme/webhooks.py"}}),
+    ASSISTANT(
+        "m1",
+        {"type": "thinking", "thinking": "hmm"},
+        {
+            "type": "tool_use",
+            "id": "t1",
+            "name": "Read",
+            "input": {"file_path": "src/acme/webhooks.py"},
+        },
+    ),
     USER({"type": "tool_result", "tool_use_id": "t1", "content": "1\tcode\n2\tmore"}),
-    ASSISTANT("m2", {"type": "tool_use", "id": "t2", "name": "Edit", "input": {"file_path": "src/acme/webhooks.py", "old_string": "a", "new_string": "b"}}),
-    USER({"type": "tool_result", "tool_use_id": "t2", "content": [{"type": "text", "text": "File edited"}]}),
-    ASSISTANT("m3", {"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "python -m pytest -q"}}),
+    ASSISTANT(
+        "m2",
+        {
+            "type": "tool_use",
+            "id": "t2",
+            "name": "Edit",
+            "input": {"file_path": "src/acme/webhooks.py", "old_string": "a", "new_string": "b"},
+        },
+    ),
+    USER(
+        {
+            "type": "tool_result",
+            "tool_use_id": "t2",
+            "content": [{"type": "text", "text": "File edited"}],
+        }
+    ),
+    ASSISTANT(
+        "m3",
+        {
+            "type": "tool_use",
+            "id": "t3",
+            "name": "Bash",
+            "input": {"command": "python -m pytest -q"},
+        },
+    ),
     USER({"type": "tool_result", "tool_use_id": "t3", "content": "1 failed", "is_error": True}),
     ASSISTANT("m4", {"type": "text", "text": "All done.\nSecond line."}),
     RESULT(),
@@ -70,15 +115,32 @@ def install(tmp_path: Path, scenario: list[str], exit_code: int | None = None) -
     return str(claude)
 
 
-def make_input(tmp_path: Path, model="ollama/gemma4:latest", environ=None, **task) -> tuple[AdapterInput, TraceSink, list[dict]]:
+def make_input(
+    tmp_path: Path, model="ollama/gemma4:latest", environ=None, **task
+) -> tuple[AdapterInput, TraceSink, list[dict]]:
     workspace = tmp_path / "ws"
     workspace.mkdir(exist_ok=True)
     sink = TraceSink()
     progress: list[dict] = []
-    ticket = {"id": "2", "key": "#2", "title": "Sign payloads", "body": "Add a header.", "acceptance_criteria": ["Header is hex"]}
+    ticket = {
+        "id": "2",
+        "key": "#2",
+        "title": "Sign payloads",
+        "body": "Add a header.",
+        "acceptance_criteria": ["Header is hex"],
+    }
     inp = AdapterInput(
-        workspace, Task(ticket, "## Plan\n1. Sign", **task), Limits(10_000, 60), model, "http://ollama:11434", progress.append,
-        env=harness_env(resolve_model(model, {"OLLAMA_HOST": "http://ollama:11434"}), workspace, environ or {"PATH": os.environ["PATH"]}),
+        workspace,
+        Task(ticket, "## Plan\n1. Sign", **task),
+        Limits(10_000, 60),
+        model,
+        "http://ollama:11434",
+        progress.append,
+        env=harness_env(
+            resolve_model(model, {"OLLAMA_HOST": "http://ollama:11434"}),
+            workspace,
+            environ or {"PATH": os.environ["PATH"]},
+        ),
         trace=sink,
     )
     return inp, sink, progress
@@ -91,7 +153,12 @@ async def test_a_run_maps_the_event_stream_onto_the_neutral_trace_and_the_adapte
     out = await harness.run(inp)
 
     assert out.outcome == "done" and out.summary == "Changed webhooks.py." and out.turns == 3
-    assert (out.usage.input_tokens, out.usage.output_tokens, out.usage.requests, out.usage.model) == (900, 120, 4, "ollama/gemma4:latest")
+    assert (
+        out.usage.input_tokens,
+        out.usage.output_tokens,
+        out.usage.requests,
+        out.usage.model,
+    ) == (900, 120, 4, "ollama/gemma4:latest")
     assert out.cost_usd is None  # Claude Code prices an unknown local model at a made-up rate
     rows = [(e.seq, e.kind, e.tool, e.category, e.summary, e.ok, e.ref) for e in sink.entries]
     assert rows == [
@@ -118,7 +185,10 @@ async def test_the_command_is_headless_denies_by_default_and_names_the_bare_mode
     argv = record["argv"]
     assert argv[0] == "-p" and argv[argv.index("--model") + 1] == "gemma4:latest"
     assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
-    assert argv[argv.index("--allowedTools") + 1] == ALLOWED_TOOLS and "Bash(python -m pytest:*)" in ALLOWED_TOOLS
+    assert (
+        argv[argv.index("--allowedTools") + 1] == ALLOWED_TOOLS
+        and "Bash(python -m pytest:*)" in ALLOWED_TOOLS
+    )
     assert "Bash(git" not in ALLOWED_TOOLS and "--effort" not in argv
     assert {"--disable-slash-commands", "--no-session-persistence", "--verbose"} <= set(argv)
     assert argv[argv.index("--output-format") + 1] == "stream-json"
@@ -133,49 +203,92 @@ async def test_the_prompt_goes_through_stdin_and_carries_the_ticket_plan_and_fee
 
     prompt = json.loads((tmp_path / "bin" / "record.json").read_text())["stdin"]
     assert prompt == build_prompt(inp)
-    for text in ("#2: Sign payloads", "Add a header.", "- Header is hex", "## Plan\n1. Sign", "missing tests", "1 commit(s) of earlier work"):
+    for text in (
+        "#2: Sign payloads",
+        "Add a header.",
+        "- Header is hex",
+        "## Plan\n1. Sign",
+        "missing tests",
+        "1 commit(s) of earlier work",
+    ):
         assert text in prompt
 
 
 async def test_the_process_gets_the_runner_made_environment_and_a_placeholder_key(tmp_path):
     harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
-    inp, _, _ = make_input(tmp_path, environ={"PATH": os.environ["PATH"], "GIT_TOKEN": "ghp_x", "ANTHROPIC_API_KEY": "sk-ant-api03-real"})
+    inp, _, _ = make_input(
+        tmp_path,
+        environ={
+            "PATH": os.environ["PATH"],
+            "GIT_TOKEN": "ghp_x",
+            "ANTHROPIC_API_KEY": "sk-ant-api03-real",
+        },
+    )
 
     await harness.run(inp)
 
     env = json.loads((tmp_path / "bin" / "record.json").read_text())["env"]
-    assert env["ANTHROPIC_BASE_URL"] == "http://ollama:11434" and env["ANTHROPIC_API_KEY"] == "placeholder"
-    assert {env["ANTHROPIC_MODEL"], env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], env["ANTHROPIC_DEFAULT_OPUS_MODEL"]} == {"gemma4:latest"}
+    assert (
+        env["ANTHROPIC_BASE_URL"] == "http://ollama:11434"
+        and env["ANTHROPIC_API_KEY"] == "placeholder"
+    )
+    assert {
+        env["ANTHROPIC_MODEL"],
+        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"],
+        env["ANTHROPIC_DEFAULT_OPUS_MODEL"],
+    } == {"gemma4:latest"}
     # Its config and caches live beside the workspace, so none of it can end up in the published branch.
-    assert env["HOME"] == str(tmp_path / "harness-home") and env["CLAUDE_CONFIG_DIR"].startswith(str(tmp_path / "harness-home"))
+    assert env["HOME"] == str(tmp_path / "harness-home") and env["CLAUDE_CONFIG_DIR"].startswith(
+        str(tmp_path / "harness-home")
+    )
     assert (tmp_path / "harness-home").is_dir() and not (tmp_path / "ws" / ".claude").exists()
-    assert "GIT_TOKEN" not in env and "sk-ant-api03-real" not in json.dumps(env) and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    assert (
+        "GIT_TOKEN" not in env
+        and "sk-ant-api03-real" not in json.dumps(env)
+        and "CLAUDE_CODE_OAUTH_TOKEN" not in env
+    )
 
 
-async def test_the_haiku_switch_is_env_only_a_low_effort_cost_and_the_key_in_the_harness_env(tmp_path):
+async def test_the_haiku_switch_is_env_only_a_low_effort_cost_and_the_key_in_the_harness_env(
+    tmp_path,
+):
     harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
     inp, _, _ = make_input(
-        tmp_path, model="anthropic/claude-haiku-5-5", environ={"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "sk-ant-api03-spendcapped"}
+        tmp_path,
+        model="anthropic/claude-haiku-5-5",
+        environ={"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "sk-ant-api03-spendcapped"},
     )
 
     out = await harness.run(inp)
 
     record = json.loads((tmp_path / "bin" / "record.json").read_text())
     argv = record["argv"]
-    assert argv[argv.index("--model") + 1] == "claude-haiku-5-5" and argv[argv.index("--effort") + 1] == "low"
+    assert (
+        argv[argv.index("--model") + 1] == "claude-haiku-5-5"
+        and argv[argv.index("--effort") + 1] == "low"
+    )
     assert record["env"]["ANTHROPIC_API_KEY"] == "sk-ant-api03-spendcapped"
     assert record["env"]["ANTHROPIC_BASE_URL"] == "https://api.anthropic.com"
     assert out.cost_usd == 0.05 and out.usage.model == "anthropic/claude-haiku-5-5"
 
 
 async def test_an_error_result_is_a_harness_error_with_the_usage_it_reported(tmp_path):
-    scenario = [ASSISTANT("m1", {"type": "text", "text": "x"}), RESULT(is_error=True, subtype="error_during_execution", result="API Error: 402 out of budget")]
+    scenario = [
+        ASSISTANT("m1", {"type": "text", "text": "x"}),
+        RESULT(
+            is_error=True, subtype="error_during_execution", result="API Error: 402 out of budget"
+        ),
+    ]
     harness = ClaudeCodeHarness(install(tmp_path, scenario, exit_code=1))
     inp, _, _ = make_input(tmp_path)
 
     out = await harness.run(inp)
 
-    assert out.outcome == "failed" and out.failure.reason == "harness_error" and "402 out of budget" in out.failure.message
+    assert (
+        out.outcome == "failed"
+        and out.failure.reason == "harness_error"
+        and "402 out of budget" in out.failure.message
+    )
     assert out.usage.input_tokens == 900
 
 
@@ -185,7 +298,11 @@ async def test_no_result_event_is_a_harness_error_that_quotes_stderr_or_the_exit
 
     out = await harness.run(inp)
 
-    assert out.outcome == "failed" and out.failure.reason == "harness_error" and "status 3" in out.failure.message
+    assert (
+        out.outcome == "failed"
+        and out.failure.reason == "harness_error"
+        and "status 3" in out.failure.message
+    )
 
 
 async def test_a_missing_binary_is_reported_and_not_raised(tmp_path):
@@ -228,7 +345,9 @@ async def test_a_refused_signal_is_logged_and_never_waited_on_forever(monkeypatc
     from agent_runner.harness import claude_code
 
     proc = await asyncio.create_subprocess_exec("sleep", "30", start_new_session=True)
-    monkeypatch.setattr(os, "killpg", lambda pid, sig: (_ for _ in ()).throw(PermissionError("not permitted")))
+    monkeypatch.setattr(
+        os, "killpg", lambda pid, sig: (_ for _ in ()).throw(PermissionError("not permitted"))
+    )
     try:
         await asyncio.wait_for(claude_code._kill_group(proc), 5)
     finally:
@@ -243,18 +362,34 @@ def gateway_input(tmp_path: Path, model="anthropic/claude-haiku-5-5") -> Adapter
     inp, _, _ = make_input(tmp_path, model=model)
     workspace = inp.workspace
     env = harness_env(
-        resolve_model(model, {}), workspace, {"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
-        inference_url="http://inference-gateway:8400/", run_id="run-2-aaaaaaaa", job_id="run-2-aaaaaaaa-implement-1",
+        resolve_model(model, {}),
+        workspace,
+        {"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
+        inference_url="http://inference-gateway:8400/",
+        run_id="run-2-aaaaaaaa",
+        job_id="run-2-aaaaaaaa-implement-1",
     )
     return AdapterInput(
-        workspace, inp.task, inp.limits, model, env["ANTHROPIC_BASE_URL"], lambda p: None, env=env, trace=TraceSink(), via_gateway=True
+        workspace,
+        inp.task,
+        inp.limits,
+        model,
+        env["ANTHROPIC_BASE_URL"],
+        lambda p: None,
+        env=env,
+        trace=TraceSink(),
+        via_gateway=True,
     )
 
 
 def test_through_the_gateway_the_harness_gets_a_run_path_a_job_header_and_only_the_placeholder_key():
     env = harness_env(
-        resolve_model("anthropic/claude-haiku-5-5", {}), Path("/jobs/j/workspace"), {"PATH": "/bin", "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
-        inference_url="http://inference-gateway:8400/", run_id="run-2-aaaaaaaa", job_id="run-2-aaaaaaaa-implement-1",
+        resolve_model("anthropic/claude-haiku-5-5", {}),
+        Path("/jobs/j/workspace"),
+        {"PATH": "/bin", "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
+        inference_url="http://inference-gateway:8400/",
+        run_id="run-2-aaaaaaaa",
+        job_id="run-2-aaaaaaaa-implement-1",
     )
 
     assert env["ANTHROPIC_BASE_URL"] == "http://inference-gateway:8400/run/run-2-aaaaaaaa"
@@ -262,7 +397,9 @@ def test_through_the_gateway_the_harness_gets_a_run_path_a_job_header_and_only_t
     assert env["ANTHROPIC_API_KEY"] == "placeholder"
 
 
-async def test_through_the_gateway_the_whole_provider_model_string_is_sent_so_the_gateway_can_route(tmp_path):
+async def test_through_the_gateway_the_whole_provider_model_string_is_sent_so_the_gateway_can_route(
+    tmp_path,
+):
     harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
 
     await harness.run(gateway_input(tmp_path, "ollama/gemma4:latest"))
@@ -275,10 +412,21 @@ async def test_through_the_gateway_the_whole_provider_model_string_is_sent_so_th
 
 @pytest.mark.parametrize(
     ("sentinel", "reason"),
-    [("[gateway:budget]", "budget"), ("[gateway:no_allowance]", "budget"), ("[gateway:rate_limit]", "rate_limit")],
+    [
+        ("[gateway:budget]", "budget"),
+        ("[gateway:no_allowance]", "budget"),
+        ("[gateway:rate_limit]", "rate_limit"),
+    ],
 )
 async def test_a_gateway_refusal_ends_the_job_interrupted_not_failed(tmp_path, sentinel, reason):
-    scenario = [ASSISTANT("m1", {"type": "text", "text": "working"}), RESULT(is_error=True, subtype="error_during_execution", result=f"API Error: 402 stop here. {sentinel}")]
+    scenario = [
+        ASSISTANT("m1", {"type": "text", "text": "working"}),
+        RESULT(
+            is_error=True,
+            subtype="error_during_execution",
+            result=f"API Error: 402 stop here. {sentinel}",
+        ),
+    ]
     harness = ClaudeCodeHarness(install(tmp_path, scenario, exit_code=1))
 
     out = await harness.run(gateway_input(tmp_path))
@@ -293,4 +441,8 @@ async def test_a_stalled_upstream_the_gateway_cut_is_a_failure_with_a_plain_mess
 
     out = await harness.run(gateway_input(tmp_path))
 
-    assert out.outcome == "failed" and out.failure.reason == "harness_error" and "stopped answering" in out.failure.message
+    assert (
+        out.outcome == "failed"
+        and out.failure.reason == "harness_error"
+        and "stopped answering" in out.failure.message
+    )

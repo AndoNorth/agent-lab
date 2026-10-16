@@ -8,9 +8,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from temporalio.client import Client
 
-from ticket_agent.config import Settings
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
+from ticket_agent.config import Settings
 from ticket_agent.service import (
     HarnessRefused,
     InvalidRequest,
@@ -23,7 +23,6 @@ from ticket_agent.service import (
     WorkerUnavailable,
 )
 
-
 # An action payload is a feedback text, a few answers or a token count, so this is generous.
 MAX_PAYLOAD_CHARS = 20_000
 
@@ -35,7 +34,11 @@ class StartRequest(BaseModel):
 
 def require_key(request: Request, x_integration_key: str | None = Header(default=None)) -> None:
     expected = request.app.state.key
-    if not expected or not x_integration_key or not hmac.compare_digest(x_integration_key, expected):
+    if (
+        not expected
+        or not x_integration_key
+        or not hmac.compare_digest(x_integration_key, expected)
+    ):
         raise HTTPException(status_code=403, detail={"error": "forbidden"})
 
 
@@ -47,9 +50,13 @@ def create_app() -> FastAPI:
             raise RuntimeError("INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
         app.state.service = RunService(
-            client, settings.task_queue, harness_timeout_s=int(settings.harness_timeout_s), runner=RunnerClient(settings.runner_url),
+            client,
+            settings.task_queue,
+            harness_timeout_s=int(settings.harness_timeout_s),
+            runner=RunnerClient(settings.runner_url),
             gateway=GatewayClient(settings.inference_url, settings.integration_key),
-            rate_cap=settings.rate_cap_per_hour, min_llm_tokens=settings.min_llm_tokens,
+            rate_cap=settings.rate_cap_per_hour,
+            min_llm_tokens=settings.min_llm_tokens,
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
@@ -70,13 +77,16 @@ def create_app() -> FastAPI:
     @app.exception_handler(RateLimited)
     async def limited(request: Request, exc: RateLimited):
         return JSONResponse(
-            status_code=429, content=exc.body, headers={"Retry-After": str(exc.body.get("retry_after_s", 1))}
+            status_code=429,
+            content=exc.body,
+            headers={"Retry-After": str(exc.body.get("retry_after_s", 1))},
         )
 
     @app.exception_handler(ResumeLocked)
     async def resume_locked(request: Request, exc: ResumeLocked):
         return JSONResponse(
-            status_code=409, content={"error": "rate_limited", "state": "PAUSED", "resume_after": exc.resume_after}
+            status_code=409,
+            content={"error": "rate_limited", "state": "PAUSED", "resume_after": exc.resume_after},
         )
 
     @app.exception_handler(InvalidRequest)
@@ -97,7 +107,9 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(HarnessRefused)
     async def refused(request: Request, exc: HarnessRefused):
-        return JSONResponse(status_code=409, content={"error": "harness_refused", "message": str(exc)})
+        return JSONResponse(
+            status_code=409, content={"error": "harness_refused", "message": str(exc)}
+        )
 
     @app.exception_handler(RunnerUnavailable)
     async def runner_down(request: Request, exc: RunnerUnavailable):
@@ -111,7 +123,11 @@ def create_app() -> FastAPI:
     async def config(request: Request):
         """What the deployment runs, for the profile pill: the harness and the two models."""
         s = request.app.state.settings
-        return {"harness": s.harness, "model_plan": s.model_plan, "model_implement": s.model_implement}
+        return {
+            "harness": s.harness,
+            "model_plan": s.model_plan,
+            "model_implement": s.model_implement,
+        }
 
     @app.post("/runs", status_code=202, dependencies=[Depends(require_key)])
     async def start_run(body: StartRequest, request: Request):
@@ -144,8 +160,12 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return {"entries": entries}
 
-    @app.post("/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)])
-    async def act(run_id: str, action: str, request: Request, payload: dict | None = Body(default=None)):
+    @app.post(
+        "/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)]
+    )
+    async def act(
+        run_id: str, action: str, request: Request, payload: dict | None = Body(default=None)
+    ):
         if payload is not None and len(json.dumps(payload)) > MAX_PAYLOAD_CHARS:
             raise InvalidRequest("invalid_payload")
         result = await request.app.state.service.act(run_id, action, payload)

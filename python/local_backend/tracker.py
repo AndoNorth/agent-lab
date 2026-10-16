@@ -61,7 +61,9 @@ class FileTracker:
                 raise _invalid(f"{name} repeats an id")
             seen.add(ident)
             if item.get("status") is not None and item["status"] not in STATUSES:
-                raise _invalid(f"{name} has the unknown status {item['status']!r}, expected one of {', '.join(STATUSES)}")
+                raise _invalid(
+                    f"{name} has the unknown status {item['status']!r}, expected one of {', '.join(STATUSES)}"
+                )
             if not isinstance(item.get("title"), str) or not item["title"]:
                 raise _invalid(f"{name} has no title")
             for field in ("labels", "acceptance_criteria", "comments"):
@@ -80,8 +82,13 @@ class FileTracker:
     @staticmethod
     def _ticket(item: dict) -> dict:
         ticket = {
-            "id": item["id"], "key": item.get("key") or item["id"], "title": item["title"], "body": item.get("body") or "",
-            "url": None, "status": item.get("status"), "labels": [str(v) for v in item.get("labels") or []],
+            "id": item["id"],
+            "key": item.get("key") or item["id"],
+            "title": item["title"],
+            "body": item.get("body") or "",
+            "url": None,
+            "status": item.get("status"),
+            "labels": [str(v) for v in item.get("labels") or []],
             "acceptance_criteria": [str(v) for v in item.get("acceptance_criteria") or []],
         }
         ticket.update({name: item[name] for name in OPTIONAL if item.get(name)})
@@ -99,7 +106,10 @@ class FileTracker:
 
     def list_issues(self, status: str, limit: int) -> list[dict]:
         found = [self._ticket(item) for item in self._load()[1] if item.get("status") == status]
-        return [{k: v for k, v in t.items() if k not in ("body", "acceptance_criteria")} for t in found[:limit]]
+        return [
+            {k: v for k, v in t.items() if k not in ("body", "acceptance_criteria")}
+            for t in found[:limit]
+        ]
 
     def set_status(self, ticket_id: str, status: str) -> dict:
         with self._lock:

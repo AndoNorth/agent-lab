@@ -39,7 +39,8 @@ function Banners() {
       ) : null}
       {data.llm_blocked_until ? (
         <p role="status" className="border-b border-s-wait bg-s-wait/10 px-6 py-2">
-          Inference limit reached, runs pause at their next model call until {formatClock(data.llm_blocked_until)}.
+          Inference limit reached, runs pause at their next model call until{' '}
+          {formatClock(data.llm_blocked_until)}.
         </p>
       ) : null}
     </>

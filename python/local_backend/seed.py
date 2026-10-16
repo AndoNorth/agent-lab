@@ -40,10 +40,21 @@ async def seed(root: Path, sandbox: Path, repo_uid: int, mrs_uid: int, base: str
     except GitError:
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "work"
-            shutil.copytree(sandbox, work, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", ".git"))
+            shutil.copytree(
+                sandbox, work, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", ".git")
+            )
             await git(["init", "--quiet", "-b", base], cwd=work)
             await git(["add", "--all"], cwd=work)
-            await git([*SEED_AUTHOR, "commit", "--quiet", "-m", "Initial commit: the acme sample package"], cwd=work)
+            await git(
+                [
+                    *SEED_AUTHOR,
+                    "commit",
+                    "--quiet",
+                    "-m",
+                    "Initial commit: the acme sample package",
+                ],
+                cwd=work,
+            )
             await git(["push", "--quiet", str(repo), base], cwd=work)
     hook = repo / "hooks" / "pre-receive"
     hook.parent.mkdir(exist_ok=True)
@@ -63,7 +74,9 @@ if __name__ == "__main__":
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--sandbox", type=Path, required=True)
     parser.add_argument("--repo-uid", type=int, required=True, help="the user the runner pushes as")
-    parser.add_argument("--mrs-uid", type=int, required=True, help="the user the local-backend service runs as")
+    parser.add_argument(
+        "--mrs-uid", type=int, required=True, help="the user the local-backend service runs as"
+    )
     args = parser.parse_args()
     asyncio.run(seed(args.root, args.sandbox, args.repo_uid, args.mrs_uid))
     print(f"seeded {args.root}")

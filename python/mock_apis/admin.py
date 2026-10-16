@@ -33,7 +33,10 @@ def failures(request: Request, body: dict):
         return {"failures": []}
     rule = Rule.model_validate(body)
     if rule.target not in TARGETS or rule.mode not in MODES:
-        return JSONResponse(status_code=400, content={"error": f"target is one of {TARGETS} and mode one of {MODES}"})
+        return JSONResponse(
+            status_code=400,
+            content={"error": f"target is one of {TARGETS} and mode one of {MODES}"},
+        )
     chaos.rules.append(rule)
     return {"failures": [r.model_dump() for r in chaos.rules]}
 
@@ -46,5 +49,7 @@ def latency(request: Request, body: LatencyRequest):
     elif body.target in TARGETS and body.ms >= 0:
         chaos.latency_ms[body.target] = body.ms
     else:
-        return JSONResponse(status_code=400, content={"error": f"target is one of {TARGETS} and ms is not negative"})
+        return JSONResponse(
+            status_code=400, content={"error": f"target is one of {TARGETS} and ms is not negative"}
+        )
     return {"latency_ms": chaos.latency_ms}
