@@ -2,8 +2,8 @@
 
 ## Purpose
 This repository is a workspace for AI automation: no-code and low-code workflows (n8n),
-agent servers, MCP servers, and RAG. Temporal with the Python SDK (`python/`) is planned
-to drive n8n for durable agent automation.
+agent servers, MCP servers, and RAG. Temporal with the Python SDK (`python/`) drives n8n
+for durable agent automation (the ticket-to-MR agent).
 Workflows are shared as PoCs with clients and colleagues. They are version-controlled
 as JSON files in the `workflows/` directory.
 
@@ -86,41 +86,21 @@ npx skills add <owner/repo> --skill <name> --full-depth -a claude-code -y
 
 ---
 
-## Primary Use Case: JIRA → Code Agent → GitLab → JIRA
+## Primary Use Case: ticket → agent → merge request
 
-The first workflows in this repo follow this pattern:
+The ticket-to-MR agent (`python/ticket_agent`, `web/`) follows this pattern:
 
 ```
-[Webhook / Schedule]
-  → JIRA: fetch issue / requirements
-  → opencode agent: generate implementation plan + execute it
-  → GitLab: create merge request with the changes
-  → JIRA: comment on ticket with MR link + summary
+[Web app: pick a ticket and a budget]
+  → tracker: fetch the issue (GitHub by default, a local file tracker with no account)
+  → plan: a model call, then a human approval gate
+  → implement: Claude Code in the agent runner, on a local model, pushes a branch
+  → code host: open a pull request (GitHub by default, a local bare repo with no account), then a human review gate
+  → tracker: set the status and comment on the ticket with the PR link
 ```
 
-### Relevant n8n nodes
-
-| Step             | Node type                     | Notes                                      |
-|------------------|-------------------------------|--------------------------------------------|
-| JIRA fetch       | HTTP Request (JIRA REST API)  | GET /rest/api/3/issue/{issueKey}           |
-| JIRA comment     | HTTP Request                  | POST /rest/api/3/issue/{issueKey}/comment  |
-| opencode agent   | HTTP Request or Execute Cmd   | Depends on how opencode is exposed         |
-| GitLab MR        | HTTP Request (GitLab API)     | POST /projects/{id}/merge_requests         |
-| Error handling   | Error Trigger node            | Catch failures, notify via JIRA/Slack      |
-
-JIRA credentials: create a "Header Auth" credential with
-`Authorization: Basic base64(email:api_token)` or use the native Jira node.
-
-GitLab credentials: Personal Access Token with `api` scope, stored as HTTP Header Auth.
-
-### opencode agent integration
-If opencode exposes an HTTP endpoint, use the HTTP Request node with:
-- Method: POST
-- Body: `{ "prompt": "{{ $json.description }}", "context": "..." }`
-- Response: poll or stream depending on the API
-
-If opencode runs as a CLI tool on the host, use the Execute Command node
-(requires n8n to have access to the host shell — only available in self-hosted mode).
+Temporal runs the workflow, and n8n holds one `int-*` workflow per tracker or code host operation.
+A JIRA tracker (#14) and a GitLab code host (#13) are planned and not built yet.
 
 ---
 
@@ -131,7 +111,8 @@ If opencode runs as a CLI tool on the host, use the Execute Command node
 2. **Build** — use `create_workflow_from_code` to push the workflow to n8n
 3. **Validate** — always run `validate_workflow` before activating
 4. **Test** — trigger manually from the n8n UI, check executions with `search_workflow_executions`
-5. **Export** — run `./scripts/export-workflows.sh` to save JSON to `workflows/`
+5. **Export** — run `./scripts/export-workflows.sh` to save JSON to `workflows/` (not for the ticket-agent
+   workflows: copy the change into `workflows/*.json` by hand and deploy with `./scripts/deploy-workflows.sh`)
 6. **Commit** — `git add workflows/ && git commit -m "feat: <workflow name>"`
 
 ---

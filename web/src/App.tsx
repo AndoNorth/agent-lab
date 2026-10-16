@@ -41,7 +41,7 @@ function Banners() {
       {data.llm_blocked_until ? (
         <p role="status" className="border-b border-s-wait bg-s-wait/10 px-4 py-2 md:px-6">
           Inference limit reached, runs pause at their next model call until{' '}
-          {formatClock(data.llm_blocked_until)}.
+          {formatClock(data.llm_blocked_until, false)}.
         </p>
       ) : null}
     </>
@@ -75,7 +75,7 @@ function Layout() {
         </div>
       </header>
       <Banners />
-      <div className={dev ? 'pr-[340px]' : ''}>
+      <div className={dev ? 'md:pr-[340px]' : ''}>
         <main className="mx-auto max-w-6xl p-4 md:p-6">
           <Outlet />
         </main>
