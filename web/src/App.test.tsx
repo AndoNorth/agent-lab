@@ -21,11 +21,17 @@ describe('profile pill', () => {
   it('shows the live providers and the implement model', async () => {
     renderAt('/')
 
-    expect(await screen.findByText('LIVE · github/github · ollama/gemma4:latest')).toBeInTheDocument()
+    expect(
+      await screen.findByText('LIVE · github/github · ollama/gemma4:latest'),
+    ).toBeInTheDocument()
   })
 
   it('shows MOCK for the mock profile', async () => {
-    vi.mocked(api.profile).mockResolvedValue({ ...liveProfile, profile: 'mock', model_implement: 'mock/fixed' })
+    vi.mocked(api.profile).mockResolvedValue({
+      ...liveProfile,
+      profile: 'mock',
+      model_implement: 'mock/fixed',
+    })
     renderAt('/')
 
     expect(await screen.findByText('MOCK')).toBeInTheDocument()

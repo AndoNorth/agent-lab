@@ -18,8 +18,13 @@ class Credentials:
 
 # A rejected credential is never worth retrying.
 _AUTH_MARKERS = (
-    "authentication failed", "invalid username or password", "could not read username", "permission denied",
-    "remote: invalid credentials", "requested url returned error: 401", "requested url returned error: 403",
+    "authentication failed",
+    "invalid username or password",
+    "could not read username",
+    "permission denied",
+    "remote: invalid credentials",
+    "requested url returned error: 401",
+    "requested url returned error: 403",
     "bad credentials",
 )
 
@@ -50,7 +55,10 @@ def redact(text: str, creds: Credentials | None) -> str:
 
 
 async def git(
-    args: list[str], cwd: Path | None = None, creds: Credentials | None = None, input_text: str | None = None
+    args: list[str],
+    cwd: Path | None = None,
+    creds: Credentials | None = None,
+    input_text: str | None = None,
 ) -> str:
     """Runs one git command with a clean environment and returns its stdout.
 
@@ -62,9 +70,12 @@ async def git(
         cmd += ["-c", "credential.helper=", "-c", f"credential.helper={_HELPER}"]
     cmd += args
     proc = await asyncio.create_subprocess_exec(
-        *cmd, cwd=cwd, env=_env(creds),
+        *cmd,
+        cwd=cwd,
+        env=_env(creds),
         stdin=asyncio.subprocess.PIPE if input_text is not None else asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
     )
     try:
         out, err = await proc.communicate(input_text.encode() if input_text is not None else None)
@@ -73,6 +84,11 @@ async def git(
         await proc.wait()
         raise
     if proc.returncode != 0:
-        message = redact(err.decode(errors="replace").strip() or out.decode(errors="replace").strip(), creds)
-        raise GitError(message or f"git {args[0]} failed", auth=any(m in message.lower() for m in _AUTH_MARKERS))
+        message = redact(
+            err.decode(errors="replace").strip() or out.decode(errors="replace").strip(), creds
+        )
+        raise GitError(
+            message or f"git {args[0]} failed",
+            auth=any(m in message.lower() for m in _AUTH_MARKERS),
+        )
     return out.decode(errors="replace")

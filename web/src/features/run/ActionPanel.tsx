@@ -12,8 +12,12 @@ function GateContent({ view }: { view: RunView }) {
   if (gate?.kind === 'plan') {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-[11px] text-muted-foreground">Confidence {Math.round(gate.confidence * 100)}%</p>
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background p-3">{gate.plan_md}</pre>
+        <p className="text-[11px] text-muted-foreground">
+          Confidence {Math.round(gate.confidence * 100)}%
+        </p>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background p-3">
+          {gate.plan_md}
+        </pre>
       </div>
     )
   }
@@ -21,7 +25,12 @@ function GateContent({ view }: { view: RunView }) {
     return (
       <div className="flex flex-col gap-2">
         {/^https?:\/\//.test(gate.mr_url) ? (
-          <a href={gate.mr_url} target="_blank" rel="noreferrer" className="w-fit text-primary underline">
+          <a
+            href={gate.mr_url}
+            target="_blank"
+            rel="noreferrer"
+            className="w-fit text-primary underline"
+          >
             Open the merge request
           </a>
         ) : null}
@@ -35,7 +44,8 @@ function GateContent({ view }: { view: RunView }) {
             <li key={file.path} className="flex justify-between gap-3">
               <span className="min-w-0 break-all">{file.path}</span>
               <span className="whitespace-nowrap tabular-nums">
-                <span className="text-s-done">+{file.additions}</span> <span className="text-s-fail">-{file.deletions}</span>
+                <span className="text-s-done">+{file.additions}</span>{' '}
+                <span className="text-s-fail">-{file.deletions}</span>
               </span>
             </li>
           ))}
@@ -48,7 +58,11 @@ function GateContent({ view }: { view: RunView }) {
 
 /** The thing waiting on the person: the agent's questions, or one of the two approval gates. */
 export function ActionPanel({ view }: { view: RunView }) {
-  return view.state === 'AWAITING_ANSWER' ? <PromptBox view={view} /> : <ApprovalPanel view={view} />
+  return view.state === 'AWAITING_ANSWER' ? (
+    <PromptBox view={view} />
+  ) : (
+    <ApprovalPanel view={view} />
+  )
 }
 
 function ApprovalPanel({ view }: { view: RunView }) {

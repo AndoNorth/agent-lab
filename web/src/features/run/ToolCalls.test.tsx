@@ -12,11 +12,50 @@ vi.mock('@/lib/api', async (importActual) => {
 })
 
 const ENTRIES = [
-  traceEntry({ seq: 1, kind: 'tool_call', tool: 'Read', category: 'read', summary: 'Read src/acme/billing.py', args: { file_path: 'src/acme/billing.py' } }),
-  traceEntry({ seq: 2, kind: 'tool_result', tool: 'Read', category: 'read', summary: '1 def total()', result: '1 def total(items):\n2     return sum(items)', ok: true, ref: 1 }),
-  traceEntry({ seq: 3, kind: 'tool_call', tool: 'Bash', category: 'bash', summary: 'Bash: python -m pytest -q', args: { command: 'python -m pytest -q' } }),
-  traceEntry({ seq: 4, kind: 'tool_result', tool: 'Bash', category: 'bash', summary: 'FAILED', result: '1 failed, 4 passed', ok: false, ref: 3 }),
-  traceEntry({ seq: 5, kind: 'text', tool: null, category: null, summary: 'The rounding is wrong.', result: 'The rounding is wrong, so I will fix it.' }),
+  traceEntry({
+    seq: 1,
+    kind: 'tool_call',
+    tool: 'Read',
+    category: 'read',
+    summary: 'Read src/acme/billing.py',
+    args: { file_path: 'src/acme/billing.py' },
+  }),
+  traceEntry({
+    seq: 2,
+    kind: 'tool_result',
+    tool: 'Read',
+    category: 'read',
+    summary: '1 def total()',
+    result: '1 def total(items):\n2     return sum(items)',
+    ok: true,
+    ref: 1,
+  }),
+  traceEntry({
+    seq: 3,
+    kind: 'tool_call',
+    tool: 'Bash',
+    category: 'bash',
+    summary: 'Bash: python -m pytest -q',
+    args: { command: 'python -m pytest -q' },
+  }),
+  traceEntry({
+    seq: 4,
+    kind: 'tool_result',
+    tool: 'Bash',
+    category: 'bash',
+    summary: 'FAILED',
+    result: '1 failed, 4 passed',
+    ok: false,
+    ref: 3,
+  }),
+  traceEntry({
+    seq: 5,
+    kind: 'text',
+    tool: null,
+    category: null,
+    summary: 'The rounding is wrong.',
+    result: 'The rounding is wrong, so I will fix it.',
+  }),
 ]
 
 function show(rows = [implementRow()], overrides = {}) {
@@ -88,10 +127,21 @@ describe('tool calls of the implement step', () => {
   it('says so when a running call has no output yet', async () => {
     const user = userEvent.setup()
     vi.mocked(api.runTrace).mockResolvedValue({ entries: [ENTRIES[0]] })
-    show([implementRow({ status: 'running', duration_ms: null, detail: { job_id: 'run-2-aaaaaaaa-implement-1' } })], { state: 'RUNNING', current_step: 'implement', result: null })
+    show(
+      [
+        implementRow({
+          status: 'running',
+          duration_ms: null,
+          detail: { job_id: 'run-2-aaaaaaaa-implement-1' },
+        }),
+      ],
+      { state: 'RUNNING', current_step: 'implement', result: null },
+    )
     await user.click(await screen.findByRole('button', { name: 'Tool calls' }))
 
-    const row = within(await screen.findByRole('list', { name: 'Tool calls' })).getByRole('listitem')
+    const row = within(await screen.findByRole('list', { name: 'Tool calls' })).getByRole(
+      'listitem',
+    )
 
     expect(row).toHaveTextContent('running')
   })
@@ -122,7 +172,17 @@ describe('tool calls of the implement step', () => {
   })
 
   it('has one card per implement iteration', async () => {
-    show([implementRow(), implementRow({ iteration: 2, detail: { job_id: 'run-2-aaaaaaaa-implement-2', model: 'ollama/gemma4:latest', tool_calls: 3 } })])
+    show([
+      implementRow(),
+      implementRow({
+        iteration: 2,
+        detail: {
+          job_id: 'run-2-aaaaaaaa-implement-2',
+          model: 'ollama/gemma4:latest',
+          tool_calls: 3,
+        },
+      }),
+    ])
 
     expect(await screen.findAllByRole('button', { name: /Tool calls/ })).toHaveLength(2)
   })

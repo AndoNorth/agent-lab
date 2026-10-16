@@ -31,15 +31,38 @@ class FakeHarness:
         if match:
             names.append(match.group(1))
         for name in names:
-            if re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name) and (path := self._patch_dir / f"{name}.patch").is_file():
+            if (
+                re.fullmatch(r"[A-Za-z0-9._-]{1,64}", name)
+                and (path := self._patch_dir / f"{name}.patch").is_file()
+            ):
                 return path
         return None
 
     @staticmethod
-    def _traced(inp: AdapterInput, tool: str, category: str, summary: str, args: dict, result: str, ok: bool = True) -> None:
+    def _traced(
+        inp: AdapterInput,
+        tool: str,
+        category: str,
+        summary: str,
+        args: dict,
+        result: str,
+        ok: bool = True,
+    ) -> None:
         """One tool call and its result, in the same neutral trace a real harness produces."""
-        seq = inp.trace(TraceEntry(kind="tool_call", tool=tool, category=category, summary=summary, args=args))
-        inp.trace(TraceEntry(kind="tool_result", tool=tool, category=category, summary=result, result=result, ok=ok, ref=seq))
+        seq = inp.trace(
+            TraceEntry(kind="tool_call", tool=tool, category=category, summary=summary, args=args)
+        )
+        inp.trace(
+            TraceEntry(
+                kind="tool_result",
+                tool=tool,
+                category=category,
+                summary=result,
+                result=result,
+                ok=ok,
+                ref=seq,
+            )
+        )
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         await asyncio.sleep(0)
@@ -56,29 +79,68 @@ class FakeHarness:
             text = f"# Rework {task.branch_commits}\n\n{task.feedback or 'Continue from the earlier commits.'}\n"
             inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "write_file"})
             self._write(inp.workspace / note, text)
-            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+            self._traced(
+                inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}"
+            )
             quoted = f" ({task.feedback})" if task.feedback else ""
-            return AdapterOutput("done", f"Reworked {label}{quoted}: added {note}.", usage=usage, log_tail=f"wrote {note}", turns=1)
+            return AdapterOutput(
+                "done",
+                f"Reworked {label}{quoted}: added {note}.",
+                usage=usage,
+                log_tail=f"wrote {note}",
+                turns=1,
+            )
         patch = self._find_patch(ticket)
         if patch is None:
             note = Path("agent-notes") / f"{ticket.get('id', 'ticket')}.md"
             self._write(inp.workspace / note, f"# {ticket.get('title', label)}\n\n{task.plan_md}\n")
-            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+            self._traced(
+                inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}"
+            )
             return AdapterOutput(
-                "done", f"No canned patch for {label}, so the plan was written to {note}.", usage=usage, log_tail="no patch", turns=1
+                "done",
+                f"No canned patch for {label}, so the plan was written to {note}.",
+                usage=usage,
+                log_tail="no patch",
+                turns=1,
             )
         inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "apply_patch"})
         try:
             await git(["apply", "--whitespace=nowarn", str(patch)], cwd=inp.workspace)
         except GitError as err:
-            self._traced(inp, "apply_patch", "edit", f"Apply {patch.name}", {"patch": patch.name}, str(err), ok=False)
-            return AdapterOutput(
-                "failed", failure=Failure(reason="harness_error", message=f"canned patch {patch.name} does not apply: {err}"),
-                usage=usage, log_tail=str(err), turns=1,
+            self._traced(
+                inp,
+                "apply_patch",
+                "edit",
+                f"Apply {patch.name}",
+                {"patch": patch.name},
+                str(err),
+                ok=False,
             )
-        self._traced(inp, "apply_patch", "edit", f"Apply {patch.name}", {"patch": patch.name}, f"applied {patch.name}")
+            return AdapterOutput(
+                "failed",
+                failure=Failure(
+                    reason="harness_error",
+                    message=f"canned patch {patch.name} does not apply: {err}",
+                ),
+                usage=usage,
+                log_tail=str(err),
+                turns=1,
+            )
+        self._traced(
+            inp,
+            "apply_patch",
+            "edit",
+            f"Apply {patch.name}",
+            {"patch": patch.name},
+            f"applied {patch.name}",
+        )
         return AdapterOutput(
-            "done", f"Applied the canned patch for {label} (fake harness).", usage=usage, log_tail=f"applied {patch.name}", turns=1
+            "done",
+            f"Applied the canned patch for {label} (fake harness).",
+            usage=usage,
+            log_tail=f"applied {patch.name}",
+            turns=1,
         )
 
     async def _large_first(self, inp: AdapterInput, label: str) -> AdapterOutput:
@@ -89,15 +151,37 @@ class FakeHarness:
             args = ["apply", "--whitespace=nowarn", *(f"--include={p}" for p in first), str(patch)]
             inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "apply_patch"})
             await git(args, cwd=inp.workspace)
-            self._traced(inp, "apply_patch", "edit", f"Apply the first half of {patch.name}", {"patch": patch.name}, f"applied {', '.join(first)}")
+            self._traced(
+                inp,
+                "apply_patch",
+                "edit",
+                f"Apply the first half of {patch.name}",
+                {"patch": patch.name},
+                f"applied {', '.join(first)}",
+            )
         else:
             note = Path("agent-notes") / f"{inp.task.ticket.get('id', 'ticket')}-wip.md"
-            self._write(inp.workspace / note, f"# {label}: work in progress\n\n{inp.task.plan_md}\n")
-            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+            self._write(
+                inp.workspace / note, f"# {label}: work in progress\n\n{inp.task.plan_md}\n"
+            )
+            self._traced(
+                inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}"
+            )
         budget = inp.limits.max_tokens
-        usage = Usage(input_tokens=budget * 9 // 10, output_tokens=budget - budget * 9 // 10, requests=1, model="fake")
+        usage = Usage(
+            input_tokens=budget * 9 // 10,
+            output_tokens=budget - budget * 9 // 10,
+            requests=1,
+            model="fake",
+        )
         failure = Failure(reason="budget", message="the job's token allowance is spent")
-        return AdapterOutput("interrupted", f"Stopped {label} at its token allowance with the work in progress.", failure=failure, usage=usage, turns=1)
+        return AdapterOutput(
+            "interrupted",
+            f"Stopped {label} at its token allowance with the work in progress.",
+            failure=failure,
+            usage=usage,
+            turns=1,
+        )
 
     async def _large_rest(self, inp: AdapterInput, label: str) -> AdapterOutput:
         """The other half, from the work in progress the first job pushed."""
@@ -107,13 +191,28 @@ class FakeHarness:
             first = paths[: len(paths) // 2]
             args = ["apply", "--whitespace=nowarn", *(f"--exclude={p}" for p in first), str(patch)]
             await git(args, cwd=inp.workspace)
-            self._traced(inp, "apply_patch", "edit", f"Apply the rest of {patch.name}", {"patch": patch.name}, f"applied the rest of {patch.name}")
+            self._traced(
+                inp,
+                "apply_patch",
+                "edit",
+                f"Apply the rest of {patch.name}",
+                {"patch": patch.name},
+                f"applied the rest of {patch.name}",
+            )
         else:
             note = Path("agent-notes") / f"{inp.task.ticket.get('id', 'ticket')}.md"
             self._write(inp.workspace / note, f"# {label}\n\n{inp.task.plan_md}\n")
-            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+            self._traced(
+                inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}"
+            )
         inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "apply_patch"})
-        return AdapterOutput("done", f"Finished {label} from the work in progress (fake harness).", usage=usage, log_tail="finished", turns=1)
+        return AdapterOutput(
+            "done",
+            f"Finished {label} from the work in progress (fake harness).",
+            usage=usage,
+            log_tail="finished",
+            turns=1,
+        )
 
     @staticmethod
     def _write(path: Path, text: str) -> None:
@@ -127,4 +226,6 @@ def _is_large(ticket: dict) -> bool:
 
 def _patch_paths(patch: Path) -> list[str]:
     """The files a patch touches, in order. Only a patch of two or more files can be split into two jobs."""
-    return list(dict.fromkeys(re.findall(r"^diff --git a/(\S+) b/", patch.read_text(), flags=re.MULTILINE)))
+    return list(
+        dict.fromkeys(re.findall(r"^diff --git a/(\S+) b/", patch.read_text(), flags=re.MULTILINE))
+    )

@@ -26,6 +26,8 @@ class Settings:
             queue_wait_s=float(os.environ.get("INFERENCE_QUEUE_WAIT_S", "120")),
             upstream_timeout_s=float(os.environ.get("INFERENCE_UPSTREAM_TIMEOUT_S", "300")),
             models={
-                name: os.environ[name] for name in ("MODEL_PLAN", "MODEL_IMPLEMENT") if os.environ.get(name)
+                name: os.environ[name]
+                for name in ("MODEL_PLAN", "MODEL_IMPLEMENT")
+                if os.environ.get(name)
             },
         )

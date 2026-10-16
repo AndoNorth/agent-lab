@@ -35,11 +35,18 @@ describe('Dev drawer', () => {
   })
 
   it('injects a failure until cleared, lists it, and clears all', async () => {
-    vi.mocked(api.devConfig).mockResolvedValue({ ...mockDevConfig, failures: [{ target: 'llm', mode: '429', count: null, until_cleared: true }] })
+    vi.mocked(api.devConfig).mockResolvedValue({
+      ...mockDevConfig,
+      failures: [{ target: 'llm', mode: '429', count: null, until_cleared: true }],
+    })
     const { user } = await openDrawer()
     await user.click(await screen.findByLabelText('until cleared'))
     await user.click(screen.getByRole('button', { name: 'Inject' }))
-    expect(api.injectFailure).toHaveBeenCalledWith({ target: 'llm', mode: '503', until_cleared: true })
+    expect(api.injectFailure).toHaveBeenCalledWith({
+      target: 'llm',
+      mode: '503',
+      until_cleared: true,
+    })
 
     expect(await screen.findByText('llm 429: until cleared')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Clear all' }))
@@ -55,7 +62,9 @@ describe('Dev drawer', () => {
   })
 
   it('asks before resetting data, and offers Reset anyway when runs are going', async () => {
-    vi.mocked(api.resetData).mockRejectedValueOnce(new ApiError(409, { error: 'runs_active', active: 2 }))
+    vi.mocked(api.resetData).mockRejectedValueOnce(
+      new ApiError(409, { error: 'runs_active', active: 2 }),
+    )
     const { user } = await openDrawer()
     await user.click(await screen.findByRole('button', { name: 'Reset data' }))
     expect(api.resetData).not.toHaveBeenCalled()
@@ -68,7 +77,14 @@ describe('Dev drawer', () => {
   })
 
   it('shows only the inference limit on the live profile', async () => {
-    vi.mocked(api.devConfig).mockResolvedValue({ profile: 'live', tpm_limit: 600000, max_concurrent: 1, window_tokens: 0, blocked_until: null, links: { temporal_ui: null, n8n: null } })
+    vi.mocked(api.devConfig).mockResolvedValue({
+      profile: 'live',
+      tpm_limit: 600000,
+      max_concurrent: 1,
+      window_tokens: 0,
+      blocked_until: null,
+      links: { temporal_ui: null, n8n: null },
+    })
     await openDrawer()
 
     expect(await screen.findByLabelText('Tokens per minute')).toBeInTheDocument()
@@ -79,10 +95,15 @@ describe('Dev drawer', () => {
 
 describe('banners', () => {
   it('says when the inference limit is holding runs', async () => {
-    vi.mocked(api.rate).mockResolvedValue({ ...idleRate, llm_blocked_until: '2026-10-10T12:05:00Z' })
+    vi.mocked(api.rate).mockResolvedValue({
+      ...idleRate,
+      llm_blocked_until: '2026-10-10T12:05:00Z',
+    })
     renderAt('/')
 
-    expect(await screen.findByText(/Inference limit reached, runs pause at their next model call until/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Inference limit reached, runs pause at their next model call until/),
+    ).toBeInTheDocument()
   })
 
   it('says when the worker is offline', async () => {

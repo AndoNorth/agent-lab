@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 :root {
   --bg: #0b0e14;
@@ -70,8 +70,8 @@
   --radius-sm: var(--r);
   --radius-md: var(--r);
   --radius-lg: var(--r);
-  --font-sans: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --font-sans: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
 }
 
 html {

@@ -28,7 +28,9 @@ def test_sixteen_issues_numbered_in_seed_order_with_the_agent_labels(client):
     assert [i["number"] for i in issues] == list(range(1, 17))
     hook = issues[1]
     assert hook["title"].startswith("HOOK-102: Sign webhook payloads")
-    assert {"agent:ready", "project:HOOK", "type:Story", "priority:Medium", "sim:small"} <= set(names(hook))
+    assert {"agent:ready", "project:HOOK", "type:Story", "priority:Medium", "sim:small"} <= set(
+        names(hook)
+    )
     assert "## Acceptance criteria\n- Header is the hex HMAC-SHA256 of the raw body" in hook["body"]
     assert hook["state"] == "open" and hook["html_url"].endswith("/issues/2")
 
@@ -42,7 +44,10 @@ def test_the_vague_ticket_has_no_acceptance_section(client):
 
 def test_requests_without_a_token_or_api_version_are_rejected(client):
     assert client.get(REPO + "/issues").status_code == 401
-    assert client.get(REPO + "/issues", headers={"Authorization": "Bearer ghp_dummydummy"}).status_code == 400
+    assert (
+        client.get(REPO + "/issues", headers={"Authorization": "Bearer ghp_dummydummy"}).status_code
+        == 400
+    )
 
 
 def test_listing_filters_by_label_state_and_page(client):
@@ -65,13 +70,19 @@ def test_labels_are_added_removed_and_a_missing_one_is_a_404(client):
 
     assert "agent:running" in [label["name"] for label in added.json()]
     assert len([label for label in again.json() if label["name"] == "agent:running"]) == 1
-    assert removed.status_code == 200 and "agent:ready" not in [label["name"] for label in removed.json()]
+    assert removed.status_code == 200 and "agent:ready" not in [
+        label["name"] for label in removed.json()
+    ]
     assert missing.status_code == 404
 
 
 def test_creating_a_label_twice_is_a_422_already_exists(client):
-    first = client.post(f"{REPO}/labels", json={"name": "agent:failed", "color": "d73a4a"}, headers=AUTH)
-    again = client.post(f"{REPO}/labels", json={"name": "agent:failed", "color": "d73a4a"}, headers=AUTH)
+    first = client.post(
+        f"{REPO}/labels", json={"name": "agent:failed", "color": "d73a4a"}, headers=AUTH
+    )
+    again = client.post(
+        f"{REPO}/labels", json={"name": "agent:failed", "color": "d73a4a"}, headers=AUTH
+    )
 
     assert first.status_code == 201
     assert again.status_code == 422 and again.json()["errors"][0]["code"] == "already_exists"
@@ -83,7 +94,9 @@ def test_comments_are_created_listed_since_updated_and_deleted(client):
 
     listed = get(client, "/issues/2/comments", per_page=100).json()
     future = get(client, "/issues/2/comments", since="2999-01-01T00:00:00Z").json()
-    patched = client.patch(f"{REPO}/issues/comments/{comment_id}", json={"body": "edited"}, headers=AUTH).json()
+    patched = client.patch(
+        f"{REPO}/issues/comments/{comment_id}", json={"body": "edited"}, headers=AUTH
+    ).json()
     gone = client.delete(f"{REPO}/issues/comments/{comment_id}", headers=AUTH)
 
     assert created.status_code == 201
@@ -93,9 +106,13 @@ def test_comments_are_created_listed_since_updated_and_deleted(client):
     assert gone.status_code == 204 and get(client, "/issues/2/comments").json() == []
 
 
-def test_a_pull_request_shares_numbering_and_shows_up_in_the_issue_list_with_a_pull_request_key(client):
+def test_a_pull_request_shares_numbering_and_shows_up_in_the_issue_list_with_a_pull_request_key(
+    client,
+):
     created = client.post(
-        f"{REPO}/pulls", json={"title": "t", "head": "agent/2-aaaaaaaa", "base": "main", "body": "b"}, headers=AUTH
+        f"{REPO}/pulls",
+        json={"title": "t", "head": "agent/2-aaaaaaaa", "base": "main", "body": "b"},
+        headers=AUTH,
     )
 
     pull = created.json()
@@ -103,7 +120,11 @@ def test_a_pull_request_shares_numbering_and_shows_up_in_the_issue_list_with_a_p
     as_issue = get(client, f"/issues/{pull['number']}").json()
 
     assert created.status_code == 201 and pull["number"] == 17
-    assert pull["head"]["ref"] == "agent/2-aaaaaaaa" and pull["base"]["ref"] == "main" and pull["state"] == "open"
+    assert (
+        pull["head"]["ref"] == "agent/2-aaaaaaaa"
+        and pull["base"]["ref"] == "main"
+        and pull["state"] == "open"
+    )
     assert pull["merged"] is False and len(pull["head"]["sha"]) == 40
     assert "pull_request" in listed[-1] and "pull_request" in as_issue
     assert "pull_request" not in listed[0]
@@ -124,9 +145,13 @@ def test_pull_requests_are_found_by_head_and_a_duplicate_create_is_a_422(client)
 
 
 def test_comments_on_a_pull_request_are_issue_comments(client):
-    pull = client.post(f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH).json()
+    pull = client.post(
+        f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH
+    ).json()
 
-    posted = client.post(f"{REPO}/issues/{pull['number']}/comments", json={"body": "note"}, headers=AUTH)
+    posted = client.post(
+        f"{REPO}/issues/{pull['number']}/comments", json={"body": "note"}, headers=AUTH
+    )
 
     assert posted.status_code == 201
     assert get(client, f"/issues/{pull['number']}/comments").json()[0]["body"] == "note"
@@ -138,7 +163,11 @@ def test_the_tree_contents_and_readme_come_from_the_sandbox_package(client):
     readme = get(client, "/readme").json()
 
     paths = [entry["path"] for entry in tree["tree"]]
-    assert "src/acme/billing.py" in paths and "README.md" in paths and all(entry["type"] == "blob" for entry in tree["tree"])
+    assert (
+        "src/acme/billing.py" in paths
+        and "README.md" in paths
+        and all(entry["type"] == "blob" for entry in tree["tree"])
+    )
     assert contents["encoding"] == "base64" and contents["type"] == "file"
     import base64
 
@@ -150,7 +179,10 @@ def test_the_tree_contents_and_readme_come_from_the_sandbox_package(client):
 
 def test_an_unknown_issue_is_a_404(client):
     assert get(client, "/issues/999").status_code == 404
-    assert client.post(f"{REPO}/issues/999/comments", json={"body": "x"}, headers=AUTH).status_code == 404
+    assert (
+        client.post(f"{REPO}/issues/999/comments", json={"body": "x"}, headers=AUTH).status_code
+        == 404
+    )
 
 
 @pytest.mark.parametrize(
@@ -169,18 +201,25 @@ def test_a_failure_rule_fails_the_next_calls_to_its_target_only(client, mode, st
 
 def test_the_rate_limit_modes_look_like_githubs(client):
     client.post("/_admin/failures", json={"target": "tracker", "mode": "429", "count": 1})
-    client.post("/_admin/failures", json={"target": "codehost", "mode": "403_rate_limit", "count": 1})
+    client.post(
+        "/_admin/failures", json={"target": "codehost", "mode": "403_rate_limit", "count": 1}
+    )
 
     primary = get(client, "/issues/2")
     secondary = get(client, "/pulls")
 
     assert primary.headers["retry-after"] == "2" and "rate limit" in primary.json()["message"]
     # The secondary limit carries a message and no retry-after, which the n8n mapping must still catch.
-    assert "retry-after" not in secondary.headers and "secondary rate limit" in secondary.json()["message"]
+    assert (
+        "retry-after" not in secondary.headers
+        and "secondary rate limit" in secondary.json()["message"]
+    )
 
 
 def test_a_rule_until_cleared_keeps_failing_and_clear_stops_it(client):
-    client.post("/_admin/failures", json={"target": "tracker", "mode": "503", "until_cleared": True})
+    client.post(
+        "/_admin/failures", json={"target": "tracker", "mode": "503", "until_cleared": True}
+    )
 
     assert [get(client, "/issues/2").status_code for _ in range(3)] == [503, 503, 503]
     client.post("/_admin/failures", json={"clear": True})
@@ -189,7 +228,9 @@ def test_a_rule_until_cleared_keeps_failing_and_clear_stops_it(client):
 
 
 def test_comments_on_a_pull_request_fail_as_the_code_host(client):
-    pull = client.post(f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH).json()
+    pull = client.post(
+        f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH
+    ).json()
     client.post("/_admin/failures", json={"target": "codehost", "mode": "500", "count": 1})
 
     assert get(client, "/issues/2/comments").status_code == 200
@@ -204,21 +245,38 @@ def test_timeout_mode_holds_the_connection_then_answers_504(client):
 
 
 def test_a_bad_rule_is_a_400(client):
-    assert client.post("/_admin/failures", json={"target": "tracker", "mode": "melt"}).status_code == 400
-    assert client.post("/_admin/failures", json={"target": "nowhere", "mode": "500"}).status_code == 400
+    assert (
+        client.post("/_admin/failures", json={"target": "tracker", "mode": "melt"}).status_code
+        == 400
+    )
+    assert (
+        client.post("/_admin/failures", json={"target": "nowhere", "mode": "500"}).status_code
+        == 400
+    )
 
 
 def test_latency_is_per_target_and_resets(client):
-    assert client.post("/_admin/latency", json={"target": "tracker", "ms": 5}).json()["latency_ms"]["tracker"] == 5
+    assert (
+        client.post("/_admin/latency", json={"target": "tracker", "ms": 5}).json()["latency_ms"][
+            "tracker"
+        ]
+        == 5
+    )
     assert client.post("/_admin/latency", json={"target": "tracker", "ms": -1}).status_code == 400
 
-    assert client.post("/_admin/latency", json={"reset": True}).json()["latency_ms"] == {"llm": 0, "tracker": 0, "codehost": 0}
+    assert client.post("/_admin/latency", json={"reset": True}).json()["latency_ms"] == {
+        "llm": 0,
+        "tracker": 0,
+        "codehost": 0,
+    }
 
 
 def test_failures_hit_the_llm_with_an_anthropic_shaped_error(client):
     client.post("/_admin/failures", json={"target": "llm", "mode": "429", "count": 1})
 
-    response = client.post("/llm/v1/messages", json={"messages": [{"role": "user", "content": "x"}]})
+    response = client.post(
+        "/llm/v1/messages", json={"messages": [{"role": "user", "content": "x"}]}
+    )
 
     assert response.status_code == 429 and response.json()["error"]["type"] == "rate_limit_error"
     assert response.headers["retry-after"] == "2"
@@ -227,7 +285,9 @@ def test_failures_hit_the_llm_with_an_anthropic_shaped_error(client):
 def test_reset_restores_the_seed_data_and_clears_rules(client):
     client.post(f"{REPO}/issues/2/labels", json={"labels": ["agent:running"]}, headers=AUTH)
     client.post(f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH)
-    client.post("/_admin/failures", json={"target": "tracker", "mode": "500", "until_cleared": True})
+    client.post(
+        "/_admin/failures", json={"target": "tracker", "mode": "500", "until_cleared": True}
+    )
 
     reset = client.post("/_admin/reset").json()
 

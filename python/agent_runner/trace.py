@@ -58,12 +58,16 @@ class Redactor:
         for secret in self._secrets:
             text = text.replace(secret, "***")
         for pattern in _SECRET_PATTERNS:
-            text = pattern.sub(lambda m: "***" if m.lastindex is None else f"{m.group(1)} ***", text)
+            text = pattern.sub(
+                lambda m: "***" if m.lastindex is None else f"{m.group(1)} ***", text
+            )
         return text
 
 
 def truncate(text: str, limit: int) -> str:
-    return text if len(text) <= limit else f"{text[:limit]}... [{len(text) - limit} more characters]"
+    return (
+        text if len(text) <= limit else f"{text[:limit]}... [{len(text) - limit} more characters]"
+    )
 
 
 def _bound_args(args: dict, redact: Callable[[str], str]) -> dict:
@@ -77,7 +81,12 @@ def _bound_args(args: dict, redact: Callable[[str], str]) -> dict:
 class TraceSink:
     """Collects the entries of one job and appends each to `path` as it arrives, so a viewer can follow a live job."""
 
-    def __init__(self, path: Path | None = None, redact: Callable[[str], str] | None = None, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        path: Path | None = None,
+        redact: Callable[[str], str] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self._path = path
         self._redact = redact or Redactor()
         self._clock = clock
@@ -96,9 +105,13 @@ class TraceSink:
             update={
                 "seq": seq,
                 "ts": round(self._clock(), 3),
-                "summary": truncate(self._redact(" ".join(entry.summary.split())), MAX_SUMMARY_CHARS),
+                "summary": truncate(
+                    self._redact(" ".join(entry.summary.split())), MAX_SUMMARY_CHARS
+                ),
                 "args": _bound_args(entry.args, self._redact) if entry.args is not None else None,
-                "result": truncate(self._redact(entry.result), MAX_RESULT_CHARS) if entry.result is not None else None,
+                "result": truncate(self._redact(entry.result), MAX_RESULT_CHARS)
+                if entry.result is not None
+                else None,
             }
         )
         self.entries.append(clean)

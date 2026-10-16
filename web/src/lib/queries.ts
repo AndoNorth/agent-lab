@@ -19,12 +19,18 @@ export function useTickets() {
 }
 
 export function useProfile() {
-  return useQuery({ queryKey: ['profile'], queryFn: api.profile, retry: retryNetworkErrors, staleTime: 60_000 })
+  return useQuery({
+    queryKey: ['profile'],
+    queryFn: api.profile,
+    retry: retryNetworkErrors,
+    staleTime: 60_000,
+  })
 }
 
 export function useStartRun() {
   return useMutation({
-    mutationFn: ({ ticketId, preset }: { ticketId: string; preset: Preset }) => api.startRun(ticketId, preset),
+    mutationFn: ({ ticketId, preset }: { ticketId: string; preset: Preset }) =>
+      api.startRun(ticketId, preset),
   })
 }
 
@@ -33,12 +39,19 @@ export function useRun(id: string) {
     queryKey: ['run', id],
     queryFn: () => api.run(id),
     retry: retryNetworkErrors,
-    refetchInterval: (query) => (query.state.data && isTerminal(query.state.data.state) ? false : 2000),
+    refetchInterval: (query) =>
+      query.state.data && isTerminal(query.state.data.state) ? false : 2000,
   })
 }
 
 /** The tool-call trace of a step's harness job. It is fetched when the list is opened, and followed while the step runs. */
-export function useTrace(runId: string, step: string, iteration: number, enabled: boolean, live: boolean) {
+export function useTrace(
+  runId: string,
+  step: string,
+  iteration: number,
+  enabled: boolean,
+  live: boolean,
+) {
   return useQuery({
     queryKey: ['trace', runId, step, iteration],
     queryFn: () => api.runTrace(runId, step, iteration),
@@ -51,7 +64,12 @@ export function useTrace(runId: string, step: string, iteration: number, enabled
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ action, feedback, answers, tokens }: {
+    mutationFn: ({
+      action,
+      feedback,
+      answers,
+      tokens,
+    }: {
       action: GateAction
       feedback?: string
       answers?: { id: string; text: string }[]
@@ -60,7 +78,13 @@ export function useAct(runId: string) {
       api.act(
         runId,
         action,
-        answers ? { answers } : tokens !== undefined ? { tokens } : feedback === undefined ? undefined : { feedback },
+        answers
+          ? { answers }
+          : tokens !== undefined
+            ? { tokens }
+            : feedback === undefined
+              ? undefined
+              : { feedback },
       ),
     onSuccess: ({ state }, { action }) => {
       // Leave the waiting state at once, so a second click cannot send a conflicting action.
@@ -112,27 +136,57 @@ export function useReapplyStatus(runId: string) {
 
 /** The run-start cap and the shared inference limit. Read on every page, because the banners and the Start page need it. */
 export function useRate() {
-  return useQuery({ queryKey: ['rate'], queryFn: api.rate, retry: retryNetworkErrors, refetchInterval: 10_000 })
+  return useQuery({
+    queryKey: ['rate'],
+    queryFn: api.rate,
+    retry: retryNetworkErrors,
+    refetchInterval: 10_000,
+  })
 }
 
 /** What the Dev drawer shows. It is only read while the drawer is open. */
 export function useDevConfig(enabled: boolean) {
-  return useQuery({ queryKey: ['dev-config'], queryFn: api.devConfig, enabled, retry: retryNetworkErrors, refetchInterval: 3000 })
+  return useQuery({
+    queryKey: ['dev-config'],
+    queryFn: api.devConfig,
+    enabled,
+    retry: retryNetworkErrors,
+    refetchInterval: 3000,
+  })
 }
 
 /** The Dev drawer's writes. Each one refreshes what the drawer and the banners show. */
 export function useDevActions() {
   const client = useQueryClient()
-  const refresh = () => Promise.all([client.invalidateQueries({ queryKey: ['dev-config'] }), client.invalidateQueries({ queryKey: ['rate'] })])
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: ['dev-config'] }),
+      client.invalidateQueries({ queryKey: ['rate'] }),
+    ])
   return {
     inject: useMutation({
-      mutationFn: (rule: { target: FailureTarget; mode: FailureMode; count?: number; until_cleared?: boolean }) => api.injectFailure(rule),
+      mutationFn: (rule: {
+        target: FailureTarget
+        mode: FailureMode
+        count?: number
+        until_cleared?: boolean
+      }) => api.injectFailure(rule),
       onSettled: refresh,
     }),
     clear: useMutation({ mutationFn: api.clearFailures, onSettled: refresh }),
-    latency: useMutation({ mutationFn: ({ target, ms }: { target: FailureTarget; ms: number }) => api.setLatency(target, ms), onSettled: refresh }),
+    latency: useMutation({
+      mutationFn: ({ target, ms }: { target: FailureTarget; ms: number }) =>
+        api.setLatency(target, ms),
+      onSettled: refresh,
+    }),
     resetLatency: useMutation({ mutationFn: api.resetLatency, onSettled: refresh }),
-    tokenWindow: useMutation({ mutationFn: (tpm: number) => api.setTokenWindow(tpm), onSettled: refresh }),
-    reset: useMutation({ mutationFn: (force: boolean) => api.resetData(force), onSettled: refresh }),
+    tokenWindow: useMutation({
+      mutationFn: (tpm: number) => api.setTokenWindow(tpm),
+      onSettled: refresh,
+    }),
+    reset: useMutation({
+      mutationFn: (force: boolean) => api.resetData(force),
+      onSettled: refresh,
+    }),
   }
 }

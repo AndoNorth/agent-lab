@@ -9,16 +9,28 @@ def post(client, name, **body):
 
 
 def open_mr(client, branch="agent/HOOK-102-ab12cd34", **kw):
-    return post(client, "codehost-open-mr", ticket_id="HOOK-102", branch=branch, title="HOOK-102: sign", body="Body", **kw)
+    return post(
+        client,
+        "codehost-open-mr",
+        ticket_id="HOOK-102",
+        branch=branch,
+        title="HOOK-102: sign",
+        body="Body",
+        **kw,
+    )
 
 
 def test_the_digest_reads_the_base_branch(client):
-    digest = post(client, "codehost-get-digest", hint_paths=["src/acme/webhooks.py", "missing.py"]).json()
+    digest = post(
+        client, "codehost-get-digest", hint_paths=["src/acme/webhooks.py", "missing.py"]
+    ).json()
 
     assert digest["default_branch"] == "main"
     assert "src/acme/webhooks.py" in digest["files"] and "README.md" in digest["files"]
     assert digest["readme"].startswith("#") and len(digest["readme"]) <= 4000
-    assert [s["path"] for s in digest["snippets"]] == ["src/acme/webhooks.py"] and "def " in digest["snippets"][0]["text"]
+    assert [s["path"] for s in digest["snippets"]] == ["src/acme/webhooks.py"] and "def " in digest[
+        "snippets"
+    ][0]["text"]
 
 
 def test_the_digest_works_without_a_body(client):
@@ -32,8 +44,13 @@ def test_an_mr_opened_twice_is_one_record(client, git_root):
 
     assert first == second
     assert first == {
-        "id": "agent-HOOK-102-ab12cd34", "url": None, "branch": "agent/HOOK-102-ab12cd34", "base": "main",
-        "title": "HOOK-102: sign", "state": "open", "head_sha": tip,
+        "id": "agent-HOOK-102-ab12cd34",
+        "url": None,
+        "branch": "agent/HOOK-102-ab12cd34",
+        "base": "main",
+        "title": "HOOK-102: sign",
+        "state": "open",
+        "head_sha": tip,
     }
     assert [p.name for p in (git_root / "mrs").iterdir()] == ["agent-HOOK-102-ab12cd34.json"]
     assert post(client, "codehost-get-mr", mr_id=first["id"]).json() == first
@@ -84,8 +101,12 @@ def test_an_mr_comment_with_a_marker_updates_in_place(client, git_root):
     push_branch(git_root, "agent/HOOK-102-ab12cd34")
     mr_id = open_mr(client).json()["id"]
 
-    first = post(client, "codehost-comment-mr", mr_id=mr_id, body="one", marker="m").json()["comment_id"]
-    second = post(client, "codehost-comment-mr", mr_id=mr_id, body="two", marker="m").json()["comment_id"]
+    first = post(client, "codehost-comment-mr", mr_id=mr_id, body="one", marker="m").json()[
+        "comment_id"
+    ]
+    second = post(client, "codehost-comment-mr", mr_id=mr_id, body="two", marker="m").json()[
+        "comment_id"
+    ]
     other = post(client, "codehost-comment-mr", mr_id=mr_id, body="three").json()["comment_id"]
 
     record = json.loads((git_root / "mrs" / f"{mr_id}.json").read_text())
@@ -101,7 +122,10 @@ def test_the_seed_step_makes_the_repo_read_only_for_everyone_but_its_owner(git_r
     assert all(not e.is_symlink() and not stat.S_IMODE(e.stat().st_mode) & 0o022 for e in entries)
     hook = repo / "hooks" / "pre-receive"
     assert hook.stat().st_mode & 0o111 and "symbolic-ref HEAD" in hook.read_text()
-    assert sh("log", "--format=%s", "main", cwd=repo).strip() == "Initial commit: the acme sample package"
+    assert (
+        sh("log", "--format=%s", "main", cwd=repo).strip()
+        == "Initial commit: the acme sample package"
+    )
 
 
 def test_seeding_again_keeps_the_commits_and_the_mrs(client, git_root):

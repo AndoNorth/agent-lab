@@ -42,7 +42,10 @@ describe('api', () => {
     const [url, init] = spy.mock.calls[0]
     expect(url).toBe('/webhook/runs')
     expect(init?.method).toBe('POST')
-    expect(JSON.parse(init?.body as string)).toEqual({ ticket_id: 'HOOK-102', budget_preset: '200k' })
+    expect(JSON.parse(init?.body as string)).toEqual({
+      ticket_id: 'HOOK-102',
+      budget_preset: '200k',
+    })
   })
 
   it('encodes the run id in the query', async () => {
@@ -59,13 +62,20 @@ describe('runTrace', () => {
     const spy = respond(200, '{"entries":[]}')
 
     expect(await api.runTrace('run-2-aaaaaaaa', 'implement', 2)).toEqual({ entries: [] })
-    expect(spy).toHaveBeenCalledWith('/webhook/run-trace?id=run-2-aaaaaaaa&step=implement&iteration=2', expect.anything())
+    expect(spy).toHaveBeenCalledWith(
+      '/webhook/run-trace?id=run-2-aaaaaaaa&step=implement&iteration=2',
+      expect.anything(),
+    )
   })
 })
 
 describe('errorMessage', () => {
   it('prefers the sentence a refusal explains itself with', () => {
-    expect(errorMessage(new ApiError(409, { error: 'harness_refused', message: 'CLAUDE_CODE_OAUTH_TOKEN is set' }))).toBe('CLAUDE_CODE_OAUTH_TOKEN is set')
+    expect(
+      errorMessage(
+        new ApiError(409, { error: 'harness_refused', message: 'CLAUDE_CODE_OAUTH_TOKEN is set' }),
+      ),
+    ).toBe('CLAUDE_CODE_OAUTH_TOKEN is set')
   })
 
   it('uses a text body, truncated', () => {
@@ -73,7 +83,9 @@ describe('errorMessage', () => {
   })
 
   it('uses a string error field', () => {
-    expect(errorMessage(new ApiError(503, { error: 'worker_unavailable' }))).toBe('worker_unavailable')
+    expect(errorMessage(new ApiError(503, { error: 'worker_unavailable' }))).toBe(
+      'worker_unavailable',
+    )
   })
 
   it('uses a nested error message', () => {
@@ -108,7 +120,9 @@ describe('run-sync and profile', () => {
   })
 
   it('names the run that holds a busy ticket, and only for that error', () => {
-    expect(busyRunId(new ApiError(409, { error: 'ticket_busy', run_id: 'run-2-bbbbbbbb' }))).toBe('run-2-bbbbbbbb')
+    expect(busyRunId(new ApiError(409, { error: 'ticket_busy', run_id: 'run-2-bbbbbbbb' }))).toBe(
+      'run-2-bbbbbbbb',
+    )
     expect(busyRunId(new ApiError(409, { error: 'invalid_state', state: 'RUNNING' }))).toBeNull()
     expect(busyRunId(new ApiError(400, { error: 'ticket_busy', run_id: 'x' }))).toBeNull()
     expect(busyRunId(new Error('boom'))).toBeNull()

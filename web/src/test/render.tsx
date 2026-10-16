@@ -4,7 +4,9 @@ import { MemoryRouter } from 'react-router-dom'
 import { AppRoutes } from '@/App'
 
 export function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>

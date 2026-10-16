@@ -31,7 +31,9 @@ def _now() -> str:
 def issue_body(ticket: dict) -> str:
     body = ticket["description"]
     if ticket["acceptance"]:
-        body += "\n\n## Acceptance criteria\n" + "\n".join(f"- {item}" for item in ticket["acceptance"])
+        body += "\n\n## Acceptance criteria\n" + "\n".join(
+            f"- {item}" for item in ticket["acceptance"]
+        )
     return body
 
 
@@ -53,7 +55,13 @@ def seed_github(conn: sqlite3.Connection) -> None:
         labels = issue_labels(ticket)
         conn.execute(
             "INSERT INTO gh_items (kind, title, body, labels, created_at, updated_at) VALUES ('issue', ?, ?, ?, ?, ?)",
-            (f"{ticket['key']}: {ticket['summary']}", issue_body(ticket), json.dumps(labels), now, now),
+            (
+                f"{ticket['key']}: {ticket['summary']}",
+                issue_body(ticket),
+                json.dumps(labels),
+                now,
+                now,
+            ),
         )
         for name in labels:
             conn.execute("INSERT OR IGNORE INTO gh_labels VALUES (?, ?, '')", (name, LABEL_COLOR))
@@ -61,7 +69,10 @@ def seed_github(conn: sqlite3.Connection) -> None:
 
 def _require_headers(request: Request) -> None:
     """The workflows must authenticate and pin the API version, as they do against the real service."""
-    if not request.headers.get("authorization", "").startswith("Bearer ") or len(request.headers["authorization"]) < 10:
+    if (
+        not request.headers.get("authorization", "").startswith("Bearer ")
+        or len(request.headers["authorization"]) < 10
+    ):
         raise HTTPException(status_code=401, detail="Requires authentication")
     if not request.headers.get("x-github-api-version"):
         raise HTTPException(status_code=400, detail="X-GitHub-Api-Version header is required")
@@ -79,7 +90,9 @@ def _labels(raw: str) -> list[dict]:
 
 
 def _item_url(owner: str, repo: str, row: sqlite3.Row) -> str:
-    return f"{WEB_BASE}/{owner}/{repo}/{'pull' if row['kind'] == 'pull' else 'issues'}/{row['number']}"
+    return (
+        f"{WEB_BASE}/{owner}/{repo}/{'pull' if row['kind'] == 'pull' else 'issues'}/{row['number']}"
+    )
 
 
 def issue_json(owner: str, repo: str, row: sqlite3.Row) -> dict:
@@ -108,7 +121,11 @@ def pull_json(owner: str, repo: str, row: sqlite3.Row) -> dict:
         "merged": bool(row["merged"]),
         "draft": False,
         "html_url": _item_url(owner, repo, row),
-        "head": {"ref": row["head"], "sha": hashlib.sha1(row["head"].encode()).hexdigest(), "label": f"{owner}:{row['head']}"},
+        "head": {
+            "ref": row["head"],
+            "sha": hashlib.sha1(row["head"].encode()).hexdigest(),
+            "label": f"{owner}:{row['head']}",
+        },
         "base": {"ref": row["base"]},
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -135,13 +152,24 @@ def _page(rows: list, per_page: int, page: int) -> list:
 async def get_repo(owner: str, repo: str, request: Request):
     if (failed := await inject(request, "codehost")) is not None:
         return failed
-    return {"full_name": f"{owner}/{repo}", "default_branch": "main", "private": True, "has_issues": True}
+    return {
+        "full_name": f"{owner}/{repo}",
+        "default_branch": "main",
+        "private": True,
+        "has_issues": True,
+    }
 
 
 @router.get("/issues")
 async def list_issues(
-    owner: str, repo: str, request: Request,
-    labels: str = "", state: str = "open", since: str = "", per_page: int = 30, page: int = 1,
+    owner: str,
+    repo: str,
+    request: Request,
+    labels: str = "",
+    state: str = "open",
+    since: str = "",
+    per_page: int = 30,
+    page: int = 1,
 ):
     if (failed := await inject(request, "tracker")) is not None:
         return failed
@@ -187,7 +215,10 @@ async def update_comment(owner: str, repo: str, comment_id: int, request: Reques
     if (failed := await inject(request, _target_of(request, row["number"]))) is not None:
         return failed
     with request.app.state.db.conn() as conn:
-        conn.execute("UPDATE gh_comments SET body = ?, updated_at = ? WHERE id = ?", (body.get("body", ""), _now(), comment_id))
+        conn.execute(
+            "UPDATE gh_comments SET body = ?, updated_at = ? WHERE id = ?",
+            (body.get("body", ""), _now(), comment_id),
+        )
         row = conn.execute("SELECT * FROM gh_comments WHERE id = ?", (comment_id,)).fetchone()
     return _comment_json(owner, repo, row)
 
@@ -215,15 +246,27 @@ async def get_issue(owner: str, repo: str, number: int, request: Request):
 
 @router.get("/issues/{number}/comments")
 async def list_comments(
-    owner: str, repo: str, number: int, request: Request, since: str = "", per_page: int = 30, page: int = 1
+    owner: str,
+    repo: str,
+    number: int,
+    request: Request,
+    since: str = "",
+    per_page: int = 30,
+    page: int = 1,
 ):
     if (failed := await inject(request, _target_of(request, number))) is not None:
         return failed
     if _item(request, number) is None:
         return not_found()
     with request.app.state.db.conn() as conn:
-        rows = conn.execute("SELECT * FROM gh_comments WHERE number = ? ORDER BY id", (number,)).fetchall()
-    return _page([_comment_json(owner, repo, r) for r in rows if not since or r["updated_at"] >= since], per_page, page)
+        rows = conn.execute(
+            "SELECT * FROM gh_comments WHERE number = ? ORDER BY id", (number,)
+        ).fetchall()
+    return _page(
+        [_comment_json(owner, repo, r) for r in rows if not since or r["updated_at"] >= since],
+        per_page,
+        page,
+    )
 
 
 @router.post("/issues/{number}/comments", status_code=201)
@@ -237,7 +280,8 @@ async def create_comment(owner: str, repo: str, number: int, request: Request, b
     now = _now()
     with request.app.state.db.conn() as conn:
         cursor = conn.execute(
-            "INSERT INTO gh_comments (number, body, created_at, updated_at) VALUES (?, ?, ?, ?)", (number, body["body"], now, now)
+            "INSERT INTO gh_comments (number, body, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (number, body["body"], now, now),
         )
         row = conn.execute("SELECT * FROM gh_comments WHERE id = ?", (cursor.lastrowid,)).fetchone()
     return _comment_json(owner, repo, row)
@@ -255,7 +299,10 @@ async def add_labels(number: int, request: Request, body: dict):
         if name not in labels:
             labels.append(name)
     with request.app.state.db.conn() as conn:
-        conn.execute("UPDATE gh_items SET labels = ?, updated_at = ? WHERE number = ?", (json.dumps(labels), _now(), number))
+        conn.execute(
+            "UPDATE gh_items SET labels = ?, updated_at = ? WHERE number = ?",
+            (json.dumps(labels), _now(), number),
+        )
         for name in labels:
             conn.execute("INSERT OR IGNORE INTO gh_labels VALUES (?, ?, '')", (name, LABEL_COLOR))
     return _labels(json.dumps(labels))
@@ -273,7 +320,10 @@ async def remove_label(number: int, name: str, request: Request):
         return JSONResponse(status_code=404, content={"message": "Label does not exist"})
     labels.remove(name)
     with request.app.state.db.conn() as conn:
-        conn.execute("UPDATE gh_items SET labels = ?, updated_at = ? WHERE number = ?", (json.dumps(labels), _now(), number))
+        conn.execute(
+            "UPDATE gh_items SET labels = ?, updated_at = ? WHERE number = ?",
+            (json.dumps(labels), _now(), number),
+        )
     return _labels(json.dumps(labels))
 
 
@@ -295,14 +345,28 @@ async def create_label(request: Request, body: dict):
         if conn.execute("SELECT 1 FROM gh_labels WHERE name = ?", (name,)).fetchone():
             return JSONResponse(
                 status_code=422,
-                content={"message": "Validation Failed", "errors": [{"resource": "Label", "code": "already_exists", "field": "name"}]},
+                content={
+                    "message": "Validation Failed",
+                    "errors": [{"resource": "Label", "code": "already_exists", "field": "name"}],
+                },
             )
-        conn.execute("INSERT INTO gh_labels VALUES (?, ?, ?)", (name, body.get("color", LABEL_COLOR), body.get("description", "")))
+        conn.execute(
+            "INSERT INTO gh_labels VALUES (?, ?, ?)",
+            (name, body.get("color", LABEL_COLOR), body.get("description", "")),
+        )
     return {"name": name, "color": body.get("color", LABEL_COLOR)}
 
 
 @router.get("/pulls")
-async def list_pulls(owner: str, repo: str, request: Request, head: str = "", state: str = "open", per_page: int = 30, page: int = 1):
+async def list_pulls(
+    owner: str,
+    repo: str,
+    request: Request,
+    head: str = "",
+    state: str = "open",
+    per_page: int = 30,
+    page: int = 1,
+):
     if (failed := await inject(request, "codehost")) is not None:
         return failed
     with request.app.state.db.conn() as conn:
@@ -310,7 +374,8 @@ async def list_pulls(owner: str, repo: str, request: Request, head: str = "", st
     # GitHub's head filter is `user:branch`.
     branch = head.split(":", 1)[-1] if head else ""
     found = [
-        pull_json(owner, repo, r) for r in rows
+        pull_json(owner, repo, r)
+        for r in rows
         if (state == "all" or r["state"] == state) and (not branch or r["head"] == branch)
     ]
     return _page(found, per_page, page)
@@ -324,12 +389,20 @@ async def create_pull(owner: str, repo: str, request: Request, body: dict):
     if not all(isinstance(v, str) and v for v in (head, base, title)):
         return JSONResponse(status_code=422, content={"message": "Validation Failed"})
     with request.app.state.db.conn() as conn:
-        if conn.execute("SELECT 1 FROM gh_items WHERE kind = 'pull' AND head = ? AND state = 'open'", (head,)).fetchone():
+        if conn.execute(
+            "SELECT 1 FROM gh_items WHERE kind = 'pull' AND head = ? AND state = 'open'", (head,)
+        ).fetchone():
             return JSONResponse(
                 status_code=422,
                 content={
                     "message": "Validation Failed",
-                    "errors": [{"resource": "PullRequest", "code": "custom", "message": f"A pull request already exists for {owner}:{head}."}],
+                    "errors": [
+                        {
+                            "resource": "PullRequest",
+                            "code": "custom",
+                            "message": f"A pull request already exists for {owner}:{head}.",
+                        }
+                    ],
                 },
             )
         now = _now()
@@ -337,7 +410,9 @@ async def create_pull(owner: str, repo: str, request: Request, body: dict):
             "INSERT INTO gh_items (kind, title, body, head, base, created_at, updated_at) VALUES ('pull', ?, ?, ?, ?, ?, ?)",
             (title, body.get("body", ""), head, base, now, now),
         )
-        row = conn.execute("SELECT * FROM gh_items WHERE number = ?", (cursor.lastrowid,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM gh_items WHERE number = ?", (cursor.lastrowid,)
+        ).fetchone()
     return pull_json(owner, repo, row)
 
 
@@ -353,7 +428,8 @@ def _files() -> list[str]:
     if not SANDBOX_DIR.is_dir():
         return []
     return sorted(
-        str(p.relative_to(SANDBOX_DIR)) for p in SANDBOX_DIR.rglob("*")
+        str(p.relative_to(SANDBOX_DIR))
+        for p in SANDBOX_DIR.rglob("*")
         if p.is_file() and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts
     )
 
@@ -361,8 +437,12 @@ def _files() -> list[str]:
 def _file_json(path: str) -> dict:
     data = (SANDBOX_DIR / path).read_bytes()
     return {
-        "type": "file", "name": Path(path).name, "path": path, "size": len(data),
-        "encoding": "base64", "content": base64.encodebytes(data).decode(),
+        "type": "file",
+        "name": Path(path).name,
+        "path": path,
+        "size": len(data),
+        "encoding": "base64",
+        "content": base64.encodebytes(data).decode(),
     }
 
 
@@ -373,7 +453,11 @@ async def get_tree(ref: str, request: Request, recursive: str = ""):
     files = _files()
     if not files:
         return not_found()
-    return {"sha": hashlib.sha1(ref.encode()).hexdigest(), "tree": [{"path": f, "type": "blob"} for f in files], "truncated": False}
+    return {
+        "sha": hashlib.sha1(ref.encode()).hexdigest(),
+        "tree": [{"path": f, "type": "blob"} for f in files],
+        "truncated": False,
+    }
 
 
 @router.get("/readme")

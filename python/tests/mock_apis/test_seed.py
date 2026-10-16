@@ -5,7 +5,12 @@ def test_sixteen_tickets_four_per_project():
     projects = [t["key"].split("-")[0] for t in SEED_TICKETS]
 
     assert len(SEED_TICKETS) == 16
-    assert {p: projects.count(p) for p in set(projects)} == {"HOOK": 4, "BILL": 4, "AUTH": 4, "BUG": 4}
+    assert {p: projects.count(p) for p in set(projects)} == {
+        "HOOK": 4,
+        "BILL": 4,
+        "AUTH": 4,
+        "BUG": 4,
+    }
 
 
 def test_keys_are_unique_and_profiles_are_known():

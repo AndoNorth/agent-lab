@@ -62,13 +62,30 @@ class Ledger:
         self._db.commit()
 
     def record(
-        self, run_id: str, job_id: str, model: str, input_tokens: int, output_tokens: int, status: int, estimated: bool
+        self,
+        run_id: str,
+        job_id: str,
+        model: str,
+        input_tokens: int,
+        output_tokens: int,
+        status: int,
+        estimated: bool,
     ) -> None:
         with self._lock:
             self._db.execute(
                 "INSERT INTO calls (ts, run_id, job_id, step, model, input_tokens, output_tokens, status, estimated)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (self._clock(), run_id, job_id, step_of(job_id), model, input_tokens, output_tokens, status, int(estimated)),
+                (
+                    self._clock(),
+                    run_id,
+                    job_id,
+                    step_of(job_id),
+                    model,
+                    input_tokens,
+                    output_tokens,
+                    status,
+                    int(estimated),
+                ),
             )
             self._db.commit()
 
@@ -89,11 +106,15 @@ class Ledger:
                 (job_id, run_id, tokens, self._clock()),
             )
             self._db.commit()
-            return self._db.execute("SELECT tokens FROM allowances WHERE job_id = ?", (job_id,)).fetchone()[0]
+            return self._db.execute(
+                "SELECT tokens FROM allowances WHERE job_id = ?", (job_id,)
+            ).fetchone()[0]
 
     def allowance(self, run_id: str, job_id: str) -> int | None:
         with self._lock:
-            row = self._db.execute("SELECT tokens FROM allowances WHERE job_id = ? AND run_id = ?", (job_id, run_id)).fetchone()
+            row = self._db.execute(
+                "SELECT tokens FROM allowances WHERE job_id = ? AND run_id = ?", (job_id, run_id)
+            ).fetchone()
         return row[0] if row else None
 
     def usage(self, run_id: str, job_id: str | None = None) -> Usage:
@@ -106,7 +127,9 @@ class Ledger:
             query += " AND job_id = ?"
             args = (run_id, job_id)
         with self._lock:
-            input_tokens, output_tokens, requests, estimated = self._db.execute(query, args).fetchone()
+            input_tokens, output_tokens, requests, estimated = self._db.execute(
+                query, args
+            ).fetchone()
         return Usage(input_tokens, output_tokens, requests, bool(estimated))
 
     def close(self) -> None:

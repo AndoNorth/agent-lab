@@ -50,9 +50,15 @@ export function StartPage() {
               Could not load tickets: {errorMessage(tickets.error)}
             </p>
           ) : null}
-          {tickets.isSuccess && groups.length === 0 ? <p className="text-muted-foreground">No tickets available.</p> : null}
+          {tickets.isSuccess && groups.length === 0 ? (
+            <p className="text-muted-foreground">No tickets available.</p>
+          ) : null}
           {groups.map(([project, items]) => (
-            <fieldset key={project ?? ''} aria-label={project ?? 'Tickets'} className="flex flex-col gap-1">
+            <fieldset
+              key={project ?? ''}
+              aria-label={project ?? 'Tickets'}
+              className="flex flex-col gap-1"
+            >
               {project ? <legend className="label mb-1">{project}</legend> : null}
               {items.map((ticket) => (
                 <label
@@ -72,7 +78,9 @@ export function StartPage() {
                     className="accent-primary"
                   />
                   <span className="font-semibold">{ticket.key}</span>
-                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">{ticket.title}</span>
+                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">
+                    {ticket.title}
+                  </span>
                   <span className="text-[11px] text-muted-foreground">{details(ticket)}</span>
                 </label>
               ))}
@@ -112,9 +120,17 @@ export function StartPage() {
           </fieldset>
           {preset ? (
             <p className="text-[11px] text-muted-foreground">
-              <span className="whitespace-nowrap">Total {PRESETS[preset].total.toLocaleString('en-US')}</span> ·{' '}
-              <span className="whitespace-nowrap">Plan {PRESETS[preset].plan.toLocaleString('en-US')}</span> ·{' '}
-              <span className="whitespace-nowrap">Implement {PRESETS[preset].implement.toLocaleString('en-US')}</span>
+              <span className="whitespace-nowrap">
+                Total {PRESETS[preset].total.toLocaleString('en-US')}
+              </span>{' '}
+              ·{' '}
+              <span className="whitespace-nowrap">
+                Plan {PRESETS[preset].plan.toLocaleString('en-US')}
+              </span>{' '}
+              ·{' '}
+              <span className="whitespace-nowrap">
+                Implement {PRESETS[preset].implement.toLocaleString('en-US')}
+              </span>
             </p>
           ) : (
             <p className="text-[11px] text-muted-foreground">Choose a budget to enable Start.</p>

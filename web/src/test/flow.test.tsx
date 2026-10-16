@@ -18,7 +18,17 @@ function fakeRun() {
   const views: RunView[] = [awaitingPlan(), awaitingMr(), runView()]
   let at = 0
   vi.mocked(api.tickets).mockResolvedValue([
-    { id: '2', key: '#2', title: 'Sign webhook payloads', url: null, status: 'ready', labels: [], type: 'Story', priority: 'Medium', project: 'HOOK' },
+    {
+      id: '2',
+      key: '#2',
+      title: 'Sign webhook payloads',
+      url: null,
+      status: 'ready',
+      labels: [],
+      type: 'Story',
+      priority: 'Medium',
+      project: 'HOOK',
+    },
   ])
   vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
   vi.mocked(api.run).mockImplementation(async () => views[at])
@@ -47,7 +57,9 @@ describe('start, approve, approve', () => {
     expect(api.act).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 
-    expect(await screen.findByText(/Waiting for your approval of the merge request/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Waiting for your approval of the merge request/),
+    ).toBeInTheDocument()
     expect(api.act).toHaveBeenLastCalledWith('run-2-aaaaaaaa', 'approve_plan', undefined)
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 

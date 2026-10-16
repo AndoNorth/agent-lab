@@ -43,20 +43,56 @@ async def test_the_activities_use_the_port_each_belongs_to(n8n_results):
     await run(a.get_digest, {"title": "t", "body": ""})
     await run(a.open_mr, "7", "agent/7-aaaaaaaa", "t", "b")
     await run(a.comment_mr, "17", "hi", "m")
-    await run(a.llm_plan, "run-7-aaaaaaaa", {"title": "t"}, {"default_branch": "main"}, None, None, True, 100)
+    await run(
+        a.llm_plan,
+        "run-7-aaaaaaaa",
+        {"title": "t"},
+        {"default_branch": "main"},
+        None,
+        None,
+        True,
+        100,
+    )
 
     assert [n for n, _ in tracker.calls] == ["tracker-set-status", "tracker-comment"]
-    assert [n for n, _ in codehost.calls] == ["codehost-get-digest", "codehost-open-mr", "codehost-comment-mr"]
+    assert [n for n, _ in codehost.calls] == [
+        "codehost-get-digest",
+        "codehost-open-mr",
+        "codehost-comment-mr",
+    ]
     assert [n for n, _ in llm.calls] == ["llm-plan"]
 
 
-async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(ticket, digest, n8n_results):
+async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(
+    ticket, digest, n8n_results
+):
     n8n = RecordingClient(results=n8n_results)
 
-    result = await run(acts(n8n, llm_timeout_s=295.0).llm_plan, "run-HOOK-102-aaaaaaaa", ticket, digest, "too vague", None, True, 4_000)
+    result = await run(
+        acts(n8n, llm_timeout_s=295.0).llm_plan,
+        "run-HOOK-102-aaaaaaaa",
+        ticket,
+        digest,
+        "too vague",
+        None,
+        True,
+        4_000,
+    )
 
     assert n8n.calls == [
-        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "job_id": None, "ticket": ticket, "digest": digest, "feedback": "too vague", "answers": None, "allow_questions": True, "max_tokens": 4_000})
+        (
+            "llm-plan",
+            {
+                "run_id": "run-HOOK-102-aaaaaaaa",
+                "job_id": None,
+                "ticket": ticket,
+                "digest": digest,
+                "feedback": "too vague",
+                "answers": None,
+                "allow_questions": True,
+                "max_tokens": 4_000,
+            },
+        )
     ]
     assert n8n.timeouts == [295.0]
     assert "too vague" in result["plan_md"]
@@ -64,15 +100,26 @@ async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(ticket
 
 async def test_get_digest_sends_the_paths_the_ticket_names(n8n_results):
     n8n = RecordingClient(results=n8n_results)
-    ticket = {"title": "Fix src/acme/billing.py", "body": "See docs/webhooks.md and also README.md."}
+    ticket = {
+        "title": "Fix src/acme/billing.py",
+        "body": "See docs/webhooks.md and also README.md.",
+    }
 
     await run(acts(n8n).get_digest, ticket)
 
-    assert n8n.calls == [("codehost-get-digest", {"hint_paths": ["src/acme/billing.py", "docs/webhooks.md", "README.md"]})]
+    assert n8n.calls == [
+        (
+            "codehost-get-digest",
+            {"hint_paths": ["src/acme/billing.py", "docs/webhooks.md", "README.md"]},
+        )
+    ]
 
 
 def test_hint_paths_ignores_urls_and_caps_the_list():
-    ticket = {"title": "t", "body": "see https://example.com/a/b.html and " + " ".join(f"f{n}.py" for n in range(9))}
+    ticket = {
+        "title": "t",
+        "body": "see https://example.com/a/b.html and " + " ".join(f"f{n}.py" for n in range(9)),
+    }
 
     paths = hint_paths(ticket)
 
@@ -82,18 +129,45 @@ def test_hint_paths_ignores_urls_and_caps_the_list():
 @pytest.mark.parametrize(
     ("name", "args", "bad", "missing"),
     [
-        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "plan", "plan_md": "x", "confidence": 1}, "usage"),
-        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "plan", "usage": {}}, "plan_md"),
-        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "questions", "usage": {}}, "questions"),
-        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "haiku", "usage": {}}, "haiku"),
+        (
+            "llm_plan",
+            lambda t: ("r", t, {}, None, None, True, 100),
+            {"outcome": "plan", "plan_md": "x", "confidence": 1},
+            "usage",
+        ),
+        (
+            "llm_plan",
+            lambda t: ("r", t, {}, None, None, True, 100),
+            {"outcome": "plan", "usage": {}},
+            "plan_md",
+        ),
+        (
+            "llm_plan",
+            lambda t: ("r", t, {}, None, None, True, 100),
+            {"outcome": "questions", "usage": {}},
+            "questions",
+        ),
+        (
+            "llm_plan",
+            lambda t: ("r", t, {}, None, None, True, 100),
+            {"outcome": "haiku", "usage": {}},
+            "haiku",
+        ),
         ("fetch_ticket", lambda t: ("HOOK-102",), {"id": "1", "key": "#1"}, "title"),
-        ("open_mr", lambda t: ("1", "agent/1-aaaaaaaa", "t", "b"), {"id": "1", "branch": "x"}, "head_sha"),
+        (
+            "open_mr",
+            lambda t: ("1", "agent/1-aaaaaaaa", "t", "b"),
+            {"id": "1", "branch": "x"},
+            "head_sha",
+        ),
         ("comment_ticket", lambda t: ("1", "b", "m"), {}, "comment_id"),
     ],
 )
 async def test_a_payload_missing_fields_is_non_retryable(ticket, name, args, bad, missing):
     port = {
-        "llm_plan": "llm-plan", "fetch_ticket": "tracker-get-issue", "open_mr": "codehost-open-mr",
+        "llm_plan": "llm-plan",
+        "fetch_ticket": "tracker-get-issue",
+        "open_mr": "codehost-open-mr",
         "comment_ticket": "tracker-comment",
     }[name]
     a = acts(FakeIntegrationClient(results={port: bad}))
@@ -105,7 +179,9 @@ async def test_a_payload_missing_fields_is_non_retryable(ticket, name, args, bad
     assert missing in str(excinfo.value)
 
 
-@pytest.mark.parametrize(("status", "retryable"), [(500, True), (504, True), (429, True), (400, False)])
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(500, True), (504, True), (429, True), (400, False)]
+)
 async def test_errors_keep_their_retry_classification(ticket, status, retryable):
     a = acts(FakeIntegrationClient(error=IntegrationError(status, "boom", retryable)))
 
@@ -121,15 +197,29 @@ async def test_open_mr_passes_the_branch_title_and_body_to_the_code_host(n8n_res
     mr = await run(acts(n8n).open_mr, "HOOK-102", "agent/HOOK-102-aaaaaaaa", "title", "body")
 
     assert n8n.calls == [
-        ("codehost-open-mr", {"ticket_id": "HOOK-102", "branch": "agent/HOOK-102-aaaaaaaa", "title": "title", "body": "body"})
+        (
+            "codehost-open-mr",
+            {
+                "ticket_id": "HOOK-102",
+                "branch": "agent/HOOK-102-aaaaaaaa",
+                "title": "title",
+                "body": "body",
+            },
+        )
     ]
     assert mr["url"] == "https://example.test/pull/17"
 
 
 def job_args(**over):
     args = dict(
-        run_id="run-HOOK-102-aaaaaaaa", job_id="run-HOOK-102-aaaaaaaa-implement-1", ticket={"id": "HOOK-102"},
-        plan_md="## Plan", feedback=None, base="main", branch="agent/HOOK-102-aaaaaaaa", max_tokens=9_000,
+        run_id="run-HOOK-102-aaaaaaaa",
+        job_id="run-HOOK-102-aaaaaaaa-implement-1",
+        ticket={"id": "HOOK-102"},
+        plan_md="## Plan",
+        feedback=None,
+        base="main",
+        branch="agent/HOOK-102-aaaaaaaa",
+        max_tokens=9_000,
     )
     args.update(over)
     return list(args.values())
@@ -138,7 +228,9 @@ def job_args(**over):
 async def test_implement_starts_the_job_polls_it_and_returns_the_result(job_result):
     runner = FakeRunner(job_result, polls_before_done=2)
 
-    result = await run(acts(FakeIntegrationClient(), runner, harness_timeout_s=600.0).implement, *job_args())
+    result = await run(
+        acts(FakeIntegrationClient(), runner, harness_timeout_s=600.0).implement, *job_args()
+    )
 
     (job,) = runner.started
     assert job["job_id"] == "run-HOOK-102-aaaaaaaa-implement-1"
@@ -151,7 +243,11 @@ async def test_implement_starts_the_job_polls_it_and_returns_the_result(job_resu
 
 async def test_implement_returns_a_failed_job_as_a_result_not_an_exception():
     failed = {
-        "outcome": "failed", "branch": "b", "commit_count": 0, "files_changed": [], "usage": {},
+        "outcome": "failed",
+        "branch": "b",
+        "commit_count": 0,
+        "files_changed": [],
+        "usage": {},
         "failure": {"reason": "timeout", "message": "took too long"},
     }
 
@@ -226,26 +322,41 @@ def failing(error):
     return fail
 
 
-async def test_a_plan_call_sets_the_allowance_once_and_reports_the_ledger_as_usage(ticket, digest, n8n_results):
+async def test_a_plan_call_sets_the_allowance_once_and_reports_the_ledger_as_usage(
+    ticket, digest, n8n_results
+):
     gateway = FakeGateway()
     gateway.spend(JOB, 3_000, 700)
-    result = await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+    result = await run(
+        acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan,
+        *plan_args(ticket, digest),
+    )
 
     assert gateway.allowances == {JOB: 4_000}
     assert result["usage"] == {"input_tokens": 3_000, "output_tokens": 700, "model": "mock/fixed"}
 
 
-async def test_a_plan_call_the_gateway_refuses_with_402_is_a_budget_outcome(ticket, digest, n8n_results):
+async def test_a_plan_call_the_gateway_refuses_with_402_is_a_budget_outcome(
+    ticket, digest, n8n_results
+):
     gateway = FakeGateway()
     gateway.spend(JOB, 3_900, 100)
     n8n_results["llm-plan"] = failing(IntegrationError(402, "allowance spent", False))
 
-    result = await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+    result = await run(
+        acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan,
+        *plan_args(ticket, digest),
+    )
 
-    assert result == {"outcome": "budget", "usage": {"input_tokens": 3_900, "output_tokens": 100, "model": None}}
+    assert result == {
+        "outcome": "budget",
+        "usage": {"input_tokens": 3_900, "output_tokens": 100, "model": None},
+    }
 
 
-async def test_a_plan_call_makes_no_model_call_while_the_shared_limit_is_in_force(ticket, digest, n8n_results):
+async def test_a_plan_call_makes_no_model_call_while_the_shared_limit_is_in_force(
+    ticket, digest, n8n_results
+):
     gateway = FakeGateway()
     gateway.blocked_until = "2030-01-01T00:00:00+00:00"
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -254,17 +365,24 @@ async def test_a_plan_call_makes_no_model_call_while_the_shared_limit_is_in_forc
         await run(acts(n8n, gateway=gateway).llm_plan, *plan_args(ticket, digest))
 
     assert (excinfo.value.type, excinfo.value.non_retryable, excinfo.value.details) == (
-        "LlmRateLimited", True, ("2030-01-01T00:00:00+00:00",),
+        "LlmRateLimited",
+        True,
+        ("2030-01-01T00:00:00+00:00",),
     )
     assert n8n.calls == []
 
 
-async def test_a_429_pauses_only_when_the_gateway_status_shows_the_limit(ticket, digest, n8n_results):
+async def test_a_429_pauses_only_when_the_gateway_status_shows_the_limit(
+    ticket, digest, n8n_results
+):
     gateway = FakeGateway()
     n8n_results["llm-plan"] = failing(IntegrationError(429, "slow down", True, 7))
 
     with pytest.raises(ApplicationError) as queue_full:
-        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+        await run(
+            acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan,
+            *plan_args(ticket, digest),
+        )
     assert queue_full.value.type != "LlmRateLimited" and not queue_full.value.non_retryable
 
     # The limit comes into force while the call is in flight, as it does when another run spends the window.
@@ -276,32 +394,54 @@ async def test_a_429_pauses_only_when_the_gateway_status_shows_the_limit(ticket,
 
     n8n_results["llm-plan"] = limited
     with pytest.raises(ApplicationError) as limit:
-        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+        await run(
+            acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan,
+            *plan_args(ticket, digest),
+        )
     assert limit.value.type == "LlmRateLimited"
 
 
-async def test_a_gateway_that_is_down_is_a_retryable_failure_not_a_stop(ticket, digest, n8n_results):
+async def test_a_gateway_that_is_down_is_a_retryable_failure_not_a_stop(
+    ticket, digest, n8n_results
+):
     gateway = FakeGateway()
     gateway.error = IntegrationError(503, "cannot reach the inference gateway", True)
 
     with pytest.raises(ApplicationError) as excinfo:
-        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+        await run(
+            acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan,
+            *plan_args(ticket, digest),
+        )
 
     assert not excinfo.value.non_retryable
 
 
-async def test_implement_sets_its_allowance_and_takes_the_ledger_over_the_harness_report(job_result):
+async def test_implement_sets_its_allowance_and_takes_the_ledger_over_the_harness_report(
+    job_result,
+):
     gateway = FakeGateway()
     gateway.spend("job-1", 10_000, 2_000, estimated=True)
     runner = FakeRunner(job_result)
 
     result = await run(
-        acts(FakeIntegrationClient(), runner, gateway=gateway).implement, RUN, "job-1", {}, "plan", None, "main", "agent/x", 50_000
+        acts(FakeIntegrationClient(), runner, gateway=gateway).implement,
+        RUN,
+        "job-1",
+        {},
+        "plan",
+        None,
+        "main",
+        "agent/x",
+        50_000,
     )
 
     assert gateway.allowances == {"job-1": 50_000}
     assert result["usage"] == {
-        "input_tokens": 10_000, "output_tokens": 2_000, "requests": 3, "model": "mock/fixed", "estimated": True,
+        "input_tokens": 10_000,
+        "output_tokens": 2_000,
+        "requests": 3,
+        "model": "mock/fixed",
+        "estimated": True,
     }
 
 
@@ -309,8 +449,12 @@ async def test_an_interrupted_rate_limit_result_carries_when_the_limit_lifts():
     gateway = FakeGateway()
     gateway.blocked_until = "2030-01-01T00:00:00+00:00"
     result = {
-        "outcome": "interrupted", "branch": "b", "commit_count": 0, "files_changed": [],
-        "failure": {"reason": "rate_limit", "message": "limit"}, "usage": {"input_tokens": 1, "output_tokens": 1},
+        "outcome": "interrupted",
+        "branch": "b",
+        "commit_count": 0,
+        "files_changed": [],
+        "failure": {"reason": "rate_limit", "message": "limit"},
+        "usage": {"input_tokens": 1, "output_tokens": 1},
     }
 
     # The gateway says blocked before the job starts, so the guard raises. Clear it for the start and set it after.
@@ -321,7 +465,15 @@ async def test_an_interrupted_rate_limit_result_carries_when_the_limit_lifts():
 
     gateway.blocked_until = None
     done = await run(
-        acts(FakeIntegrationClient(), Late(result), gateway=gateway).implement, RUN, "job-1", {}, "plan", None, "main", "agent/x", 5_000
+        acts(FakeIntegrationClient(), Late(result), gateway=gateway).implement,
+        RUN,
+        "job-1",
+        {},
+        "plan",
+        None,
+        "main",
+        "agent/x",
+        5_000,
     )
 
     assert done["blocked_until"] == "2030-01-01T00:00:00+00:00"

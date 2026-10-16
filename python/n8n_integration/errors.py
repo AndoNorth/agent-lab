@@ -1,7 +1,9 @@
 class IntegrationError(Exception):
     """A failed call to an n8n integration webhook, already classified for retry."""
 
-    def __init__(self, status: int, message: str, retryable: bool, retry_after_s: float | None = None) -> None:
+    def __init__(
+        self, status: int, message: str, retryable: bool, retry_after_s: float | None = None
+    ) -> None:
         super().__init__(f"{status}: {message}")
         self.status = status
         self.message = message

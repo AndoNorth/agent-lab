@@ -14,8 +14,28 @@ vi.mock('@/lib/api', async (importActual) => {
 })
 
 const tickets: TicketSummary[] = [
-  { id: 'HOOK-102', key: 'HOOK-102', title: 'Sign webhook payloads', url: null, status: 'ready', type: 'Story', priority: 'Medium', labels: [], project: 'HOOK' },
-  { id: 'BILL-203', key: 'BILL-203', title: 'Add a currency field', url: null, status: 'ready', type: 'Task', priority: 'Low', labels: [], project: 'BILL' },
+  {
+    id: 'HOOK-102',
+    key: 'HOOK-102',
+    title: 'Sign webhook payloads',
+    url: null,
+    status: 'ready',
+    type: 'Story',
+    priority: 'Medium',
+    labels: [],
+    project: 'HOOK',
+  },
+  {
+    id: 'BILL-203',
+    key: 'BILL-203',
+    title: 'Add a currency field',
+    url: null,
+    status: 'ready',
+    type: 'Task',
+    priority: 'Low',
+    labels: [],
+    project: 'BILL',
+  },
 ]
 
 beforeEach(() => {
@@ -146,7 +166,9 @@ describe('StartPage', () => {
 
   it('links to the running run when the ticket is already busy', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.startRun).mockRejectedValue(new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-bbbbbbbb' }))
+    vi.mocked(api.startRun).mockRejectedValue(
+      new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-bbbbbbbb' }),
+    )
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
@@ -154,19 +176,26 @@ describe('StartPage', () => {
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('already has a run in progress')
-    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/runs/run-HOOK-102-bbbbbbbb')
+    expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute(
+      'href',
+      '/runs/run-HOOK-102-bbbbbbbb',
+    )
   })
 
   it('says which cap refused a start and keeps the selection', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.startRun).mockRejectedValue(new ApiError(429, { error: 'rate_cap', used: 5, cap: 5, retry_after_s: 600 }))
+    vi.mocked(api.startRun).mockRejectedValue(
+      new ApiError(429, { error: 'rate_cap', used: 5, cap: 5, retry_after_s: 600 }),
+    )
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
     await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Run cap reached: 5 of 5 runs started in the last hour. The next slot frees up in 10 min.')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Run cap reached: 5 of 5 runs started in the last hour. The next slot frees up in 10 min.',
+    )
     expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeChecked()
   })
 

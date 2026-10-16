@@ -76,7 +76,9 @@ export function TrackerStrip({ view }: { view: RunView }) {
           <>
             <Row name="Ticket" ok={data.tracker.in_sync}>
               {link(data.tracker.url, data.tracker.status ?? 'no status')}
-              {data.tracker.expected !== null && !data.tracker.in_sync ? ` (expected ${data.tracker.expected})` : null}
+              {data.tracker.expected !== null && !data.tracker.in_sync
+                ? ` (expected ${data.tracker.expected})`
+                : null}
             </Row>
             {data.mr ? (
               <Row name="Merge request" ok={data.mr.in_sync}>
@@ -87,7 +89,9 @@ export function TrackerStrip({ view }: { view: RunView }) {
               <p className="text-[11px] text-muted-foreground">No merge request yet.</p>
             )}
             {data.reason ? <p className="text-s-retry">{data.reason}</p> : null}
-            <p className="text-[11px] text-muted-foreground">Checked {new Date(data.checked_at).toLocaleTimeString()}</p>
+            <p className="text-[11px] text-muted-foreground">
+              Checked {new Date(data.checked_at).toLocaleTimeString()}
+            </p>
           </>
         ) : null}
       </CardContent>

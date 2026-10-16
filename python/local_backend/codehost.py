@@ -4,16 +4,23 @@ import threading
 from pathlib import Path
 
 from agent_runner.gitops import GitError, git
-from local_backend.util import ID, PortError, atomic_write, now, upsert_comment
+from local_backend.util import PortError, atomic_write, now, upsert_comment
 
 BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,200}")
 # Same caps as the GitHub backend's digest, so the plan prompt sees the same amount of repo from either.
-SKIP = re.compile(r"(^|/)(node_modules|\.git|__pycache__|\.venv|venv|dist|build|\.pytest_cache)(/|$)")
+SKIP = re.compile(
+    r"(^|/)(node_modules|\.git|__pycache__|\.venv|venv|dist|build|\.pytest_cache)(/|$)"
+)
 MAX_FILES, MAX_HINTS, MAX_TEXT = 300, 5, 4000
 
 
 def valid_branch(name: str) -> bool:
-    return bool(BRANCH.fullmatch(name)) and ".." not in name and not name.startswith(("-", "/")) and not name.endswith(("/", ".lock"))
+    return (
+        bool(BRANCH.fullmatch(name))
+        and ".." not in name
+        and not name.startswith(("-", "/"))
+        and not name.endswith(("/", ".lock"))
+    )
 
 
 class LocalCodeHost:
@@ -42,11 +49,17 @@ class LocalCodeHost:
         try:
             return (await self._git("symbolic-ref", "--short", "HEAD")).strip()
         except GitError as err:
-            raise PortError(500, f"the bare repo {self.repo} is missing or has no HEAD: {err}") from err
+            raise PortError(
+                500, f"the bare repo {self.repo} is missing or has no HEAD: {err}"
+            ) from err
 
     async def _tip(self, branch: str) -> str | None:
         try:
-            return (await self._git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")).strip()
+            return (
+                await self._git(
+                    "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}"
+                )
+            ).strip()
         except GitError:
             return None
 
@@ -70,16 +83,25 @@ class LocalCodeHost:
         state = record["state"]
         # A branch still at the commit the base had when the MR opened holds nothing to merge, so it is not merged.
         if (
-            state == "open" and tip and tip != record.get("base_sha")
+            state == "open"
+            and tip
+            and tip != record.get("base_sha")
             and await self._ok("merge-base", "--is-ancestor", tip, f"refs/heads/{record['base']}")
         ):
             state = "merged"
         return {
-            "id": record["id"], "url": None, "branch": record["branch"], "base": record["base"], "title": record["title"],
-            "state": state, "head_sha": tip or record.get("head_sha", ""),
+            "id": record["id"],
+            "url": None,
+            "branch": record["branch"],
+            "base": record["base"],
+            "title": record["title"],
+            "state": state,
+            "head_sha": tip or record.get("head_sha", ""),
         }
 
-    async def open_mr(self, branch: str, base: str | None, title: str, body: str, ticket_id: str) -> dict:
+    async def open_mr(
+        self, branch: str, base: str | None, title: str, body: str, ticket_id: str
+    ) -> dict:
         if not valid_branch(branch):
             raise PortError(400, "branch is not a valid branch name")
         mr_id = branch.replace("/", "-")
@@ -87,7 +109,9 @@ class LocalCodeHost:
         if existing.exists():
             record = self._read(mr_id)
             if record["branch"] != branch:
-                raise PortError(409, f"{branch} and {record['branch']} map to the same merge request id {mr_id}")
+                raise PortError(
+                    409, f"{branch} and {record['branch']} map to the same merge request id {mr_id}"
+                )
             return await self._view(record)
         base = base or await self._default_branch()
         if not valid_branch(base):
@@ -100,8 +124,17 @@ class LocalCodeHost:
             raise PortError(404, f"the base branch {base} is not in the repo")
         self.mrs.mkdir(exist_ok=True)
         record = {
-            "id": mr_id, "ticket_id": ticket_id, "branch": branch, "base": base, "title": title, "body": body,
-            "state": "open", "head_sha": tip, "base_sha": base_sha, "created_at": now(), "comments": [],
+            "id": mr_id,
+            "ticket_id": ticket_id,
+            "branch": branch,
+            "base": base,
+            "title": title,
+            "body": body,
+            "state": "open",
+            "head_sha": tip,
+            "base_sha": base_sha,
+            "created_at": now(),
+            "comments": [],
         }
         self._write(record)
         return await self._view(record)
@@ -133,4 +166,9 @@ class LocalCodeHost:
         for path in [p for p in hint_paths if p in files][:MAX_HINTS]:
             if content := await text(path):
                 snippets.append({"path": path, "text": content})
-        return {"default_branch": branch, "files": files, "readme": await text(readme) if readme else "", "snippets": snippets}
+        return {
+            "default_branch": branch,
+            "files": files,
+            "readme": await text(readme) if readme else "",
+            "snippets": snippets,
+        }

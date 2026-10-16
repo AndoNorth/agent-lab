@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from temporalio.client import WorkflowUpdateFailedError
@@ -23,7 +23,10 @@ def worker(env, n8n, runner, gateway=None):
 
 async def start(env, preset="200k", **kwargs):
     return await env.client.start_workflow(
-        TicketToMrWorkflow.run, RunInput("HOOK-102", preset, **kwargs), id=RUN_ID, task_queue=TASK_QUEUE
+        TicketToMrWorkflow.run,
+        RunInput("HOOK-102", preset, **kwargs),
+        id=RUN_ID,
+        task_queue=TASK_QUEUE,
     )
 
 
@@ -66,9 +69,17 @@ def large_job(job_result):
         if job["job_id"].endswith("-implement-1"):
             used = job["limits"]["max_tokens"]
             return {
-                "outcome": "interrupted", "branch": job["repo"]["branch"], "commit_count": 1, "files_changed": [],
+                "outcome": "interrupted",
+                "branch": job["repo"]["branch"],
+                "commit_count": 1,
+                "files_changed": [],
                 "failure": {"reason": "budget", "message": "the token allowance is spent"},
-                "usage": {"input_tokens": used - 100, "output_tokens": 100, "requests": 9, "model": "mock/fixed"},
+                "usage": {
+                    "input_tokens": used - 100,
+                    "output_tokens": 100,
+                    "requests": 9,
+                    "model": "mock/fixed",
+                },
             }
         return job_result(job)
 
@@ -84,11 +95,16 @@ class HeldRunner(FakeRunner):
 
     async def get(self, job_id):
         if not self.release.is_set():
-            return {"state": "running", "progress": {"turns": 1, "tokens_so_far": 0, "last_tool": None}}
+            return {
+                "state": "running",
+                "progress": {"turns": 1, "tokens_so_far": 0, "last_tool": None},
+            }
         return await super().get(job_id)
 
 
-async def test_a_job_that_spends_its_allowance_stops_at_budget_exceeded_and_extend_continues(skip_env, n8n_results, job_result):
+async def test_a_job_that_spends_its_allowance_stops_at_budget_exceeded_and_extend_continues(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(large_job(job_result))
     async with worker(skip_env, n8n, runner):
@@ -98,7 +114,11 @@ async def test_a_job_that_spends_its_allowance_stops_at_budget_exceeded_and_exte
 
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
         assert view.gate == {
-            "kind": "budget", "phase": "implement", "spent": 180_000, "allowance": 180_000, "default_extend_tokens": 180_000,
+            "kind": "budget",
+            "phase": "implement",
+            "spent": 180_000,
+            "allowance": 180_000,
+            "default_extend_tokens": 180_000,
         }
         assert [(r.step, r.status) for r in view.steps][-1] == (Step.implement, StepStatus.failed)
         assert view.steps[-1].last_error == "Stopped: budget exhausted"
@@ -118,7 +138,9 @@ async def test_a_job_that_spends_its_allowance_stops_at_budget_exceeded_and_exte
     assert second["limits"]["max_tokens"] == 180_000
 
 
-async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(skip_env, n8n_results, job_result):
+async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(large_job(job_result))):
         handle = await start(skip_env)
@@ -127,7 +149,9 @@ async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(ski
         await at_state(handle, RunState.BUDGET_EXCEEDED)
 
         assert (await rejected(handle, "extend_budget", {"tokens": 0})).type == "invalid_payload"
-        assert (await rejected(handle, "extend_budget", {"tokens": "lots"})).type == "invalid_payload"
+        assert (
+            await rejected(handle, "extend_budget", {"tokens": "lots"})
+        ).type == "invalid_payload"
         assert (await rejected(handle, "extend_budget", {"tokens": True})).type == "invalid_payload"
         await act(handle, "extend_budget", {"tokens": 100})
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
@@ -139,7 +163,9 @@ async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(ski
     assert view.budget.phases["implement"].allowance == 185_100
 
 
-async def test_cancel_at_budget_exceeded_ends_the_run_and_releases_the_ticket(skip_env, n8n_results, job_result):
+async def test_cancel_at_budget_exceeded_ends_the_run_and_releases_the_ticket(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(large_job(job_result))):
         handle = await start(skip_env)
@@ -155,7 +181,9 @@ async def test_cancel_at_budget_exceeded_ends_the_run_and_releases_the_ticket(sk
     assert n8n.calls[-1] == ("tracker-set-status", {"ticket_id": "HOOK-102", "status": "ready"})
 
 
-async def test_a_plan_below_the_minimum_stops_before_any_model_call(skip_env, n8n_results, job_result):
+async def test_a_plan_below_the_minimum_stops_before_any_model_call(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         handle = await start(skip_env, "100k", min_llm_tokens=10_001)
@@ -169,7 +197,9 @@ async def test_a_plan_below_the_minimum_stops_before_any_model_call(skip_env, n8
         await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
 
 
-async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(skip_env, n8n_results, job_result):
+async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(
+    skip_env, n8n_results, job_result
+):
     gateway = FakeGateway()
     refusing = FakeIntegrationClient(results=n8n_results)
     original = n8n_results["llm-plan"]
@@ -193,7 +223,10 @@ async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(ski
         await act(handle, "extend_budget")
         view = await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
 
-    assert [r.status for r in view.steps if r.step == Step.plan] == [StepStatus.failed, StepStatus.done]
+    assert [r.status for r in view.steps if r.step == Step.plan] == [
+        StepStatus.failed,
+        StepStatus.done,
+    ]
     assert gateway.allowances[f"{RUN_ID}-plan-2"] == 10_000
 
 
@@ -213,7 +246,9 @@ async def test_the_gateway_ledger_replaces_the_reported_usage(skip_env, n8n_resu
     assert view.budget.spent_tokens == 24_800
 
 
-async def test_a_failure_that_outlasts_every_attempt_ends_failed_with_step_and_message(skip_env, n8n_results, job_result):
+async def test_a_failure_that_outlasts_every_attempt_ends_failed_with_step_and_message(
+    skip_env, n8n_results, job_result
+):
     n8n_results["llm-plan"] = failing(IntegrationError(503, "the model host is down", True))
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -228,7 +263,9 @@ async def test_a_failure_that_outlasts_every_attempt_ends_failed_with_step_and_m
     assert len([c for c, _ in n8n.calls if c == "llm-plan"]) == 5
 
 
-async def test_a_non_retryable_failure_fails_on_the_first_attempt(skip_env, n8n_results, job_result):
+async def test_a_non_retryable_failure_fails_on_the_first_attempt(
+    skip_env, n8n_results, job_result
+):
     n8n_results["tracker-get-issue"] = failing(IntegrationError(404, "no such issue", False))
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
@@ -240,7 +277,9 @@ async def test_a_non_retryable_failure_fails_on_the_first_attempt(skip_env, n8n_
     assert len([c for c, _ in n8n.calls if c == "tracker-get-issue"]) == 1
 
 
-async def test_pause_takes_effect_at_the_next_step_boundary_and_resume_continues(skip_env, n8n_results, job_result):
+async def test_pause_takes_effect_at_the_next_step_boundary_and_resume_continues(
+    skip_env, n8n_results, job_result
+):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = HeldRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -305,9 +344,11 @@ async def test_cancel_while_a_call_is_being_retried_ends_the_run(skip_env, n8n_r
     assert view.steps[0].status == StepStatus.failed and view.steps[0].last_error == "Cancelled"
 
 
-async def test_the_shared_limit_pauses_a_run_at_its_next_model_call_and_locks_resume(skip_env, n8n_results, job_result):
+async def test_the_shared_limit_pauses_a_run_at_its_next_model_call_and_locks_resume(
+    skip_env, n8n_results, job_result
+):
     gateway = FakeGateway()
-    until = datetime.now(timezone.utc) + timedelta(hours=1)
+    until = datetime.now(UTC) + timedelta(hours=1)
     gateway.blocked_until = until.isoformat()
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result), gateway):
@@ -328,21 +369,32 @@ async def test_the_shared_limit_pauses_a_run_at_its_next_model_call_and_locks_re
         view = await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
 
     assert [(r.step, r.iteration, r.status) for r in view.steps if r.step == Step.plan] == [
-        (Step.plan, 1, StepStatus.failed), (Step.plan, 2, StepStatus.done),
+        (Step.plan, 1, StepStatus.failed),
+        (Step.plan, 2, StepStatus.done),
     ]
 
 
-async def test_a_harness_job_interrupted_by_the_limit_pauses_the_run(skip_env, n8n_results, job_result):
+async def test_a_harness_job_interrupted_by_the_limit_pauses_the_run(
+    skip_env, n8n_results, job_result
+):
     gateway = FakeGateway()
-    until = (datetime.now(timezone.utc) + timedelta(minutes=2)).isoformat()
+    until = (datetime.now(UTC) + timedelta(minutes=2)).isoformat()
 
     def job(j):
         if j["job_id"].endswith("-implement-1"):
             gateway.blocked_until = until
             return {
-                "outcome": "interrupted", "branch": j["repo"]["branch"], "commit_count": 0, "files_changed": [],
+                "outcome": "interrupted",
+                "branch": j["repo"]["branch"],
+                "commit_count": 0,
+                "files_changed": [],
                 "failure": {"reason": "rate_limit", "message": "the inference limit was reached"},
-                "usage": {"input_tokens": 100, "output_tokens": 10, "requests": 1, "model": "mock/fixed"},
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 10,
+                    "requests": 1,
+                    "model": "mock/fixed",
+                },
             }
         return job_result(j)
 
@@ -363,7 +415,9 @@ async def test_a_harness_job_interrupted_by_the_limit_pauses_the_run(skip_env, n
 
 
 @pytest.mark.parametrize("action", ["pause", "resume", "extend_budget"])
-async def test_a_run_started_before_the_guardrails_rejects_their_actions(skip_env, n8n_results, job_result, monkeypatch, action):
+async def test_a_run_started_before_the_guardrails_rejects_their_actions(
+    skip_env, n8n_results, job_result, monkeypatch, action
+):
     """`workflow.patched` is False on a replayed pre-guardrails history. Here it is forced False for a fresh run."""
     from temporalio import workflow
 

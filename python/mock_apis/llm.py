@@ -72,9 +72,13 @@ def fixed_reply(prompt: str) -> str:
     if feedback:
         steps.append(f"{len(steps) + 1}. Address the feedback: {feedback}")
     if answers:
-        steps.append(f"{len(steps) + 1}. Follow the answers given: {'; '.join(a.strip() for a in answers)}")
+        steps.append(
+            f"{len(steps) + 1}. Follow the answers given: {'; '.join(a.strip() for a in answers)}"
+        )
     if _NO_QUESTIONS in prompt:
-        steps.append(f"{len(steps) + 1}. Assumption: the open points are settled as the ticket reads")
+        steps.append(
+            f"{len(steps) + 1}. Assumption: the open points are settled as the ticket reads"
+        )
     return "## Plan\n" + "\n".join(steps) + "\n\nConfidence: 0.9"
 
 
@@ -105,7 +109,9 @@ def _message(model: str, text: str, input_tokens: int, output_tokens: int) -> di
 
 def _error(status: int, message: str) -> JSONResponse:
     kind = "api_error" if status >= 500 else "invalid_request_error"
-    return JSONResponse(status_code=status, content={"type": "error", "error": {"type": kind, "message": message}})
+    return JSONResponse(
+        status_code=status, content={"type": "error", "error": {"type": kind, "message": message}}
+    )
 
 
 @router.post("/v1/messages")
@@ -129,6 +135,8 @@ def get_mode(request: Request):
 @admin_router.post("/llm-mode")
 def set_mode(body: ModeRequest, request: Request):
     if body.mode not in MODES:
-        return JSONResponse(status_code=400, content={"error": f"mode must be one of {', '.join(MODES)}"})
+        return JSONResponse(
+            status_code=400, content={"error": f"mode must be one of {', '.join(MODES)}"}
+        )
     request.app.state.llm.mode = body.mode
     return {"mode": body.mode}

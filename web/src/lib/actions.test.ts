@@ -17,12 +17,17 @@ describe('actionsFor', () => {
     ])
   })
 
-  it.each<RunState>(['RUNNING', 'PAUSED', 'BUDGET_EXCEEDED', 'FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'])(
-    'offers nothing in %s',
-    (state) => {
-      expect(actionsFor(state)).toEqual([])
-    },
-  )
+  it.each<RunState>([
+    'RUNNING',
+    'PAUSED',
+    'BUDGET_EXCEEDED',
+    'FAILED',
+    'CANCELLED',
+    'COMPLETED',
+    'UNKNOWN',
+  ])('offers nothing in %s', (state) => {
+    expect(actionsFor(state)).toEqual([])
+  })
 
   it('has exactly one primary action per gate', () => {
     for (const state of ['AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW'] as const) {
@@ -32,7 +37,13 @@ describe('actionsFor', () => {
 })
 
 describe('canCancel', () => {
-  it.each<RunState>(['RUNNING', 'AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW', 'PAUSED', 'BUDGET_EXCEEDED'])('is true in %s', (state) => {
+  it.each<RunState>([
+    'RUNNING',
+    'AWAITING_PLAN_APPROVAL',
+    'AWAITING_MR_REVIEW',
+    'PAUSED',
+    'BUDGET_EXCEEDED',
+  ])('is true in %s', (state) => {
     expect(canCancel(state)).toBe(true)
   })
 

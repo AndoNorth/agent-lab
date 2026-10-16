@@ -1,5 +1,4 @@
 import asyncio
-import contextlib
 import json
 import logging
 import os
@@ -26,7 +25,9 @@ _UPSTREAM_TIMEOUT = "[gateway:upstream_timeout]"
 # The agent edits files and runs the tests, and nothing else: no git, no network, no other shell command.
 # `dontAsk` denies anything not listed, where the default `auto` mode adds a model-judged classifier request
 # of about 32k tokens to every tool call, which a small local model cannot afford.
-ALLOWED_TOOLS = "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(python3 -m pytest:*),Bash(pytest:*)"
+ALLOWED_TOOLS = (
+    "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(python3 -m pytest:*),Bash(pytest:*)"
+)
 # Six tools and no slash commands cut the first prompt from 17k to about 5k tokens.
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 # A line of stream-json can hold a whole file, and asyncio's default limit is 64 KiB.
@@ -35,8 +36,14 @@ STDERR_TAIL = 4000
 KILL_GRACE_S = 2.0
 
 _CATEGORY = {
-    "Read": "read", "Glob": "search", "Grep": "search", "Edit": "edit", "MultiEdit": "edit", "NotebookEdit": "edit",
-    "Write": "write", "Bash": "bash",
+    "Read": "read",
+    "Glob": "search",
+    "Grep": "search",
+    "Edit": "edit",
+    "MultiEdit": "edit",
+    "NotebookEdit": "edit",
+    "Write": "write",
+    "Bash": "bash",
 }
 
 
@@ -52,7 +59,9 @@ def build_prompt(inp: AdapterInput) -> str:
         parts.append(f"Acceptance criteria:\n{criteria}")
     parts.append(f"Approved plan:\n{task.plan_md.strip()}")
     if task.branch_commits:
-        parts.append(f"This branch already has {task.branch_commits} commit(s) of earlier work, so continue from the files as they are.")
+        parts.append(
+            f"This branch already has {task.branch_commits} commit(s) of earlier work, so continue from the files as they are."
+        )
     if task.feedback:
         parts.append(f"A reviewer asked for changes, address this:\n{task.feedback}")
     if task.answers:
@@ -96,14 +105,28 @@ class ClaudeCodeHarness:
     def __init__(self, binary: str | None = None) -> None:
         self._binary = binary or os.environ.get("CLAUDE_BIN", "claude")
         if shutil.which(self._binary) is None:
-            raise HarnessUnavailable(f"HARNESS=claude_code needs the claude CLI, and {self._binary!r} is not on PATH")
+            raise HarnessUnavailable(
+                f"HARNESS=claude_code needs the claude CLI, and {self._binary!r} is not on PATH"
+            )
 
     def command(self, inp: AdapterInput) -> list[str]:
         model = resolve_model(inp.model, {})
         cmd = [
-            self._binary, "-p", "--output-format", "stream-json", "--verbose", "--model", self._model_name(inp),
-            "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "dontAsk", "--disable-slash-commands",
-            "--tools", TOOLS, "--no-session-persistence",
+            self._binary,
+            "-p",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--model",
+            self._model_name(inp),
+            "--allowedTools",
+            ALLOWED_TOOLS,
+            "--permission-mode",
+            "dontAsk",
+            "--disable-slash-commands",
+            "--tools",
+            TOOLS,
+            "--no-session-persistence",
         ]
         if model.provider == "anthropic":
             cmd += ["--effort", "low"]
@@ -119,9 +142,12 @@ class ClaudeCodeHarness:
             **inp.env,
             "CLAUDE_CONFIG_DIR": str(harness_home(inp.workspace) / ".claude"),
             # Side requests (titles, summaries) must not name a Claude model the server does not have.
-            "ANTHROPIC_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": model, "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
+            "ANTHROPIC_MODEL": model,
+            "ANTHROPIC_DEFAULT_HAIKU_MODEL": model,
+            "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
-            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+            "DISABLE_AUTOUPDATER": "1",
         }
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
@@ -133,9 +159,15 @@ class ClaudeCodeHarness:
             os.chown(home, *inp.run_as)
         try:
             proc = await asyncio.create_subprocess_exec(
-                *self.command(inp), cwd=inp.workspace, env=self.environment(inp), stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=STREAM_LIMIT,
-                start_new_session=True, **extra,
+                *self.command(inp),
+                cwd=inp.workspace,
+                env=self.environment(inp),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                limit=STREAM_LIMIT,
+                start_new_session=True,
+                **extra,
             )
         except OSError as err:
             return _failed("harness_error", f"could not start {self._binary}: {err}")
@@ -176,7 +208,11 @@ async def _kill_group(proc: asyncio.subprocess.Process) -> None:
         except ProcessLookupError:
             return
         except PermissionError as err:
-            log.error("cannot signal the harness process group %d (%s): the runner needs CAP_KILL to stop a harness it runs as another user", proc.pid, err)
+            log.error(
+                "cannot signal the harness process group %d (%s): the runner needs CAP_KILL to stop a harness it runs as another user",
+                proc.pid,
+                err,
+            )
             return
         try:
             await asyncio.wait_for(asyncio.shield(proc.wait()), grace)
@@ -218,7 +254,9 @@ class _Stream:
     def _assistant(self, message: dict) -> None:
         usage = message.get("usage") or {}
         if message.get("id"):
-            self._messages[message["id"]] = (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
+            self._messages[message["id"]] = (usage.get("input_tokens") or 0) + (
+                usage.get("output_tokens") or 0
+            )
         last_tool = None
         for block in message.get("content") or []:
             if not isinstance(block, dict):
@@ -227,7 +265,11 @@ class _Stream:
                 tool, args = block.get("name", "tool"), block.get("input") or {}
                 seq = self._inp.trace(
                     TraceEntry(
-                        kind="tool_call", tool=tool, category=_CATEGORY.get(tool, "other"), summary=_summary(tool, args), args=args
+                        kind="tool_call",
+                        tool=tool,
+                        category=_CATEGORY.get(tool, "other"),
+                        summary=_summary(tool, args),
+                        args=args,
                     )
                 )
                 self._calls[block.get("id", "")] = (seq, tool)
@@ -235,7 +277,13 @@ class _Stream:
             elif block.get("type") == "text" and (block.get("text") or "").strip():
                 text = block["text"].strip()
                 self._inp.trace(TraceEntry(kind="text", summary=text.splitlines()[0], result=text))
-        self._inp.progress({"turns": len(self._messages), "tokens_so_far": sum(self._messages.values()), "last_tool": last_tool})
+        self._inp.progress(
+            {
+                "turns": len(self._messages),
+                "tokens_so_far": sum(self._messages.values()),
+                "last_tool": last_tool,
+            }
+        )
 
     def _user(self, message: dict) -> None:
         content = message.get("content")
@@ -247,8 +295,13 @@ class _Stream:
             ok = not block.get("is_error")
             self._inp.trace(
                 TraceEntry(
-                    kind="tool_result", tool=tool, category=_CATEGORY.get(tool or "", "other"),
-                    summary=text.strip().splitlines()[0] if text.strip() else "(no output)", result=text, ok=ok, ref=seq,
+                    kind="tool_result",
+                    tool=tool,
+                    category=_CATEGORY.get(tool or "", "other"),
+                    summary=text.strip().splitlines()[0] if text.strip() else "(no output)",
+                    result=text,
+                    ok=ok,
+                    ref=seq,
                 )
             )
 
@@ -256,11 +309,15 @@ class _Stream:
         result = self._result
         if result is None:
             message = stderr_tail.strip() or f"claude exited with status {code} and no result"
-            return _failed("harness_error", message, log_tail=stderr_tail, turns=len(self._messages))
+            return _failed(
+                "harness_error", message, log_tail=stderr_tail, turns=len(self._messages)
+            )
         usage_raw = result.get("usage") or {}
         usage = Usage(
-            input_tokens=usage_raw.get("input_tokens") or 0, output_tokens=usage_raw.get("output_tokens") or 0,
-            requests=len(self._messages), model=inp.model,
+            input_tokens=usage_raw.get("input_tokens") or 0,
+            output_tokens=usage_raw.get("output_tokens") or 0,
+            requests=len(self._messages),
+            model=inp.model,
         )
         provider = resolve_model(inp.model, {}).provider
         # Claude Code prices an unknown model at a made-up rate, so only a hosted model reports a cost.
@@ -269,18 +326,40 @@ class _Stream:
         turns = result.get("num_turns") or len(self._messages)
         tail = "\n".join(filter(None, [summary[-1500:], stderr_tail[-500:]]))
         if code != 0 or result.get("is_error"):
-            reason_text = summary or stderr_tail.strip() or f"claude ended with {result.get('subtype')}"
+            reason_text = (
+                summary or stderr_tail.strip() or f"claude ended with {result.get('subtype')}"
+            )
             seen = f"{summary}\n{stderr_tail}"
             for sentinel, (reason, message) in _GATEWAY_STOPS.items():
                 if sentinel in seen:
                     # Not a fault: the run can carry on once a person extends the budget or the limit has cleared.
                     return AdapterOutput(
-                        "interrupted", failure=Failure(reason=reason, message=message), usage=usage, cost_usd=cost,
-                        log_tail=tail, turns=turns,
+                        "interrupted",
+                        failure=Failure(reason=reason, message=message),
+                        usage=usage,
+                        cost_usd=cost,
+                        log_tail=tail,
+                        turns=turns,
                     )
             if _UPSTREAM_TIMEOUT in seen:
-                return _failed("harness_error", "the model server stopped answering and the gateway cut the call", usage=usage, cost_usd=cost, log_tail=tail, turns=turns)
-            return _failed("harness_error", reason_text, usage=usage, cost_usd=cost, log_tail=tail, turns=turns)
+                return _failed(
+                    "harness_error",
+                    "the model server stopped answering and the gateway cut the call",
+                    usage=usage,
+                    cost_usd=cost,
+                    log_tail=tail,
+                    turns=turns,
+                )
+            return _failed(
+                "harness_error", reason_text, usage=usage, cost_usd=cost, log_tail=tail, turns=turns
+            )
         if self._retries:
             log.info("claude retried %d model call(s)", self._retries)
-        return AdapterOutput("done", summary or "The agent finished without a summary.", usage=usage, cost_usd=cost, log_tail=tail, turns=turns)
+        return AdapterOutput(
+            "done",
+            summary or "The agent finished without a summary.",
+            usage=usage,
+            cost_usd=cost,
+            log_tail=tail,
+            turns=turns,
+        )

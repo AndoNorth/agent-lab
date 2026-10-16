@@ -24,7 +24,9 @@ export function RunPage() {
     const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
       <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
-        {notFound ? `Run ${id} was not found.` : `Could not load the run: ${errorMessage(run.error)}`}
+        {notFound
+          ? `Run ${id} was not found.`
+          : `Could not load the run: ${errorMessage(run.error)}`}
       </p>
     )
   }
@@ -35,13 +37,17 @@ export function RunPage() {
   return (
     <div className="flex flex-col gap-6">
       {run.isError ? (
-        <p role="status" className="rounded-lg border border-s-retry bg-s-retry/10 p-3 text-s-retry">
+        <p
+          role="status"
+          className="rounded-lg border border-s-retry bg-s-retry/10 p-3 text-s-retry"
+        >
           Could not refresh, showing the last known state.
         </p>
       ) : null}
       {view.degraded ? (
         <p role="status" className="rounded-lg border border-s-cancel bg-s-cancel/10 p-3">
-          This run cannot be read while the worker is offline, so nothing can be done to it. It is safe, and its state shows again as soon as the worker is back.
+          This run cannot be read while the worker is offline, so nothing can be done to it. It is
+          safe, and its state shows again as soon as the worker is back.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -49,7 +55,12 @@ export function RunPage() {
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[15px] font-bold">
               {view.ticket?.url && /^https?:\/\//.test(view.ticket.url) ? (
-                <a href={view.ticket.url} target="_blank" rel="noreferrer" className="hover:underline">
+                <a
+                  href={view.ticket.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:underline"
+                >
                   {view.ticket.key}
                 </a>
               ) : (
@@ -98,7 +109,10 @@ export function RunPage() {
           {view.ticket ? <TrackerStrip view={view} /> : null}
 
           {view.error ? (
-            <div role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
+            <div
+              role="alert"
+              className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail"
+            >
               Failed at {view.error.step}: {view.error.message}
             </div>
           ) : null}
@@ -109,7 +123,12 @@ export function RunPage() {
                 <CardTitle>Result</CardTitle>
               </CardHeader>
               <CardContent>
-                <a href={view.result.mr_url} target="_blank" rel="noreferrer" className="text-primary underline">
+                <a
+                  href={view.result.mr_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-primary underline"
+                >
                   Open the merge request
                 </a>
               </CardContent>
@@ -117,17 +136,31 @@ export function RunPage() {
           ) : null}
 
           {view.degraded ? null : (
-          <Card>
-            <CardHeader>
-              <CardTitle>Budget</CardTitle>
-              <span className="text-[11px] text-muted-foreground">${view.budget.cost_usd.toFixed(4)}</span>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4">
-              <Meter label="Tokens" value={view.budget.spent_tokens} max={view.budget.total_tokens} />
-              <Meter label="Plan" value={view.budget.phases.plan.spent} max={view.budget.phases.plan.allowance} />
-              <Meter label="Implement" value={view.budget.phases.implement.spent} max={view.budget.phases.implement.allowance} />
-            </CardContent>
-          </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Budget</CardTitle>
+                <span className="text-[11px] text-muted-foreground">
+                  ${view.budget.cost_usd.toFixed(4)}
+                </span>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <Meter
+                  label="Tokens"
+                  value={view.budget.spent_tokens}
+                  max={view.budget.total_tokens}
+                />
+                <Meter
+                  label="Plan"
+                  value={view.budget.phases.plan.spent}
+                  max={view.budget.phases.plan.allowance}
+                />
+                <Meter
+                  label="Implement"
+                  value={view.budget.phases.implement.spent}
+                  max={view.budget.phases.implement.allowance}
+                />
+              </CardContent>
+            </Card>
           )}
         </div>
       </div>

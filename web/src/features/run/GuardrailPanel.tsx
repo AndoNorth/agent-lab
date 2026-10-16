@@ -12,7 +12,8 @@ const PHASE_LABEL: Record<string, string> = { plan: 'plan', implement: 'implemen
 /** What a guardrail has done to the run: the budget gate, a pause, or a call that is being retried. */
 export function GuardrailPanel({ view }: { view: RunView }) {
   if (view.degraded) return null
-  if (view.state === 'BUDGET_EXCEEDED' && view.gate?.kind === 'budget') return <BudgetGate runId={view.run_id} gate={view.gate} />
+  if (view.state === 'BUDGET_EXCEEDED' && view.gate?.kind === 'budget')
+    return <BudgetGate runId={view.run_id} gate={view.gate} />
   if (view.state === 'PAUSED') return <PausedPanel view={view} />
   if (view.state === 'RUNNING' && view.retry) return <RetryNotice retry={view.retry} />
   return null
@@ -35,8 +36,9 @@ function BudgetGate({ runId, gate }: { runId: string; gate: Extract<Gate, { kind
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <p>
-          The {phase} step used {gate.spent.toLocaleString()} of its {gate.allowance.toLocaleString()} tokens and stopped before it was done.
-          What it finished is kept and is not redone. Extend the allowance to let it carry on, or cancel the run.
+          The {phase} step used {gate.spent.toLocaleString()} of its{' '}
+          {gate.allowance.toLocaleString()} tokens and stopped before it was done. What it finished
+          is kept and is not redone. Extend the allowance to let it carry on, or cancel the run.
         </p>
         <form
           className="flex flex-wrap items-end gap-2"
@@ -85,13 +87,18 @@ function PausedPanel({ view }: { view: RunView }) {
         {limited ? (
           <p>
             The shared inference limit was reached, so this run stopped before its next model call.
-            {resumeAfter ? ` Resume unlocks at ${formatClock(resumeAfter)}${left ? ` (in ${left})` : ''}.` : ''}
+            {resumeAfter
+              ? ` Resume unlocks at ${formatClock(resumeAfter)}${left ? ` (in ${left})` : ''}.`
+              : ''}
           </p>
         ) : (
           <p>The run paused when its last step finished. Nothing is running.</p>
         )}
         <div>
-          <Button disabled={left !== null || act.isPending} onClick={() => act.mutate({ action: 'resume' })}>
+          <Button
+            disabled={left !== null || act.isPending}
+            onClick={() => act.mutate({ action: 'resume' })}
+          >
             Resume
           </Button>
         </div>
@@ -115,7 +122,9 @@ function RetryNotice({ retry }: { retry: NonNullable<RunView['retry']> }) {
         {retry.max_attempts ? ` of ${retry.max_attempts}` : ''}
       </p>
       <p className="break-words">Last error: {retry.last_error}</p>
-      <p className="text-[11px] text-muted-foreground">{next ? `Next try in ${next}.` : 'Trying again now.'}</p>
+      <p className="text-[11px] text-muted-foreground">
+        {next ? `Next try in ${next}.` : 'Trying again now.'}
+      </p>
     </div>
   )
 }
@@ -130,7 +139,11 @@ export function PauseRun({ view }: { view: RunView }) {
       <Button
         variant="outline"
         disabled={pausing || act.isPending}
-        title={pausing ? 'The run pauses when the step in flight finishes' : 'Pause when the step in flight finishes'}
+        title={
+          pausing
+            ? 'The run pauses when the step in flight finishes'
+            : 'Pause when the step in flight finishes'
+        }
         onClick={() => act.mutate({ action: 'pause' })}
       >
         {pausing ? 'Pausing...' : 'Pause'}

@@ -54,8 +54,13 @@ def n8n_results(ticket, digest) -> dict:
 
     def open_mr(payload: dict) -> dict:
         return {
-            "id": "17", "url": "https://example.test/pull/17", "branch": payload["branch"], "base": "main",
-            "title": payload["title"], "state": "open", "head_sha": "abc123",
+            "id": "17",
+            "url": "https://example.test/pull/17",
+            "branch": payload["branch"],
+            "base": "main",
+            "title": payload["title"],
+            "state": "open",
+            "head_sha": "abc123",
         }
 
     return {
@@ -83,7 +88,12 @@ def job_result():
             "commit_sha": "abc123",
             "commit_count": int(round_no),
             "files_changed": [{"path": "src/app.py", "additions": 24, "deletions": 3}],
-            "usage": {"input_tokens": 2_400, "output_tokens": 1_600, "requests": 3, "model": "mock/fixed"},
+            "usage": {
+                "input_tokens": 2_400,
+                "output_tokens": 1_600,
+                "requests": 3,
+                "model": "mock/fixed",
+            },
         }
 
     return make

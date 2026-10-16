@@ -5,7 +5,11 @@ from ticket_agent.budget import PRESETS, cost_usd, new_budget
 
 @pytest.mark.parametrize(
     ("preset", "plan", "implement", "total"),
-    [("100k", 10_000, 90_000, 100_000), ("200k", 20_000, 180_000, 200_000), ("400k", 40_000, 360_000, 400_000)],
+    [
+        ("100k", 10_000, 90_000, 100_000),
+        ("200k", 20_000, 180_000, 200_000),
+        ("400k", 40_000, 360_000, 400_000),
+    ],
 )
 def test_presets_split_plan_and_implement(preset, plan, implement, total):
     budget = new_budget(preset)

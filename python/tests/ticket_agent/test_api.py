@@ -3,11 +3,17 @@ from fastapi.testclient import TestClient
 
 from ticket_agent.api import create_app
 from ticket_agent.budget import new_budget
-from ticket_agent.models import RunState, RunSummary, RunView
 from ticket_agent.config import Settings
-from ticket_agent.models import ACTIONS
+from ticket_agent.models import ACTIONS, RunState, RunSummary, RunView
 from ticket_agent.service import (
-    HarnessRefused, InvalidRequest, InvalidState, RateLimited, ResumeLocked, RunnerUnavailable, TicketBusy, WorkerUnavailable,
+    HarnessRefused,
+    InvalidRequest,
+    InvalidState,
+    RateLimited,
+    ResumeLocked,
+    RunnerUnavailable,
+    TicketBusy,
+    WorkerUnavailable,
 )
 
 KEY = "test-key"
@@ -29,9 +35,20 @@ class FakeService:
         if ticket_id == "busy":
             raise TicketBusy("run-busy-bbbbbbbb")
         if ticket_id == "capped":
-            raise RateLimited("rate_cap", {"error": "rate_cap", "used": 5, "cap": 5, "retry_after_s": 120})
+            raise RateLimited(
+                "rate_cap", {"error": "rate_cap", "used": 5, "cap": 5, "retry_after_s": 120}
+            )
         if ticket_id == "limited":
-            raise RateLimited("llm_limit", {"error": "llm_limit", "used": 700, "cap": 600, "retry_after_s": 30, "blocked_until": "2030-01-01T00:00:00+00:00"})
+            raise RateLimited(
+                "llm_limit",
+                {
+                    "error": "llm_limit",
+                    "used": 700,
+                    "cap": 600,
+                    "retry_after_s": 30,
+                    "blocked_until": "2030-01-01T00:00:00+00:00",
+                },
+            )
         if ticket_id == "offline":
             raise WorkerUnavailable()
         if ticket_id == "refused":
@@ -66,13 +83,35 @@ class FakeService:
         return [{"seq": 1, "kind": "tool_call", "tool": "Read", "summary": "Read a.py"}]
 
     async def rate(self, fresh: bool = False):
-        return {"used": 2, "cap": 5, "window_s": 3600, "resets_in_s": 1200, "llm_blocked_until": None, "window_tokens": 10, "tpm_limit": 600_000}
+        return {
+            "used": 2,
+            "cap": 5,
+            "window_s": 3600,
+            "resets_in_s": 1200,
+            "llm_blocked_until": None,
+            "window_tokens": 10,
+            "tpm_limit": 600_000,
+        }
 
     async def active(self) -> int:
         return 3
 
     async def list(self):
-        return [RunSummary("run-HOOK-102-aaaaaaaa", "HOOK-102", "HOOK-102", "Sign payloads", RunState.RUNNING, None, 0, 200_000, 0.0, None, None)]
+        return [
+            RunSummary(
+                "run-HOOK-102-aaaaaaaa",
+                "HOOK-102",
+                "HOOK-102",
+                "Sign payloads",
+                RunState.RUNNING,
+                None,
+                0,
+                200_000,
+                0.0,
+                None,
+                None,
+            )
+        ]
 
 
 @pytest.fixture
@@ -96,11 +135,18 @@ def test_health_needs_no_key(client):
 @pytest.mark.parametrize("headers", [{}, {"X-Integration-Key": "wrong"}, {"X-Integration-Key": ""}])
 def test_runs_require_the_integration_key(client, headers):
     assert client.get("/runs", headers=headers).status_code == 403
-    assert client.post("/runs", json={"ticket_id": "HOOK-102", "budget_preset": "200k"}, headers=headers).status_code == 403
+    assert (
+        client.post(
+            "/runs", json={"ticket_id": "HOOK-102", "budget_preset": "200k"}, headers=headers
+        ).status_code
+        == 403
+    )
 
 
 def test_start_returns_202_and_the_run_id(client, service):
-    response = client.post("/runs", json={"ticket_id": "HOOK-102", "budget_preset": "200k"}, headers=HEADERS)
+    response = client.post(
+        "/runs", json={"ticket_id": "HOOK-102", "budget_preset": "200k"}, headers=HEADERS
+    )
 
     assert response.status_code == 202
     assert response.json() == {"run_id": "run-HOOK-102-aaaaaaaa"}
@@ -108,14 +154,18 @@ def test_start_returns_202_and_the_run_id(client, service):
 
 
 def test_start_validation_returns_400(client):
-    response = client.post("/runs", json={"ticket_id": "bad", "budget_preset": "200k"}, headers=HEADERS)
+    response = client.post(
+        "/runs", json={"ticket_id": "bad", "budget_preset": "200k"}, headers=HEADERS
+    )
 
     assert response.status_code == 400
     assert response.json() == {"error": "invalid ticket_id"}
 
 
 def test_start_on_a_busy_ticket_is_a_409_naming_the_running_run(client):
-    response = client.post("/runs", json={"ticket_id": "busy", "budget_preset": "200k"}, headers=HEADERS)
+    response = client.post(
+        "/runs", json={"ticket_id": "busy", "budget_preset": "200k"}, headers=HEADERS
+    )
 
     assert response.status_code == 409
     assert response.json() == {"error": "ticket_busy", "run_id": "run-busy-bbbbbbbb"}
@@ -139,7 +189,9 @@ def test_start_with_a_missing_field_is_a_400(client):
 
 
 def test_get_run_returns_the_view(client, service):
-    service.views["run-HOOK-102-aaaaaaaa"] = RunView("run-HOOK-102-aaaaaaaa", RunState.RUNNING, new_budget("200k"))
+    service.views["run-HOOK-102-aaaaaaaa"] = RunView(
+        "run-HOOK-102-aaaaaaaa", RunState.RUNNING, new_budget("200k")
+    )
 
     response = client.get("/runs/run-HOOK-102-aaaaaaaa", headers=HEADERS)
 
@@ -191,7 +243,9 @@ def test_act_returns_202_and_the_new_state(client, waiting):
 
 
 def test_act_passes_the_feedback_payload_through(client, waiting):
-    response = client.post(f"/runs/{RUN}/actions/reject_plan", json={"feedback": "too vague"}, headers=HEADERS)
+    response = client.post(
+        f"/runs/{RUN}/actions/reject_plan", json={"feedback": "too vague"}, headers=HEADERS
+    )
 
     assert response.status_code == 202
     assert waiting.acted == [(RUN, "reject_plan", {"feedback": "too vague"})]
@@ -247,10 +301,15 @@ def test_act_requires_the_integration_key(client, waiting, headers):
 
 
 def test_a_refused_harness_is_a_409_with_the_reason(client):
-    response = client.post("/runs", json={"ticket_id": "refused", "budget_preset": "200k"}, headers=HEADERS)
+    response = client.post(
+        "/runs", json={"ticket_id": "refused", "budget_preset": "200k"}, headers=HEADERS
+    )
 
     assert response.status_code == 409
-    assert response.json() == {"error": "harness_refused", "message": "CLAUDE_CODE_OAUTH_TOKEN is set"}
+    assert response.json() == {
+        "error": "harness_refused",
+        "message": "CLAUDE_CODE_OAUTH_TOKEN is set",
+    }
 
 
 def test_cancel_is_a_registered_action(client, waiting):
@@ -293,11 +352,11 @@ def test_a_wrong_key_is_a_403_with_the_error_body(client):
     assert response.json() == {"error": "forbidden"}
 
 
-@pytest.mark.parametrize(
-    ("ticket_id", "error"), [("capped", "rate_cap"), ("limited", "llm_limit")]
-)
+@pytest.mark.parametrize(("ticket_id", "error"), [("capped", "rate_cap"), ("limited", "llm_limit")])
 def test_a_start_over_a_cap_is_a_429_with_the_numbers_and_a_retry_after(client, ticket_id, error):
-    response = client.post("/runs", headers=HEADERS, json={"ticket_id": ticket_id, "budget_preset": "200k"})
+    response = client.post(
+        "/runs", headers=HEADERS, json={"ticket_id": ticket_id, "budget_preset": "200k"}
+    )
 
     assert response.status_code == 429
     assert response.json()["error"] == error
@@ -306,7 +365,9 @@ def test_a_start_over_a_cap_is_a_429_with_the_numbers_and_a_retry_after(client, 
 
 
 def test_a_start_with_the_worker_offline_is_a_503(client):
-    response = client.post("/runs", headers=HEADERS, json={"ticket_id": "offline", "budget_preset": "200k"})
+    response = client.post(
+        "/runs", headers=HEADERS, json={"ticket_id": "offline", "budget_preset": "200k"}
+    )
 
     assert (response.status_code, response.json()) == (503, {"error": "worker_unavailable"})
 
@@ -322,11 +383,17 @@ def test_a_locked_resume_is_a_409_with_when_it_unlocks(client, waiting):
     response = client.post(f"/runs/{RUN}/actions/resume", headers=HEADERS)
 
     assert response.status_code == 409
-    assert response.json() == {"error": "rate_limited", "state": "PAUSED", "resume_after": "2030-01-01T00:00:00+00:00"}
+    assert response.json() == {
+        "error": "rate_limited",
+        "state": "PAUSED",
+        "resume_after": "2030-01-01T00:00:00+00:00",
+    }
 
 
 def test_an_oversized_or_non_object_payload_is_a_400(client, waiting):
-    big = client.post(f"/runs/{RUN}/actions/request_changes", headers=HEADERS, json={"feedback": "x" * 30_000})
+    big = client.post(
+        f"/runs/{RUN}/actions/request_changes", headers=HEADERS, json={"feedback": "x" * 30_000}
+    )
     not_object = client.post(f"/runs/{RUN}/actions/request_changes", headers=HEADERS, json=["x"])
 
     assert big.status_code == 400 and big.json() == {"error": "invalid_payload"}

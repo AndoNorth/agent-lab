@@ -17,11 +17,20 @@ class GatewayClient:
     The model route of the gateway needs no key and is never called from here.
     """
 
-    def __init__(self, base_url: str, key: str, timeout_s: float = 5.0, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        key: str,
+        timeout_s: float = 5.0,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
         if not key:
             raise ValueError("integration key must not be empty")
         self._http = httpx.AsyncClient(
-            base_url=base_url.rstrip("/"), headers={"X-Integration-Key": key}, timeout=timeout_s, transport=transport
+            base_url=base_url.rstrip("/"),
+            headers={"X-Integration-Key": key},
+            timeout=timeout_s,
+            transport=transport,
         )
 
     async def _send(self, method: str, path: str, **kwargs: Any) -> Any:
@@ -33,7 +42,9 @@ class GatewayClient:
             raise IntegrationError(503, f"cannot reach the inference gateway: {err}", True) from err
         if not response.is_success:
             raise IntegrationError(
-                response.status_code, f"the inference gateway answered {response.status_code}", is_retryable_status(response.status_code)
+                response.status_code,
+                f"the inference gateway answered {response.status_code}",
+                is_retryable_status(response.status_code),
             )
         return response.json()
 
@@ -41,10 +52,14 @@ class GatewayClient:
         return await self._send("GET", "/status")
 
     async def set_allowance(self, run_id: str, job_id: str, tokens: int) -> dict:
-        return await self._send("PUT", f"/runs/{run_id}/allowance", json={"job_id": job_id, "tokens": tokens})
+        return await self._send(
+            "PUT", f"/runs/{run_id}/allowance", json={"job_id": job_id, "tokens": tokens}
+        )
 
     async def usage(self, run_id: str, job_id: str | None = None) -> dict:
-        return await self._send("GET", f"/runs/{run_id}/usage", params={"job_id": job_id} if job_id else None)
+        return await self._send(
+            "GET", f"/runs/{run_id}/usage", params={"job_id": job_id} if job_id else None
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()

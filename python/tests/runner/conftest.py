@@ -15,12 +15,21 @@ ROOT = Path(__file__).resolve().parents[3]
 SEEDS = ROOT / "seeds"
 SANDBOX = SEEDS / "sandbox-package"
 PATCHES = SEEDS / "canned-patches"
-GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin:/usr/local/bin"}
+GIT_ENV = {
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "PATH": "/usr/bin:/bin:/usr/local/bin",
+}
 
 
 def sh(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, env=GIT_ENV, check=True, capture_output=True, text=True
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        env=GIT_ENV,
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
 
 
@@ -41,18 +50,41 @@ def remote(tmp_path) -> Path:
 @pytest.fixture
 def settings(tmp_path, remote) -> Settings:
     return Settings(
-        jobs_dir=tmp_path / "jobs", git_clone_url=str(remote), git_username="x-access-token", git_token="",
-        harness="fake", model_implement="mock/fixed", canned_patch_dir=PATCHES, poller_grace_s=300,
-        max_jobs=2, retention_s=24 * 3600,
+        jobs_dir=tmp_path / "jobs",
+        git_clone_url=str(remote),
+        git_username="x-access-token",
+        git_token="",
+        harness="fake",
+        model_implement="mock/fixed",
+        canned_patch_dir=PATCHES,
+        poller_grace_s=300,
+        max_jobs=2,
+        retention_s=24 * 3600,
     )
 
 
-def request(job_id="run-2-aaaaaaaa-implement-1", *, branch="agent/2-aaaaaaaa", ticket=None, feedback=None, timeout_s=30.0) -> JobRequest:
-    ticket = ticket or {"id": "2", "key": "#2", "title": "HOOK-102: Sign webhook payloads with HMAC-SHA256"}
+def request(
+    job_id="run-2-aaaaaaaa-implement-1",
+    *,
+    branch="agent/2-aaaaaaaa",
+    ticket=None,
+    feedback=None,
+    timeout_s=30.0,
+) -> JobRequest:
+    ticket = ticket or {
+        "id": "2",
+        "key": "#2",
+        "title": "HOOK-102: Sign webhook payloads with HMAC-SHA256",
+    }
     return JobRequest.model_validate(
         {
-            "job_id": job_id, "run_id": "run-2-aaaaaaaa", "repo": {"base": "main", "branch": branch}, "ticket": ticket,
-            "plan_md": "## Plan\n1. Do it", "feedback": feedback, "allow_questions": False,
+            "job_id": job_id,
+            "run_id": "run-2-aaaaaaaa",
+            "repo": {"base": "main", "branch": branch},
+            "ticket": ticket,
+            "plan_md": "## Plan\n1. Do it",
+            "feedback": feedback,
+            "allow_questions": False,
             "limits": {"max_tokens": 20_000, "timeout_s": timeout_s},
         }
     )
@@ -98,7 +130,10 @@ def manager(settings) -> JobManager:
 
 
 def remote_branches(remote: Path) -> list[str]:
-    return sorted(line.split()[-1].removeprefix("refs/heads/") for line in sh("ls-remote", "--heads", str(remote)).splitlines())
+    return sorted(
+        line.split()[-1].removeprefix("refs/heads/")
+        for line in sh("ls-remote", "--heads", str(remote)).splitlines()
+    )
 
 
 def remote_log(remote: Path, ref: str) -> list[str]:

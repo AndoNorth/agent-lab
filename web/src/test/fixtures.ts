@@ -26,7 +26,10 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
       total_tokens: 50_000,
       spent_tokens: 5_500,
       cost_usd: 0.0305,
-      phases: { plan: { allowance: 10_000, spent: 1_500 }, implement: { allowance: 40_000, spent: 4_000 } },
+      phases: {
+        plan: { allowance: 10_000, spent: 1_500 },
+        implement: { allowance: 40_000, spent: 4_000 },
+      },
     },
     ticket: {
       id: '2',
@@ -51,7 +54,12 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     ],
     gate: null,
     retry: null,
-    mr: { id: '17', url: 'https://github.com/acme/sandbox/pull/17', branch: 'agent/2-aaaaaaaa', commits: 1 },
+    mr: {
+      id: '17',
+      url: 'https://github.com/acme/sandbox/pull/17',
+      branch: 'agent/2-aaaaaaaa',
+      commits: 1,
+    },
     result: { mr_url: 'https://github.com/acme/sandbox/pull/17', comment_id: '1001' },
     error: null,
     warnings: [],
@@ -83,7 +91,10 @@ export const questionsGate: Gate = {
   asked_by: 'plan',
   round: 1,
   questions: [
-    { id: 'q1', text: 'Which part of checkout fails: the payment, the address or the confirmation?' },
+    {
+      id: 'q1',
+      text: 'Which part of checkout fails: the payment, the address or the confirmation?',
+    },
     { id: 'q2', text: 'May the failed step be retried automatically?' },
   ],
 }
@@ -137,7 +148,19 @@ export function awaitingMr(overrides: Partial<RunView> = {}): RunView {
 }
 
 export function traceEntry(overrides: Partial<TraceEntry> = {}): TraceEntry {
-  return { seq: 1, kind: 'tool_call', tool: 'Read', category: 'read', summary: 'Read src/acme/billing.py', args: null, result: null, ok: null, ts: 1, ref: null, ...overrides }
+  return {
+    seq: 1,
+    kind: 'tool_call',
+    tool: 'Read',
+    category: 'read',
+    summary: 'Read src/acme/billing.py',
+    args: null,
+    result: null,
+    ok: null,
+    ts: 1,
+    ref: null,
+    ...overrides,
+  }
 }
 
 /** A step row that ran an agent job, which is what makes the run page offer its tool calls. */
@@ -145,7 +168,14 @@ export function implementRow(overrides: Partial<StepRow> = {}): StepRow {
   return stepRow({
     step: 'implement',
     tokens: 54_000,
-    detail: { job_id: 'run-2-aaaaaaaa-implement-1', model: 'ollama/gemma4:latest', input_tokens: 52_000, output_tokens: 2_000, turns: 9, tool_calls: 12 },
+    detail: {
+      job_id: 'run-2-aaaaaaaa-implement-1',
+      model: 'ollama/gemma4:latest',
+      input_tokens: 52_000,
+      output_tokens: 2_000,
+      turns: 9,
+      tool_calls: 12,
+    },
     ...overrides,
   })
 }

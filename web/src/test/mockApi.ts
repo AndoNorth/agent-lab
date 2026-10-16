@@ -3,8 +3,19 @@ import type { DevConfig, Profile, Rate, RunSync } from '@/lib/types'
 
 export const inSync: RunSync = {
   in_sync: true,
-  tracker: { status: 'done', expected: 'done', in_sync: true, url: 'https://github.com/acme/sandbox/issues/2' },
-  mr: { state: 'open', expected: 'open', in_sync: true, url: 'https://github.com/acme/sandbox/pull/17', head_sha: 'abc123' },
+  tracker: {
+    status: 'done',
+    expected: 'done',
+    in_sync: true,
+    url: 'https://github.com/acme/sandbox/issues/2',
+  },
+  mr: {
+    state: 'open',
+    expected: 'open',
+    in_sync: true,
+    url: 'https://github.com/acme/sandbox/pull/17',
+    head_sha: 'abc123',
+  },
   checked_at: '2026-10-10T12:00:00Z',
 }
 
@@ -17,7 +28,15 @@ export const liveProfile: Profile = {
   model_implement: 'ollama/gemma4:latest',
 }
 
-export const idleRate: Rate = { used: 1, cap: 5, window_s: 3600, resets_in_s: 3000, llm_blocked_until: null, window_tokens: 0, tpm_limit: 600000 }
+export const idleRate: Rate = {
+  used: 1,
+  cap: 5,
+  window_s: 3600,
+  resets_in_s: 3000,
+  llm_blocked_until: null,
+  window_tokens: 0,
+  tpm_limit: 600000,
+}
 
 export const mockDevConfig: DevConfig = {
   profile: 'mock',
