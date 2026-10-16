@@ -43,7 +43,7 @@ COMMENTS="$(gh_all "/issues/$N/comments")" || exit 1
 AGENT_COMMENTS="$(jq -c --arg re "$AGENT_MARKER_RE" '[.[] | select(.body | test($re)) | {id, created_at, updated_at, run: (.body | capture("run=(?<r>[^ ]+)").r), kind: (.body | capture("kind=(?<k>[^ ]+)").k), body: (.body | gsub("\n*<!-- ticket-agent [^>]*-->"; ""))}]' <<<"$COMMENTS")"
 
 # The timeline is long (every label change is an event), so every page is read.
-TIMELINE="$(gh_all "/issues/$N/timeline")" || TIMELINE='[]'
+TIMELINE="$(gh_all "/issues/$N/timeline")" || exit 1
 LINKED="$(jq -c '[.[] | select(.event == "cross-referenced" and (.source.issue.pull_request != null)) | .source.issue.number]' <<<"$TIMELINE")"
 
 PRS='[]'
