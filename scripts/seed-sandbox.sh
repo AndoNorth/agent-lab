@@ -26,42 +26,12 @@
 # Contents (read and write) for the first commit. A refused write names the permission that is missing.
 
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"
 
-REPO="${GITHUB_REPO:-AndoNorth/ai-atm-sandbox}"
-API="${GITHUB_API_URL:-https://api.github.com}"
-API="${API%/}"
 SEEDS="$REPO_ROOT/seeds"
-TOKEN="${GITHUB_TOKEN:-${GIT_TOKEN:-}}"
-[ -n "$TOKEN" ] || TOKEN="$(env_file_value GITHUB_TOKEN)"
-[ -n "$TOKEN" ] || TOKEN="$(env_file_value GIT_TOKEN)"
-[ -n "$TOKEN" ] || { echo "GITHUB_TOKEN (or GIT_TOKEN) is not set, in the environment or in a stack .env" >&2; exit 1; }
-[[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "GITHUB_REPO must look like owner/name" >&2; exit 1; }
-# The tickets gemma4:latest fixed with passing tests in the live runs ("Observed results (slice 5)"), and the vague one.
-LIVE_KEYS='["BUG-401","BUG-403","BUG-404"]'
 STATUS_LABELS=("agent:ready:0e8a16" "agent:running:1d76db" "agent:needs-input:fbca04" "agent:in-review:5319e7" "agent:done:6f42c1" "agent:failed:d73a4a")
 CREATED=0
 KEPT=0
-
-STATUS=""
-BODY=""
-# gh METHOD PATH [JSON]. PATH is under the repo, which is the only place this script writes.
-# The token goes to curl on stdin, so it is not on a command line.
-gh() {
-  local method="$1" path="$2" data="${3:-}" out
-  local args=(-s -m 30 --config - -w $'\n%{http_code}' -X "$method" "$API/repos/$REPO$path"
-    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -H 'User-Agent: ai-atm-seed')
-  [ -n "$data" ] && args+=(-H 'Content-Type: application/json' -d "$data")
-  out="$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl "${args[@]}")"
-  STATUS="${out##*$'\n'}"
-  BODY="${out%$'\n'*}"
-}
-
-refused() {  # refused WHAT PERMISSION
-  echo "refused: $1 (HTTP $STATUS). The token needs the '$2' permission on $REPO." >&2
-  echo "  GitHub said: $(jq -r '.message // empty' <<<"$BODY" 2>/dev/null | head -c 200)" >&2
-  exit 1
-}
 
 gh GET ""
 case "$STATUS" in

@@ -4,7 +4,10 @@
 # End-to-end check of the live profile: a real local model edits a real repo and the run ends with a real pull
 # request. It starts a run on one ticket of the sandbox repo, approves the plan, waits for the agent, and checks
 # that the run opened a pull request whose files and tool-call trace match what the run page shows, then
-# approves it. With --cancel it also starts a second run and cancels it while the agent is working, and checks
+# approves it. At each gate it also reads the ticket and the pull request back from GitHub (verify-sandbox.sh)
+# and checks that the label, the pull request and the agent's comment are what the run says.
+# A ticket whose plan call asks clarifying questions (BUG-404) stops at the question gate: a person answers on
+# the run page and the check carries on, or with --answer it answers every question itself. With --cancel it also starts a second run and cancels it while the agent is working, and checks
 # that the harness process is gone within 10 seconds, the run is CANCELLED and the ticket is ready again.
 # --cancel-only skips the first run and does only that.
 #
@@ -13,10 +16,15 @@
 # A run takes a few minutes on a small GPU, and it spends only local inference.
 #
 # Usage:
-#   ./scripts/check-live.sh [--ticket ID] [--cancel | --cancel-only]
+#   ./scripts/check-live.sh [--ticket ID] [--answer] [--cancel | --cancel-only]
 #
-# Environment: N8N_URL, STACK_SUFFIX (a second copy of the stacks), HARNESS_WAIT_S (default 1500)
-# and N8N_API_KEY as every script in this folder.
+#   --ticket ID   the issue number (default: the first ready ticket the tracker offers)
+#   --answer      answer the clarifying questions with ANSWER_TEXT instead of waiting for a person
+#
+# Environment: N8N_URL, STACK_SUFFIX (a second copy of the stacks), HARNESS_WAIT_S (default 1500),
+# HUMAN_WAIT_S (how long to wait for a person to answer, default 900), ANSWER_TEXT (the answer given with --answer,
+# a fix for the checkout ticket by default) and ANSWER_KEYWORD (the word the plan must contain once answered,
+# default "retr"), and N8N_API_KEY as every script in this folder.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -25,15 +33,21 @@ n8n_load_config
 TICKET_ID=""
 CANCEL=false
 SKIP_RUN=false
+ANSWER=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket) TICKET_ID="${2:?--ticket needs an id}"; shift 2 ;;
+    --answer) ANSWER=true; shift ;;
     --cancel) CANCEL=true; shift ;;
     --cancel-only) CANCEL=true; SKIP_RUN=true; shift ;;
-    *) echo "usage: $0 [--ticket ID] [--cancel | --cancel-only]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--ticket ID] [--answer] [--cancel | --cancel-only]" >&2; exit 2 ;;
   esac
 done
 WAIT_S="${HARNESS_WAIT_S:-1500}"
+HUMAN_S="${HUMAN_WAIT_S:-900}"
+ANSWER_TEXT="${ANSWER_TEXT:-The pay function in src/acme/checkout.py raises a TimeoutError about one call in ten. Retry the payment up to 3 times when it times out, then raise the error.}"
+ANSWER_KEYWORD="${ANSWER_KEYWORD:-retr}"
+VERIFY="$(dirname "${BASH_SOURCE[0]}")/verify-sandbox.sh"
 RUNNER_CONTAINER="ticket-agent${STACK_SUFFIX:-}-agent-runner-1"
 
 FAILS=0
@@ -42,7 +56,22 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { if [ "$2" = true ]; then pass "$1"; else fail "$1${3:+ ($3)}"; fi; }
 j() { curl -s -m 30 "$@"; }
 run_view() { j "$N8N_URL/webhook/run?id=$1"; }
-act() { j -X POST "$N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$(jq -nc --arg id "$1" --arg a "$2" '{run_id: $id, action: $a}')"; }
+act() {  # act RUN_ID ACTION [PAYLOAD_JSON]
+  j -X POST "$N8N_URL/webhook/run-action" -H 'Content-Type: application/json' \
+    -d "$(jq -nc --arg id "$1" --arg a "$2" --argjson p "${3:-null}" '{run_id: $id, action: $a, payload: ($p // {})}')"
+}
+
+# github_is DESCRIPTION JQ_FILTER: reads the ticket back from GitHub and checks the filter on verify-sandbox's JSON.
+# The run moves the label just before it reaches a gate, so a short wait covers the last write.
+github_is() {
+  local view="" ok=false
+  for _ in 1 2 3 4 5; do
+    view="$("$VERIFY" --json "$TICKET_ID" 2>&1)" || { sleep 2; continue; }
+    [ "$(jq -r "$2" <<<"$view" 2>/dev/null)" = true ] && { ok=true; break; }
+    sleep 2
+  done
+  check "GitHub agrees: $1" "$ok" "$(jq -c '{status: .issue.status, labels: .issue.labels, prs: [.prs[] | {number, state, url}], comments: [.comments[] | .kind]}' <<<"$view" 2>/dev/null || echo "$view" | head -c 200)"
+}
 
 # wait_state RUN_ID SECONDS STATE...  ->  prints the state it stopped at (a terminal state also stops the wait)
 wait_state() {
@@ -80,10 +109,39 @@ if ! $SKIP_RUN; then
   RUN_ID="$(start_run "$TICKET_ID")"
   check "the run starts" "$([ -n "$RUN_ID" ] && echo true || echo false)"
   [ -n "$RUN_ID" ] || exit 1
-  STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL)"
+  echo "  run $RUN_ID"
+  STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER)"
+  ANSWERED=false
+  # Clarifying questions: a person answers on the run page, or --answer does it. At most 3 rounds, to end a model that never stops asking.
+  for _ in 1 2 3; do
+    [ "$STATE" = AWAITING_ANSWER ] || break
+    VIEW="$(run_view "$RUN_ID")"
+    ROUND="$(jq -r '.gate.round' <<<"$VIEW")"
+    echo "  the agent asks (round $ROUND):"
+    jq -r '.gate.questions[] | "    \(.id). \(.text)"' <<<"$VIEW"
+    check "the questions are in the run view, each with an id and a text" "$(jq -r '.gate.kind == "questions" and (.gate.questions | length) > 0 and all(.gate.questions[]; (.id | length) > 0 and (.text | length) > 0)' <<<"$VIEW")"
+    github_is "the ticket is labelled needs-input while it waits for the answers" '.issue.status == "needs-input"'
+    if $ANSWER; then
+      act "$RUN_ID" answer "$(jq -c --arg t "$ANSWER_TEXT" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$VIEW")" >/dev/null
+    else
+      echo "  waiting up to ${HUMAN_S}s for a person to answer on the run page (mention \"$ANSWER_KEYWORD\" in an answer so the plan check can find it)"
+    fi
+    for _ in $(seq 1 $((HUMAN_S / 3))); do
+      NOW="$(run_view "$RUN_ID")"
+      [ "$(jq -r '.state == "AWAITING_ANSWER" and .gate.round == '"$ROUND"'' <<<"$NOW")" = true ] || break
+      sleep 3
+    done
+    ANSWERED=true
+    STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER)"
+  done
   VIEW="$(run_view "$RUN_ID")"
   check "the plan call answers with a plan" "$(jq -r '.state == "AWAITING_PLAN_APPROVAL" and (.gate.plan_md | length) > 40' <<<"$VIEW")" "state $STATE"
-  check "the plan step names the local model and its tokens" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "plan")][0] | .detail.model == $m and .tokens > 0' <<<"$VIEW")"
+  check "the plan step names the local model and its tokens" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "plan")][-1] | .detail.model == $m and .tokens > 0' <<<"$VIEW")"
+  if $ANSWERED; then
+    check "the plan step that followed the answers carries them" "$(jq -r '[.steps[] | select(.step == "plan" and (.answers | length) > 0)] | length > 0' <<<"$VIEW")"
+    check "the plan reflects the answers (it mentions \"$ANSWER_KEYWORD\")" "$(jq -r --arg k "$ANSWER_KEYWORD" '.gate.plan_md | test($k; "i")' <<<"$VIEW")" "$(jq -r '.gate.plan_md' <<<"$VIEW" | head -c 300)"
+  fi
+  github_is "the ticket is labelled needs-input at the plan gate" '.issue.status == "needs-input"'
   act "$RUN_ID" approve_plan >/dev/null
   START=$SECONDS
   STATE="$(wait_state "$RUN_ID" "$WAIT_S" AWAITING_MR_REVIEW)"
@@ -96,14 +154,26 @@ if ! $SKIP_RUN; then
   check "the trace lists the tool calls, each with its arguments, and results with output" "$(jq -r '[.entries[] | select(.kind == "tool_call")] as $c | ($c | length) > 0 and all($c[]; .args != null and (.summary | length) > 0) and any(.entries[]; .kind == "tool_result")' <<<"$TRACE")"
   check "an edit is among the tool calls" "$(jq -r 'any(.entries[]; .kind == "tool_call" and (.category == "edit" or .category == "write"))' <<<"$TRACE")"
   check "the trace holds no token" "$(jq -r '[.entries[] | (.args // {} | tostring), (.result // "")] | all(test("ghp_|github_pat_|sk-ant-") | not)' <<<"$TRACE")"
-  check "the budget counted the agent's tokens" "$(jq -r '.budget.phases.implement.spent > 0 and .budget.phases.implement.spent <= .budget.phases.implement.allowance' <<<"$VIEW")" "$(jq -c '.budget.phases' <<<"$VIEW")"
+  # Implement is not stopped at its allowance yet (the guardrails slice), and the harness counts every turn's whole prompt, so only the count is checked.
+  check "the budget counted the agent's tokens" "$(jq -r '.budget.phases.implement.spent > 0' <<<"$VIEW")" "$(jq -c '.budget.phases' <<<"$VIEW")"
   SYNC="$(j "$N8N_URL/webhook/run-sync?id=$RUN_ID")"
   check "the tracker and the pull request agree with the run" "$(jq -r '.in_sync == true and .mr.state == "open"' <<<"$SYNC")" "$SYNC"
+  MR_URL="$(jq -r '.gate.mr_url' <<<"$VIEW")"
+  FILES="$(jq -c '[.gate.files_changed[] | {path, additions, deletions}] | sort_by(.path)' <<<"$VIEW")"
+  github_is "the ticket is labelled in-review" '.issue.status == "in-review"'
+  github_is "one open pull request from an agent/ branch, the one the run shows ($MR_URL)" "[.prs[] | select(.state == \"open\" and (.head | startswith(\"agent/\")))] | length == 1 and .[0].url == \"$MR_URL\""
+  github_is "the issue's timeline shows the pull request" '[.prs[] | select(.state == "open")][0].timeline_linked'
+  github_is "the pull request changes the files the run page lists, with the same counts" "[.prs[] | select(.url == \"$MR_URL\")][0].files | map({path: .filename, additions, deletions}) | sort_by(.path) == $FILES"
   act "$RUN_ID" approve_mr >/dev/null
   STATE="$(wait_state "$RUN_ID" 120 COMPLETED)"
   check "approving the merge request completes the run" "$([ "$STATE" = COMPLETED ] && echo true || echo false)" "$STATE"
-  echo "  pull request: $(run_view "$RUN_ID" | jq -r '.result.mr_url // empty')"
-  echo "  spent: $(run_view "$RUN_ID" | jq -c '.budget | {total: .spent_tokens, plan: .phases.plan.spent, implement: .phases.implement.spent}')"
+  github_is "the ticket is labelled done" '.issue.status == "done"'
+  github_is "the agent's result comment of this run is on the ticket and links the pull request" "[.comments[] | select(.kind == \"result\" and .run == \"$RUN_ID\" and (.body | contains(\"$MR_URL\")))] | length == 1"
+  github_is "the pull request is still open" "[.prs[] | select(.url == \"$MR_URL\")][0].state == \"open\""
+  VIEW="$(run_view "$RUN_ID")"
+  echo "  pull request: $(jq -r '.result.mr_url // empty' <<<"$VIEW")"
+  echo "  spent: $(jq -c '.budget | {total: .spent_tokens, plan: .phases.plan.spent, implement: .phases.implement.spent}' <<<"$VIEW")"
+  echo "  steps: $(jq -c '[.steps[] | select(.duration_ms != null) | {step, iteration, s: ((.duration_ms / 1000) | round), tokens}]' <<<"$VIEW")"
 fi
 
 if $CANCEL; then
