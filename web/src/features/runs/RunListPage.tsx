@@ -38,18 +38,10 @@ function RunRow({ run }: { run: RunSummary }) {
         <span className="self-start md:self-auto">
           <StateBadge state={run.state} />
         </span>
-        <span className="text-[11px] text-muted-foreground">
-          {step ? (
-            <span className="md:block">
-              {step}
-              <span className="md:hidden"> · </span>
-            </span>
-          ) : null}
-          <span className="md:block">{spend(run)}</span>
-          <span className="md:hidden">
-            {' · '}
-            <span className="whitespace-nowrap">{formatStarted(run.started_at)}</span>
-          </span>
+        <span className="flex flex-wrap gap-x-3 text-[11px] text-muted-foreground md:block">
+          {step ? <span className="whitespace-nowrap md:block">{step}</span> : null}
+          <span className="whitespace-nowrap md:block">{spend(run)}</span>
+          <span className="whitespace-nowrap md:hidden">{formatStarted(run.started_at)}</span>
         </span>
         <span className="hidden text-right text-[11px] text-muted-foreground md:block">
           {formatStarted(run.started_at)}

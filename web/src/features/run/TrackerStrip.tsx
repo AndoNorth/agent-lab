@@ -40,9 +40,9 @@ export function TrackerStrip({ view }: { view: RunView }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-wrap">
         <CardTitle>Tracker and MR</CardTitle>
-        <div className="flex gap-2">
+        <div className="flex gap-2 [&>button]:whitespace-nowrap">
           {data && !data.tracker.in_sync && data.tracker.expected !== null ? (
             <Button variant="outline" onClick={() => reapply.mutate()} disabled={busy}>
               Reapply status
