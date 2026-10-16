@@ -259,8 +259,9 @@ finish_run() {
   wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 }
 
+# Not a sim:large ticket (3, 5, 9), whose first implement job stops at the allowance by design and never reaches the MR gate.
 set_llm_mode ask
-req POST /webhook/runs '{"ticket_id":"3","budget_preset":"200k"}'
+req POST /webhook/runs '{"ticket_id":"6","budget_preset":"200k"}'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
 answer_with "one"
@@ -269,6 +270,7 @@ answer_with "two"
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 check "after two rounds the round cap forces a plan that states its assumptions" 200 '([.steps[] | select(.step == "answer")] | length) == 2 and (.gate.plan_md | contains("Assumption:")) and .gate.confidence == 0.9 and (.gate.plan_md | contains("one; one; one; two; two"))'
 finish_run
+check "and that run completes" 200 '.state == "COMPLETED"'
 
 set_llm_mode ask-always
 req POST /webhook/runs '{"ticket_id":"4","budget_preset":"200k"}'
