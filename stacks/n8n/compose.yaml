@@ -80,7 +80,9 @@ services:
   # n8n — workflow automation engine
   # ─────────────────────────────────────────────
   n8n:
-    image: docker.n8n.io/n8nio/n8n
+    # Pinned to the version the workflows are built and checked on. n8n 2.43.7 answers the mock GitHub's
+    # POSTs with 422 (found by CI), so bump this together with a fix, not by pulling latest.
+    image: docker.n8n.io/n8nio/n8n:2.4.4
     restart: always
     ports:
       # Direct access fallback — useful if Traefik is stopped or for debugging.

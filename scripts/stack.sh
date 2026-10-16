@@ -108,8 +108,9 @@ profile_model() {
 
 if [ "$PROFILE_NAME" = mock ]; then
   # The profile defines a dummy for each of these. Unsetting the real values first means a token in
-  # the caller's shell cannot outrank them.
-  unset GITHUB_TOKEN GIT_TOKEN GITLAB_TOKEN JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  # the caller's shell cannot outrank them. GITHUB_API_URL is set by GitHub Actions runners to the real
+  # api.github.com, which would otherwise outrank the mock service's URL from mock.env.
+  unset GITHUB_API_URL GITHUB_TOKEN GIT_TOKEN GITLAB_TOKEN JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
 fi
 MODEL_PLAN="$(profile_model MODEL_PLAN)"
 MODEL_IMPLEMENT="$(profile_model MODEL_IMPLEMENT)"

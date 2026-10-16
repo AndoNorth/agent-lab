@@ -50,6 +50,24 @@ describe('StepTimeline', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('Issue does not exist')
   })
 
+  it('shows the answers that caused a re-plan, and the question gate as a step', () => {
+    render(
+      <StepTimeline
+        steps={[
+          stepRow({ step: 'answer', status: 'waiting', duration_ms: null }),
+          stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'Which step?', answer: 'the payment' }] }),
+        ]}
+        current="answer"
+      />,
+    )
+
+    const items = screen.getAllByRole('listitem')
+    expect(items[0]).toHaveTextContent('Answer')
+    expect(items[0]).toHaveAttribute('aria-current', 'step')
+    expect(items[1]).toHaveTextContent('Plan #2')
+    expect(items[1]).toHaveTextContent('“the payment”')
+  })
+
   it('marks a gate that is waiting for a person as current', () => {
     render(<StepTimeline steps={[stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })]} current="approve_plan" />)
 

@@ -38,7 +38,7 @@ export const api = {
   runSync: (id: string) => request<RunSync>(`/webhook/run-sync?id=${encodeURIComponent(id)}`),
   reapplyStatus: (id: string) =>
     request<RunSync>('/webhook/run-sync', { method: 'POST', body: JSON.stringify({ run_id: id }) }),
-  act: (runId: string, action: GateAction, payload?: { feedback: string }) =>
+  act: (runId: string, action: GateAction, payload?: { feedback: string } | { answers: { id: string; text: string }[] }) =>
     request<{ state: RunState }>('/webhook/run-action', {
       method: 'POST',
       body: JSON.stringify({ run_id: runId, action, payload }),

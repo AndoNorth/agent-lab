@@ -43,7 +43,7 @@ async def test_the_activities_use_the_port_each_belongs_to(n8n_results):
     await run(a.get_digest, {"title": "t", "body": ""})
     await run(a.open_mr, "7", "agent/7-aaaaaaaa", "t", "b")
     await run(a.comment_mr, "17", "hi", "m")
-    await run(a.llm_plan, "run-7-aaaaaaaa", {"title": "t"}, {"default_branch": "main"}, None, 100)
+    await run(a.llm_plan, "run-7-aaaaaaaa", {"title": "t"}, {"default_branch": "main"}, None, None, True, 100)
 
     assert [n for n, _ in tracker.calls] == ["tracker-set-status", "tracker-comment"]
     assert [n for n, _ in codehost.calls] == ["codehost-get-digest", "codehost-open-mr", "codehost-comment-mr"]
@@ -53,10 +53,10 @@ async def test_the_activities_use_the_port_each_belongs_to(n8n_results):
 async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(ticket, digest, n8n_results):
     n8n = RecordingClient(results=n8n_results)
 
-    result = await run(acts(n8n, llm_timeout_s=295.0).llm_plan, "run-HOOK-102-aaaaaaaa", ticket, digest, "too vague", 4_000)
+    result = await run(acts(n8n, llm_timeout_s=295.0).llm_plan, "run-HOOK-102-aaaaaaaa", ticket, digest, "too vague", None, True, 4_000)
 
     assert n8n.calls == [
-        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "ticket": ticket, "digest": digest, "feedback": "too vague", "max_tokens": 4_000})
+        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "ticket": ticket, "digest": digest, "feedback": "too vague", "answers": None, "allow_questions": True, "max_tokens": 4_000})
     ]
     assert n8n.timeouts == [295.0]
     assert "too vague" in result["plan_md"]
@@ -82,7 +82,10 @@ def test_hint_paths_ignores_urls_and_caps_the_list():
 @pytest.mark.parametrize(
     ("name", "args", "bad", "missing"),
     [
-        ("llm_plan", lambda t: ("r", t, {}, None, 100), {"plan_md": "x", "confidence": 1}, "usage"),
+        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "plan", "plan_md": "x", "confidence": 1}, "usage"),
+        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "plan", "usage": {}}, "plan_md"),
+        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "questions", "usage": {}}, "questions"),
+        ("llm_plan", lambda t: ("r", t, {}, None, None, True, 100), {"outcome": "haiku", "usage": {}}, "haiku"),
         ("fetch_ticket", lambda t: ("HOOK-102",), {"id": "1", "key": "#1"}, "title"),
         ("open_mr", lambda t: ("1", "agent/1-aaaaaaaa", "t", "b"), {"id": "1", "branch": "x"}, "head_sha"),
         ("comment_ticket", lambda t: ("1", "b", "m"), {}, "comment_id"),

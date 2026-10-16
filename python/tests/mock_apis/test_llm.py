@@ -17,7 +17,7 @@ def client(tmp_path):
 
 
 def test_the_default_mode_is_fixed_and_needs_no_model(client):
-    assert client.get("/_admin/llm-mode").json() == {"mode": "fixed", "modes": ["fail", "fixed"]}
+    assert client.get("/_admin/llm-mode").json() == {"mode": "fixed", "modes": ["fail", "fixed", "ask", "ask-always"]}
 
     response = client.post(CHAT, json=PLAN_REQUEST)
 
@@ -85,3 +85,53 @@ def test_the_initial_mode_comes_from_the_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("MOCK_LLM_MODE", "fail")
 
     assert TestClient(create_app(str(tmp_path / "mock.db"))).get("/_admin/llm-mode").json()["mode"] == "fail"
+
+
+def plan_request(content: str) -> dict:
+    return {**PLAN_REQUEST, "messages": [{"role": "user", "content": content}]}
+
+
+def text_of(client, content: str, scenario: str | None = None) -> str:
+    headers = {"X-Sim-Scenario": scenario} if scenario else {}
+    return client.post(CHAT, json=plan_request(content), headers=headers).json()["content"][0]["text"]
+
+
+ANSWERED = "Ticket BUG-404\n\nClarifying questions you asked, with the answers:\nQ: Which step?\nA: the payment\nQ: How often?\nA: Use your best judgement.\n\nReply."
+NO_MORE = "Ticket BUG-404\n\nDo not ask any questions. State the assumptions you make in the plan."
+
+
+def test_an_ambiguous_ticket_gets_questions_and_then_a_plan_that_reflects_the_answers(client):
+    first = text_of(client, "Ticket BUG-404", "ambiguous")
+
+    assert first.splitlines()[0] == "QUESTIONS"
+    assert first.splitlines()[1].startswith("1. ")
+
+    second = text_of(client, ANSWERED, "ambiguous")
+
+    assert "## Plan" in second and "Confidence: 0.9" in second
+    assert "the payment; Use your best judgement." in second
+
+
+def test_another_scenario_and_a_missing_header_plan_at_once(client):
+    for scenario in (None, "small", "large"):
+        assert "## Plan" in text_of(client, "Ticket BUG-404", scenario)
+
+
+def test_an_ambiguous_ticket_plans_with_assumptions_when_it_may_not_ask(client):
+    text = text_of(client, NO_MORE, "ambiguous")
+
+    assert "## Plan" in text and "Assumption:" in text
+
+
+def test_ask_mode_asks_until_told_not_to(client):
+    client.post("/_admin/llm-mode", json={"mode": "ask"})
+
+    assert text_of(client, "Ticket HOOK-102").startswith("QUESTIONS")
+    assert text_of(client, ANSWERED).startswith("QUESTIONS")
+    assert "## Plan" in text_of(client, NO_MORE)
+
+
+def test_ask_always_mode_ignores_the_instruction_not_to_ask(client):
+    client.post("/_admin/llm-mode", json={"mode": "ask-always"})
+
+    assert text_of(client, NO_MORE).startswith("QUESTIONS")

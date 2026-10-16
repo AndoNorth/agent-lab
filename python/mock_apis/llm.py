@@ -12,8 +12,26 @@ from mock_apis.chaos import inject
 router = APIRouter(prefix="/llm")
 admin_router = APIRouter(prefix="/_admin")
 
-MODES = ("fail", "fixed")
+# `fixed` answers every call with a plan, except for a ticket labelled `sim:ambiguous`, which asks first.
+# `ask` asks whenever the prompt allows it, so the round cap is what forces a plan, and `ask-always` asks
+# even when told not to, like a model that ignores the protocol.
+MODES = ("fail", "fixed", "ask", "ask-always")
+SCENARIO_HEADER = "x-sim-scenario"
 _FEEDBACK = re.compile(r"Reviewer feedback:\s*(.+?)(?:\n\n|\Z)", re.DOTALL)
+_ANSWER = re.compile(r"^A: (.+)$", re.MULTILINE)
+# The sentences int-llm-plan puts in the prompt, which the mock reads in place of a model's understanding.
+_NO_QUESTIONS = "Do not ask any questions"
+QUESTIONS = [
+    "QUESTIONS",
+    "1. Which part of checkout fails: the payment, the address or the confirmation?",
+    "2. How often does it fail, and what error does the customer see?",
+    "3. May the failed step be retried automatically?",
+]
+FOLLOW_UP = [
+    "QUESTIONS",
+    "1. Which payment provider and which environment does it fail on?",
+    "2. Is there a log line or a request id I should look for?",
+]
 
 
 @dataclass
@@ -46,13 +64,30 @@ def _tokens(text: str) -> int:
 
 
 def fixed_reply(prompt: str) -> str:
-    """A canned plan that quotes the reviewer feedback, so a reworked plan differs without a model."""
+    """A canned plan that quotes the reviewer feedback and the answers, so a reworked plan differs without a model."""
     match = _FEEDBACK.search(prompt)
     feedback = match.group(1).strip() if match else None
+    answers = _ANSWER.findall(prompt)
     steps = ["1. Read the affected code", "2. Make the change", "3. Add tests"]
     if feedback:
-        steps.append(f"4. Address the feedback: {feedback}")
+        steps.append(f"{len(steps) + 1}. Address the feedback: {feedback}")
+    if answers:
+        steps.append(f"{len(steps) + 1}. Follow the answers given: {'; '.join(a.strip() for a in answers)}")
+    if _NO_QUESTIONS in prompt:
+        steps.append(f"{len(steps) + 1}. Assumption: the open points are settled as the ticket reads")
     return "## Plan\n" + "\n".join(steps) + "\n\nConfidence: 0.9"
+
+
+def reply(prompt: str, mode: str, scenario: str | None) -> str:
+    """The canned plan, or the questions a model that follows the protocol would ask instead."""
+    answered = bool(_ANSWER.search(prompt))
+    allowed = _NO_QUESTIONS not in prompt
+    asks = (
+        (mode == "fixed" and scenario == "ambiguous" and not answered and allowed)
+        or (mode == "ask" and allowed)
+        or mode == "ask-always"
+    )
+    return "\n".join(FOLLOW_UP if answered else QUESTIONS) if asks else fixed_reply(prompt)
 
 
 def _message(model: str, text: str, input_tokens: int, output_tokens: int) -> dict:
@@ -82,7 +117,7 @@ async def messages(body: MessagesRequest, request: Request):
     if state.mode == "fail":
         return _error(500, "injected failure")
     prompt = "\n\n".join(m.content for m in body.messages)
-    text = fixed_reply(prompt)
+    text = reply(prompt, state.mode, request.headers.get(SCENARIO_HEADER))
     return JSONResponse(_message(body.model or "mock-fixed", text, _tokens(prompt), _tokens(text)))
 
 

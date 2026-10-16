@@ -4,6 +4,7 @@ from datetime import timedelta
 import pytest
 from temporalio.client import WorkflowUpdateFailedError
 from temporalio.exceptions import ApplicationError
+from temporalio.worker import Worker
 
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient, FakeRunner
@@ -171,7 +172,7 @@ async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(sk
 
 async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     n8n_results["llm-plan"] = lambda payload: {
-        "plan_md": "p", "confidence": 0.5, "usage": {"input_tokens": 1_000, "output_tokens": 100, "model": "anthropic/claude-sonnet-5-5"},
+        "outcome": "plan", "plan_md": "p", "confidence": 0.5, "usage": {"input_tokens": 1_000, "output_tokens": 100, "model": "anthropic/claude-sonnet-5-5"},
     }
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
@@ -387,8 +388,8 @@ async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ti
     assert queried.state == RunState.FAILED
 
 
-@pytest.mark.parametrize("outcome", ["needs_input", "interrupted"])
-async def test_outcomes_this_build_does_not_handle_fail_the_run(skip_env, n8n_results, outcome):
+async def test_an_interrupted_job_is_not_handled_in_this_build_and_fails_the_run(skip_env, n8n_results):
+    outcome = "interrupted"
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(lambda job: {
         "outcome": outcome, "branch": job["repo"]["branch"], "usage": {}, "commit_count": 0, "files_changed": [],
@@ -489,7 +490,7 @@ async def test_contract_breaking_ticket_payload_fails_the_run(skip_env, ticket):
 
 
 async def test_contract_breaking_llm_payload_fails_the_run(skip_env, n8n_results, job_result):
-    n8n_results["llm-plan"] = lambda payload: {"plan_md": "x"}
+    n8n_results["llm-plan"] = lambda payload: {"outcome": "plan", "plan_md": "x", "usage": {}}
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         view = await (await start(skip_env)).result()
@@ -595,3 +596,314 @@ async def test_steps_carry_the_model_and_the_job_for_the_run_page(skip_env, n8n_
     assert implement.detail == {
         "job_id": f"{RUN_ID}-implement-1", "model": "mock/fixed", "input_tokens": 2_400, "output_tokens": 1_600, "turns": 4, "tool_calls": 7,
     }
+
+
+ANSWER_GATE = RunState.AWAITING_ANSWER
+USAGE = {"input_tokens": 900, "output_tokens": 600, "model": "mock/fixed"}
+
+
+def asking_model(n8n_results, rounds: int, *, obeys_cap: bool = True):
+    """A plan model that asks `rounds` times, and then plans quoting every answer it was given.
+
+    One that does not obey the cap keeps asking even when told not to.
+    """
+
+    def plan(payload: dict) -> dict:
+        answers = payload["answers"] or []
+        asked = len(answers) // 2
+        if asked < rounds and (payload["allow_questions"] or not obeys_cap):
+            return {
+                "outcome": "questions", "usage": USAGE,
+                "questions": [{"id": "x", "text": f"Round {asked + 1}: which payment?"}, {"id": "y", "text": "Which currency?"}],
+            }
+        quoted = "; ".join(a["answer"] for a in answers) or "no answers"
+        return {"outcome": "plan", "plan_md": f"## Plan\n1. Use {quoted}", "confidence": 0.8, "usage": USAGE}
+
+    n8n_results["llm-plan"] = plan
+
+
+def answers_for(view, text: str = "card") -> dict:
+    return {"answers": [{"id": q["id"], "text": f"{text} {q['id']}"} for q in view.gate["questions"]]}
+
+
+async def _next_gate(handle, round_no: int):
+    """The question gate of a later round, once the run has left the earlier one."""
+    for _ in range(200):
+        view = await view_of(handle)
+        if view.state == ANSWER_GATE and view.gate["round"] == round_no:
+            return view
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"round {round_no} never asked")
+
+
+async def test_a_plan_that_asks_waits_for_answers_and_then_plans_with_them(skip_env, n8n_results, job_result):
+    asking_model(n8n_results, rounds=1)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+
+        view = await at_state(handle, ANSWER_GATE)
+        assert view.gate == {
+            "kind": "questions", "asked_by": "plan", "round": 1,
+            "questions": [{"id": "q1", "text": "Round 1: which payment?"}, {"id": "q2", "text": "Which currency?"}],
+        }
+        assert view.current_step == Step.answer
+        assert [(s.step, s.status) for s in view.steps][-2:] == [(Step.plan, StepStatus.done), (Step.answer, StepStatus.waiting)]
+        assert view.budget.phases["plan"].spent == 1_500
+
+        assert await act(handle, "answer", answers_for(view)) == {"state": "RUNNING"}
+        view = await at_state(handle, PLAN_GATE)
+        assert view.gate["plan_md"] == "## Plan\n1. Use card q1; card q2"
+        plans = [s for s in view.steps if s.step == Step.plan]
+        assert [(s.iteration, s.answers) for s in plans] == [
+            (1, None),
+            (2, [{"question": "Round 1: which payment?", "answer": "card q1"}, {"question": "Which currency?", "answer": "card q2"}]),
+        ]
+        assert view.budget.phases["plan"].spent == 3_000
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        done = await handle.result()
+
+    assert done.state == RunState.COMPLETED
+    assert [c["allow_questions"] for c in calls(n8n, "llm-plan")] == [True, True]
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
+        "running", "needs-input", "running", "needs-input", "running", "in-review", "done",
+    ]
+    assert len(calls(n8n, "codehost-get-digest")) == 1
+
+
+async def test_a_run_waiting_for_answers_survives_a_worker_restart(skip_env, n8n_results, job_result):
+    asking_model(n8n_results, rounds=1)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0)
+    # The first process caches no workflow, so it leaves no sticky queue behind that the next one would wait out.
+    first = Worker(skip_env.client, task_queue=TASK_QUEUE, workflows=[TicketToMrWorkflow], activities=acts.all,
+                   max_cached_workflows=0)
+
+    async with first:
+        handle = await start(skip_env)
+        asked = await at_state(handle, ANSWER_GATE)
+
+    async with worker(skip_env, n8n, runner):
+        view = await view_of(handle)
+        assert view.state == ANSWER_GATE
+        assert view.gate == asked.gate
+        await act(handle, "answer", answers_for(view))
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        done = await handle.result()
+
+    assert done.state == RunState.COMPLETED
+    assert len(calls(n8n, "llm-plan")) == 2
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {},
+        {"answers": "card"},
+        {"answers": []},
+        {"answers": [{"id": "q1", "text": "card"}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q1", "text": "again"}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q9", "text": "card"}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "card"}, {"id": "q3", "text": "card"}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": ""}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "   "}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "x" * 2001}]},
+        {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": 7}]},
+        {"answers": [{"id": "q1", "text": "card"}, "q2"]},
+    ],
+)
+async def test_bad_answers_are_rejected_and_the_run_keeps_waiting(skip_env, n8n_results, job_result, payload):
+    asking_model(n8n_results, rounds=1)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        before = await at_state(handle, ANSWER_GATE)
+
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "answer", payload)
+
+        assert update_error(excinfo).type == "invalid_payload"
+        assert await view_of(handle) == before
+        good = {"answers": [{"id": "q1", "text": "x" * 2000}, {"id": "q2", "text": "usd"}]}
+        assert await act(handle, "answer", good) == {"state": "RUNNING"}
+
+
+async def test_actions_for_the_wrong_state_are_rejected_around_a_question(skip_env, n8n_results, job_result):
+    asking_model(n8n_results, rounds=1)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        view = await at_state(handle, ANSWER_GATE)
+
+        for action, payload in [("approve_plan", None), ("reject_plan", {"feedback": "x"}), ("approve_mr", None)]:
+            with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+                await act(handle, action, payload)
+            assert update_error(excinfo).type == "invalid_state"
+            assert update_error(excinfo).details == ("AWAITING_ANSWER",)
+
+        await act(handle, "answer", answers_for(view))
+        await at_state(handle, PLAN_GATE)
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "answer", answers_for(view))
+        assert update_error(excinfo).type == "invalid_state"
+        assert update_error(excinfo).details == ("AWAITING_PLAN_APPROVAL",)
+
+
+async def test_the_round_cap_tells_the_model_to_stop_asking_and_a_plan_follows(skip_env, n8n_results, job_result):
+    asking_model(n8n_results, rounds=9)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        first = await at_state(handle, ANSWER_GATE)
+        assert first.gate["round"] == 1
+        await act(handle, "answer", answers_for(first, "one"))
+        second = await _next_gate(handle, 2)
+        assert second.gate["round"] == 2
+        await act(handle, "answer", answers_for(second, "two"))
+        planned = await at_state(handle, PLAN_GATE)
+
+    assert [c["allow_questions"] for c in calls(n8n, "llm-plan")] == [True, True, False]
+    assert len(calls(n8n, "llm-plan")[-1]["answers"]) == 4
+    assert planned.gate["plan_md"] == "## Plan\n1. Use one q1; one q2; two q1; two q2"
+    assert [s.step for s in planned.steps].count(Step.answer) == 2
+
+
+async def test_a_model_that_keeps_asking_past_the_cap_still_gets_a_plan_the_gate_flags(skip_env, n8n_results, job_result):
+    asking_model(n8n_results, rounds=99, obeys_cap=False)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        first = await at_state(handle, ANSWER_GATE)
+        await act(handle, "answer", answers_for(first))
+        second = await _next_gate(handle, 2)
+        await act(handle, "answer", answers_for(second))
+        view = await at_state(handle, PLAN_GATE)
+        assert view.gate["confidence"] == 0.2
+        assert "Round 3: which payment?" in view.gate["plan_md"]
+        assert "Which currency?" in view.gate["plan_md"]
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        done = await handle.result()
+
+    assert done.state == RunState.COMPLETED
+    assert [c["allow_questions"] for c in calls(n8n, "llm-plan")] == [True, True, False]
+
+
+async def test_questions_are_limited_in_number_and_length_and_get_ids_from_the_workflow(skip_env, n8n_results, job_result):
+    n8n_results["llm-plan"] = lambda payload: (
+        {"outcome": "plan", "plan_md": "p", "confidence": 0.5, "usage": USAGE}
+        if payload["answers"]
+        else {"outcome": "questions", "usage": USAGE, "questions": ["", "  ", *[f"{n} " + "x" * 400 for n in range(7)]]}
+    )
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        view = await at_state(handle, ANSWER_GATE)
+
+    questions = view.gate["questions"]
+    assert [q["id"] for q in questions] == ["q1", "q2", "q3", "q4", "q5"]
+    assert all(len(q["text"]) == 300 for q in questions)
+
+
+async def test_a_reply_with_no_usable_question_becomes_a_plan_and_not_an_empty_gate(skip_env, n8n_results, job_result):
+    n8n_results["llm-plan"] = lambda payload: {"outcome": "questions", "usage": USAGE, "questions": [" "]}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        view = await at_state(handle, PLAN_GATE)
+
+    assert view.gate["confidence"] == 0.2
+    assert len(calls(n8n, "llm-plan")) == 1
+
+
+def asking_job(rounds: int, *, obeys_cap: bool = True):
+    """A harness that asks `rounds` times and then finishes, with the done result of the `job_result` fixture."""
+
+    def make(job: dict, done) -> dict:
+        asked = len(job["answers"] or []) // 2
+        if asked < rounds and (job["allow_questions"] or not obeys_cap):
+            return {
+                "outcome": "needs_input", "branch": job["repo"]["branch"], "commit_count": 0, "files_changed": [],
+                "questions": [{"id": "z", "text": "Which retry limit?"}, "Which backoff?"],
+                "usage": {"input_tokens": 500, "output_tokens": 100, "requests": 1, "model": "mock/fixed"},
+            }
+        return done(job)
+
+    return make
+
+
+async def test_an_implement_job_that_needs_input_asks_and_the_next_job_gets_the_answers(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(lambda job: asking_job(1)(job, job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+
+        view = await at_state(handle, ANSWER_GATE)
+        assert view.gate == {
+            "kind": "questions", "asked_by": "implement", "round": 1,
+            "questions": [{"id": "q1", "text": "Which retry limit?"}, {"id": "q2", "text": "Which backoff?"}],
+        }
+        assert view.budget.phases["implement"].spent == 600
+        assert not calls(n8n, "codehost-open-mr")
+        await act(handle, "answer", answers_for(view, "five"))
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        done = await handle.result()
+
+    assert done.state == RunState.COMPLETED
+    assert [j["job_id"] for j in runner.started] == [f"{RUN_ID}-implement-1", f"{RUN_ID}-implement-2"]
+    assert [j["allow_questions"] for j in runner.started] == [True, True]
+    assert runner.started[0]["answers"] is None
+    assert runner.started[1]["answers"] == [
+        {"question": "Which retry limit?", "answer": "five q1"}, {"question": "Which backoff?", "answer": "five q2"},
+    ]
+    implements = [s for s in done.steps if s.step == Step.implement]
+    assert [(s.iteration, s.answers is not None) for s in implements] == [(1, False), (2, True)]
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == [
+        "running", "needs-input", "running", "needs-input", "running", "in-review", "done",
+    ]
+    assert len(calls(n8n, "llm-plan")) == 1
+
+
+async def test_an_implement_job_that_asks_past_the_cap_fails_the_run(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(lambda job: asking_job(99, obeys_cap=False)(job, job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        first = await at_state(handle, ANSWER_GATE)
+        await act(handle, "answer", answers_for(first))
+        second = await _next_gate(handle, 2)
+        await act(handle, "answer", answers_for(second))
+        view = await handle.result()
+
+    assert [j["allow_questions"] for j in runner.started] == [True, True, False]
+    assert view.state == RunState.FAILED
+    assert view.error == {"step": "implement", "message": "the agent asked for input after the question limit"}
+    assert calls(n8n, "tracker-set-status")[-1]["status"] == "failed"
+
+
+async def test_an_implement_job_that_needs_input_without_a_question_fails_the_run(skip_env, n8n_results):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(lambda job: {
+        "outcome": "needs_input", "branch": job["repo"]["branch"], "commit_count": 0, "files_changed": [], "usage": {}, "questions": [],
+    })
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await handle.result()
+
+    assert view.state == RunState.FAILED
+    assert view.error["message"] == "the agent asked for input without a question"

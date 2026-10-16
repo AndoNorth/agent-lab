@@ -15,6 +15,7 @@ with workflow.unsafe.imports_passed_through():
 
 # What `act` accepts in each waiting state. Any other action or state is `invalid_state`.
 VALID_ACTIONS = {
+    RunState.AWAITING_ANSWER: {"answer"},
     RunState.AWAITING_PLAN_APPROVAL: {"approve_plan", "reject_plan"},
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
 }
@@ -22,6 +23,13 @@ FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
 # `cancel` is valid in every other state, whatever the run is doing.
 FINISHED = {RunState.FAILED, RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
 MAX_FEEDBACK_CHARS = 2000
+MAX_ANSWER_CHARS = 2000
+# A phase may stop to ask this many times. After that the model is told to state assumptions instead.
+MAX_QUESTION_ROUNDS = 2
+MAX_QUESTIONS = 5
+MAX_QUESTION_CHARS = 300
+# The outcome of each model-backed phase that means "I have questions".
+_ASKS = {"plan": "questions", "implement": "needs_input"}
 
 INTEGRATION_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=3),
@@ -73,6 +81,9 @@ class TicketToMrWorkflow:
         self._harness_timeout = timedelta(seconds=inp.harness_timeout_s + CLONE_AND_PUSH_S)
         self._flow: asyncio.Future | None = None
         self._cancelled = False
+        self._ticket_id = inp.ticket_id
+        self._rounds = {"plan": 0, "implement": 0}
+        self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -106,6 +117,8 @@ class TicketToMrWorkflow:
             return
         if action not in VALID_ACTIONS.get(state, ()):
             raise ApplicationError(f"{action} does not apply in {state.value}", state.value, type="invalid_state")
+        if action == "answer":
+            _check_answers(self._view.gate["questions"], payload)
         if action in FEEDBACK_ACTIONS:
             feedback = (payload or {}).get("feedback")
             if not isinstance(feedback, str) or not feedback.strip() or len(feedback) > MAX_FEEDBACK_CHARS:
@@ -150,8 +163,8 @@ class TicketToMrWorkflow:
 
             feedback = None
             while True:
-                plan = await self._step(
-                    Step.plan, lambda: self._plan(ticket, feedback), phase="plan", feedback=feedback
+                plan = await self._ask(
+                    "plan", lambda answers, allow: self._plan(ticket, feedback, answers, allow), feedback=feedback
                 )
                 await self._sync(inp.ticket_id, "needs-input")
                 action, payload = await self._gate(
@@ -168,14 +181,13 @@ class TicketToMrWorkflow:
             feedback = None
             round_no = 0
             while True:
-                job_id = f"{view.run_id}-implement-{sum(r.step == Step.implement for r in view.steps) + 1}"
-                impl = await self._step(
-                    Step.implement,
-                    lambda: self._call(
-                        "implement", view.run_id, job_id, ticket, plan["plan_md"], feedback,
-                        base, branch, self._remaining("implement"), kind="implement",
+                impl = await self._ask(
+                    "implement",
+                    lambda answers, allow: self._call(
+                        "implement", view.run_id, self._job_id(), ticket, plan["plan_md"], feedback,
+                        base, branch, self._remaining("implement"), answers, allow, kind="implement",
                     ),
-                    phase="implement", feedback=feedback, check=_implement_failure, job_id=job_id,
+                    feedback=feedback, check=_implement_failure,
                 )
                 mr = await self._step(
                     Step.open_mr,
@@ -225,13 +237,54 @@ class TicketToMrWorkflow:
             self._stop_if_cancelled(err)
             self._warn("mr_comment", err)
 
-    async def _plan(self, ticket: dict, feedback: str | None) -> dict:
+    async def _plan(self, ticket: dict, feedback: str | None, answers: list[dict] | None, allow_questions: bool) -> dict:
         """The repo digest is read once per run, and every re-plan reuses it."""
         if self._digest is None:
             self._digest = await self._call("get_digest", ticket)
         return await self._call(
-            "llm_plan", self._view.run_id, ticket, self._digest, feedback, self._remaining("plan"), kind="llm"
+            "llm_plan", self._view.run_id, ticket, self._digest, feedback, answers, allow_questions,
+            self._remaining("plan"), kind="llm",
         )
+
+    def _job_id(self) -> str:
+        """The id of the implement row being run. A retried attempt reuses it, and the next row gets a new one."""
+        return f"{self._view.run_id}-implement-{sum(r.step == Step.implement for r in self._view.steps)}"
+
+    async def _ask(
+        self,
+        phase: str,
+        call: Callable[[list[dict] | None, bool], Awaitable[dict]],
+        *,
+        feedback: str | None = None,
+        check: Callable[[dict, bool], str | None] | None = None,
+    ) -> dict:
+        """Runs a model-backed step, and while it comes back with questions puts them to the person at a gate.
+
+        The answers stay with the phase, so a re-plan or a rework still sees them. Once the rounds are used up
+        the call is told not to ask, and a model that asks anyway has its questions turned into a plan.
+        """
+        step = Step(phase)
+        while True:
+            allow = self._rounds[phase] < MAX_QUESTION_ROUNDS
+            answers = list(self._answers[phase]) or None
+            result = await self._step(
+                step, lambda: call(answers, allow), phase=phase, feedback=feedback, answers=answers,
+                check=(lambda r: check(r, allow)) if check else None,
+            )
+            if result["outcome"] != _ASKS[phase]:
+                return result
+            questions = _clean_questions(result.get("questions"))
+            if not allow or not questions:
+                return _forced_plan(result, questions)
+            self._rounds[phase] += 1
+            await self._sync(self._ticket_id, "needs-input")
+            _, payload = await self._gate(
+                RunState.AWAITING_ANSWER, Step.answer,
+                {"kind": "questions", "asked_by": phase, "round": self._rounds[phase], "questions": questions},
+            )
+            await self._sync(self._ticket_id, "running")
+            given = {a["id"]: a["text"].strip() for a in payload["answers"]}
+            self._answers[phase] += [{"question": q["text"], "answer": given[q["id"]]} for q in questions]
 
     async def _call(self, activity: str, *args: Any, kind: str = "integration") -> dict:
         timeout, retry = {
@@ -276,7 +329,9 @@ class TicketToMrWorkflow:
         budget = self._view.budget.phases[phase]
         return budget.allowance - budget.spent
 
-    def _new_row(self, step: Step, status: StepStatus, feedback: str | None = None) -> StepRow:
+    def _new_row(
+        self, step: Step, status: StepStatus, feedback: str | None = None, answers: list[dict] | None = None
+    ) -> StepRow:
         view = self._view
         row = StepRow(
             step=step,
@@ -285,6 +340,7 @@ class TicketToMrWorkflow:
             attempts=1,
             started_at=workflow.now().isoformat(),
             feedback=feedback,
+            answers=answers,
         )
         view.steps.append(row)
         view.current_step = step
@@ -310,16 +366,16 @@ class TicketToMrWorkflow:
         *,
         phase: str | None = None,
         feedback: str | None = None,
+        answers: list[dict] | None = None,
         check: Callable[[dict], str | None] | None = None,
-        job_id: str | None = None,
     ) -> dict:
         """Runs one step as a row. `check` turns a result that is a failure, not a fault, into a message."""
         view = self._view
         started = workflow.now()
-        row = self._new_row(step, StepStatus.running, feedback)
-        if job_id is not None:
+        row = self._new_row(step, StepStatus.running, feedback, answers)
+        if step == Step.implement:
             # Known before the job starts, so the run page can follow the trace of a job that is still running.
-            row.detail = {"job_id": job_id}
+            row.detail = {"job_id": self._job_id()}
         failure = None
         try:
             result = await body()
@@ -358,9 +414,49 @@ class TicketToMrWorkflow:
         }
 
 
-def _implement_failure(result: dict) -> str | None:
+def _check_answers(questions: list[dict], payload: dict | None) -> None:
+    """Every question answered once, each answer 1 to MAX_ANSWER_CHARS characters, and no unknown id."""
+    answers = (payload or {}).get("answers")
+    invalid = ApplicationError(
+        f"answer needs one answer of 1 to {MAX_ANSWER_CHARS} characters for each question", type="invalid_payload"
+    )
+    if not isinstance(answers, list) or not all(
+        isinstance(a, dict) and isinstance(a.get("id"), str) and isinstance(a.get("text"), str) for a in answers
+    ):
+        raise invalid
+    if sorted(a["id"] for a in answers) != sorted(q["id"] for q in questions):
+        raise invalid
+    if any(not a["text"].strip() or len(a["text"]) > MAX_ANSWER_CHARS for a in answers):
+        raise invalid
+
+
+def _clean_questions(raw: Any) -> list[dict]:
+    """Questions from a model or a harness, as `{id, text}` with ids this workflow assigns and the limits applied."""
+    texts = [q.get("text") if isinstance(q, dict) else q for q in raw if q] if isinstance(raw, list) else []
+    texts = [t.strip()[:MAX_QUESTION_CHARS] for t in texts if isinstance(t, str) and t.strip()]
+    return [{"id": f"q{i}", "text": t} for i, t in enumerate(texts[:MAX_QUESTIONS], 1)]
+
+
+def _forced_plan(result: dict, questions: list[dict]) -> dict:
+    """A plan from a model that asked after it was told not to, so a stubborn model cannot stall the run.
+
+    The questions stay visible as open assumptions and the confidence is low, so the plan gate flags it.
+    """
+    listed = "\n".join(f"- {q['text']}" for q in questions) or "- (none listed)"
+    plan_md = (
+        "## Plan\nThe model kept asking questions after the question limit and gave no plan. "
+        f"These stayed open, and the work would have to assume an answer to each:\n{listed}"
+    )
+    return {**result, "outcome": "plan", "plan_md": plan_md, "confidence": 0.2}
+
+
+def _implement_failure(result: dict, allow_questions: bool) -> str | None:
     if result["outcome"] == "done":
         return None
-    if result["outcome"] in ("needs_input", "interrupted"):
+    if result["outcome"] == "needs_input":
+        if not allow_questions:
+            return "the agent asked for input after the question limit"
+        return None if _clean_questions(result.get("questions")) else "the agent asked for input without a question"
+    if result["outcome"] == "interrupted":
         return f"agent runner outcome {result['outcome']} is not supported in this build"
     return (result.get("failure") or {}).get("message") or "the agent failed without a reason"

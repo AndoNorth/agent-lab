@@ -136,6 +136,8 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
 
 ### Checks
 
+CI runs these same checks on every PR, see [ci.md](ci.md).
+
 ```bash
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request, the trace, cancel
@@ -160,12 +162,14 @@ A failed first deploy can leave a duplicate credential, so delete the extras in 
 ### Mock LLM
 
 The mock profile answers the plan call from the mock LLM (`mock-apis`, path `/llm`), with no model.
-It has two modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
+It has four modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
 
 | Mode    | Behaviour                                                                                          |
 |---------|----------------------------------------------------------------------------------------------------|
-| `fixed` | A canned plan that quotes the reviewer feedback (the default). Tests and scripts use it.           |
+| `fixed` | A canned plan that quotes the reviewer feedback and the answers (the default). Tests and scripts use it. A ticket labelled `sim:ambiguous` (BUG-404) gets `QUESTIONS` first, and a plan once it is answered. |
 | `fail`  | Answers 500, so the LLM retry shows up.                                                            |
+| `ask`   | Asks on every call that allows questions, so the round cap (2 rounds) is what forces the plan.     |
+| `ask-always` | Asks even when told not to, like a model that ignores the protocol. The run still gets a plan, with a low confidence. |
 
 ```bash
 curl -s localhost:8000/_admin/llm-mode                                  # current mode

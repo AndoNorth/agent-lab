@@ -1,19 +1,11 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { actionsFor, type ActionSpec } from '@/lib/actions'
-import { ApiError, errorMessage } from '@/lib/api'
+import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
 import { useAct } from '@/lib/queries'
 import type { RunView } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
-
-function actionError(error: unknown): string {
-  if (error instanceof ApiError && error.status === 409) {
-    const state = (error.body as { state?: string } | null)?.state
-    return `That action no longer applies${state ? ` (the run is ${state.toLowerCase().replaceAll('_', ' ')})` : ''}. The page is refreshing.`
-  }
-  return `Could not send the action: ${errorMessage(error)}`
-}
+import { PromptBox } from './PromptBox'
 
 function GateContent({ view }: { view: RunView }) {
   const gate = view.gate
@@ -54,8 +46,12 @@ function GateContent({ view }: { view: RunView }) {
   return <p className="text-muted-foreground">Loading the details...</p>
 }
 
-/** The thing waiting on the person. It renders only for the two human gates. */
+/** The thing waiting on the person: the agent's questions, or one of the two approval gates. */
 export function ActionPanel({ view }: { view: RunView }) {
+  return view.state === 'AWAITING_ANSWER' ? <PromptBox view={view} /> : <ApprovalPanel view={view} />
+}
+
+function ApprovalPanel({ view }: { view: RunView }) {
   const actions = actionsFor(view.state)
   const act = useAct(view.run_id)
   const [open, setOpen] = useState<ActionSpec | null>(null)

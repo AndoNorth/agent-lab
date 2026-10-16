@@ -35,7 +35,7 @@ class FakeService:
         return self.views.get(run_id)
 
     async def act(self, run_id: str, action: str, payload: dict | None):
-        if action not in ("approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel"):
+        if action not in ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel"):
             raise InvalidRequest("unknown_action")
         if self.unavailable:
             raise WorkerUnavailable()
@@ -177,6 +177,15 @@ def test_act_passes_the_feedback_payload_through(client, waiting):
 
     assert response.status_code == 202
     assert waiting.acted == [(RUN, "reject_plan", {"feedback": "too vague"})]
+
+
+def test_answer_passes_the_answers_through(client, waiting):
+    body = {"answers": [{"id": "q1", "text": "card"}, {"id": "q2", "text": "usd"}]}
+
+    response = client.post(f"/runs/{RUN}/actions/answer", json=body, headers=HEADERS)
+
+    assert response.status_code == 202
+    assert waiting.acted == [(RUN, "answer", body)]
 
 
 def test_act_in_the_wrong_state_is_a_409_with_the_state(client, waiting):

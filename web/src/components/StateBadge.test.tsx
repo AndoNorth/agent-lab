@@ -8,6 +8,7 @@ describe('badgeFor', () => {
   it.each<[RunState, boolean, string, string]>([
     ['RUNNING', false, 'Running', '--s-run'],
     ['RUNNING', true, 'Retrying', '--s-retry'],
+    ['AWAITING_ANSWER', false, 'Waiting for your answer', '--s-wait'],
     ['AWAITING_PLAN_APPROVAL', false, 'Waiting for approval', '--s-wait'],
     ['AWAITING_MR_REVIEW', false, 'Waiting for approval', '--s-wait'],
     ['PAUSED', false, 'Paused', '--s-pause'],

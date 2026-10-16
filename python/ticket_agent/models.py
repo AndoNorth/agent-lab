@@ -4,6 +4,7 @@ from enum import StrEnum
 
 class RunState(StrEnum):
     RUNNING = "RUNNING"
+    AWAITING_ANSWER = "AWAITING_ANSWER"
     AWAITING_PLAN_APPROVAL = "AWAITING_PLAN_APPROVAL"
     AWAITING_MR_REVIEW = "AWAITING_MR_REVIEW"
     PAUSED = "PAUSED"
@@ -17,6 +18,7 @@ class RunState(StrEnum):
 class Step(StrEnum):
     fetch_ticket = "fetch_ticket"
     plan = "plan"
+    answer = "answer"
     approve_plan = "approve_plan"
     implement = "implement"
     open_mr = "open_mr"
@@ -25,7 +27,7 @@ class Step(StrEnum):
 
 
 # The actions `act` accepts so far; pause, resume and extend_budget come with the guardrails.
-GATE_ACTIONS = ("approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel")
+GATE_ACTIONS = ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel")
 
 
 class StepStatus(StrEnum):
@@ -64,6 +66,7 @@ class StepRow:
     # What the run page shows about the step: {model, input_tokens, output_tokens} and, for a harness job,
     # {job_id, turns, tool_calls}. The full tool-call trace stays on the runner and is fetched by job_id.
     detail: dict | None = None
+    answers: list[dict] | None = None  # the {question, answer} pairs that caused this iteration
 
 
 @dataclass

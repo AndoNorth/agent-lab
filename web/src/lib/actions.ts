@@ -1,3 +1,4 @@
+import { ApiError, errorMessage } from './api'
 import type { GateAction, RunState } from './types'
 
 export interface ActionSpec {
@@ -31,3 +32,14 @@ export function actionsFor(state: RunState): ActionSpec[] {
 }
 
 export const FEEDBACK_CHIPS = ['Too vague', 'Wrong scope', 'Missing tests']
+
+/** The answer that hands a question back to the agent. */
+export const BEST_JUDGEMENT = 'Use your best judgement'
+
+export function actionError(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    const state = (error.body as { state?: string } | null)?.state
+    return `That action no longer applies${state ? ` (the run is ${state.toLowerCase().replaceAll('_', ' ')})` : ''}. The page is refreshing.`
+  }
+  return `Could not send the action: ${errorMessage(error)}`
+}

@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 const LABELS: Record<Step, string> = {
   fetch_ticket: 'Fetch ticket',
   plan: 'Plan',
+  answer: 'Answer',
   approve_plan: 'Approve plan',
   implement: 'Implement',
   open_mr: 'Open MR',
@@ -55,6 +56,11 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
                 <span className="text-muted-foreground">{formatDuration(row.duration_ms)}</span>
               </div>
               <div className="break-words text-[11px] text-muted-foreground">{facts(row, retries).join(' · ')}</div>
+              {row.answers?.map((pair, i) => (
+                <div key={i} className="break-words text-[11px] italic text-muted-foreground">
+                  “{pair.answer}”
+                </div>
+              ))}
               {row.feedback ? <div className="break-words text-[11px] italic text-muted-foreground">“{row.feedback}”</div> : null}
               {row.last_error ? <div className="break-words text-[11px] text-s-fail">{row.last_error}</div> : null}
             </div>
