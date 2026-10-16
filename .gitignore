@@ -29,3 +29,6 @@ stacks/.stack-state*
 # Agent scratch: implementation plans and Lavish artifacts
 docs/superpowers/plans/
 .lavish/
+# The private Ollama of scripts/ollama-private.sh (pid and log)
+stacks/.ollama-private-*
+stacks/.n8n-api-key*
