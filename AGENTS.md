@@ -152,6 +152,9 @@ docker compose -f stacks/temporal/compose.yaml up -d
 ./scripts/stack.sh mock up
 ./scripts/stack.sh live up
 
+# Quick local gate: format check, lint, types and unit tests for python/ and web/ (no stack needed)
+./scripts/check.sh
+
 # Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh

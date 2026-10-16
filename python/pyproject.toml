@@ -15,6 +15,7 @@ dependencies = [
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
+    "ruff>=0.17.1",
 ]
 
 [tool.pytest.ini_options]
@@ -26,3 +27,18 @@ filterwarnings = [
     # Starlette's TestClient still runs on httpx; the nudge to httpx2 is not actionable yet.
     "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# The formatter wraps code; E501 would only flag long strings and comments it leaves alone.
+# B008: FastAPI declares dependencies and bodies as argument defaults.
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# The lambdas close over loop variables but are awaited within the same iteration.
+"ticket_agent/workflows.py" = ["B023"]
+"tests/**" = ["E731", "B017"]
