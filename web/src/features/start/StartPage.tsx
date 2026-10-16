@@ -3,8 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Link } from 'react-router-dom'
-import { busyRunId, errorMessage } from '@/lib/api'
-import { useStartRun, useTickets } from '@/lib/queries'
+import { busyRunId, errorMessage, startRefusal } from '@/lib/api'
+import { useRate, useStartRun, useTickets } from '@/lib/queries'
 import { PRESETS, type Preset, type TicketSummary } from '@/lib/types'
 
 // A tracker with no projects (a GitHub repo, a todo list) gets one unlabelled group.
@@ -24,6 +24,7 @@ function details(ticket: TicketSummary): string {
 export function StartPage() {
   const tickets = useTickets()
   const start = useStartRun()
+  const rate = useRate().data
   const navigate = useNavigate()
   const [ticketId, setTicketId] = useState<string | null>(null)
   const [preset, setPreset] = useState<Preset | null>(null)
@@ -127,7 +128,12 @@ export function StartPage() {
             </p>
           ) : start.isError ? (
             <p role="alert" className="text-s-fail">
-              Could not start the run: {errorMessage(start.error)}
+              {startRefusal(start.error) ?? `Could not start the run: ${errorMessage(start.error)}`}
+            </p>
+          ) : null}
+          {rate && !rate.degraded ? (
+            <p className="text-[11px] text-muted-foreground">
+              Runs this hour: {rate.used} of {rate.cap}
             </p>
           ) : null}
           <Button onClick={onStart} disabled={!canStart}>

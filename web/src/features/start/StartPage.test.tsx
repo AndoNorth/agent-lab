@@ -98,7 +98,7 @@ describe('StartPage', () => {
     await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('worker_unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('worker is offline')
     expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeChecked()
     expect(screen.getByRole('radio', { name: /200k/ })).toBeChecked()
   })
@@ -155,5 +155,24 @@ describe('StartPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('already has a run in progress')
     expect(screen.getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/runs/run-HOOK-102-bbbbbbbb')
+  })
+
+  it('says which cap refused a start and keeps the selection', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.startRun).mockRejectedValue(new ApiError(429, { error: 'rate_cap', used: 5, cap: 5, retry_after_s: 600 }))
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Run cap reached: 5 of 5 runs started in the last hour. The next slot frees up in 10 min.')
+    expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeChecked()
+  })
+
+  it('shows how many runs the hour has used', async () => {
+    renderAt('/')
+
+    expect(await screen.findByText('Runs this hour: 1 of 5')).toBeInTheDocument()
   })
 })

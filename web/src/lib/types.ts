@@ -57,9 +57,10 @@ export type Gate =
   | { kind: 'questions'; asked_by: 'plan' | 'implement'; round: number; questions: Question[] }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
-  | { kind: 'budget'; phase: string; default_extend_tokens: number }
+  | { kind: 'budget'; phase: string; spent: number; allowance: number; default_extend_tokens: number }
 
-export type GateAction = 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes' | 'cancel'
+export type GateAction =
+  | 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes' | 'extend_budget' | 'pause' | 'resume' | 'cancel'
 
 export interface RunView {
   run_id: string
@@ -71,7 +72,7 @@ export interface RunView {
   pause: { reason: 'user' | 'rate_limit'; resume_after?: string } | null
   steps: StepRow[]
   gate: Gate | null
-  retry: { step: Step; attempt: number; max_attempts: number; last_error: string; next_retry_at: string } | null
+  retry: { step: Step; attempt: number; max_attempts: number | null; last_error: string; next_retry_at: string | null } | null
   mr: { id: string; url: string | null; branch: string; commits: number } | null
   result: { mr_url: string; comment_id: string } | null
   error: { step: Step; message: string } | null
@@ -87,9 +88,10 @@ export interface RunSummary {
   title: string
   state: RunState
   current_step: Step | null
-  spent_tokens: number
-  total_tokens: number
-  cost_usd: number
+  /** Null when the worker is offline and the run cannot be read. */
+  spent_tokens: number | null
+  total_tokens: number | null
+  cost_usd: number | null
   started_at: string | null
   updated_at: string | null
 }
@@ -152,4 +154,40 @@ export interface TraceEntry {
   ok: boolean | null
   ts: number
   ref: number | null
+}
+
+/** The run-start cap and the shared inference limit, as `GET /rate` reports them. */
+export interface Rate {
+  used: number
+  cap: number
+  window_s: number
+  resets_in_s: number
+  llm_blocked_until: string | null
+  window_tokens: number
+  tpm_limit: number | null
+  /** The worker or the gateway is not answering, so the numbers are what Temporal alone could say. */
+  degraded?: boolean
+}
+
+export type FailureTarget = 'llm' | 'tracker' | 'codehost'
+export type FailureMode = '429' | '403_rate_limit' | '500' | '503' | 'timeout'
+
+/** One failure rule of the mock services: the next `count` calls, or every call until cleared. */
+export interface FailureRule {
+  target: FailureTarget
+  mode: FailureMode
+  count: number | null
+  until_cleared: boolean
+}
+
+/** What the Dev drawer shows. The mock-only parts are absent on the live profile. */
+export interface DevConfig {
+  profile: 'live' | 'mock'
+  tpm_limit: number | null
+  max_concurrent: number | null
+  window_tokens: number | null
+  blocked_until: string | null
+  links: { temporal_ui: string | null; n8n: string | null }
+  failures?: FailureRule[] | null
+  latency_ms?: Record<FailureTarget, number> | null
 }

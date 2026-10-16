@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { api, ApiError } from './api'
-import type { GateAction, Preset, RunState, RunView } from './types'
+import type { FailureMode, FailureTarget, GateAction, Preset, RunState, RunView } from './types'
 
 const TERMINAL: RunState[] = ['FAILED', 'CANCELLED', 'COMPLETED']
 
@@ -51,11 +51,25 @@ export function useTrace(runId: string, step: string, iteration: number, enabled
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ action, feedback, answers }: { action: GateAction; feedback?: string; answers?: { id: string; text: string }[] }) =>
-      api.act(runId, action, answers ? { answers } : feedback === undefined ? undefined : { feedback }),
-    onSuccess: ({ state }) => {
+    mutationFn: ({ action, feedback, answers, tokens }: {
+      action: GateAction
+      feedback?: string
+      answers?: { id: string; text: string }[]
+      tokens?: number
+    }) =>
+      api.act(
+        runId,
+        action,
+        answers ? { answers } : tokens !== undefined ? { tokens } : feedback === undefined ? undefined : { feedback },
+      ),
+    onSuccess: ({ state }, { action }) => {
       // Leave the waiting state at once, so a second click cannot send a conflicting action.
-      client.setQueryData<RunView>(['run', runId], (view) => (view ? { ...view, state, gate: null } : view))
+      client.setQueryData<RunView>(['run', runId], (view) => {
+        if (!view) return view
+        // A pause is taken at the next step boundary, so the run keeps working and only says it is pausing.
+        if (action === 'pause') return { ...view, pause_requested: true }
+        return { ...view, state, gate: null, ...(action === 'resume' ? { pause: null } : {}) }
+      })
     },
     onSettled: () => client.invalidateQueries({ queryKey: ['run', runId] }),
   })
@@ -94,4 +108,31 @@ export function useReapplyStatus(runId: string) {
     mutationFn: () => api.reapplyStatus(runId),
     onSuccess: (sync) => client.setQueryData(['run-sync', runId], sync),
   })
+}
+
+/** The run-start cap and the shared inference limit. Read on every page, because the banners and the Start page need it. */
+export function useRate() {
+  return useQuery({ queryKey: ['rate'], queryFn: api.rate, retry: retryNetworkErrors, refetchInterval: 10_000 })
+}
+
+/** What the Dev drawer shows. It is only read while the drawer is open. */
+export function useDevConfig(enabled: boolean) {
+  return useQuery({ queryKey: ['dev-config'], queryFn: api.devConfig, enabled, retry: retryNetworkErrors, refetchInterval: 3000 })
+}
+
+/** The Dev drawer's writes. Each one refreshes what the drawer and the banners show. */
+export function useDevActions() {
+  const client = useQueryClient()
+  const refresh = () => Promise.all([client.invalidateQueries({ queryKey: ['dev-config'] }), client.invalidateQueries({ queryKey: ['rate'] })])
+  return {
+    inject: useMutation({
+      mutationFn: (rule: { target: FailureTarget; mode: FailureMode; count?: number; until_cleared?: boolean }) => api.injectFailure(rule),
+      onSettled: refresh,
+    }),
+    clear: useMutation({ mutationFn: api.clearFailures, onSettled: refresh }),
+    latency: useMutation({ mutationFn: ({ target, ms }: { target: FailureTarget; ms: number }) => api.setLatency(target, ms), onSettled: refresh }),
+    resetLatency: useMutation({ mutationFn: api.resetLatency, onSettled: refresh }),
+    tokenWindow: useMutation({ mutationFn: (tpm: number) => api.setTokenWindow(tpm), onSettled: refresh }),
+    reset: useMutation({ mutationFn: (force: boolean) => api.resetData(force), onSettled: refresh }),
+  }
 }

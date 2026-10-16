@@ -10,6 +10,7 @@ import { canCancel } from '@/lib/actions'
 import { useRun } from '@/lib/queries'
 import { ActionPanel } from './ActionPanel'
 import { CancelRun } from './CancelRun'
+import { GuardrailPanel, PauseRun } from './GuardrailPanel'
 import { ToolCalls } from './ToolCalls'
 import { TrackerStrip } from './TrackerStrip'
 
@@ -38,6 +39,11 @@ export function RunPage() {
           Could not refresh, showing the last known state.
         </p>
       ) : null}
+      {view.degraded ? (
+        <p role="status" className="rounded-lg border border-s-cancel bg-s-cancel/10 p-3">
+          Worker offline, runs are safe. Their state shows again as soon as the worker is back, and nothing can be done to a run until then.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-3">
@@ -58,6 +64,7 @@ export function RunPage() {
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <PauseRun view={view} />
           {canCancel(view.state) ? <CancelRun runId={view.run_id} /> : null}
           <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
             <RefreshCw size={12} aria-hidden="true" />
@@ -77,6 +84,7 @@ export function RunPage() {
         </Card>
 
         <div className="flex flex-col gap-6">
+          <GuardrailPanel view={view} />
           <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
 
           {view.steps
@@ -106,6 +114,7 @@ export function RunPage() {
             </Card>
           ) : null}
 
+          {view.degraded ? null : (
           <Card>
             <CardHeader>
               <CardTitle>Budget</CardTitle>
@@ -117,6 +126,7 @@ export function RunPage() {
               <Meter label="Implement" value={view.budget.phases.implement.spent} max={view.budget.phases.implement.allowance} />
             </CardContent>
           </Card>
+          )}
         </div>
       </div>
     </div>

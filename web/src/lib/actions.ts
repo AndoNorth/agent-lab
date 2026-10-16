@@ -38,6 +38,9 @@ export const BEST_JUDGEMENT = 'Use your best judgement'
 
 export function actionError(error: unknown): string {
   if (error instanceof ApiError && error.status === 409) {
+    if ((error.body as { error?: string } | null)?.error === 'rate_limited') {
+      return 'The shared inference limit has not reset yet, so the run cannot resume. Try again when the timer ends.'
+    }
     const state = (error.body as { state?: string } | null)?.state
     return `That action no longer applies${state ? ` (the run is ${state.toLowerCase().replaceAll('_', ' ')})` : ''}. The page is refreshing.`
   }
