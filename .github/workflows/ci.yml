@@ -1,0 +1,94 @@
+# Independent checks for every PR and every push to main. No secret is used: the mock stack runs on
+# dummy tokens and a canned LLM. The jobs run the same commands as docs/dev-env-setup.md and
+# docs/ci.md, so a failure reproduces locally.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      - run: uv run --frozen pytest
+
+  web:
+    name: Web tests, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+        with:
+          working-directory: web
+          cache: true
+      # The npm scripts call the project's own vp, so they match the local commands in web/README.md.
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+
+  mock-stack:
+    name: Mock stack checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The env files are gitignored; make them from the examples with fresh random keys.
+      - name: Create env files
+        run: |
+          key="$(openssl rand -hex 24)"
+          cp stacks/n8n/.env.example stacks/n8n/.env
+          cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env
+          sed -i "s/^INTEGRATION_KEY=.*/INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/" stacks/n8n/.env
+          sed -i "s/^INTEGRATION_KEY=.*/INTEGRATION_KEY=$key/" stacks/ticket-agent/.env
+
+      # stack.sh deploys the workflows with an n8n API key, which normally comes from the setup wizard.
+      # Start n8n alone first, create the owner and the key, then let stack.sh bring up everything.
+      - name: Start n8n and create its API key
+        run: |
+          docker network create ai-atm
+          docker compose -f stacks/n8n/compose.yaml up -d --wait
+          echo "N8N_API_KEY=$(N8N_URL=http://localhost:5678 ./scripts/bootstrap-n8n-owner.sh)" >> "$GITHUB_ENV"
+
+      - name: Mock stack up
+        run: ./scripts/stack.sh mock up
+
+      - name: Port contract and ticket-agent system
+        run: |
+          ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
+          ./scripts/check-ticket-agent.sh
+
+      - name: File tracker and local code host up
+        run: TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+
+      - name: Local backends check
+        run: ./scripts/check-local-backends.sh
+
+      - name: Stack logs on failure
+        if: failure()
+        run: |
+          docker ps -a
+          for c in $(docker ps -aq); do echo "::group::$(docker inspect -f '{{.Name}}' "$c")"; docker logs --tail 80 "$c" 2>&1; echo "::endgroup::"; done
