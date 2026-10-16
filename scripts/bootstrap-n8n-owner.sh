@@ -17,7 +17,13 @@ PASSWORD="$(openssl rand -hex 16)Aa1"  # a throwaway stack, the password is neve
 jar="$(mktemp)"; trap 'rm -f "$jar"' EXIT
 post() { curl -fsS -b "$jar" -c "$jar" -X POST -H 'Content-Type: application/json' "$N8N_URL/rest/$1" -d "$2"; }
 
-for _ in $(seq 1 120); do curl -fs -m 3 "$N8N_URL/rest/settings" >/dev/null 2>&1 && break; sleep 1; done
+# The container is healthy before its REST routes are registered: until then the editor answers 200 with html.
+ready=false
+for _ in $(seq 1 120); do
+  curl -fs -m 3 "$N8N_URL/rest/settings" 2>/dev/null | jq -e '.data.userManagement' >/dev/null 2>&1 && { ready=true; break; }
+  sleep 1
+done
+$ready || { echo "n8n at $N8N_URL did not serve its REST API" >&2; exit 1; }
 post owner/setup "{\"email\":\"$EMAIL\",\"firstName\":\"CI\",\"lastName\":\"Bot\",\"password\":\"$PASSWORD\"}" >/dev/null
 post login "{\"emailOrLdapLoginId\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
 scopes="$(curl -fsS -b "$jar" "$N8N_URL/rest/api-keys/scopes" | jq -c .data)"
