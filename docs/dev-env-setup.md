@@ -65,6 +65,8 @@ cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # INTEGRATION_KEY
 `TRACKER_BACKEND` and `CODEHOST_BACKEND` choose which backend serves each port, and default to `github`.
 Workflows for the other backends are not deployed, and the n8n workflows keep one name per operation whichever backend runs.
 Switching profile or backend recreates the Temporal volume, so the run list never mixes histories.
+The base images in `python/Dockerfile` (Python, uv and Node) are pinned by digest.
+To move to a newer base, pull the tag, read its digest with `docker buildx imagetools inspect <image>:<tag>`, and replace the `@sha256:` value, then rebuild.
 `stack.sh` refuses to do that while a run is still going, unless `--force` is given.
 
 Every published port is bound to `127.0.0.1` only.
@@ -144,7 +146,7 @@ CI runs these same checks on every PR, see [ci.md](ci.md).
 
 ```bash
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
-./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request, the trace, cancel
+./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request, questions, a flaky merge request, the trace, cancel
 ./scripts/check-live.sh [--cancel]  # live profile: a real model makes a real pull request (see Live runs below)
 ./scripts/check-local-backends.sh   # file tracker + local code host: see Local backends above
 ```
@@ -181,6 +183,16 @@ curl -s -X POST localhost:8000/_admin/llm-mode -H 'Content-Type: application/jso
 ```
 
 On the mock profile the implement step never calls a model: the `fake` harness applies a canned patch from `seeds/canned-patches/`.
+Each mock ticket behaves in one of these ways, set by its `sim` value in `seeds/tickets.json` (a `sim:<name>` label on the issue):
+
+| Sim | Behaviour |
+|-----|-----------|
+| `small` | Applies the canned patch for the ticket (`HOOK-102`, `BILL-203`, `AUTH-303`, `BUG-401`, `BUG-403`). |
+| `medium` | No canned patch, so the run writes its plan to `agent-notes/<ticket>.md`. |
+| `large` | The first implement job spends its whole allowance and stops, which shows Budget exceeded on any preset. The job after an Extend finishes the work. |
+| `ambiguous` | The plan call asks questions first (see Mock LLM above). |
+| `flaky-mr` | `POST /pulls` answers 500 once for each branch (`BILL-204`), so the Open MR step shows Retrying for about 3 seconds (the first retry interval) and then succeeds. |
+
 The live profile runs Claude Code (`HARNESS=claude_code`) against a local model for the implement step and calls the same model directly for the plan (`MODEL_PLAN`, `MODEL_IMPLEMENT`, default `ollama/gemma4:latest`).
 `OLLAMA_CONTEXT_LENGTH` (32768) matters for both: the harness's first prompt is about 5k tokens, and Ollama's own default of 4096 makes the model answer without calling a tool.
 The first plan call loads the model, so it can take close to a minute on a cold GPU.
@@ -226,7 +238,7 @@ What each guardrail looks like on the run page:
   A run paused by the shared limit says so, and its Resume unlocks when the window has room.
 - **Retrying**: a flaky tracker or code host shows the attempt, the limit, the last error and the next try, instead of hiding it.
   After 5 attempts the run fails with that step and message.
-- **Worker offline**: runs are safe in Temporal, the page and the banner say so, the list shows them as unknown, and starting a run answers 503.
+- **Worker offline**: runs are safe in Temporal, the page and the banner say so, the run list shows them as `Offline` with an unknown spend, and starting a run answers 503.
   It is noticed within about 75 seconds of the worker stopping.
 
 The Dev drawer (the `Dev` button in the header) makes each one happen on demand.
@@ -330,6 +342,12 @@ vp install
 vp dev             # http://localhost:5173, proxies /webhook to http://localhost (N8N_PROXY=<url> to change)
 vp test run
 ```
+
+The `Runs` link in the header opens the run list (`/runs`): every open run and the 50 most recent, with a state filter (`Needs you`, `Running`, `Paused`, `Completed`, `Failed`, `Cancelled`, and `Offline` while the worker is down).
+A run waiting at a gate is found and reopened there after the tab was closed.
+Below 720 px the layout is one column: the action panel comes first, the steps fold into a one-line summary, Pause and Cancel stay in a bar at the bottom of the window, and the Dev drawer is full screen.
+Both themes follow the system colour mode until the header button picks one.
+To show the app to someone, follow [demo-script.md](demo-script.md).
 
 ## Nix dev shell (optional)
 
