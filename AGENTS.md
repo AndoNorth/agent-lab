@@ -155,6 +155,9 @@ docker compose -f stacks/temporal/compose.yaml up -d
 # Quick local gate: format check, lint, types and unit tests for python/ and web/ (no stack needed)
 ./scripts/check.sh
 
+# Optional nix dev shell (direnv allow): pins the toolchain and runs the format and lint checks as git hooks,
+# and ./scripts/check.sh as the pre-push hook (about 85 s). Bypass with --no-verify (docs/dev-env-setup.md)
+
 # Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh
