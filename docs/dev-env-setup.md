@@ -135,6 +135,8 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
 
 ### Checks
 
+CI runs these same checks on every PR, see [ci.md](ci.md).
+
 ```bash
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request
