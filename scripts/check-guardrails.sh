@@ -97,6 +97,11 @@ LARGE_B=5
 
 echo "guardrails check against $N8N_URL"
 
+# Earlier checks on the same stack can leave a run open at a gate, which holds its ticket (3 is used below), so cancel them first.
+req GET /webhook/runs
+for RUN_ID in $(jq -r '.[] | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id' <<<"$BODY"); do act cancel; done
+sleep 3
+
 echo "budget"
 start "$SMALL" 100k
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
