@@ -35,7 +35,7 @@ Do this once per machine, and the first time you demo a profile.
 
 What every part assumes you see in the header:
 
-- A profile pill. `MOCK` on the mock profile, and `LIVE · github/github · gemma4:latest` (tracker, code host, implement model) on live.
+- A profile pill. `MOCK` on the mock profile, and `LIVE · github/github · ollama/gemma4:latest` (tracker, code host, implement model) on live.
   Point at it first, because it tells the audience whether the run is real.
 - A `Runs` link, a `Dev` button and the colour mode button.
 
@@ -72,15 +72,15 @@ It uses the sandbox repo `AndoNorth/ai-atm-sandbox` and writes nothing anywhere 
    ```
 
 4. Reload http://localhost:5173.
-   **You see:** the pill reads `LIVE · github/github · gemma4:latest`, and the Start page lists the sandbox issues grouped into one list, each as `#<number> <title>`.
+   **You see:** the pill reads `LIVE · github/github · ollama/gemma4:latest`, and the Start page lists the six sandbox issues, grouped by project (`HOOK`, `BILL`, `AUTH`, `BUG`), each as `#<number>` and its title.
 
 ### 1.2 The run
 
 | # | Do | You see |
 |---|---|---|
 | 1 | Pick `#5 BUG-403: Login page returns 500 when the email contains a plus sign`, then the `200k tokens` budget, then `Start run`. | The run page opens at `Running`. The Steps rail shows `Fetch ticket`, then `Plan`. The Tracker and MR strip says the ticket is `running`, in sync. |
-| 2 | Wait about a minute (the first call loads the model). | The badge turns to `Waiting for approval`, and the action panel shows the plan and its confidence. `Approve` has the focus. |
-| 3 | Click `Approve`. | The `Implement` step starts, and a folded `Agent activity` card appears. Open `Tool calls` to watch the agent read, edit and run the tests. It takes a few minutes. |
+| 2 | Wait under a minute (the first call loads the model). | The badge turns to `Waiting for approval`, and the action panel shows the plan and its confidence. `Approve` has the focus. |
+| 3 | Click `Approve`. | The `Implement` step starts, and a folded `Agent activity` card appears. Open `Tool calls` to watch the agent read, edit and run the tests. It takes about two minutes on a RTX 5060 Ti. |
 | 4 | When the badge turns to `Waiting for approval` again, read the panel. | A link to the pull request, the agent's summary, the commit count and the files it changed. The Tracker and MR strip shows the ticket as `in-review` and the pull request as open. |
 | 5 | Open `Open the merge request`. | The pull request on GitHub, from a branch `agent/<issue>-<suffix>`, with the diff the panel listed. |
 | 6 | Back on the run page, click `Approve`. | The badge turns to `Completed`, a `Result` card links to the pull request, and the ticket reads `done`. The ticket on GitHub has a comment from the agent with the pull request link. |
@@ -292,21 +292,22 @@ The tickets come from a file you can edit while the stack runs, and the merge re
    ```
 
    **You see:** the pill reads `MOCK`, and the Start page lists the tickets of `stacks/ticket-agent/data/tickets/tickets.yaml` (a copy of the sample in `seeds/file-tracker/`).
-2. Add a ticket by hand: append an item with `status: ready` to that file and save it.
+2. Add a ticket by hand: append an item to that file with `id`, `key`, `title`, `body` and `status: ready` (copy an existing one) and save it.
    Reload the Start page.
    **You see:** your ticket in the list.
 3. Run it as in S0.
-   **You see:** the same two gates, and at the end `Completed`.
-   There is no merge request page for a local repo, so the run page shows its state.
+   **You see:** the same two gates, and at the end `Completed`, with the ticket `done` and the merge request `open`, both in sync.
+   There is no merge request page for a local repo, so the gate panel has no link to open.
+   A ticket without a canned patch gets a note file, `agent-notes/<id>.md`, as its change.
 4. Look at what changed on your machine:
-   - The ticket in the file has a new `status` and a comment from the agent under `comments`, and your yaml comments are kept.
+   - The ticket in the file has `status: done` and a comment from the agent under `comments` that names the branch (`agent/<id>-<suffix>`), and your yaml comments are kept.
    - The branch holds the commit and `main` did not move:
 
      ```bash
      docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git log --oneline main..agent/<branch>
      ```
 
-     The branch name is in the merge request panel.
+     The branch name is in the comment. Replace `ticket-agent-local-backend-1` with your project's container name if you use a stack suffix.
 5. `./scripts/check-local-backends.sh` runs this end to end and puts the file back as it found it.
 
 Details and the merge step are in [Local backends](dev-env-setup.md#local-backends-no-account).

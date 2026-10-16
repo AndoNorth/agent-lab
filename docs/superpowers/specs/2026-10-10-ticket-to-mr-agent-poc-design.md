@@ -1519,6 +1519,12 @@ Everything below was shown on an isolated copy of the stack (`STACK_SUFFIX=-q5`,
 | No raw error code is a primary message | Every wrapper and mock error code has a plain sentence (`PLAIN_ERRORS`), and an unknown snake_case code reads `The server answered N`. A failed run reads `The run failed at Fetch ticket.` followed by the last error. The injected tracker error still reads `injected 503`, because it is the text the mock sends. |
 | Someone other than the author follows the demo script cold | `docs/demo-script.md` was written from the screen text and checked against it: the happy path, S0 to S12 on the mock, the file tracker with the local code host, and the narrow window. |
 
+The live happy path (`live` profile, private Ollama with a context of 32768, the sandbox repo) followed the demo script from the Start page: the pill read `LIVE · github/github · ollama/gemma4:latest`, `#5 BUG-403` with the 200k budget planned in 25 s (850 tokens), the implement step took 105 s (95,312 tokens, 11 turns, 9 tool calls) and left a pull request with 1 commit and 2 files changed (`src/acme/auth.py`, `tests/test_auth.py`), and the run ended `Completed` with the ticket `done` and the pull request `open`, both in sync.
+`verify-sandbox.sh 5` agreed with the page: label `agent:done`, one `kind=result` comment from the run, and the open pull request with the same two files.
+`reset-sandbox.sh` put the sandbox back afterwards.
+The file tracker with the local code host ran the same story with a hand-added ticket: the file shows `status: done` and the agent's comment naming the branch, the bare repo has the commit one ahead of `main`, and `check-local-backends.sh` and the local `check-ports.sh` pass.
+`check-ticket-agent.sh`, `scripts/check.sh` (472 Python and 251 web tests) pass.
+
 What the walkthrough also showed, and what was changed:
 
 - `sim:flaky-mr` was added to the mock (`BILL-204`): the first `POST /pulls` for each branch answers 500, so `Open MR` retries once and the run reaches the MR gate with `open_mr` taking at least 3 seconds. `check-ticket-agent.sh` asserts it and that the run list holds the run at the gate.
