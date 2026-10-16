@@ -8,8 +8,9 @@ import pytest
 from agent_runner import workspace as ws
 from agent_runner.harness import AdapterOutput
 from agent_runner.harness.fake import FakeHarness
-from agent_runner.jobs import JobManager
+from agent_runner.jobs import HarnessRefused, JobManager
 from agent_runner.models import Failure, JobState
+from agent_runner.trace import TraceEntry
 
 from .conftest import PATCHES, GIT_ENV, ScriptedHarness, finished, remote_branches, request, running, sh
 
@@ -33,8 +34,8 @@ async def test_a_job_clones_applies_the_canned_patch_commits_and_pushes(manager,
     sh("clone", "--quiet", "--branch", "agent/2-aaaaaaaa", str(remote), str(check))
     tests = subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=check, capture_output=True, text=True, env={**GIT_ENV, "PYTHONDONTWRITEBYTECODE": "1"})
     assert tests.returncode == 0, tests.stdout
-    # Workspace and publish directories are deleted, and only the result stays.
-    assert sorted(p.name for p in (settings.jobs_dir / "run-2-aaaaaaaa-implement-1").iterdir()) == ["job.json"]
+    # Workspace and publish directories are deleted, and only the result and its trace stay.
+    assert sorted(p.name for p in (settings.jobs_dir / "run-2-aaaaaaaa-implement-1").iterdir()) == ["job.json", "trace.jsonl"]
 
 
 async def test_the_branch_is_created_from_the_base_when_absent(manager, remote):
@@ -161,8 +162,8 @@ async def test_the_harness_environment_and_workspace_hold_no_token_or_remote(set
 
     blob = " ".join([*seen["env"].keys(), *seen["env"].values()])
     assert "ghp_supersecret" not in blob and "integration-secret" not in blob and "sk-real" not in blob
-    assert not {"GIT_TOKEN", "INTEGRATION_KEY", "ANTHROPIC_API_KEY"} & set(seen["env"])
-    assert seen["env"]["ANTHROPIC_AUTH_TOKEN"] == "placeholder"
+    assert not {"GIT_TOKEN", "INTEGRATION_KEY"} & set(seen["env"])
+    assert seen["env"]["ANTHROPIC_API_KEY"] == "placeholder"
     assert "remote" not in seen["config"] and "ghp_supersecret" not in seen["config"]
 
 
@@ -531,3 +532,56 @@ async def test_progress_is_reported_while_the_job_runs(settings):
     await finished(manager, "run-2-aaaaaaaa-implement-1")
 
     assert progress == {"turns": 2, "tokens_so_far": 10, "last_tool": "read_file"}
+
+
+async def test_the_trace_is_redacted_and_restarted_with_the_job(settings):
+    secret = settings.__class__(**{**settings.__dict__, "git_token": "ghp_supersecretvalue"})
+    runs = []
+
+    async def script(inp):
+        runs.append(1)
+        seq = inp.trace(TraceEntry(kind="tool_call", tool="Bash", category="bash", summary="Bash: env", args={"command": "env"}))
+        inp.trace(TraceEntry(kind="tool_result", tool="Bash", result="GIT_TOKEN=ghp_supersecretvalue", ok=True, ref=seq))
+        (inp.workspace / "x.txt").write_text(str(len(runs)))
+        return AdapterOutput("done", "ok", turns=2)
+
+    manager = JobManager(secret, ScriptedHarness(script), environ={})
+    await manager.start(request())
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    entries = manager.trace("run-2-aaaaaaaa-implement-1")
+    assert "ghp_supersecretvalue" not in " ".join(e.result or "" for e in entries) and "GIT_TOKEN=***" in entries[1].result
+    assert (result.turns, result.tool_calls) == (2, 1)
+    # A lost job that runs again starts a fresh trace, not one appended to the old run's.
+    (secret.jobs_dir / "run-2-aaaaaaaa-implement-1" / "job.json").write_text(JobState(state="lost").model_dump_json())
+    await manager.start(request())
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+    assert [e.seq for e in manager.trace("run-2-aaaaaaaa-implement-1")] == [1, 2]
+    assert manager.trace("nope") is None
+
+
+async def test_a_refusing_manager_starts_no_job_and_never_calls_the_harness(settings):
+    harness = ScriptedHarness()
+    manager = JobManager(settings, harness, environ={"ANTHROPIC_API_KEY": "sk-ant-api03-real"})
+
+    with pytest.raises(HarnessRefused, match="ANTHROPIC_API_KEY"):
+        await manager.start(request())
+
+    assert harness.inputs == [] and not settings.jobs_dir.exists()
+
+
+async def test_the_harness_runs_as_the_configured_user_and_owns_its_workspace(settings, monkeypatch):
+    chowned = []
+    monkeypatch.setattr(ws, "chown_tree", lambda root, uid, gid: chowned.append((root.name, uid, gid)))
+    seen = {}
+
+    async def script(inp):
+        seen["run_as"] = inp.run_as
+        return AdapterOutput("done", "ok")
+
+    configured = settings.__class__(**{**settings.__dict__, "harness_uid": 10002, "harness_gid": None})
+    manager = JobManager(configured, ScriptedHarness(script), environ={})
+    await manager.start(request())
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert seen["run_as"] == (10002, 10002) and chowned == [("workspace", 10002, 10002)]

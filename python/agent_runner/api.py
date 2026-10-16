@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 import re
 from contextlib import asynccontextmanager
 
@@ -9,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from agent_runner.config import Settings
 from agent_runner.harness import resolve_harness
-from agent_runner.jobs import JobManager, reaper
+from agent_runner.jobs import HarnessRefused, JobManager, reaper
 from agent_runner.models import JobRequest
 from providers.model import require_model_keys
 
@@ -27,6 +28,8 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
                 raise RuntimeError("GIT_CLONE_URL must be set")
             require_model_keys({"MODEL_IMPLEMENT": settings.model_implement})
             mgr = JobManager(settings, resolve_harness(settings.harness, settings.canned_patch_dir))
+            if mgr.refusal:
+                logging.getLogger("agent_runner").error("refusing every job: %s", mgr.refusal)
             mgr.recover()
             task = asyncio.create_task(reaper(mgr))
         app.state.jobs = mgr
@@ -43,8 +46,17 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
     async def bad_request(request: Request, exc: RequestValidationError):
         return JSONResponse(status_code=400, content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]})
 
+    @app.exception_handler(HarnessRefused)
+    async def refused(request: Request, exc: HarnessRefused):
+        return JSONResponse(status_code=403, content={"error": "subscription_guard", "message": str(exc)})
+
     @app.get("/healthz")
-    async def healthz():
+    async def healthz(request: Request):
+        # A refusing runner is up but not ready, so the wrapper can refuse a run before it starts one.
+        if request.app.state.jobs.refusal:
+            return JSONResponse(
+                status_code=503, content={"status": "refused", "error": "subscription_guard", "message": request.app.state.jobs.refusal}
+            )
         return {"status": "ok"}
 
     @app.post("/jobs", status_code=202)
@@ -58,6 +70,13 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         if state is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return state
+
+    @app.get("/jobs/{job_id}/trace")
+    async def get_trace(job_id: str, request: Request):
+        trace = request.app.state.jobs.trace(job_id) if _JOB_ID.fullmatch(job_id) else None
+        if trace is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"job_id": job_id, "entries": trace}
 
     @app.delete("/jobs/{job_id}")
     async def cancel_job(job_id: str, request: Request):

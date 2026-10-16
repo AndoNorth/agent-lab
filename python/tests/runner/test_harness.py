@@ -90,12 +90,24 @@ def test_the_sandbox_package_tests_pass_unpatched(tmp_path):
     assert result.returncode == 0, result.stdout
 
 
+def test_claude_code_is_built_in_and_needs_its_cli_at_startup(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    with pytest.raises(HarnessUnavailable, match="claude CLI"):
+        resolve_harness("claude_code", PATCHES)
+
+    claude = tmp_path / "claude"
+    claude.write_text("#!/bin/sh\n")
+    claude.chmod(0o755)
+    assert resolve_harness("claude_code", PATCHES).__class__.__name__ == "ClaudeCodeHarness"
+
+
 def test_fake_is_built_in_and_a_module_factory_is_the_extension_point(tmp_path):
     assert isinstance(resolve_harness("fake", PATCHES), FakeHarness)
     assert resolve_harness("runner.test_harness:make_custom", PATCHES).tag == "custom"
 
 
-@pytest.mark.parametrize("name", ["claude_code", "tool_loop", "nonsense", "nope.module:factory", "runner.test_harness:missing"])
+@pytest.mark.parametrize("name", ["tool_loop", "nonsense", "nope.module:factory", "runner.test_harness:missing"])
 def test_an_unusable_harness_is_named_at_startup(name):
     with pytest.raises(HarnessUnavailable, match=name.split(":")[0] if ":" not in name else "could not be loaded"):
         resolve_harness(name, PATCHES)
