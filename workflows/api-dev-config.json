@@ -1,0 +1,214 @@
+{
+  "name": "api-dev-config",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "api-dev-config-hook",
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "dev/config",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "n2",
+      "name": "Gateway status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.GATEWAY_URL }}/status",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "name": "Mock profile?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $env.PROFILE }}",
+              "rightValue": "mock",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "n4",
+      "name": "Mock config",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -100
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.MOCK_ADMIN_URL }}/config",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "n5",
+      "name": "Build",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// What the Dev drawer shows: the inference limit from the gateway, the injected failures and latency from the\n// mock (mock profile only), and where to look at Temporal and n8n. A part that cannot be read is left null.\nconst gw = $('Gateway status').first().json;\nconst status = gw.statusCode === 200 && gw.body ? gw.body : null;\nconst out = {\n  profile: $env.PROFILE || 'live',\n  tpm_limit: status ? status.tpm_limit : null,\n  max_concurrent: status ? status.max_concurrent : null,\n  window_tokens: status ? status.window_tokens : null,\n  blocked_until: status ? status.blocked_until : null,\n  links: { temporal_ui: $env.TEMPORAL_UI_URL || null, n8n: $env.N8N_PUBLIC_URL || null },\n};\nif (out.profile === 'mock') {\n  const mock = $input.first().json;\n  const cfg = mock.statusCode === 200 && mock.body ? mock.body : null;\n  out.failures = cfg ? cfg.failures : null;\n  out.latency_ms = cfg ? cfg.latency_ms : null;\n}\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "id": "n6",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Gateway status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gateway status": {
+      "main": [
+        [
+          {
+            "node": "Mock profile?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock profile?": {
+      "main": [
+        [
+          {
+            "node": "Mock config",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock config": {
+      "main": [
+        [
+          {
+            "node": "Build",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
