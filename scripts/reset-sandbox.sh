@@ -2,7 +2,7 @@
 # reset-sandbox.sh
 #
 # Puts the sandbox repo back to the state seed-sandbox.sh made, so every live test starts clean:
-#   1. each ticket is open and carries agent:ready and no other agent:* label. A ticket is an issue whose title is one
+#   1. each ticket is open, carries agent:ready and no other agent:* label, and has the labels it was seeded with. A ticket is an issue whose title is one
 #      of seeds/tickets.json, or that carries an agent:* label (the earlier seeds, HOOK-102 and the like, stay in the repo)
 #   2. the comments the agent posted on those tickets are deleted. The agent's comments are the ones with its hidden
 #      marker, `<!-- ticket-agent run=... kind=... -->`, so a comment of a person is never touched
@@ -59,13 +59,15 @@ esac
 echo "reset-sandbox: $REPO$($DRY && echo ' (dry run, nothing is written)')"
 
 # ---------------------------------------------------------------------------- 1 and 2. the tickets
-TITLES="$(jq -c '[.[] | "\(.key): \(.summary)"]' "$REPO_ROOT/seeds/tickets.json")"
+# title -> the labels seed-sandbox.sh gave that ticket, so a ticket that lost its project, type or sim labels gets them back
+SEED_LABELS="$(jq -c 'map({key: "\(.key): \(.summary)", value: (["project:\(.project)", "type:\(.type)", "priority:\(.priority)", "sim:\(.sim)"] + .labels)}) | from_entries' "$REPO_ROOT/seeds/tickets.json")"
+TITLES="$(jq -c 'keys' <<<"$SEED_LABELS")"
 ISSUES="$(gh_all "/issues?state=all")" || exit 1
 while read -r issue; do
   n="$(jq -r .number <<<"$issue")"
   echo "#$n $(jq -r .title <<<"$issue")"
   [ "$(jq -r .state <<<"$issue")" = open ] || change "reopen #$n" PATCH "/issues/$n" '{"state":"open"}'
-  want="$(jq -c '[.labels[].name | select(startswith("agent:") | not)] + ["agent:ready"]' <<<"$issue")"
+  want="$(jq -c --argjson seed "$SEED_LABELS" '[.labels[].name | select(startswith("agent:") | not)] + ($seed[.title] // []) + ["agent:ready"] | unique' <<<"$issue")"
   if [ "$(jq -c '[.labels[].name] | sort' <<<"$issue")" != "$(jq -c 'sort' <<<"$want")" ]; then
     change "set the labels of #$n to $(jq -r 'join(", ")' <<<"$want") (was $(jq -r '[.labels[].name | select(startswith("agent:"))] | join(", ")' <<<"$issue"))" \
       PUT "/issues/$n/labels" "$(jq -c '{labels: .}' <<<"$want")"
