@@ -157,7 +157,7 @@ describe('ActionPanel at the plan gate', () => {
     await user.click(screen.getByRole('button', { name: 'Approve' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Could not send the action: worker_unavailable',
+      'Could not send the action: The worker is offline, so nothing was changed. Runs already going are safe.',
     )
   })
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { applyMode, readMode } from './theme'
+import { applyMode, followSystem, readMode } from './theme'
 
 function mockPrefersLight(light: boolean) {
   vi.stubGlobal('matchMedia', () => ({ matches: light }))
@@ -46,5 +46,29 @@ describe('theme', () => {
     applyMode('light')
 
     expect(readMode()).toBe('light')
+  })
+
+  it('follows a change of the system colour scheme while the mode is system', () => {
+    let onChange = () => {}
+    let light = false
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return light
+      },
+      addEventListener: (_: string, listener: () => void) => {
+        onChange = listener
+      },
+    }))
+    applyMode('system')
+    followSystem()
+
+    light = true
+    onChange()
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+
+    // A fixed choice is not overridden by the system.
+    applyMode('dark')
+    onChange()
+    expect(document.documentElement.classList.contains('light')).toBe(false)
   })
 })

@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { errorMessage } from '@/lib/api'
+import { formatClock } from '@/lib/format'
 import { useReapplyStatus, useRunSync } from '@/lib/queries'
 import type { RunView } from '@/lib/types'
 
@@ -90,7 +91,7 @@ export function TrackerStrip({ view }: { view: RunView }) {
             )}
             {data.reason ? <p className="text-s-retry">{data.reason}</p> : null}
             <p className="text-[11px] text-muted-foreground">
-              Checked {new Date(data.checked_at).toLocaleTimeString()}
+              Checked {formatClock(data.checked_at)}
             </p>
           </>
         ) : null}

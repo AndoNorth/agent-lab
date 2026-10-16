@@ -12,6 +12,7 @@ import {
 import { useState, type ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { errorMessage } from '@/lib/api'
+import { STEP_LABELS } from '@/lib/steps'
 import { useTrace } from '@/lib/queries'
 import type { StepRow, TraceEntry } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -171,7 +172,7 @@ export function ToolCalls({ runId, row }: { runId: string; row: StepRow }) {
   const detail = row.detail
   const rows = arrange(trace.data?.entries ?? [])
   const known = detail?.tool_calls ?? (trace.data ? rows.filter((r) => 'call' in r).length : null)
-  const title = `${row.step === 'implement' ? 'Implement' : row.step}${row.iteration > 1 ? ` #${row.iteration}` : ''}`
+  const title = `${STEP_LABELS[row.step]}${row.iteration > 1 ? ` #${row.iteration}` : ''}`
   return (
     <Card>
       <CardHeader>

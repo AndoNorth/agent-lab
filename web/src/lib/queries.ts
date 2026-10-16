@@ -18,6 +18,16 @@ export function useTickets() {
   return useQuery({ queryKey: ['tickets'], queryFn: api.tickets, retry: retryNetworkErrors })
 }
 
+/** The run list: the 50 most recent runs and every run still open. A slow poll, because the list is a place to find a run. */
+export function useRuns() {
+  return useQuery({
+    queryKey: ['runs'],
+    queryFn: api.runs,
+    retry: retryNetworkErrors,
+    refetchInterval: 5000,
+  })
+}
+
 export function useProfile() {
   return useQuery({
     queryKey: ['profile'],

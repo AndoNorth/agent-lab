@@ -56,19 +56,19 @@ Add `class="light"` to the root for the light variant.
   --mut: #5d6b82;
   --bd: #d9dfe9;
   --mutbg: #eaeef4;
-  --pri: #0f9d62;
+  --pri: #0c7a4b;
   --prifg: #ffffff;
-  --ring: #0f9d62;
+  --ring: #0c7a4b;
   --nav: #ffffff;
 
-  --s-run: #0b79b0;
-  --s-wait: #b26a00;
-  --s-pause: #5d6b82;
-  --s-retry: #c2570a;
-  --s-budget: #7b3fc4;
-  --s-fail: #d1213a;
-  --s-cancel: #5d6b82;
-  --s-done: #0f8a55;
+  --s-run: #09628e;
+  --s-wait: #875000;
+  --s-pause: #525f73;
+  --s-retry: #994508;
+  --s-budget: #783cc2;
+  --s-fail: #b41c32;
+  --s-cancel: #525f73;
+  --s-done: #0c6a41;
   --warnbar: #b26a00;
 }
 ```

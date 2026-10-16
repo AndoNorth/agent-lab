@@ -153,6 +153,23 @@ export function startRefusal(error: unknown): string | null {
   return null
 }
 
+/** What each error code of the wrapper API means, in the words a person reads. A code is never shown as it is. */
+const PLAIN_ERRORS: Record<string, string> = {
+  worker_unavailable: 'The worker is offline, so nothing was changed. Runs already going are safe.',
+  runner_unavailable:
+    'The agent runner is not answering, so the agent cannot start work right now.',
+  not_found: 'That was not found.',
+  invalid_state: 'That no longer applies to the run as it is now.',
+  ticket_busy: 'This ticket already has a run in progress.',
+  rate_limited: 'The shared inference limit has not reset yet.',
+  rate_cap: 'The hourly run cap is reached.',
+  llm_limit: 'The shared inference limit is reached.',
+  runs_active: 'Runs are still going.',
+  mock_only: 'This only works on the mock profile.',
+  forbidden: 'The server refused the request.',
+  'invalid request body': 'The request was not valid.',
+}
+
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     const body = error.body as
@@ -162,9 +179,19 @@ export function errorMessage(error: unknown): string {
     if (typeof body === 'string') return body.slice(0, 200)
     // A refusal such as harness_refused explains itself in `message`, which reads better than its error code.
     if (typeof body?.message === 'string' && body.message) return body.message
-    if (typeof body?.error === 'string') return body.error
+    if (typeof body?.error === 'string') {
+      // An unknown snake_case code is an identifier and not a sentence, so it falls through to the status.
+      return (
+        PLAIN_ERRORS[body.error] ??
+        (/^[a-z0-9_]+$/.test(body.error) ? statusText(error.status) : body.error)
+      )
+    }
     if (body?.error?.message) return body.error.message
-    return `The server answered ${error.status}`
+    return statusText(error.status)
   }
   return error instanceof Error ? error.message : 'Something went wrong'
+}
+
+function statusText(status: number): string {
+  return `The server answered ${status}`
 }

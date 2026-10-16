@@ -160,7 +160,7 @@ describe('tool calls of the implement step', () => {
     show()
     await user.click(await screen.findByRole('button', { name: /Tool calls/ }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('runner_unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The agent runner is not answering')
   })
 
   it('is not offered for a step that ran no agent job', async () => {

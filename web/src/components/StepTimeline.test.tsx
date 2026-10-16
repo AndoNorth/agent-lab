@@ -145,4 +145,17 @@ describe('StepTimeline', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('ollama/gemma4:latest · 900 tokens')
     expect(screen.getByRole('listitem')).not.toHaveTextContent('turn')
   })
+
+  it('shows a step that stopped at the budget gate in the budget colour, not as a failure', () => {
+    const steps = [
+      stepRow({ step: 'plan' }),
+      stepRow({ step: 'implement', status: 'failed', last_error: 'Stopped: budget exhausted' }),
+    ]
+    const { rerender } = render(<StepTimeline steps={steps} current="implement" budgetStopped />)
+
+    expect(screen.getByText('Stopped: budget exhausted')).toHaveClass('text-s-budget')
+
+    rerender(<StepTimeline steps={steps} current="implement" />)
+    expect(screen.getByText('Stopped: budget exhausted')).toHaveClass('text-s-fail')
+  })
 })

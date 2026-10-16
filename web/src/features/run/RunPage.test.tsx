@@ -70,8 +70,25 @@ describe('RunPage', () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Failed')).toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('fetch_ticket')
+    expect(screen.getByRole('alert')).toHaveTextContent('The run failed at Fetch ticket.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('fetch_ticket')
     expect(screen.getByRole('alert')).toHaveTextContent('Issue does not exist')
+  })
+
+  it('names a failed run that never read its ticket by the ticket id', async () => {
+    vi.mocked(api.run).mockResolvedValue(
+      runView({
+        run_id: 'run-4-bb24408d',
+        state: 'FAILED',
+        ticket: null,
+        result: null,
+        steps: [stepRow({ status: 'failed', last_error: 'upstream error' })],
+        error: { step: 'fetch_ticket', message: 'upstream error' },
+      }),
+    )
+    renderAt('/runs/run-4-bb24408d')
+
+    expect(await screen.findByRole('heading', { name: 'Ticket 4' })).toBeInTheDocument()
   })
 
   it('says when the run does not exist', async () => {
@@ -85,7 +102,7 @@ describe('RunPage', () => {
     vi.mocked(api.run).mockRejectedValue(new ApiError(503, { error: 'worker_unavailable' }))
     renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('worker_unavailable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The worker is offline')
   })
 
   it('keeps the last known state and shows a note when a refresh fails', async () => {
@@ -307,7 +324,9 @@ describe('cancelling a run', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
     await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
 
-    expect(await screen.findByText(/Could not cancel: invalid_state/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/Could not cancel: That no longer applies to the run as it is now\./),
+    ).toBeInTheDocument()
   })
 
   it.each(['COMPLETED', 'FAILED', 'CANCELLED'] as const)(

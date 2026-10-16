@@ -26,3 +26,16 @@ export function timeLeft(iso: string, now: number): string | null {
   const s = Math.ceil(ms / 1000)
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)} min ${s % 60}s`
 }
+
+/** When a run started, `16 Oct, 14:05`, in the viewer's own zone. */
+export function formatStarted(iso: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}

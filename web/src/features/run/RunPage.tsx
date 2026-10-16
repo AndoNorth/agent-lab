@@ -2,21 +2,31 @@ import { RefreshCw } from 'lucide-react'
 import { useParams } from 'react-router-dom'
 import { Meter } from '@/components/Meter'
 import { StateBadge } from '@/components/StateBadge'
-import { StepTimeline } from '@/components/StepTimeline'
+import { StepsAccordion, StepTimeline } from '@/components/StepTimeline'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { canCancel } from '@/lib/actions'
 import { useRun } from '@/lib/queries'
+import { STEP_LABELS } from '@/lib/steps'
+import type { RunView } from '@/lib/types'
+import { useNarrow } from '@/lib/useNarrow'
 import { ActionPanel } from './ActionPanel'
 import { CancelRun } from './CancelRun'
 import { GuardrailPanel, PauseRun } from './GuardrailPanel'
 import { ToolCalls } from './ToolCalls'
 import { TrackerStrip } from './TrackerStrip'
 
+/** A run that never read its ticket (it is just starting, or failed on the first call) is named by its ticket id. */
+function untitled(view: RunView): string {
+  if (view.state === 'RUNNING') return 'Starting...'
+  return `Ticket ${view.run_id.replace(/^run-/, '').replace(/-[^-]*$/, '')}`
+}
+
 export function RunPage() {
   const { id = '' } = useParams()
   const run = useRun(id)
+  const narrow = useNarrow()
 
   if (run.isPending) return <p className="text-muted-foreground">Loading run...</p>
 
@@ -33,6 +43,12 @@ export function RunPage() {
 
   const view = run.data
   const retrying = view.state === 'RUNNING' && view.retry !== null
+  const controls = (
+    <>
+      <PauseRun view={view} />
+      {canCancel(view.state) ? <CancelRun runId={view.run_id} /> : null}
+    </>
+  )
 
   return (
     <div className="flex flex-col gap-6">
@@ -64,7 +80,7 @@ export function RunPage() {
                   {view.ticket.key}
                 </a>
               ) : (
-                (view.ticket?.key ?? 'Starting...')
+                (view.ticket?.key ?? untitled(view))
               )}
             </h1>
             <StateBadge state={view.state} retrying={retrying} />
@@ -75,8 +91,7 @@ export function RunPage() {
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <PauseRun view={view} />
-          {canCancel(view.state) ? <CancelRun runId={view.run_id} /> : null}
+          {narrow ? null : controls}
           <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
             <RefreshCw size={12} aria-hidden="true" />
             Refresh
@@ -85,13 +100,17 @@ export function RunPage() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
-        {view.degraded ? null : (
+        {view.degraded || narrow ? null : (
           <Card className="h-fit">
             <CardHeader>
               <CardTitle>Steps</CardTitle>
             </CardHeader>
             <CardContent className="p-2">
-              <StepTimeline steps={view.steps} current={view.current_step} />
+              <StepTimeline
+                steps={view.steps}
+                current={view.current_step}
+                budgetStopped={view.state === 'BUDGET_EXCEEDED'}
+              />
             </CardContent>
           </Card>
         )}
@@ -99,6 +118,13 @@ export function RunPage() {
         <div className="flex flex-col gap-6">
           <GuardrailPanel view={view} />
           <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+          {narrow && !view.degraded ? (
+            <StepsAccordion
+              steps={view.steps}
+              current={view.current_step}
+              budgetStopped={view.state === 'BUDGET_EXCEEDED'}
+            />
+          ) : null}
 
           {view.steps
             .filter((row) => row.detail?.job_id)
@@ -113,7 +139,8 @@ export function RunPage() {
               role="alert"
               className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail"
             >
-              Failed at {view.error.step}: {view.error.message}
+              <p className="font-semibold">The run failed at {STEP_LABELS[view.error.step]}.</p>
+              <p className="break-words">{view.error.message}</p>
             </div>
           ) : null}
 
@@ -164,6 +191,11 @@ export function RunPage() {
           )}
         </div>
       </div>
+      {narrow && (view.state === 'RUNNING' || canCancel(view.state)) ? (
+        <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center gap-2 border-t border-border bg-nav px-4 py-3">
+          {controls}
+        </div>
+      ) : null}
     </div>
   )
 }

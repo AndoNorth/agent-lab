@@ -82,9 +82,24 @@ describe('errorMessage', () => {
     expect(errorMessage(new ApiError(502, 'x'.repeat(300)))).toHaveLength(200)
   })
 
-  it('uses a string error field', () => {
+  it('says a known error code in plain words', () => {
     expect(errorMessage(new ApiError(503, { error: 'worker_unavailable' }))).toBe(
-      'worker_unavailable',
+      'The worker is offline, so nothing was changed. Runs already going are safe.',
+    )
+    expect(errorMessage(new ApiError(409, { error: 'invalid_state', state: 'FAILED' }))).toBe(
+      'That no longer applies to the run as it is now.',
+    )
+  })
+
+  it('never shows an unknown error code as it is', () => {
+    expect(errorMessage(new ApiError(502, { error: 'upstream_unreachable' }))).toBe(
+      'The server answered 502',
+    )
+  })
+
+  it('keeps an error field that is already a sentence', () => {
+    expect(errorMessage(new ApiError(400, { error: 'ticket id is required' }))).toBe(
+      'ticket id is required',
     )
   })
 

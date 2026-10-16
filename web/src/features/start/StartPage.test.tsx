@@ -149,7 +149,7 @@ describe('StartPage', () => {
     vi.mocked(api.tickets).mockRejectedValue(new ApiError(502, { error: 'upstream_unreachable' }))
     renderAt('/')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('upstream_unreachable')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The server answered 502')
   })
 
   it('shows one unlabelled group for a tracker with no projects', async () => {
