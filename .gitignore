@@ -32,3 +32,7 @@ docs/superpowers/plans/
 # The private Ollama of scripts/ollama-private.sh (pid and log)
 stacks/.ollama-private-*
 stacks/.n8n-api-key*
+
+# Nix dev shell: direnv cache, and the git-hooks.nix config symlinked into the checkout on shell entry
+.direnv/
+.pre-commit-config.yaml

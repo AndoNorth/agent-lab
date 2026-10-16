@@ -331,6 +331,39 @@ vp dev             # http://localhost:5173, proxies /webhook to http://localhost
 vp test run
 ```
 
+## Nix dev shell (optional)
+
+A nix flake gives the Python and web code a pinned toolchain and git hooks.
+It is optional: CI and `./scripts/check.sh` work without it, and the Docker stacks never need it.
+Needs [nix](https://nixos.org/download) with flakes and [direnv](https://direnv.net).
+
+```bash
+direnv allow                  # once per checkout or worktree, loads the shell on cd and unloads it on leaving
+nix develop                   # the same shell without direnv
+(cd python && uv sync) && (cd web && npm ci)    # once per checkout, as without nix
+```
+
+The shell has Python 3.12, `uv`, Node 24 (what CI's `setup-vp` resolves as the latest LTS), `ruff` and `prek`.
+`uv` never downloads its own Python here.
+`.envrc` puts `python/.venv/bin` and `web/node_modules/.bin` first on `PATH`, so `ruff`, `pytest`, `vp` and `tsc` are the versions locked by `uv.lock` and `package-lock.json`, the ones CI uses.
+The flake's own `ruff` is only the fallback before `uv sync`, and it can be older than the locked one.
+`.envrc` loads no env files: the stack env files (`stacks/*/.env`) belong to Docker Compose.
+
+Entering the shell links `.pre-commit-config.yaml` (gitignored) into the checkout and installs the hooks into the repository's shared hooks directory.
+Every worktree gets the hooks, and a worktree that never entered the shell skips them without blocking anything.
+Enter the shell once per worktree, which is one `direnv allow`.
+
+| Stage | Hooks | Time |
+|---|---|---|
+| pre-commit | `ruff format`, `ruff check` on staged `python/` files, `vp fmt`, `vp lint` on staged `web/` files, trailing whitespace, merge conflict markers, files over 500 KB | about 1 s |
+| pre-push | `./scripts/check.sh`: the whole quick gate, so a push cannot carry a failing check | about 85 s, 75 s of it the Python tests |
+
+The formatters fix the file and fail the commit, so stage the result and commit again.
+The hooks use the same tools and config as `check.sh` (`uv run --frozen ruff`, the project's `vp`), and need `uv sync` and `npm ci` done once.
+
+In an emergency skip them: `git commit --no-verify`, `git push --no-verify`, or `SKIP=check git push` for one hook (ids: `ruff-format`, `ruff-check`, `vp-fmt`, `vp-lint`, `check`).
+Run every pre-commit hook on the whole tree with `prek run --all-files`.
+
 ## MCP Setup
 
 Two servers in `.mcp.json` (committed, no secrets), pre-approved by `.claude/settings.json`.
