@@ -229,6 +229,21 @@ async def test_act_without_a_worker_raises_worker_unavailable(local_env):
         await service.act(run_id, "approve_plan", None)
 
 
+async def test_act_with_no_poller_on_the_task_queue_is_worker_unavailable_without_sending_the_update():
+    class NoPollers:
+        namespace = "default"
+        workflow_service = SimpleNamespace(describe_task_queue=lambda request, timeout=None: _no_pollers())
+
+        def get_workflow_handle(self, _):
+            raise AssertionError("an update must not be sent to a queue nobody polls")
+
+    async def _no_pollers():
+        return SimpleNamespace(pollers=[])
+
+    with pytest.raises(WorkerUnavailable):
+        await RunService(NoPollers(), TASK_QUEUE).act("run-HOOK-102-aaaaaaaa", "cancel", None)
+
+
 async def test_a_gate_survives_a_worker_restart(local_env, n8n_results, job_result, eventually):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)

@@ -321,6 +321,9 @@ class RunService:
             raise InvalidRequest("unknown_action")
         if not _RUN_ID.fullmatch(run_id):
             return None
+        # An update to a run nobody is polling for would wait for a worker that is not there.
+        if self._check_worker and not await self._worker_online():
+            raise WorkerUnavailable()
         handle = self._client.get_workflow_handle(run_id)
         try:
             return await asyncio.wait_for(
