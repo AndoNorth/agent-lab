@@ -91,6 +91,20 @@ describe('RunPage', () => {
     expect(await screen.findByRole('heading', { name: 'Ticket 4' })).toBeInTheDocument()
   })
 
+  it('names an unreadable run by its ticket id', async () => {
+    const base = runView()
+    vi.mocked(api.run).mockResolvedValue(
+      runView({
+        state: 'UNKNOWN' as never,
+        degraded: true,
+        ticket: { ...base.ticket!, key: '2', title: '', url: '' },
+      }),
+    )
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByRole('heading', { name: 'Ticket 2' })).toBeInTheDocument()
+  })
+
   it('says when the run does not exist', async () => {
     vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
     renderAt('/runs/run-NOPE-aaaaaaaa')

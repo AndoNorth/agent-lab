@@ -79,8 +79,14 @@ export function RunPage() {
                 >
                   {view.ticket.key}
                 </a>
+              ) : view.ticket ? (
+                view.ticket.title ? (
+                  view.ticket.key
+                ) : (
+                  `Ticket ${view.ticket.key}`
+                )
               ) : (
-                (view.ticket?.key ?? untitled(view))
+                untitled(view)
               )}
             </h1>
             <StateBadge state={view.state} retrying={retrying} />
@@ -99,7 +105,9 @@ export function RunPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
+      <div
+        className={view.degraded ? 'grid gap-6' : 'grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]'}
+      >
         {view.degraded || narrow ? null : (
           <Card className="h-fit">
             <CardHeader>
