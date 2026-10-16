@@ -1,7 +1,7 @@
 ---
 status: draft
 date: 2026-10-10
-updated: 2026-10-15
+updated: 2026-10-16
 issues: [2, 3, 4]
 scope: [web, n8n, temporal, python, github, gitlab, jira, compose]
 ---
@@ -367,8 +367,9 @@ Two profiles run the same system.
   Switching profile, or either `*_BACKEND` value, also recreates the Temporal dev volume, so the run list never mixes histories whose ticket ids and branches belong to different systems.
   `stack.sh` remembers the last profile and backend values, and while the stack is up it refuses to recreate the volume when `GET /runs/active` is above 0, unless it is forced.
 - Isolation of the agent: the runner joins a second network, `agent-net`, and not `ai-atm`.
-  The worker and the gateway join both.
-  n8n, Temporal and the wrapper are only on `ai-atm`, so a harness process cannot call the n8n webhooks (which include `run-action`), the Temporal frontend or the wrapper.
+  The worker, the wrapper and the gateway join both.
+  The wrapper joins `agent-net` so it can read a job's tool-call trace and the runner's guard verdict, and it is no more reachable than the worker is: every wrapper route needs the integration key, which the runner and the harness do not have.
+  n8n and Temporal are only on `ai-atm`, so a harness process cannot call the n8n webhooks (which include `run-action`) or the Temporal frontend.
   The runner still reaches the code host, because `agent-net` is an ordinary bridge with outbound access.
   Before the gateway exists it also reaches Ollama directly, so Ollama is on both networks.
   Slice 7 takes Ollama off `agent-net`, which makes the gateway the only model endpoint the harness can reach.
@@ -396,7 +397,7 @@ Two profiles run the same system.
 - `workflows/` - n8n workflow JSON.
   `api-*` (web-facing), `lib-*` (shared sub-workflows such as `lib-integration-response`) and `int-llm-plan` (it belongs to neither port) stay flat.
   `int-tracker-*` and `int-codehost-*` live under `workflows/backends/<backend>/` for the n8n-hosted backends (`github`, `jira`, `gitlab`).
-  `int-llm-implement` is removed when the runner takes over the implement step.
+  `int-llm-implement` was removed in slice 5, when the runner took over the implement step.
 - `stacks/ticket-agent/compose.yaml` - runs wrapper, worker, runner, gateway and, by profile, Ollama and the mock apis.
 - All stacks join the external Docker network `ai-atm` (`docker network create ai-atm`), so containers reach each other by service name (`n8n`, `temporal`, `wrapper`, `agent-runner`, `inference-gateway`, `mock-apis`).
   Temporal publishes only on `127.0.0.1`, which is why host addresses are not used.
@@ -458,9 +459,10 @@ Every component implements against this section.
 | `GET /webhook/profile` | - | `200 {profile: "live"\|"mock", tracker, codehost, harness, model_plan, model_implement}`. `tracker` and `codehost` come from n8n env, and the rest from the wrapper's `GET /config`. |
 | `GET /webhook/tickets` | `?status=` (default `ready`) | `200 [TicketSummary]` |
 | `GET /webhook/rate` | - | `200 {used, cap, window_s: 3600, resets_in_s, llm_blocked_until, window_tokens, tpm_limit, degraded?}` |
-| `POST /webhook/runs` | `{ticket_id, budget_preset: "25k"\|"50k"\|"100k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `409 {error: "ticket_busy", run_id}` or `400 {error}` or `503 {error: "worker_unavailable"}` |
+| `POST /webhook/runs` | `{ticket_id, budget_preset: "100k"\|"200k"\|"400k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `409 {error: "ticket_busy", run_id}` or `409 {error: "harness_refused", message}` (the runner's subscription guard, see "Subscription guard") or `400 {error}` or `503 {error: "worker_unavailable"}` |
 | `GET /webhook/runs` | - | `200 [RunSummary]` (a row has `state: UNKNOWN` and null spend when the worker is offline) |
 | `GET /webhook/run?id=<run_id>` | - | `200 RunView` (with `degraded: true` when the worker is offline) or `404` |
+| `GET /webhook/run-trace?id=<run_id>&step=implement&iteration=1` | - | `200 {entries: [TraceEntry]}` (empty for a step with no agent job), or `404 {error: "not_found"}`, or `503 {error: "runner_unavailable"}`. The wrapper finds the step's `detail.job_id` and reads the runner's trace for it. The run page fetches it when the tool-call list is opened and follows it while the step runs. |
 | `GET /webhook/run-sync?id=<run_id>` | - | `200 {in_sync, reason?, tracker: {status, expected, in_sync, url}, mr: null \| {state, expected, in_sync, url, head_sha, ci?}, checked_at}` or `404`. n8n computes `expected`, `in_sync` and the plain-language `reason` from the table in Contract 3, so the web app owns no run logic. |
 | `POST /webhook/run-sync` | `{run_id}` | `200` as above, after setting the expected status with `tracker-set-status`. This is the Reapply status button. |
 | `POST /webhook/run-action` | `{run_id, action, payload?}` | `202 {state}` or `400 {error: "unknown_action"\|"invalid_payload"}` or `404 {error: "not_found"}` or `409 {error: "invalid_state"\|"rate_limited", state, resume_after?}` or `503 {error: "worker_unavailable"}` |
@@ -483,7 +485,7 @@ The `api-dev-*` workflows call the mock `/_admin/*` endpoints and the gateway ad
 
 ### 2. n8n to wrapper (HTTP, header `X-Integration-Key`)
 
-- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of non-terminal runs), with the same bodies and status codes as above.
+- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/trace?step=&iteration=`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of non-terminal runs), with the same bodies and status codes as above.
 - `GET /config` returns `{harness, model_plan, model_implement}` from the wrapper's env (`HARNESS`, `MODEL_PLAN`, `MODEL_IMPLEMENT`).
 - A missing or wrong `X-Integration-Key` is `403`, with FastAPI's default `{detail}` body today.
   Slice 7 reshapes it to the `{error}` form used everywhere else.
@@ -695,14 +697,13 @@ The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
 
 ### Budget
 
-- Presets with a fixed phase split baked in.
-  The numbers below are placeholders from the mock and are recalibrated after the spike (decision O5):
+- Presets with a fixed phase split baked in, sized from the spike and the first live runs (decision O5, "Observed results (slice 5)"):
 
 | Preset | Plan allowance | Implement allowance |
 |---|---|---|
-| 25k | 5k | 20k |
-| 50k | 10k | 40k |
-| 100k | 20k | 80k |
+| 100k | 10k | 90k |
+| 200k | 20k | 180k |
+| 400k | 40k | 360k |
 
 - Plan covers `plan`, question rounds and re-plans.
   Implement covers `implement` and rework.
@@ -833,7 +834,9 @@ So the runner never runs git in the agent's workspace:
 
 1. Clone the branch (creating it from the base if absent) into a publish directory, with the credential supplied to that one git command through an inline `-c credential.helper=...` setting, so it is not written to any config file.
    Then make the agent workspace as a local clone of the publish directory with its remote removed, so the workspace never holds the credential or the remote URL.
-2. Run the harness in the agent workspace as an unprivileged user, with an environment that holds no `GIT_TOKEN`, no `INTEGRATION_KEY`, and on the Haiku path only a placeholder key once the gateway exists.
+2. Run the harness in the agent workspace as an unprivileged user (uid 10002, `HARNESS_UID`), with an environment that holds no `GIT_TOKEN`, no `INTEGRATION_KEY`, and on the Haiku path only a placeholder key once the gateway exists.
+   The runner container starts as root with every capability dropped except `SETUID`, `SETGID`, `CHOWN`, `DAC_OVERRIDE`, `FOWNER` and `KILL` and with `no-new-privileges`, chowns the workspace to the harness user, and starts the harness in its own process group as that user, so the harness cannot read the runner's own environment (`/proc/1/environ`), where the git token lives.
+   The harness's own config and caches go in `harness-home/` beside the workspace, so none of it is published.
 3. Copy the agent workspace into the publish directory as regular files only: no `.git`, new or changed symlinks rejected, deletions mirrored.
 4. In the publish directory, with hooks disabled (`core.hooksPath=/dev/null`) and no system or user git config, compute `files_changed` from `git diff --stat`, commit with a fixed message and the `Job-Id` trailer, and push.
    The token is used by the runner's own git commands in steps 1 and 4 only, never by a process the agent controls.
@@ -877,7 +880,9 @@ Only infrastructure failures are activity errors.
 Security notes, since issue text is untrusted input to an agent:
 
 - The agent runs as an unprivileged user in a throwaway workspace, with a tool allow-list (read, search, edit, write, and a test command) and not a "skip all permissions" mode.
-- The runner is on `agent-net` only, so the agent cannot reach n8n, Temporal or the wrapper, and it holds no integration key.
+  Claude Code's `dontAsk` mode denies everything the list does not name, and still allows its own read-only shell commands such as `ls`.
+- The runner is on `agent-net` only, so the agent cannot reach n8n or Temporal, and it holds no integration key.
+  The wrapper is on `agent-net` too, but every route of it needs the integration key.
   It can reach the code host and the gateway's model endpoint.
   The gateway's admin endpoints need the integration key, which the agent does not have.
 - The git token is used only by the runner's clone and push of the publish directory, with hooks disabled (see the steps above).
@@ -893,11 +898,42 @@ Security notes, since issue text is untrusted input to an agent:
 
 | Adapter | What it is | When |
 |---|---|---|
-| `claude_code` | Runs `claude -p --output-format json` in the workspace. Usage and `total_cost_usd` come from its JSON result. | The default candidate for both paths below |
-| `tool_loop` | Our own loop of about 150 lines: `list_files`, `read_file`, `replace_in_file`, `write_file`, `run_tests`, `finish`, driven through the Messages API | Built only if the spike shows Claude Code is not usable on local models. It uses a small prompt, counts exact usage per call, and checks the limits before each model call. |
+| `claude_code` | Runs `claude -p --output-format stream-json --verbose` in the workspace, with `--permission-mode dontAsk`, an explicit tool allow-list and a dummy key pointing at the model server. It maps each event of the stream onto the neutral trace (see "Tool-call trace"), and usage and turns come from the final `result` event. Its `total_cost_usd` is kept only for an `anthropic/` model, because Claude Code prices an unknown local model at a made-up rate. | Built, and the default for both paths below |
+| `tool_loop` | Our own loop of about 150 lines: `list_files`, `read_file`, `replace_in_file`, `write_file`, `run_tests`, `finish`, driven through the Messages API | Not built: the spike showed Claude Code drives the default model. `HARNESS=tool_loop` is refused with that message. |
 | `fake` | Applies the canned patch for the ticket (`canned-patches/<ticket_id>.patch`, checked in next to the seeds, for live and mock seeds alike) and returns a canned summary, with no model. The first job on a branch applies the patch. A later job on the same branch (rework or Extend) adds one more commit: the rest of a split patch, or a note file quoting the feedback. A `sim:` scenario only changes its behaviour. | `mock` profile, CI, and slice 4 on `live` |
 
 The adapter contract below is the extension point for a new harness, and the bar for making one built in is in Providers.
+
+### Tool-call trace
+
+The run page shows what the agent did, so every adapter maps its own events onto one neutral trace.
+An adapter hands the runner what it saw, and the runner's trace sink numbers it, stamps it, bounds it and redacts it, so no adapter can forget to.
+
+- Entry: `{seq, kind: tool_call | tool_result | text, tool, category: read | edit | write | bash | search | other, summary, args, result, ok, ts, ref}`.
+  A `tool_result` carries `ref`, the `seq` of the call it answers, and `ok: false` when the tool failed or was denied.
+  `text` is a remark of the model between calls.
+- Bounds: `summary` 160 characters, each argument 500, `result` 2,000 (cut with a "N more characters" note), and 500 entries per job (later ones are counted and not kept).
+  Known secret values (the git token and any secret-named variable of the runner) and well-known token shapes (`ghp_`, `github_pat_`, `glpat-`, `sk-ant-`, bearer and basic credentials) are replaced by `***` before an entry is stored.
+- The runner appends each entry to `trace.jsonl` in the job's directory as it arrives, so a running job can be followed, and serves `GET /jobs/{job_id}/trace` as `{job_id, entries}`.
+  `JobResult` gains `turns` and `tool_calls`.
+- The workflow keeps no trace.
+  Its `implement` row has `detail {job_id, model, input_tokens, output_tokens, turns, tool_calls}` (the `job_id` is set when the row is created, so a live run can be followed), and the `plan` row has `detail {model, input_tokens, output_tokens}`.
+  The wrapper's `GET /runs/{id}/trace` finds the row's `job_id` and asks the runner, and the run page fetches it only when the list is opened.
+- The run page shows the model on every step that used one, and for the implement step a folded "Tool calls (N)" list in an "Agent activity" card, each call expandable to its arguments and its truncated output.
+
+### Subscription guard
+
+The product agent never runs on the user's Claude subscription.
+The runner builds the harness environment from nothing (`PATH`, `HOME`, `LANG`, the base URL and a key), so a token in the runner's own environment is not passed on, but it would still be a mistake worth refusing.
+
+- An OAuth token (`CLAUDE_CODE_OAUTH_TOKEN`, or any variable whose value contains `sk-ant-oat`) is always refused.
+- A real Anthropic key (`sk-ant-...`) in `ANTHROPIC_API_KEY` is refused unless `MODEL_IMPLEMENT` is an `anthropic/` model, which is the deliberate Haiku switch.
+  A real key in `ANTHROPIC_AUTH_TOKEN` is always refused.
+- The runner applies the guard at startup and again to the environment it built for each job.
+  It stays up when it refuses: `GET /healthz` answers `503 {status: "refused", error: "subscription_guard", message}` and `POST /jobs` answers `403` with the same error.
+  The wrapper's `POST /runs` reads the runner's health and answers `409 {error: "harness_refused", message}` without creating a run, and the Start page shows the message.
+  An unreachable runner does not block a start, because the worker already retries an unreachable one.
+- `scripts/stack.sh up` refuses earlier, from the shell and the env files, and the compose file passes `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_API_KEY` to the runner so that a token left in `.env` reaches the guard instead of being silently dropped.
 
 ### Local-model-first path and the Haiku switch
 
@@ -1261,7 +1297,7 @@ Mock profile (all run in CI without a GPU or network):
 |---|---|---|
 | Any small ticket, approve all gates | `COMPLETED`, a PR record in mock GitHub, labels moved, comments present | Plumbing |
 | BUG-404 | `AWAITING_ANSWER`, then a good plan | Questions |
-| A large ticket on 25k | `BUDGET_EXCEEDED` in implement (the `fake` harness returns `interrupted` with `reason: budget`). Extend starts a new job from the pushed work in progress and the run goes on. | Budget |
+| A large ticket on 100k | `BUDGET_EXCEEDED` in implement (the `fake` harness returns `interrupted` with `reason: budget`). Extend starts a new job from the pushed work in progress and the run goes on. | Budget |
 | A `sim:flaky-mr` ticket | A retry on `open_mr` (attempt 2), the run completes | One-shot 500 |
 | Inject tracker 429 x3 | Retries honouring `retry_after`, then proceeds | 429 is retryable |
 | Inject tracker 503 until cleared, cancel during retries | `CANCELLED` within seconds | Cancel abandons retries |
@@ -1513,7 +1549,7 @@ This is the first point at which the PoC meets the revised goal.
   - The `api-dev-*` workflows, the Dev drawer, and the dev docs.
 - Acceptance outline:
   - With the worker stopped, a start returns `503` and creates no run, and an existing run reads as degraded without hanging.
-  - A large ticket on the 25k preset stops at Budget exceeded, and Extend continues without redoing the finished calls: an implement stop starts a new job from the pushed work in progress.
+  - A large ticket on the 100k preset stops at Budget exceeded, and Extend continues without redoing the finished calls: an implement stop starts a new job from the pushed work in progress.
   - A 6th start within an hour gets `429`.
   - Two runs under a shared limit both pause, and Resume stays locked until the reset.
   - A failure that outlasts 5 attempts ends `FAILED`, and pause shows "Pausing" and then `PAUSED`.
@@ -1700,7 +1736,7 @@ Options:
 Recommendation: (a), set after the spike, with the split revisited.
 
 Decided by the spike: (a), rescaled to 100k, 200k and 400k with a 10 and 90 split.
-See "Observed results (spike)".
+See "Observed results (spike)", and "Observed results (slice 5)" for what the live runs used.
 
 ### O6. A harness job that fails
 
@@ -1767,6 +1803,8 @@ Recommendation: (a).
 With a key, every call goes through the gateway, so it is counted, limited and cancellable, and the agent never holds the real credential.
 A subscription token has to be in the environment of the Claude Code process, so the agent would hold a real credential, which breaks the rule that the harness never does, and its limits belong to the subscription and not to the gateway's allowance.
 Allow (b) only as a local, single-user opt-in if the captain accepts that, and after checking the current terms for automated use of a subscription.
+
+Decided in slice 5: (a), as a guard and not a convention (see "Subscription guard").
 
 ### Carried over from the original spec
 

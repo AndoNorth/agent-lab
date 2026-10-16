@@ -127,7 +127,7 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
 - **Isolation.**
   The repo belongs to the runner's user (10001) and has no group or other write bit, so a harness process running as another user cannot write it, and nothing in the runner can move `main`.
   `docker run --rm -u 10002 -v ticket-agent_local_repo:/r --entrypoint sh ticket-agent-agent-runner -c 'touch /r/x'` shows the refusal (the volume and image names carry the stack's project prefix).
-  The `fake` harness runs inside the runner process, so the separate user applies once the real harness runs as its own user.
+  The real harness runs as that other user (10002), so it cannot write the repo either.
 - **Known limits.**
   The ticket file and the MR records are written by one instance with a lock, and a person saving the file in the same instant as a status write can lose one of the two edits.
   A run's branch and MR record stay in the volumes after a run: remove them with `docker compose -p ticket-agent down -v` (or the project suffix you use).
@@ -137,7 +137,8 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
 
 ```bash
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
-./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request
+./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request, the trace, cancel
+./scripts/check-live.sh [--cancel]  # live profile: a real model makes a real pull request (see Live runs below)
 ./scripts/check-local-backends.sh   # file tracker + local code host: see Local backends above
 ```
 
@@ -170,14 +171,33 @@ curl -s localhost:8000/_admin/llm-mode                                  # curren
 curl -s -X POST localhost:8000/_admin/llm-mode -H 'Content-Type: application/json' -d '{"mode":"fail"}'
 ```
 
-The implement step never calls a model in this slice: the `fake` harness applies a canned patch from `seeds/canned-patches/`.
-The live profile calls Ollama directly for the plan (`MODEL_PLAN`), and `OLLAMA_CONTEXT_LENGTH` (32768, provisional) keeps a repo digest from being truncated.
+On the mock profile the implement step never calls a model: the `fake` harness applies a canned patch from `seeds/canned-patches/`.
+The live profile runs Claude Code (`HARNESS=claude_code`) against a local model for the implement step and calls the same model directly for the plan (`MODEL_PLAN`, `MODEL_IMPLEMENT`, default `ollama/gemma4:latest`).
+`OLLAMA_CONTEXT_LENGTH` (32768) matters for both: the harness's first prompt is about 5k tokens, and Ollama's own default of 4096 makes the model answer without calling a tool.
 The first plan call loads the model, so it can take close to a minute on a cold GPU.
 
 A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
 With `OLLAMA=host` the `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and containers reach it as `host.docker.internal`.
+The Ollama on the host needs `OLLAMA_CONTEXT_LENGTH=32768` itself, because neither the plan call nor Claude Code can set a context per request (`ollama ps` shows the context a loaded model has).
+`OLLAMA_HOST_PORT` names its port when it is not 11434.
 If another relay already does that, set `OLLAMA_RELAY=skip`.
 If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
+
+### Live runs
+
+`./scripts/check-live.sh` starts a run on the first ready ticket of the sandbox repo (or `--ticket ID`), approves the plan, and checks the pull request, the model shown on each step, the tool-call trace and the budget.
+`--cancel` also cancels a second run while the agent is working, and checks that the harness process is gone within 10 seconds.
+It needs a GPU and the sandbox token, and spends only local inference.
+A run takes a few minutes on an RTX 5060 Ti with `gemma4:latest`.
+
+The run page shows the model of each step and, for the implement step, a folded list of the agent's tool calls, each expandable to its arguments and its truncated output.
+The runner keeps the full trace with the job for 24 hours after it finishes.
+A run can be cancelled from the page at any time, and a cancelled run puts its ticket back to `ready`.
+
+The product agent never runs on a Claude subscription.
+`stack.sh up` refuses when `CLAUDE_CODE_OAUTH_TOKEN` is set in the shell or an env file, and the runner refuses to start a job when its environment holds one (a run start then answers `409 harness_refused` and the Start page says why).
+A real Anthropic key is refused too, unless `MODEL_IMPLEMENT` is an `anthropic/` model: that is the one way to run the agent on Claude (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY` in `stacks/ticket-agent/.env`).
+The harness process runs as its own user (uid 10002) and cannot read the runner's environment, where the git token is.
 
 ### Running a second copy
 
@@ -205,6 +225,12 @@ Slice 4 changes the workflow input and the activities (a neutral ticket, an impl
 There is no migration.
 Finish or terminate the open runs, then `stack.sh` recreates the Temporal volume when the profile or backend changes (or run `docker compose -f stacks/temporal/compose.yaml down -v`).
 The `int-jira-*` workflows moved to `workflows/backends/jira/` under neutral names, and `int-llm-implement` is gone.
+
+### Migrating from slice 4 to the real harness
+
+The budget presets are renamed `100k`, `200k` and `400k` (a 10 and 90 split), the wrapper joins `agent-net`, and the runner starts as root to hand the harness to its own user, so rebuild the images (`stack.sh` does).
+The live profile now defaults to `HARNESS=claude_code` and `ollama/gemma4:latest`.
+Finish or cancel the runs that are open first, because a run's workflow input changed again.
 
 ## 4. Web app
 
