@@ -31,7 +31,7 @@
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
 #                                       N8N_HOST_PORT), and the ports must be set too (N8N_HOST_PORT,
 #                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT,
-#                                       and LOCAL_BACKEND_PORT with a local backend)
+#                                       GATEWAY_PORT, and LOCAL_BACKEND_PORT with a local backend)
 #   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
 #
@@ -118,9 +118,13 @@ export MODEL_PLAN MODEL_IMPLEMENT TRACKER_BACKEND CODEHOST_BACKEND
 
 if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
   export OLLAMA_HOST_PORT="${OLLAMA_HOST_PORT:-11434}"
+  # Only the inference gateway reaches Ollama, and it reads this one setting.
   export OLLAMA_HOST="${OLLAMA_HOST:-http://host.docker.internal:$OLLAMA_HOST_PORT}"
-  export LLM_URL="${LLM_URL:-http://host.docker.internal:$OLLAMA_HOST_PORT}"
 fi
+
+# Where the Dev drawer points a person at Temporal and n8n, as a browser on this host reaches them.
+export TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:${TEMPORAL_UI_PORT:-8233}}"
+if [ -z "$SUFFIX" ]; then export N8N_PUBLIC_URL="${N8N_PUBLIC_URL:-http://localhost}"; else export N8N_PUBLIC_URL="${N8N_PUBLIC_URL:-http://localhost:${N8N_HOST_PORT:-5678}}"; fi
 
 # Refuses before anything starts when a Claude subscription, or a real key beside a local model, is configured.
 refuse_subscription() {
@@ -188,12 +192,12 @@ agent_services() {
 }
 
 active_runs() {
-  # The wrapper has no /runs/active yet, so count the runs that are not finished.
+  # The wrapper counts the runs that are not finished from Temporal visibility, so it needs no worker.
   local key
   key="$(file_value INTEGRATION_KEY "$AGENT_ENV_FILE")"
-  curl -fs -m 5 -H "X-Integration-Key: $key" "http://localhost:$WRAPPER_PORT/runs" 2>/dev/null \
-    | jq '[.[] | select(.state | IN("RUNNING", "AWAITING_PLAN_APPROVAL", "AWAITING_MR_REVIEW", "PAUSED", "BUDGET_EXCEEDED"))] | length' 2>/dev/null \
-    || echo 0
+  local n
+  n="$(curl -fs -m 5 -H "X-Integration-Key: $key" "http://localhost:$WRAPPER_PORT/runs/active" 2>/dev/null | jq -r '.active // 0' 2>/dev/null || true)"
+  echo "${n:-0}"
 }
 
 remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$TRACKER_BACKEND" "$CODEHOST_BACKEND" >"$STATE_FILE"; }
