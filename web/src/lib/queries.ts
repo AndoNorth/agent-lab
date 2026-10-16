@@ -40,8 +40,8 @@ export function useRun(id: string) {
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ action, feedback }: { action: GateAction; feedback?: string }) =>
-      api.act(runId, action, feedback === undefined ? undefined : { feedback }),
+    mutationFn: ({ action, feedback, answers }: { action: GateAction; feedback?: string; answers?: { id: string; text: string }[] }) =>
+      api.act(runId, action, answers ? { answers } : feedback === undefined ? undefined : { feedback }),
     onSuccess: ({ state }) => {
       // Leave the waiting state at once, so a second click cannot send a conflicting action.
       client.setQueryData<RunView>(['run', runId], (view) => (view ? { ...view, state, gate: null } : view))

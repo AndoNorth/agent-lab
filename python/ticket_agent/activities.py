@@ -11,7 +11,7 @@ from n8n_integration.temporal import to_application_error
 
 _TICKET_KEYS = ("id", "key", "title", "body", "labels", "acceptance_criteria")
 _DIGEST_KEYS = ("default_branch", "files", "readme", "snippets")
-_PLAN_KEYS = ("plan_md", "confidence", "usage")
+_PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",)}
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
 # Paths a ticket body names, so the plan prompt gets those files and not only the tree.
@@ -78,18 +78,47 @@ class Activities:
         return await self._call(self._codehost, "codehost-get-digest", {"hint_paths": hint_paths(ticket)}, _DIGEST_KEYS)
 
     @activity.defn
-    async def llm_plan(self, run_id: str, ticket: dict, digest: dict, feedback: str | None, max_tokens: int) -> dict:
-        payload = {"run_id": run_id, "ticket": ticket, "digest": digest, "feedback": feedback, "max_tokens": max_tokens}
-        return await self._call(self._llm, "llm-plan", payload, _PLAN_KEYS, self._llm_timeout_s)
+    async def llm_plan(
+        self,
+        run_id: str,
+        ticket: dict,
+        digest: dict,
+        feedback: str | None,
+        answers: list[dict] | None,
+        allow_questions: bool,
+        max_tokens: int,
+    ) -> dict:
+        """A plan, or the questions a model asked instead (`outcome`: `plan` or `questions`)."""
+        payload = {
+            "run_id": run_id, "ticket": ticket, "digest": digest, "feedback": feedback, "answers": answers,
+            "allow_questions": allow_questions, "max_tokens": max_tokens,
+        }
+        result = await self._call(self._llm, "llm-plan", payload, ("outcome", "usage"), self._llm_timeout_s)
+        outcome = result["outcome"]
+        missing = [k for k in _PLAN_KEYS.get(outcome, ()) if k not in result]
+        if outcome not in _PLAN_KEYS or missing:
+            detail = f"is missing: {', '.join(missing)}" if missing else f"has unknown outcome {outcome!r}"
+            raise ApplicationError(f"llm-plan payload {detail}", type="InvalidIntegrationResponse", non_retryable=True)
+        return result
 
     @activity.defn
     async def implement(
-        self, run_id: str, job_id: str, ticket: dict, plan_md: str, feedback: str | None, base: str, branch: str, max_tokens: int
+        self,
+        run_id: str,
+        job_id: str,
+        ticket: dict,
+        plan_md: str,
+        feedback: str | None,
+        base: str,
+        branch: str,
+        max_tokens: int,
+        answers: list[dict] | None = None,
+        allow_questions: bool = False,
     ) -> dict:
         """Starts the runner job and polls it. Every job outcome is a result, only infrastructure faults raise."""
         job = {
             "job_id": job_id, "run_id": run_id, "repo": {"base": base, "branch": branch}, "ticket": ticket,
-            "plan_md": plan_md, "feedback": feedback, "allow_questions": False,
+            "plan_md": plan_md, "feedback": feedback, "answers": answers, "allow_questions": allow_questions,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
         try:

@@ -6,6 +6,8 @@
 # through both human gates (plan approval, MR review) with a rejection and a change request. The run
 # opens a pull request on the mock GitHub, pushes a branch to the bare repo with the canned `fake`
 # edit, labels the ticket as it goes, and the Tracker and MR check (run-sync) agrees with it at the end.
+# It also covers the clarifying questions: the vague BUG-404 stops at AWAITING_ANSWER, survives a worker
+# restart, and plans with the answers, and a model that keeps asking is stopped by the round cap.
 # The port operations themselves are checked by scripts/check-ports.sh.
 #
 # The mock tracker is reset to its seeds first. The mock LLM is switched to its fixed-reply mode for the
@@ -73,11 +75,13 @@ echo "plan call"
 TICKET="$(curl -s -X POST "$N8N_URL/webhook/int/tracker-get-issue" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\"}")"
 DIGEST="$(curl -s -X POST "$N8N_URL/webhook/int/codehost-get-digest" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"hint_paths":["src/acme/webhooks.py"]}')"
 req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
-check "llm-plan returns a plan, a confidence and usage with the model" 200 '(.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and .usage.model == "mock/fixed"'
+check "llm-plan returns a plan, a confidence and usage with the model" 200 '.outcome == "plan" and (.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and .usage.model == "mock/fixed"'
 req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan passes the feedback into the next plan" 200 '(.plan_md | contains("too vague"))'
 req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')"
 [ "$STATUS" = "403" ] && pass "llm-plan without an integration key is rejected with 403" || fail "llm-plan without a key returned $STATUS"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+check "llm-plan puts the answers into the prompt, and the plan reflects them" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 set_llm_mode fail
 req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "a failing LLM gives a retryable 500 contract error" 500 '.error.retryable == true and .error.status == 500'
@@ -159,6 +163,87 @@ req POST /webhook/run-action '{"run_id":"run-NOPE-aaaaaaaa","action":"approve_pl
 check "an action on an unknown run is a 404" 404 '.error == "not_found"'
 req GET /webhook/runs
 if jq -e --arg id "$RUN_ID" 'any(.[]; .run_id == $id)' <<<"$BODY" >/dev/null; then pass "the run is in the list"; else fail "the run is missing from the list: ${BODY:0:200}"; fi
+
+# The vague ticket, found by its title. Its sim:ambiguous label makes the mock LLM ask before it plans.
+VAGUE_ID="$(curl -s "$N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("BUG-404")) | .id')"
+[ -n "$VAGUE_ID" ] || { echo "no BUG-404 among the mock tickets" >&2; exit 2; }
+# answer_with TEXT  ->  answers every question of the run's gate with the same text
+answer_with() { act answer "$(jq -c --arg t "$1" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$BODY")"; }
+
+echo "clarifying questions"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" --arg id "$VAGUE_ID" '{run_id: "run-q-aaaaaaaa", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+check "llm-plan returns numbered questions with ids for the vague ticket" 200 '.outcome == "questions" and (.questions | length) == 3 and .questions[0].id == "q1" and (.questions[0].text | length) > 0 and .plan_md == null and .usage.output_tokens > 0'
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+check "llm-plan plans once the questions are answered" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
+
+req POST /webhook/runs "{\"ticket_id\":\"$VAGUE_ID\",\"budget_preset\":\"50k\"}"
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_ANSWER"' || true
+check "the vague ticket stops with questions instead of a plan" 200 '.state == "AWAITING_ANSWER" and .gate.kind == "questions" and .gate.asked_by == "plan" and .gate.round == 1 and (.gate.questions | length) == 3 and ([.steps[].step] == ["fetch_ticket","plan","answer"]) and .steps[-1].status == "waiting" and .budget.phases.plan.spent > 0'
+ASKED="$(jq -c '.gate' <<<"$BODY")"
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "while it waits for answers the ticket is needs-input and in sync" 200 '.in_sync == true and .tracker.status == "needs-input"'
+act approve_plan
+check "approve_plan while it waits for answers is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_ANSWER"'
+act answer '{"answers":[{"id":"q1","text":"the payment"}]}'
+check "an answer for only some of the questions is a 400" 400 '.error == "invalid_payload"'
+act answer '{"answers":[{"id":"q1","text":"a"},{"id":"q2","text":"b"},{"id":"q9","text":"c"}]}'
+check "an answer for an unknown question is a 400" 400 '.error == "invalid_payload"'
+act answer '{"answers":[{"id":"q1","text":"a"},{"id":"q2","text":""},{"id":"q3","text":"c"}]}'
+check "an empty answer is a 400" 400 '.error == "invalid_payload"'
+WORKER="$(docker ps -q --filter "label=com.docker.compose.project=ticket-agent${STACK_SUFFIX:-}" --filter "label=com.docker.compose.service=worker")"
+if [ -n "$WORKER" ]; then
+  docker restart "$WORKER" >/dev/null
+  echo "  (worker restarted; waiting for it to poll again)"
+  sleep 3
+  wait_run "$RUN_ID" '.state == "AWAITING_ANSWER"' 60 || true
+  check "the run is still waiting with the same questions after a worker restart" 200 ".state == \"AWAITING_ANSWER\" and .gate == $ASKED"
+else
+  echo "  SKIP  no ticket-agent worker container found, so the restart check is skipped"
+fi
+answer_with "Use your best judgement."
+check "answering is accepted" 202 '.state == "RUNNING"'
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+check "the plan reflects the answers, and its step row carries them" 200 '(.gate.plan_md | contains("Use your best judgement.")) and ([.steps[] | select(.step == "plan")] | length) == 2 and (.steps[] | select(.step == "plan" and .iteration == 2) | .answers | length) == 3 and ([.steps[].step] == ["fetch_ticket","plan","answer","plan","approve_plan"])'
+act approve_plan
+wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+act approve_mr
+wait_run "$RUN_ID" '.state == "COMPLETED"' || true
+check "the run goes on to completion" 200 '.state == "COMPLETED" and .result.mr_url != null'
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "and the ticket is done and in sync" 200 '.in_sync == true and .tracker.status == "done"'
+
+# finish_run  ->  approves both gates of the run in RUN_ID and waits for it to complete
+finish_run() {
+  act approve_plan
+  wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+  act approve_mr
+  wait_run "$RUN_ID" '.state == "COMPLETED"' || true
+}
+
+set_llm_mode ask
+req POST /webhook/runs '{"ticket_id":"3","budget_preset":"50k"}'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
+answer_with "one"
+wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 2' || true
+answer_with "two"
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+check "after two rounds the round cap forces a plan that states its assumptions" 200 '([.steps[] | select(.step == "answer")] | length) == 2 and (.gate.plan_md | contains("Assumption:")) and .gate.confidence == 0.9 and (.gate.plan_md | contains("one; one; one; two; two"))'
+finish_run
+
+set_llm_mode ask-always
+req POST /webhook/runs '{"ticket_id":"4","budget_preset":"50k"}'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
+answer_with "one"
+wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 2' || true
+answer_with "two"
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+check "a model that ignores the protocol still yields a plan, flagged with a low confidence" 200 '.gate.confidence == 0.2 and (.gate.plan_md | contains("Which payment provider")) and ([.steps[] | select(.step == "answer")] | length) == 2'
+finish_run
+check "and that run completes" 200 '.state == "COMPLETED"'
+set_llm_mode fixed
 
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"25k"}'

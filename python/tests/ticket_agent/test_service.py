@@ -285,3 +285,35 @@ async def test_the_run_list_is_capped_but_keeps_running_runs(local_env, eventual
     rows = await eventually(listed)
 
     assert {r.run_id for r in rows} == set(ids)
+
+
+async def test_answer_is_checked_against_the_questions_the_run_is_waiting_on(local_env, n8n_results, job_result, eventually):
+    usage = {"input_tokens": 10, "output_tokens": 5, "model": "mock/fixed"}
+    n8n_results["llm-plan"] = lambda payload: (
+        {"outcome": "plan", "plan_md": "p", "confidence": 0.9, "usage": usage}
+        if payload["answers"]
+        else {"outcome": "questions", "questions": ["Which payment?", "Which currency?"], "usage": usage}
+    )
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(local_env, n8n, FakeRunner(job_result)):
+        service = RunService(local_env.client, TASK_QUEUE)
+        run_id = await waiting_run(service, eventually, RunState.AWAITING_ANSWER)
+
+        with pytest.raises(InvalidState) as wrong_state:
+            await service.act(run_id, "approve_plan", None)
+        assert wrong_state.value.state == "AWAITING_ANSWER"
+        for bad in (None, {"answers": [{"id": "q1", "text": "card"}]}, {"answers": [{"id": "q1", "text": "a"}, {"id": "q9", "text": "b"}]},
+                    {"answers": [{"id": "q1", "text": "a"}, {"id": "q2", "text": ""}]}):
+            with pytest.raises(InvalidRequest, match="invalid_payload"):
+                await service.act(run_id, "answer", bad)
+        view = await service.get(run_id)
+        assert view.state == RunState.AWAITING_ANSWER
+        assert [q["id"] for q in view.gate["questions"]] == ["q1", "q2"]
+
+        good = {"answers": [{"id": "q2", "text": "usd"}, {"id": "q1", "text": "card"}]}
+        assert await service.act(run_id, "answer", good) == {"state": "RUNNING"}
+        await waiting_run_state(service, run_id, RunState.AWAITING_PLAN_APPROVAL, eventually)
+        with pytest.raises(InvalidState) as again:
+            await service.act(run_id, "answer", good)
+
+    assert again.value.state == "AWAITING_PLAN_APPROVAL"
