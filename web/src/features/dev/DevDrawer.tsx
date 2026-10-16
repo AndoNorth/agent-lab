@@ -18,7 +18,7 @@ export function DevDrawer({ onClose }: { onClose: () => void }) {
   const mock = data?.profile === 'mock'
 
   return (
-    <aside role="dialog" aria-label="Dev drawer" className="fixed top-0 right-0 z-20 flex h-full w-[340px] max-w-full flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 shadow-lg">
+    <aside role="dialog" aria-label="Dev drawer" className="fixed top-[49px] right-0 z-20 flex h-[calc(100vh-49px)] w-[340px] max-w-full flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 shadow-lg">
       <div className="flex items-center justify-between">
         <h2 className="font-bold">Dev drawer</h2>
         <Button variant="outline" onClick={onClose}>

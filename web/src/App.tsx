@@ -63,9 +63,11 @@ function Layout() {
         </div>
       </header>
       <Banners />
-      <main className="mx-auto max-w-6xl p-6">
-        <Outlet />
-      </main>
+      <div className={dev ? 'pr-[340px]' : ''}>
+        <main className="mx-auto max-w-6xl p-6">
+          <Outlet />
+        </main>
+      </div>
       {dev ? <DevDrawer onClose={() => setDev(false)} /> : null}
     </div>
   )

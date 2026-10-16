@@ -103,8 +103,9 @@ describe('guardrails on the run page', () => {
     vi.mocked(api.run).mockResolvedValue(runView({ state: 'UNKNOWN' as never, degraded: true, result: null, gate: null }))
     renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByText(/Worker offline, runs are safe/)).toBeInTheDocument()
+    expect(await screen.findByText(/cannot be read while the worker is offline/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument()
     expect(screen.queryByRole('progressbar', { name: 'Tokens' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Steps')).not.toBeInTheDocument()
   })
 })

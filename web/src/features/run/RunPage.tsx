@@ -41,7 +41,7 @@ export function RunPage() {
       ) : null}
       {view.degraded ? (
         <p role="status" className="rounded-lg border border-s-cancel bg-s-cancel/10 p-3">
-          Worker offline, runs are safe. Their state shows again as soon as the worker is back, and nothing can be done to a run until then.
+          This run cannot be read while the worker is offline, so nothing can be done to it. It is safe, and its state shows again as soon as the worker is back.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -74,14 +74,16 @@ export function RunPage() {
       </div>
 
       <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader>
-            <CardTitle>Steps</CardTitle>
-          </CardHeader>
-          <CardContent className="p-2">
-            <StepTimeline steps={view.steps} current={view.current_step} />
-          </CardContent>
-        </Card>
+        {view.degraded ? null : (
+          <Card className="h-fit">
+            <CardHeader>
+              <CardTitle>Steps</CardTitle>
+            </CardHeader>
+            <CardContent className="p-2">
+              <StepTimeline steps={view.steps} current={view.current_step} />
+            </CardContent>
+          </Card>
+        )}
 
         <div className="flex flex-col gap-6">
           <GuardrailPanel view={view} />
