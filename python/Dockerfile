@@ -1,7 +1,9 @@
 # Stages: base (dependencies), runner (the agent runner, with git and a non-root user), app (the default,
 # for the wrapper, worker and mock apis). Build the runner with `--target runner`.
-FROM python:3.12-slim-bookworm AS base
-COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /usr/local/bin/uv
+# Every base image is pinned by digest, so a rebuild never picks up a new Python, uv or Node on its own. To move one,
+# read the new digest with `docker buildx imagetools inspect <image:tag>`, then rebuild and run the checks.
+FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS base
+COPY --from=ghcr.io/astral-sh/uv:0.11@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
@@ -10,7 +12,7 @@ COPY . .
 
 # Claude Code ships as a native binary inside its npm package, so this stage only downloads it. The version is
 # pinned, because the adapter reads its stream-json events and a new release can change them.
-FROM node:22-bookworm-slim AS claude-code
+FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 AS claude-code
 RUN npm install -g @anthropic-ai/claude-code@2.1.301
 
 # The harness runs inside this image, so it holds git, the Claude Code binary and pytest (the agent runs the tests
