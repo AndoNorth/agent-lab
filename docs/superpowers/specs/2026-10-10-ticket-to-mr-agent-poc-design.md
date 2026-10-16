@@ -1448,6 +1448,10 @@ So the issues that pass are the two single-function bugs, and the live seed set 
 The features that touch several files fail with a 4 billion parameter local model, so a small ticket is not enough: the ticket has to be one edit in one place.
 `seeds/tickets.json` keeps every ticket for the mock profile, and `scripts/seed-sandbox.sh` seeds only the live set.
 
+The proof run was started from the Start page, with a mouse: BUG-403 at the 200k preset, plan approved on the run page, 81 s of implement and 65k tokens, and a real pull request (`AndoNorth/ai-atm-sandbox` #15, open, not a draft, two files) at the merge request gate.
+The run page showed the model on the plan and implement steps, and the implement step's folded "Tool calls (9)" list, where an expanded failed `Edit` showed its arguments and the tool's error.
+Cancel from the page during implement ended the run in 4 s.
+
 What else the live runs showed:
 
 - Usage is not the spike's 54k.
