@@ -21,7 +21,7 @@ export function DevDrawer({ onClose }: { onClose: () => void }) {
     <aside
       role="dialog"
       aria-label="Dev drawer"
-      className="fixed top-[49px] right-0 z-20 flex h-[calc(100vh-49px)] w-[340px] max-w-full flex-col gap-4 overflow-y-auto border-l border-border bg-card p-4 shadow-lg"
+      className="fixed inset-0 z-20 flex flex-col gap-4 overflow-y-auto bg-card p-4 md:inset-auto md:top-[49px] md:right-0 md:h-[calc(100vh-49px)] md:w-[340px] md:border-l md:border-border md:shadow-lg"
     >
       <div className="flex items-center justify-between">
         <h2 className="font-bold">Dev drawer</h2>

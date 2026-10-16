@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -135,6 +136,30 @@ def pull_json(owner: str, repo: str, row: sqlite3.Row) -> dict:
 def _item(request: Request, number: int) -> sqlite3.Row | None:
     with request.app.state.db.conn() as conn:
         return conn.execute("SELECT * FROM gh_items WHERE number = ?", (number,)).fetchone()
+
+
+_RUN_BRANCH = re.compile(r"^agent/(\d+)-")
+
+
+def _flaky_mr_fails(request: Request, head: str) -> bool:
+    """The `sim:flaky-mr` scenario: the first pull request call for each branch of that ticket answers 500.
+
+    The run's branch is `agent/<issue number>-<run suffix>`, so a retry of the same call finds its branch
+    already failed once and goes through.
+    """
+    match = _RUN_BRANCH.match(head)
+    if match is None:
+        return False
+    issue = _item(request, int(match.group(1)))
+    if issue is None or "sim:flaky-mr" not in json.loads(issue["labels"] or "[]"):
+        return False
+    failed: set[str] | None = getattr(request.app.state, "flaky_mr_failed", None)
+    if failed is None:
+        failed = request.app.state.flaky_mr_failed = set()
+    if head in failed:
+        return False
+    failed.add(head)
+    return True
 
 
 def _target_of(request: Request, number: int) -> str:
@@ -388,6 +413,8 @@ async def create_pull(owner: str, repo: str, request: Request, body: dict):
     head, base, title = body.get("head"), body.get("base"), body.get("title")
     if not all(isinstance(v, str) and v for v in (head, base, title)):
         return JSONResponse(status_code=422, content={"message": "Validation Failed"})
+    if _flaky_mr_fails(request, head):
+        return JSONResponse(status_code=500, content={"message": "Server Error"})
     with request.app.state.db.conn() as conn:
         if conn.execute(
             "SELECT 1 FROM gh_items WHERE kind = 'pull' AND head = ? AND state = 'open'", (head,)

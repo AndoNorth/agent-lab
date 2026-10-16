@@ -115,7 +115,7 @@ They come from the spec's guardrails and are defined in the spec.
 ### K. The worker is offline
 
 - With the worker stopped, pages still load.
-- A "Worker offline, runs are safe" banner shows, run rows and views show an Offline badge with last known data, and no actions are offered.
+- A "Worker offline, runs are safe" banner shows, run rows and views show an Offline badge and an unknown spend, and no actions are offered.
 - A start returns an error and creates no run.
 - When the worker restarts, runs continue where they were.
 

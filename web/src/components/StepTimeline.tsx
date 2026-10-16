@@ -1,23 +1,21 @@
-import { CheckCircle2, Circle, Hourglass, Loader, XCircle } from 'lucide-react'
+import {
+  ChevronDown,
+  Circle,
+  CircleCheck,
+  CircleDollarSign,
+  CircleX,
+  Hourglass,
+  Loader,
+} from 'lucide-react'
 import type { Step, StepRow } from '@/lib/types'
+import { STEP_LABELS, stepProgress } from '@/lib/steps'
 import { formatDuration } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-const LABELS: Record<Step, string> = {
-  fetch_ticket: 'Fetch ticket',
-  plan: 'Plan',
-  answer: 'Answer',
-  approve_plan: 'Approve plan',
-  implement: 'Implement',
-  open_mr: 'Open MR',
-  review_mr: 'Review MR',
-  comment: 'Comment',
-}
-
-function StatusIcon({ status }: { status: StepRow['status'] }) {
-  if (status === 'done')
-    return <CheckCircle2 size={14} className="text-s-done" aria-hidden="true" />
-  if (status === 'failed') return <XCircle size={14} className="text-s-fail" aria-hidden="true" />
+function StatusIcon({ status, budgetStop }: { status: StepRow['status']; budgetStop: boolean }) {
+  if (budgetStop) return <CircleDollarSign size={14} className="text-s-budget" aria-hidden="true" />
+  if (status === 'done') return <CircleCheck size={14} className="text-s-done" aria-hidden="true" />
+  if (status === 'failed') return <CircleX size={14} className="text-s-fail" aria-hidden="true" />
   if (status === 'waiting')
     return <Hourglass size={14} className="text-s-wait" aria-hidden="true" />
   if (status === 'running' || status === 'retrying')
@@ -38,10 +36,18 @@ function facts(row: StepRow, retries: number): string[] {
   return parts
 }
 
-export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: Step | null }) {
+interface TimelineProps {
+  steps: StepRow[]
+  current?: Step | null
+  /** The run is at the budget gate: the step that stopped spent its allowance, which is not a failure. */
+  budgetStopped?: boolean
+}
+
+export function StepTimeline({ steps, current, budgetStopped = false }: TimelineProps) {
+  const stopped = budgetStopped ? steps.map((row) => row.status).lastIndexOf('failed') : -1
   return (
     <ol aria-label="Steps" className="flex flex-col gap-0.5">
-      {steps.map((row) => {
+      {steps.map((row, index) => {
         const isCurrent =
           row.step === current &&
           (row.status === 'running' || row.status === 'retrying' || row.status === 'waiting')
@@ -55,11 +61,11 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
               isCurrent && 'border-l-2 border-s-wait bg-s-wait/10',
             )}
           >
-            <StatusIcon status={row.status} />
+            <StatusIcon status={row.status} budgetStop={index === stopped} />
             <div className="min-w-0">
               <div className="flex justify-between gap-2">
                 <span className="font-semibold">
-                  {LABELS[row.step]}
+                  {STEP_LABELS[row.step]}
                   {row.iteration > 1 ? ` #${row.iteration}` : ''}
                 </span>
                 <span className="text-muted-foreground">{formatDuration(row.duration_ms)}</span>
@@ -78,12 +84,40 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
                 </div>
               ) : null}
               {row.last_error ? (
-                <div className="break-words text-[11px] text-s-fail">{row.last_error}</div>
+                <div
+                  className={cn(
+                    'break-words text-[11px]',
+                    index === stopped ? 'text-s-budget' : 'text-s-fail',
+                  )}
+                >
+                  {row.last_error}
+                </div>
               ) : null}
             </div>
           </li>
         )
       })}
     </ol>
+  )
+}
+
+/** The narrow-screen timeline: one line that says where the run is, and the full list behind it. */
+export function StepsAccordion({ steps, current, budgetStopped }: TimelineProps) {
+  const finished = steps.filter((row) => row.status === 'done').length
+  return (
+    <details className="group rounded-lg border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 [&::-webkit-details-marker]:hidden">
+        <span className="label">Steps</span>
+        <span className="text-[11px]">{stepProgress(current ?? null, finished)}</span>
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className="text-muted-foreground transition-transform group-open:rotate-180"
+        />
+      </summary>
+      <div className="border-t border-border p-2">
+        <StepTimeline steps={steps} current={current} budgetStopped={budgetStopped} />
+      </div>
+    </details>
   )
 }

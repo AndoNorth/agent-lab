@@ -285,6 +285,21 @@ finish_run
 check "and that run completes" 200 '.state == "COMPLETED"'
 set_llm_mode fixed
 
+echo "a flaky merge request step"
+# Mock issue 8, BILL-204, carries sim:flaky-mr: the first pull request call for its branch answers 500 and the retry
+# opens it. The retry waits the 3 s of the integration retry policy, so the Open MR step cannot take less than that.
+req POST /webhook/runs '{"ticket_id":"8","budget_preset":"200k"}'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+act approve_plan
+wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+check "a one-shot 500 on the pull request is retried, and the run reaches the MR gate with its pull request" 200 '.state == "AWAITING_MR_REVIEW" and .gate.kind == "mr" and ([.steps[] | select(.step == "open_mr")][0].duration_ms >= 3000) and (.mr.id | length) > 0'
+req GET /webhook/runs
+check "the run list finds that run waiting at its gate" 200 "any(.[]; .run_id == \"$RUN_ID\" and .state == \"AWAITING_MR_REVIEW\" and (.spent_tokens | type) == \"number\")"
+act approve_mr
+wait_run "$RUN_ID" '.state == "COMPLETED"' || true
+check "and that run completes" 200 '.state == "COMPLETED"'
+
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"

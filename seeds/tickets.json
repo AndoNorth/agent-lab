@@ -130,7 +130,7 @@
     "project": "BILL",
     "type": "Task",
     "priority": "Medium",
-    "sim": "medium",
+    "sim": "flaky-mr",
     "summary": "Email a receipt after a successful payment",
     "description": "Customers get no confirmation after paying. Send a receipt email when a payment succeeds.",
     "acceptance": [

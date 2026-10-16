@@ -23,3 +23,10 @@ export function applyMode(mode: ThemeMode): void {
     (mode === 'system' && (window.matchMedia?.('(prefers-color-scheme: light)').matches ?? false))
   document.documentElement.classList.toggle('light', light)
 }
+
+/** Re-applies the system mode when the OS switches between light and dark, so an open page follows it. */
+export function followSystem(): void {
+  window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', () => {
+    if (readMode() === 'system') applyMode('system')
+  })
+}

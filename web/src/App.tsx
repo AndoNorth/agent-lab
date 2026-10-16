@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Link, Outlet, Route, Routes } from 'react-router-dom'
+import { Link, NavLink, Outlet, Route, Routes } from 'react-router-dom'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { DevDrawer } from '@/features/dev/DevDrawer'
 import { RunPage } from '@/features/run/RunPage'
+import { RunListPage } from '@/features/runs/RunListPage'
 import { StartPage } from '@/features/start/StartPage'
 import { formatClock, profileLabel } from '@/lib/format'
 import { useProfile, useRate } from '@/lib/queries'
@@ -33,14 +34,14 @@ function Banners() {
   return (
     <>
       {data.degraded ? (
-        <p role="status" className="border-b border-s-cancel bg-s-cancel/10 px-6 py-2">
+        <p role="status" className="border-b border-s-cancel bg-s-cancel/10 px-4 py-2 md:px-6">
           Worker offline, runs are safe. Their state shows again as soon as the worker is back.
         </p>
       ) : null}
       {data.llm_blocked_until ? (
-        <p role="status" className="border-b border-s-wait bg-s-wait/10 px-6 py-2">
+        <p role="status" className="border-b border-s-wait bg-s-wait/10 px-4 py-2 md:px-6">
           Inference limit reached, runs pause at their next model call until{' '}
-          {formatClock(data.llm_blocked_until)}.
+          {formatClock(data.llm_blocked_until, false)}.
         </p>
       ) : null}
     </>
@@ -51,10 +52,20 @@ function Layout() {
   const [dev, setDev] = useState(false)
   return (
     <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b border-border bg-nav px-6 py-2.5">
-        <Link to="/" className="font-bold">
-          <span className="text-primary">&gt;_</span> Ticket-to-MR
-        </Link>
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-nav px-4 py-2.5 md:px-6">
+        <nav aria-label="Main" className="flex items-center gap-5">
+          <Link to="/" className="whitespace-nowrap font-bold">
+            <span className="text-primary">&gt;_</span> Ticket-to-MR
+          </Link>
+          <NavLink
+            to="/runs"
+            className={({ isActive }) =>
+              `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
+            }
+          >
+            Runs
+          </NavLink>
+        </nav>
         <div className="flex items-center gap-3">
           <ProfilePill />
           <Button variant="outline" aria-pressed={dev} onClick={() => setDev(!dev)}>
@@ -64,8 +75,8 @@ function Layout() {
         </div>
       </header>
       <Banners />
-      <div className={dev ? 'pr-[340px]' : ''}>
-        <main className="mx-auto max-w-6xl p-6">
+      <div className={dev ? 'md:pr-[340px]' : ''}>
+        <main className="mx-auto max-w-6xl p-4 md:p-6">
           <Outlet />
         </main>
       </div>
@@ -79,6 +90,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<StartPage />} />
+        <Route path="runs" element={<RunListPage />} />
         <Route path="runs/:id" element={<RunPage />} />
       </Route>
     </Routes>

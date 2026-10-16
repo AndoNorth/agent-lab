@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { actionError } from '@/lib/actions'
 import { formatClock, timeLeft } from '@/lib/format'
 import { useAct } from '@/lib/queries'
+import { STEP_LABELS } from '@/lib/steps'
 import type { Gate, RunView } from '@/lib/types'
 import { useNow } from '@/lib/useNow'
 
@@ -118,7 +119,7 @@ function RetryNotice({ retry }: { retry: NonNullable<RunView['retry']> }) {
   return (
     <div role="status" className="rounded-lg border border-s-retry bg-s-retry/10 p-4">
       <p className="font-semibold text-s-retry">
-        Retrying {retry.step.replaceAll('_', ' ')}: attempt {retry.attempt}
+        Retrying {STEP_LABELS[retry.step].toLowerCase()}: attempt {retry.attempt}
         {retry.max_attempts ? ` of ${retry.max_attempts}` : ''}
       </p>
       <p className="break-words">Last error: {retry.last_error}</p>

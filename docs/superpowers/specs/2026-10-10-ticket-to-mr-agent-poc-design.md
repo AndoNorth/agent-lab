@@ -1243,6 +1243,7 @@ The ledger sits on a volume so a restart keeps history, and the window rebuilds 
   - `large` makes the first `fake` job on a branch commit half of a split canned patch as work in progress, report `usage` equal to its `limits.max_tokens`, and return `interrupted` with `reason: budget`, the same result a gateway refusal gives a real harness.
     The next job on that branch (after Extend) commits the rest and returns `done`.
   - `flaky-mr` answers the first `codehost-open-mr` call for each of that ticket's branches with a one-shot `500`, which stands in for the flaky MR step.
+    `BILL-204` carries it, the only seed that does, and the Retrying state shows for about 3 seconds (the first retry interval) before the MR opens.
 - Latency is a per-target setting (`llm`, `tracker`, `codehost`), adjustable from the Dev drawer, with `reset: true` to restore defaults.
 - Failure rules are applied inside the mock, so every injected error travels the full real path (mock, n8n, activity, Temporal retry).
 - The `timeout` mode holds the connection longer than the n8n HTTP node timeout (10s).
@@ -1507,6 +1508,32 @@ What the runs also showed:
   When a run cannot be read, the page says so once and hides the empty Steps and Budget cards.
 - Not exercised: a `sim:flaky-mr` fake scenario (left to slice 8), and any live model run.
 
+### Observed results (slice 8, mock profile and the live happy path)
+
+Everything below was shown on an isolated copy of the stack (`STACK_SUFFIX=-q5`, shifted ports), in a browser at 1280 px and 390 px, in the dark and the light theme.
+
+| Acceptance item | Observed |
+|---|---|
+| Any run can be found and reopened from the list, including one waiting at a gate | `/runs` lists every open run and the 50 most recent. A run left at the plan gate with the tab closed shows `Waiting for approval`, `At Approve plan` and its spend, and opens at the same plan with Approve and Reject. The `Needs you` chip counts it. With the worker stopped the list shows every run as `Offline` with an unknown spend, and the filter row gains an `Offline` chip. |
+| Every badge is readable in both themes | The light tokens were darkened (`--s-run #09628e`, `--s-wait #875000`, `--s-pause` and `--s-cancel #525f73`, `--s-retry #994508`, `--s-budget #783cc2`, `--s-fail #b41c32`, `--s-done` and `--pri` `#0c6a41` and `#0c7a4b`) until each reaches a contrast of 4.5 on its tint over the page, card and muted backgrounds. A web test reads the tokens from `index.css` and fails on drift, and it failed against the old values. Switching the emulated system colour mode flips the app live, with the mode button at `system`. |
+| No raw error code is a primary message | Every wrapper and mock error code has a plain sentence (`PLAIN_ERRORS`), and an unknown snake_case code reads `The server answered N`. A failed run reads `The run failed at Fetch ticket.` followed by the last error. The injected tracker error still reads `injected 503`, because it is the text the mock sends. |
+| Someone other than the author follows the demo script cold | `docs/demo-script.md` was written from the screen text and checked against it: the happy path, S0 to S12 on the mock, the file tracker with the local code host, and the narrow window. |
+
+The live happy path (`live` profile, private Ollama with a context of 32768, the sandbox repo) followed the demo script from the Start page: the pill read `LIVE · github/github · ollama/gemma4:latest`, `#5 BUG-403` with the 200k budget planned in 25 s (850 tokens), the implement step took 105 s (95,312 tokens, 11 turns, 9 tool calls) and left a pull request with 1 commit and 2 files changed (`src/acme/auth.py`, `tests/test_auth.py`), and the run ended `Completed` with the ticket `done` and the pull request `open`, both in sync.
+`verify-sandbox.sh 5` agreed with the page: label `agent:done`, one `kind=result` comment from the run, and the open pull request with the same two files.
+`reset-sandbox.sh` put the sandbox back afterwards.
+The file tracker with the local code host ran the same story with a hand-added ticket: the file shows `status: done` and the agent's comment naming the branch, the bare repo has the commit one ahead of `main`, and `check-local-backends.sh` and the local `check-ports.sh` pass.
+`check-ticket-agent.sh`, `scripts/check.sh` (472 Python and 251 web tests) pass.
+
+What the walkthrough also showed, and what was changed:
+
+- `sim:flaky-mr` was added to the mock (`BILL-204`): the first `POST /pulls` for each branch answers 500, so `Open MR` retries once and the run reaches the MR gate with `open_mr` taking at least 3 seconds. `check-ticket-agent.sh` asserts it and that the run list holds the run at the gate.
+- The `Waiting for your answer` badge wrapped onto two lines, the narrow list rows overlapped the badge and the spend, the narrow header crowded the logo and the profile pill, and the Dev drawer covered the header. All were fixed: nowrap badges, a one-column row, a wrapping header, a full-screen drawer below 720 px.
+- A failed run that never read its ticket was titled `Starting...`, and a budget stop drew a red cross. They now read `Ticket <n>` and a coin icon in the budget colour.
+- An unreadable run (worker offline) was titled with a bare `1` and its Tracker and MR card sat in the 240 px rail column. It reads `Ticket 1` and the card has the full width.
+- The inference limit pauses a run at its next model call, and on the mock the implement step calls no model, so the pause shows when a plan is rejected and the plan is asked for again, not after the first plan.
+- A finished ticket leaves the Start page (its status is no longer `ready`) until the mock data is reset, so a demo uses a new ticket for each story.
+
 ## Rollout / Implementation slices
 
 Slices 1 and 2 are done.
@@ -1650,7 +1677,7 @@ This is the first point at which the PoC meets the revised goal.
 - Scope outline:
   - The run list screen with a state filter.
   - The remaining `mock` scenarios, so each seeded ticket behaves distinctly.
-  - Final badge icons and hex values for the nine badges in both themes, with the light-theme contrast fix and a system-dark check.
+  - Final badge icons and hex values for the ten badges in both themes, with the light-theme contrast fix and a system-dark check.
   - Banner wording (the banners themselves arrive with slice 7), the narrow layout, and plain wording in place of raw error codes.
   - The demo script: the live happy path, each exception story on `mock`, and the happy path again for each provider setup that has landed (slices 9 to 11).
   - The docs accuracy pass.
@@ -1659,6 +1686,7 @@ This is the first point at which the PoC meets the revised goal.
   - Every badge is readable in both themes, and no raw error code is a primary message.
   - Someone other than the author follows the demo script cold.
 - Depends on: slice 7.
+- Status: built (issue #4), see "Observed results (slice 8)".
 - Absorbs from old #4: all of its scope except what slices 4 and 5 took: ticket-state visibility and the real MR and comment steps (slice 4), and distinct ticket behaviour for the live seeds (slice 5).
   That includes the pinned Dockerfile base image (the image changes for the runner in slice 4, so pin it there if convenient), the `.claude/CLAUDE.md` correction, and the README and docs pass.
 
@@ -1893,7 +1921,7 @@ Decided in slice 5: (a), as a guard and not a convention (see "Subscription guar
   If wanted, the worker would have to record attempts itself.
 - The total budget equals the sum of the phase allowances, so the total check is redundant.
   Kept as designed.
-- Final status hex values and badge icons are placeholders, and are finalised in slice 8.
+- Final status hex values and badge icons were finalised in slice 8 (`docs/design/ui-theme.md`, "Status badges").
 - `MIN_LLM_TOKENS` (500) and the gateway limit defaults are guesses to tune in slice 7.
 
 Closed since the original: `$env` access in n8n nodes, the shared network name, and workflow updates on the dev server.
@@ -1976,7 +2004,7 @@ Stories in `docs/design/ui-user-story.md` that need rewording (not edited in thi
 Also in `docs/design/ui-theme.md` (listed for completeness): the Start screen columns (size is not a GitHub field, so show labels), the Dev drawer failure toggles (GitHub targets, mock only), and the "Waiting for approval" badge label.
 
 Also stale elsewhere: `AGENTS.md` and `.claude/CLAUDE.md` describe a JIRA to opencode to GitLab flow.
-They are out of this change and need a pass in slice 8.
+They were corrected in slice 8.
 
 ## References
 

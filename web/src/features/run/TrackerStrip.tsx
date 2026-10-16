@@ -2,6 +2,7 @@ import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { errorMessage } from '@/lib/api'
+import { formatClock } from '@/lib/format'
 import { useReapplyStatus, useRunSync } from '@/lib/queries'
 import type { RunView } from '@/lib/types'
 
@@ -39,9 +40,9 @@ export function TrackerStrip({ view }: { view: RunView }) {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex-wrap">
         <CardTitle>Tracker and MR</CardTitle>
-        <div className="flex gap-2">
+        <div className="flex gap-2 [&>button]:whitespace-nowrap">
           {data && !data.tracker.in_sync && data.tracker.expected !== null ? (
             <Button variant="outline" onClick={() => reapply.mutate()} disabled={busy}>
               Reapply status
@@ -90,7 +91,7 @@ export function TrackerStrip({ view }: { view: RunView }) {
             )}
             {data.reason ? <p className="text-s-retry">{data.reason}</p> : null}
             <p className="text-[11px] text-muted-foreground">
-              Checked {new Date(data.checked_at).toLocaleTimeString()}
+              Checked {formatClock(data.checked_at)}
             </p>
           </>
         ) : null}

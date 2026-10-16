@@ -13,10 +13,13 @@ export function profileLabel(profile: Profile): string {
   return parts.join(' · ')
 }
 
-/** A wall-clock time for a countdown target, `14:05:09`, in the viewer's own zone. */
-export function formatClock(iso: string): string {
+/** A wall-clock time for a countdown target, `14:05:09` (`14:05` without seconds), in the viewer's own zone. */
+export function formatClock(iso: string, seconds = true): string {
   const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString('en-GB')
+  if (Number.isNaN(date.getTime())) return iso
+  return seconds
+    ? date.toLocaleTimeString('en-GB')
+    : date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
 
 /** What is left until `iso`, from `now` (ms), as `45s` or `3 min`, or null once it has passed. */
@@ -25,4 +28,17 @@ export function timeLeft(iso: string, now: number): string | null {
   if (Number.isNaN(ms) || ms <= 0) return null
   const s = Math.ceil(ms / 1000)
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)} min ${s % 60}s`
+}
+
+/** When a run started, `16 Oct, 14:05`, in the viewer's own zone. */
+export function formatStarted(iso: string | null): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
