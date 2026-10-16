@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import { isTerminal, retryNetworkErrors } from '@/lib/queries'
-import { awaitingMr, awaitingPlan, runView, stepRow } from '@/test/fixtures'
+import { awaitingAnswer, awaitingMr, awaitingPlan, runView, stepRow } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
@@ -133,6 +133,25 @@ describe('RunPage at a gate', () => {
     expect(screen.getByText('Running')).toBeInTheDocument()
   })
 
+  it('shows the prompt box for the agent questions, and the plan after they are answered', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run)
+      .mockResolvedValueOnce(awaitingAnswer())
+      .mockResolvedValue(awaitingPlan({ steps: [stepRow({ step: 'answer' }), stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'q', answer: 'a' }] }), stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null })] }))
+    vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByText('Waiting for your answer')).toBeInTheDocument()
+    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ })) await user.click(chip)
+    await user.click(screen.getByRole('button', { name: 'Send answers' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
+      answers: [{ id: 'q1', text: 'Use your best judgement.' }, { id: 'q2', text: 'Use your best judgement.' }],
+    })
+    expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
+    expect(screen.queryByText('The agent has questions')).not.toBeInTheDocument()
+  })
+
   it('shows the MR gate', async () => {
     vi.mocked(api.run).mockResolvedValue(awaitingMr())
     renderAt('/runs/run-2-aaaaaaaa')
@@ -181,6 +200,7 @@ describe('isTerminal', () => {
     ['CANCELLED', true],
     ['RUNNING', false],
     ['AWAITING_PLAN_APPROVAL', false],
+    ['AWAITING_ANSWER', false],
     ['PAUSED', false],
     ['UNKNOWN', false],
   ] as const)('%s is %s', (state, expected) => {

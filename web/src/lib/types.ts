@@ -1,9 +1,9 @@
 export type RunState =
-  | 'RUNNING' | 'AWAITING_PLAN_APPROVAL' | 'AWAITING_MR_REVIEW' | 'PAUSED'
+  | 'RUNNING' | 'AWAITING_ANSWER' | 'AWAITING_PLAN_APPROVAL' | 'AWAITING_MR_REVIEW' | 'PAUSED'
   | 'BUDGET_EXCEEDED' | 'FAILED' | 'CANCELLED' | 'COMPLETED' | 'UNKNOWN'
 
 export type Step =
-  | 'fetch_ticket' | 'plan' | 'approve_plan' | 'implement' | 'open_mr' | 'review_mr' | 'comment'
+  | 'fetch_ticket' | 'plan' | 'answer' | 'approve_plan' | 'implement' | 'open_mr' | 'review_mr' | 'comment'
 
 export type StepStatus = 'pending' | 'running' | 'retrying' | 'waiting' | 'done' | 'failed'
 
@@ -18,7 +18,11 @@ export interface StepRow {
   cost_usd: number
   last_error: string | null
   feedback: string | null
+  /** The question and answer pairs that caused this iteration. */
+  answers: QuestionAnswer[] | null
 }
+
+export interface QuestionAnswer { question: string; answer: string }
 
 export interface PhaseBudget { allowance: number; spent: number }
 
@@ -36,12 +40,15 @@ export type TicketStatus = 'ready' | 'running' | 'needs-input' | 'in-review' | '
 
 export type MrState = 'open' | 'merged' | 'closed'
 
+export interface Question { id: string; text: string }
+
 export type Gate =
+  | { kind: 'questions'; asked_by: 'plan' | 'implement'; round: number; questions: Question[] }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | { kind: 'budget'; phase: string; default_extend_tokens: number }
 
-export type GateAction = 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes'
+export type GateAction = 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes'
 
 export interface RunView {
   run_id: string

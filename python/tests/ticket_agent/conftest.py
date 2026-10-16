@@ -50,7 +50,7 @@ def n8n_results(ticket, digest) -> dict:
     def plan(payload: dict) -> dict:
         feedback = payload["feedback"]
         plan_md = f"## Plan\n1. Do it\n2. Address: {feedback}" if feedback else "## Plan\n1. Do it"
-        return {"plan_md": plan_md, "confidence": 0.9, "usage": usage}
+        return {"outcome": "plan", "plan_md": plan_md, "confidence": 0.9, "usage": usage}
 
     def open_mr(payload: dict) -> dict:
         return {

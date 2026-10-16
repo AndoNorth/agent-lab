@@ -4,6 +4,7 @@ from enum import StrEnum
 
 class RunState(StrEnum):
     RUNNING = "RUNNING"
+    AWAITING_ANSWER = "AWAITING_ANSWER"
     AWAITING_PLAN_APPROVAL = "AWAITING_PLAN_APPROVAL"
     AWAITING_MR_REVIEW = "AWAITING_MR_REVIEW"
     PAUSED = "PAUSED"
@@ -17,6 +18,7 @@ class RunState(StrEnum):
 class Step(StrEnum):
     fetch_ticket = "fetch_ticket"
     plan = "plan"
+    answer = "answer"
     approve_plan = "approve_plan"
     implement = "implement"
     open_mr = "open_mr"
@@ -25,7 +27,7 @@ class Step(StrEnum):
 
 
 # The actions `act` accepts so far; cancel, pause, resume and extend_budget come with the guardrails.
-GATE_ACTIONS = ("approve_plan", "reject_plan", "approve_mr", "request_changes")
+GATE_ACTIONS = ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes")
 
 
 class StepStatus(StrEnum):
@@ -59,6 +61,7 @@ class StepRow:
     cost_usd: float = 0.0
     last_error: str | None = None
     feedback: str | None = None
+    answers: list[dict] | None = None  # the {question, answer} pairs that caused this iteration
 
 
 @dataclass

@@ -12,6 +12,8 @@ export function badgeFor(state: RunState, retrying = false): BadgeSpec {
   switch (state) {
     case 'RUNNING':
       return { label: 'Running', token: '--s-run', icon: Loader }
+    case 'AWAITING_ANSWER':
+      return { label: 'Waiting for your answer', token: '--s-wait', icon: Hourglass }
     case 'AWAITING_PLAN_APPROVAL':
     case 'AWAITING_MR_REVIEW':
       return { label: 'Waiting for approval', token: '--s-wait', icon: Hourglass }

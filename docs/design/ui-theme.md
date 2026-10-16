@@ -111,12 +111,13 @@ Suggested mapping to shadcn variable names:
 
 Hue and icon are fixed per state.
 Colour is never the only signal: every badge has an icon and a label.
-Nine badges: the eight from the mockup plus `offline`, added by the spec for the wrapper-only `UNKNOWN` state.
+Ten badges: the eight from the mockup, `offline` (added by the spec for the wrapper-only `UNKNOWN` state) and `Waiting for your answer` for a question.
 
 | Badge label | Token | Applies to | Icon key |
 |---|---|---|---|
 | Running | `--s-run` | `RUNNING` with no active retry | `run` |
 | Waiting for approval | `--s-wait` | `AWAITING_PLAN_APPROVAL`, `AWAITING_MR_REVIEW` | `wait` |
+| Waiting for your answer | `--s-wait` | `AWAITING_ANSWER` | `wait` |
 | Paused | `--s-pause` | `PAUSED` (user or rate limit) | `pause` |
 | Retrying | `--s-retry` | `RUNNING` and `retry` is not null | `retry` |
 | Budget exceeded | `--s-budget` | `BUDGET_EXCEEDED` | `budget` |

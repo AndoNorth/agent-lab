@@ -12,6 +12,7 @@ export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
     cost_usd: 0,
     last_error: null,
     feedback: null,
+    answers: null,
     ...overrides,
   }
 }
@@ -75,6 +76,31 @@ export const mrGate: Gate = {
     { path: 'tests/test_signing.py', additions: 40, deletions: 0 },
   ],
   commits: 1,
+}
+
+export const questionsGate: Gate = {
+  kind: 'questions',
+  asked_by: 'plan',
+  round: 1,
+  questions: [
+    { id: 'q1', text: 'Which part of checkout fails: the payment, the address or the confirmation?' },
+    { id: 'q2', text: 'May the failed step be retried automatically?' },
+  ],
+}
+
+export function awaitingAnswer(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_ANSWER',
+    current_step: 'answer',
+    result: null,
+    gate: questionsGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'plan', duration_ms: 1000, tokens: 1_500 }),
+      stepRow({ step: 'answer', status: 'waiting', duration_ms: null }),
+    ],
+    ...overrides,
+  })
 }
 
 export function awaitingPlan(overrides: Partial<RunView> = {}): RunView {
