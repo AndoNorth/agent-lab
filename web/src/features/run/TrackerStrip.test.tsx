@@ -87,7 +87,7 @@ describe('Tracker and MR strip', () => {
     vi.mocked(api.runSync).mockRejectedValue(new ApiError(502, { error: 'tracker_unavailable', message: 'the tracker did not answer' }))
     renderAt('/runs/run-2-aaaaaaaa')
 
-    expect(await screen.findByRole('status')).toHaveTextContent('tracker_unavailable')
+    expect(await screen.findByRole('status')).toHaveTextContent('the tracker did not answer')
     expect(screen.getByText(/Waiting for your approval of the merge request/)).toBeInTheDocument()
   })
 })

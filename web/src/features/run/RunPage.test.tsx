@@ -198,3 +198,54 @@ describe('retryNetworkErrors', () => {
     expect(retryNetworkErrors(2, new TypeError('fetch failed'))).toBe(false)
   })
 })
+
+describe('cancelling a run', () => {
+  it('is offered while the run is going, asks first, and sends cancel', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run).mockResolvedValueOnce(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' })).mockResolvedValue(
+      runView({ state: 'CANCELLED', result: null, current_step: null }),
+    )
+    vi.mocked(api.act).mockResolvedValue({ state: 'CANCELLED' })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    expect(api.act).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'cancel', undefined)
+    expect(await screen.findByText('Cancelled')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
+  })
+
+  it('can be backed out of', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run).mockResolvedValue(awaitingPlan())
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    await user.click(screen.getByRole('button', { name: 'Keep running' }))
+
+    expect(screen.getByRole('button', { name: 'Cancel run' })).toBeInTheDocument()
+    expect(api.act).not.toHaveBeenCalled()
+  })
+
+  it('shows why a cancel failed', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run).mockResolvedValue(awaitingPlan())
+    vi.mocked(api.act).mockRejectedValue(new ApiError(409, { error: 'invalid_state', state: 'FAILED' }))
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+    expect(await screen.findByText(/Could not cancel: invalid_state/)).toBeInTheDocument()
+  })
+
+  it.each(['COMPLETED', 'FAILED', 'CANCELLED'] as const)('is not offered once the run is %s', async (state) => {
+    vi.mocked(api.run).mockResolvedValue(runView({ state }))
+    renderAt('/runs/run-2-aaaaaaaa')
+    await screen.findByRole('list', { name: 'Steps' })
+
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
+  })
+})

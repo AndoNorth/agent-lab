@@ -21,7 +21,7 @@ describe('profile pill', () => {
   it('shows the live providers and the implement model', async () => {
     renderAt('/')
 
-    expect(await screen.findByText('LIVE · github/github · ollama/gemma4:e2b')).toBeInTheDocument()
+    expect(await screen.findByText('LIVE · github/github · ollama/gemma4:latest')).toBeInTheDocument()
   })
 
   it('shows MOCK for the mock profile', async () => {

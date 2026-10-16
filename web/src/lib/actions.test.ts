@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { actionsFor } from '@/lib/actions'
+import { actionsFor, canCancel } from '@/lib/actions'
 import type { RunState } from '@/lib/types'
 
 describe('actionsFor', () => {
@@ -28,5 +28,15 @@ describe('actionsFor', () => {
     for (const state of ['AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW'] as const) {
       expect(actionsFor(state).filter((a) => a.primary)).toHaveLength(1)
     }
+  })
+})
+
+describe('canCancel', () => {
+  it.each<RunState>(['RUNNING', 'AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW', 'PAUSED', 'BUDGET_EXCEEDED'])('is true in %s', (state) => {
+    expect(canCancel(state)).toBe(true)
+  })
+
+  it.each<RunState>(['FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'])('is false in %s', (state) => {
+    expect(canCancel(state)).toBe(false)
   })
 })

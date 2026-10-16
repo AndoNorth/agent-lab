@@ -1,4 +1,4 @@
-import type { GateAction, Preset, Profile, RunState, RunSummary, RunSync, RunView, TicketSummary } from './types'
+import type { GateAction, Preset, Profile, RunState, RunSummary, RunSync, RunView, TicketSummary, TraceEntry } from './types'
 
 export class ApiError extends Error {
   constructor(public status: number, public body: unknown) {
@@ -31,6 +31,10 @@ export const api = {
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
   run: (id: string) => request<RunView>(`/webhook/run?id=${encodeURIComponent(id)}`),
+  runTrace: (id: string, step: string, iteration: number) =>
+    request<{ entries: TraceEntry[] }>(
+      `/webhook/run-trace?id=${encodeURIComponent(id)}&step=${encodeURIComponent(step)}&iteration=${iteration}`,
+    ),
   runSync: (id: string) => request<RunSync>(`/webhook/run-sync?id=${encodeURIComponent(id)}`),
   reapplyStatus: (id: string) =>
     request<RunSync>('/webhook/run-sync', { method: 'POST', body: JSON.stringify({ run_id: id }) }),
@@ -50,8 +54,10 @@ export function busyRunId(error: unknown): string | null {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    const body = error.body as { error?: string | { message?: string } } | string | null
+    const body = error.body as { error?: string | { message?: string }; message?: string } | string | null
     if (typeof body === 'string') return body.slice(0, 200)
+    // A refusal such as harness_refused explains itself in `message`, which reads better than its error code.
+    if (typeof body?.message === 'string' && body.message) return body.message
     if (typeof body?.error === 'string') return body.error
     if (body?.error?.message) return body.error.message
     return `The server answered ${error.status}`

@@ -6,8 +6,11 @@ import { StepTimeline } from '@/components/StepTimeline'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
+import { canCancel } from '@/lib/actions'
 import { useRun } from '@/lib/queries'
 import { ActionPanel } from './ActionPanel'
+import { CancelRun } from './CancelRun'
+import { ToolCalls } from './ToolCalls'
 import { TrackerStrip } from './TrackerStrip'
 
 export function RunPage() {
@@ -54,10 +57,13 @@ export function RunPage() {
           </p>
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
         </div>
-        <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
-          <RefreshCw size={12} aria-hidden="true" />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canCancel(view.state) ? <CancelRun runId={view.run_id} /> : null}
+          <Button variant="outline" onClick={() => run.refetch()} disabled={run.isFetching}>
+            <RefreshCw size={12} aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]">
@@ -72,6 +78,12 @@ export function RunPage() {
 
         <div className="flex flex-col gap-6">
           <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+
+          {view.steps
+            .filter((row) => row.detail?.job_id)
+            .map((row) => (
+              <ToolCalls key={`${row.step}-${row.iteration}`} runId={view.run_id} row={row} />
+            ))}
 
           {view.ticket ? <TrackerStrip view={view} /> : null}
 

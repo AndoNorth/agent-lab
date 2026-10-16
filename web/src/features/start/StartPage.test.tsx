@@ -42,7 +42,7 @@ describe('StartPage', () => {
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
     expect(start).toBeDisabled()
 
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     expect(start).toBeEnabled()
   })
 
@@ -50,10 +50,10 @@ describe('StartPage', () => {
     const user = userEvent.setup()
     renderAt('/')
 
-    await user.click(await screen.findByRole('radio', { name: /25k/ }))
+    await user.click(await screen.findByRole('radio', { name: /100k/ }))
 
-    expect(screen.getByText(/Plan 5,000/)).toBeInTheDocument()
-    expect(screen.getByText(/Implement 20,000/)).toBeInTheDocument()
+    expect(screen.getByText(/Plan 10,000/)).toBeInTheDocument()
+    expect(screen.getByText(/Implement 90,000/)).toBeInTheDocument()
   })
 
   it('starts the run and opens its page', async () => {
@@ -63,10 +63,10 @@ describe('StartPage', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
-    await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '50k'))
+    await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k'))
     expect(await screen.findByText('run-2-aaaaaaaa')).toBeInTheDocument()
   })
 
@@ -78,12 +78,12 @@ describe('StartPage', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     expect(screen.getByRole('button', { name: /starting/i })).toBeDisabled()
     expect(screen.getByRole('radio', { name: /BILL-203/ })).toBeDisabled()
-    expect(screen.getByRole('radio', { name: /25k/ })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: /100k/ })).toBeDisabled()
 
     resolveStart({ run_id: 'run-2-aaaaaaaa' })
     expect(await screen.findByText('run-2-aaaaaaaa')).toBeInTheDocument()
@@ -95,12 +95,12 @@ describe('StartPage', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('worker_unavailable')
     expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeChecked()
-    expect(screen.getByRole('radio', { name: /50k/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /200k/ })).toBeChecked()
   })
 
   it('clears a stale start error when the selection changes', async () => {
@@ -109,7 +109,7 @@ describe('StartPage', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
     await screen.findByRole('alert')
 
@@ -150,7 +150,7 @@ describe('StartPage', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('already has a run in progress')
