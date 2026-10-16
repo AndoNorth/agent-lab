@@ -27,3 +27,9 @@ def cost_usd(input_tokens: int, output_tokens: int, model: str | None = None) ->
     if model is not None and not model.startswith("anthropic/"):
         return 0.0
     return round(input_tokens * INPUT_USD_PER_TOKEN + output_tokens * OUTPUT_USD_PER_TOKEN, 6)
+
+
+def default_extend_tokens(preset: str, phase: str) -> int:
+    """What Extend adds by default: the preset's own allowance for the phase that ran out."""
+    plan, implement = PRESETS[preset]
+    return plan if phase == "plan" else implement

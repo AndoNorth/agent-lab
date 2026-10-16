@@ -5,7 +5,7 @@ from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
 from n8n_integration.errors import IntegrationError
-from n8n_integration.testing import FakeIntegrationClient, FakeRunner
+from n8n_integration.testing import FakeGateway, FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities, hint_paths
 
 
@@ -56,7 +56,7 @@ async def test_llm_plan_sends_the_digest_and_run_id_with_the_long_timeout(ticket
     result = await run(acts(n8n, llm_timeout_s=295.0).llm_plan, "run-HOOK-102-aaaaaaaa", ticket, digest, "too vague", None, True, 4_000)
 
     assert n8n.calls == [
-        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "ticket": ticket, "digest": digest, "feedback": "too vague", "answers": None, "allow_questions": True, "max_tokens": 4_000})
+        ("llm-plan", {"run_id": "run-HOOK-102-aaaaaaaa", "job_id": None, "ticket": ticket, "digest": digest, "feedback": "too vague", "answers": None, "allow_questions": True, "max_tokens": 4_000})
     ]
     assert n8n.timeouts == [295.0]
     assert "too vague" in result["plan_md"]
@@ -209,3 +209,119 @@ async def test_a_result_missing_fields_is_a_non_retryable_contract_error():
 
     assert excinfo.value.non_retryable
     assert "branch" in str(excinfo.value)
+
+
+RUN = "run-HOOK-102-aaaaaaaa"
+JOB = f"{RUN}-plan-1"
+
+
+def plan_args(ticket, digest, job_id=JOB):
+    return (RUN, ticket, digest, None, None, True, 4_000, job_id)
+
+
+def failing(error):
+    def fail(_payload):
+        raise error
+
+    return fail
+
+
+async def test_a_plan_call_sets_the_allowance_once_and_reports_the_ledger_as_usage(ticket, digest, n8n_results):
+    gateway = FakeGateway()
+    gateway.spend(JOB, 3_000, 700)
+    result = await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+
+    assert gateway.allowances == {JOB: 4_000}
+    assert result["usage"] == {"input_tokens": 3_000, "output_tokens": 700, "model": "mock/fixed"}
+
+
+async def test_a_plan_call_the_gateway_refuses_with_402_is_a_budget_outcome(ticket, digest, n8n_results):
+    gateway = FakeGateway()
+    gateway.spend(JOB, 3_900, 100)
+    n8n_results["llm-plan"] = failing(IntegrationError(402, "allowance spent", False))
+
+    result = await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+
+    assert result == {"outcome": "budget", "usage": {"input_tokens": 3_900, "output_tokens": 100, "model": None}}
+
+
+async def test_a_plan_call_makes_no_model_call_while_the_shared_limit_is_in_force(ticket, digest, n8n_results):
+    gateway = FakeGateway()
+    gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+    n8n = FakeIntegrationClient(results=n8n_results)
+
+    with pytest.raises(ApplicationError) as excinfo:
+        await run(acts(n8n, gateway=gateway).llm_plan, *plan_args(ticket, digest))
+
+    assert (excinfo.value.type, excinfo.value.non_retryable, excinfo.value.details) == (
+        "LlmRateLimited", True, ("2030-01-01T00:00:00+00:00",),
+    )
+    assert n8n.calls == []
+
+
+async def test_a_429_pauses_only_when_the_gateway_status_shows_the_limit(ticket, digest, n8n_results):
+    gateway = FakeGateway()
+    n8n_results["llm-plan"] = failing(IntegrationError(429, "slow down", True, 7))
+
+    with pytest.raises(ApplicationError) as queue_full:
+        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+    assert queue_full.value.type != "LlmRateLimited" and not queue_full.value.non_retryable
+
+    # The limit comes into force while the call is in flight, as it does when another run spends the window.
+    original = n8n_results["llm-plan"]
+
+    def limited(payload):
+        gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+        return original(payload)
+
+    n8n_results["llm-plan"] = limited
+    with pytest.raises(ApplicationError) as limit:
+        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+    assert limit.value.type == "LlmRateLimited"
+
+
+async def test_a_gateway_that_is_down_is_a_retryable_failure_not_a_stop(ticket, digest, n8n_results):
+    gateway = FakeGateway()
+    gateway.error = IntegrationError(503, "cannot reach the inference gateway", True)
+
+    with pytest.raises(ApplicationError) as excinfo:
+        await run(acts(FakeIntegrationClient(results=n8n_results), gateway=gateway).llm_plan, *plan_args(ticket, digest))
+
+    assert not excinfo.value.non_retryable
+
+
+async def test_implement_sets_its_allowance_and_takes_the_ledger_over_the_harness_report(job_result):
+    gateway = FakeGateway()
+    gateway.spend("job-1", 10_000, 2_000, estimated=True)
+    runner = FakeRunner(job_result)
+
+    result = await run(
+        acts(FakeIntegrationClient(), runner, gateway=gateway).implement, RUN, "job-1", {}, "plan", None, "main", "agent/x", 50_000
+    )
+
+    assert gateway.allowances == {"job-1": 50_000}
+    assert result["usage"] == {
+        "input_tokens": 10_000, "output_tokens": 2_000, "requests": 3, "model": "mock/fixed", "estimated": True,
+    }
+
+
+async def test_an_interrupted_rate_limit_result_carries_when_the_limit_lifts():
+    gateway = FakeGateway()
+    gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+    result = {
+        "outcome": "interrupted", "branch": "b", "commit_count": 0, "files_changed": [],
+        "failure": {"reason": "rate_limit", "message": "limit"}, "usage": {"input_tokens": 1, "output_tokens": 1},
+    }
+
+    # The gateway says blocked before the job starts, so the guard raises. Clear it for the start and set it after.
+    class Late(FakeRunner):
+        async def get(self, job_id):
+            gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+            return await super().get(job_id)
+
+    gateway.blocked_until = None
+    done = await run(
+        acts(FakeIntegrationClient(), Late(result), gateway=gateway).implement, RUN, "job-1", {}, "plan", None, "main", "agent/x", 5_000
+    )
+
+    assert done["blocked_until"] == "2030-01-01T00:00:00+00:00"

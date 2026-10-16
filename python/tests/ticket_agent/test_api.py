@@ -5,7 +5,10 @@ from ticket_agent.api import create_app
 from ticket_agent.budget import new_budget
 from ticket_agent.models import RunState, RunSummary, RunView
 from ticket_agent.config import Settings
-from ticket_agent.service import HarnessRefused, InvalidRequest, InvalidState, RunnerUnavailable, TicketBusy, WorkerUnavailable
+from ticket_agent.models import ACTIONS
+from ticket_agent.service import (
+    HarnessRefused, InvalidRequest, InvalidState, RateLimited, ResumeLocked, RunnerUnavailable, TicketBusy, WorkerUnavailable,
+)
 
 KEY = "test-key"
 HEADERS = {"X-Integration-Key": KEY}
@@ -17,6 +20,7 @@ class FakeService:
         self.views: dict[str, RunView] = {}
         self.unavailable = False
         self.state: str | None = None
+        self.locked = False
         self.acted: list[tuple[str, str, dict | None]] = []
 
     async def start(self, ticket_id: str, preset: str) -> str:
@@ -24,6 +28,12 @@ class FakeService:
             raise InvalidRequest("invalid ticket_id")
         if ticket_id == "busy":
             raise TicketBusy("run-busy-bbbbbbbb")
+        if ticket_id == "capped":
+            raise RateLimited("rate_cap", {"error": "rate_cap", "used": 5, "cap": 5, "retry_after_s": 120})
+        if ticket_id == "limited":
+            raise RateLimited("llm_limit", {"error": "llm_limit", "used": 700, "cap": 600, "retry_after_s": 30, "blocked_until": "2030-01-01T00:00:00+00:00"})
+        if ticket_id == "offline":
+            raise WorkerUnavailable()
         if ticket_id == "refused":
             raise HarnessRefused("CLAUDE_CODE_OAUTH_TOKEN is set")
         self.started.append((ticket_id, preset))
@@ -35,8 +45,10 @@ class FakeService:
         return self.views.get(run_id)
 
     async def act(self, run_id: str, action: str, payload: dict | None):
-        if action not in ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel"):
+        if action not in ACTIONS:
             raise InvalidRequest("unknown_action")
+        if action == "resume" and self.locked:
+            raise ResumeLocked("2030-01-01T00:00:00+00:00")
         if self.unavailable:
             raise WorkerUnavailable()
         if run_id not in self.views:
@@ -52,6 +64,12 @@ class FakeService:
         if run_id not in self.views or step != "implement":
             return None
         return [{"seq": 1, "kind": "tool_call", "tool": "Read", "summary": "Read a.py"}]
+
+    async def rate(self, fresh: bool = False):
+        return {"used": 2, "cap": 5, "window_s": 3600, "resets_in_s": 1200, "llm_blocked_until": None, "window_tokens": 10, "tpm_limit": 600_000}
+
+    async def active(self) -> int:
+        return 3
 
     async def list(self):
         return [RunSummary("run-HOOK-102-aaaaaaaa", "HOOK-102", "HOOK-102", "Sign payloads", RunState.RUNNING, None, 0, 200_000, 0.0, None, None)]
@@ -205,8 +223,8 @@ def test_act_on_an_unknown_run_is_404(client, service):
     assert response.json() == {"error": "not_found"}
 
 
-@pytest.mark.parametrize("action", ["pause", "resume", "extend_budget", "nope"])
-def test_act_rejects_actions_this_slice_does_not_register(client, waiting, action):
+@pytest.mark.parametrize("action", ["explode", "nope"])
+def test_act_rejects_unknown_actions(client, waiting, action):
     response = client.post(f"/runs/{RUN}/actions/{action}", headers=HEADERS)
 
     assert response.status_code == 400
@@ -266,3 +284,57 @@ def test_trace_with_the_runner_down_is_503(client, service):
 
 def test_trace_needs_the_key(client):
     assert client.get(f"/runs/{RUN}/trace").status_code == 403
+
+
+def test_a_wrong_key_is_a_403_with_the_error_body(client):
+    response = client.get("/runs", headers={"X-Integration-Key": "wrong"})
+
+    assert response.status_code == 403
+    assert response.json() == {"error": "forbidden"}
+
+
+@pytest.mark.parametrize(
+    ("ticket_id", "error"), [("capped", "rate_cap"), ("limited", "llm_limit")]
+)
+def test_a_start_over_a_cap_is_a_429_with_the_numbers_and_a_retry_after(client, ticket_id, error):
+    response = client.post("/runs", headers=HEADERS, json={"ticket_id": ticket_id, "budget_preset": "200k"})
+
+    assert response.status_code == 429
+    assert response.json()["error"] == error
+    assert {"used", "cap", "retry_after_s"} <= response.json().keys()
+    assert response.headers["retry-after"] == str(response.json()["retry_after_s"])
+
+
+def test_a_start_with_the_worker_offline_is_a_503(client):
+    response = client.post("/runs", headers=HEADERS, json={"ticket_id": "offline", "budget_preset": "200k"})
+
+    assert (response.status_code, response.json()) == (503, {"error": "worker_unavailable"})
+
+
+@pytest.mark.parametrize("action", ["pause", "resume", "extend_budget"])
+def test_the_guardrail_actions_are_registered(client, waiting, action):
+    assert client.post(f"/runs/{RUN}/actions/{action}", headers=HEADERS).status_code == 202
+
+
+def test_a_locked_resume_is_a_409_with_when_it_unlocks(client, waiting):
+    waiting.locked = True
+
+    response = client.post(f"/runs/{RUN}/actions/resume", headers=HEADERS)
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "rate_limited", "state": "PAUSED", "resume_after": "2030-01-01T00:00:00+00:00"}
+
+
+def test_an_oversized_or_non_object_payload_is_a_400(client, waiting):
+    big = client.post(f"/runs/{RUN}/actions/request_changes", headers=HEADERS, json={"feedback": "x" * 30_000})
+    not_object = client.post(f"/runs/{RUN}/actions/request_changes", headers=HEADERS, json=["x"])
+
+    assert big.status_code == 400 and big.json() == {"error": "invalid_payload"}
+    assert not_object.status_code == 400
+
+
+def test_rate_and_active_runs_are_served_and_need_the_key(client):
+    assert client.get("/rate", headers=HEADERS).json()["used"] == 2
+    assert client.get("/runs/active", headers=HEADERS).json() == {"active": 3}
+    assert client.get("/rate").status_code == 403
+    assert client.get("/runs/active").status_code == 403

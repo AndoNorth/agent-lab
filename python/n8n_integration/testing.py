@@ -59,3 +59,41 @@ class FakeRunner:
 
     async def cancel(self, job_id: str) -> None:
         self.cancelled.append(job_id)
+
+
+class FakeGateway:
+    """Stands in for the inference gateway in tests: it keeps allowances and per-job usage like the real one.
+
+    A test sets `blocked_until` to put the shared limit in force, and `spend(job_id, ...)` to give a job a ledger.
+    """
+
+    def __init__(self) -> None:
+        self.blocked_until: str | None = None
+        self.allowances: dict[str, int] = {}
+        self.usages: dict[str, dict] = {}
+        self.error: IntegrationError | None = None
+        self.calls: list[tuple[str, tuple]] = []
+
+    def spend(self, job_id: str, input_tokens: int, output_tokens: int, estimated: bool = False) -> None:
+        self.usages[job_id] = {
+            "input_tokens": input_tokens, "output_tokens": output_tokens, "requests": 1, "estimated": estimated,
+        }
+
+    async def status(self) -> dict:
+        self.calls.append(("status", ()))
+        if self.error is not None:
+            raise self.error
+        return {"window_tokens": 0, "tpm_limit": 600_000, "in_flight": 0, "queued": 0, "blocked_until": self.blocked_until}
+
+    async def set_allowance(self, run_id: str, job_id: str, tokens: int) -> dict:
+        self.calls.append(("set_allowance", (run_id, job_id, tokens)))
+        if self.error is not None:
+            raise self.error
+        self.allowances.setdefault(job_id, tokens)
+        return {"run_id": run_id, "job_id": job_id, "tokens": self.allowances[job_id], "used": 0}
+
+    async def usage(self, run_id: str, job_id: str | None = None) -> dict:
+        self.calls.append(("usage", (run_id, job_id)))
+        if self.error is not None:
+            raise self.error
+        return self.usages.get(job_id or "", {"input_tokens": 0, "output_tokens": 0, "requests": 0, "estimated": False})
