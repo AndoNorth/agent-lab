@@ -222,3 +222,18 @@ async def test_a_cancel_kills_the_whole_process_group_including_a_child_the_agen
     else:
         os.kill(child, signal.SIGKILL)
         raise AssertionError("the child the agent started survived the cancel")
+
+
+async def test_a_refused_signal_is_logged_and_never_waited_on_forever(monkeypatch, caplog):
+    from agent_runner.harness import claude_code
+
+    proc = await asyncio.create_subprocess_exec("sleep", "30", start_new_session=True)
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: (_ for _ in ()).throw(PermissionError("not permitted")))
+    try:
+        await asyncio.wait_for(claude_code._kill_group(proc), 5)
+    finally:
+        monkeypatch.undo()
+        proc.kill()
+        await proc.wait()
+
+    assert "CAP_KILL" in caplog.text

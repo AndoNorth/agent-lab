@@ -154,16 +154,23 @@ async def _drain(stream, sink: list[str]) -> None:
 
 
 async def _kill_group(proc: asyncio.subprocess.Process) -> None:
+    """Ends the harness and everything it started. A signal that is not allowed is logged and never waited on forever."""
     if proc.returncode is not None:
         return
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(proc.pid, signal.SIGTERM)
-    try:
-        await asyncio.wait_for(asyncio.shield(proc.wait()), KILL_GRACE_S)
-    except TimeoutError:
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, signal.SIGKILL)
-        await proc.wait()
+    for sig, grace in ((signal.SIGTERM, KILL_GRACE_S), (signal.SIGKILL, KILL_GRACE_S * 2)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return
+        except PermissionError as err:
+            log.error("cannot signal the harness process group %d (%s): the runner needs CAP_KILL to stop a harness it runs as another user", proc.pid, err)
+            return
+        try:
+            await asyncio.wait_for(asyncio.shield(proc.wait()), grace)
+            return
+        except TimeoutError:
+            continue
+    log.error("the harness process group %d did not exit after SIGKILL", proc.pid)
 
 
 def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:

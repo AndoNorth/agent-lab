@@ -65,7 +65,7 @@ services:
       target: runner
     user: root
     cap_drop: [ALL]
-    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
     security_opt:
       - no-new-privileges:true
     extra_hosts:
