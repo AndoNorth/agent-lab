@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 import socket
 from contextlib import asynccontextmanager
@@ -7,7 +8,7 @@ import httpx
 import pytest
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from inference_gateway.app import create_app
 from inference_gateway.config import Settings
@@ -30,6 +31,7 @@ class Upstream:
 
     def __init__(self) -> None:
         self.mode = "json"
+        self.compress = False
         self.usage: dict | None = {"input_tokens": 100, "output_tokens": 50}
         self.text = "hello"
         self.calls: list[dict] = []
@@ -54,6 +56,8 @@ class Upstream:
                        "content": [{"type": "text", "text": self.text}], "stop_reason": "end_turn"}
             if self.usage is not None:
                 message["usage"] = self.usage
+            if self.compress and "gzip" in request.headers.get("accept-encoding", ""):
+                return Response(gzip.compress(json.dumps(message).encode()), media_type="application/json", headers={"content-encoding": "gzip"})
             return JSONResponse(message)
 
         @app.post("/llm/v1/messages")

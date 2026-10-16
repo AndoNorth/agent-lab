@@ -192,6 +192,7 @@ class Gateway:
         self, request: Request, run_id: str, job_id: str, spec: str, target, body: dict, request_chars: int, harness: bool
     ) -> Response:
         headers = {k: v for k, v in request.headers.items() if k.lower() in _FORWARD_HEADERS}
+        headers["accept-encoding"] = "identity"
         if target.key_var:
             headers["x-api-key"] = self._env[target.key_var]
         if "anthropic-version" not in {k.lower() for k in headers}:

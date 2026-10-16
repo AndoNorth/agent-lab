@@ -78,6 +78,17 @@ async def test_a_client_that_leaves_mid_stream_aborts_the_upstream_and_is_counte
     assert (usage["input_tokens"], usage["output_tokens"], usage["estimated"]) == (200, 10, True)
 
 
+async def test_an_upstream_that_would_gzip_is_asked_for_a_plain_reply_so_its_usage_is_counted(stack):
+    await stack.allow()
+    stack.up.compress = True
+
+    reply = await stack.call("mock/fixed")
+
+    assert reply.json()["content"][0]["text"] == "hello"
+    usage = (await stack.admin("GET", "/runs/run-1/usage?job_id=run-1-plan-1")).json()
+    assert (usage["input_tokens"], usage["output_tokens"], usage["estimated"]) == (100, 50, False)
+
+
 async def test_a_reply_with_no_usage_is_estimated_from_text_length(stack):
     await stack.allow()
     stack.up.usage = None
