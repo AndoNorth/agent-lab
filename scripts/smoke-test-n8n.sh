@@ -131,7 +131,7 @@ elif [ -z "$INTEGRATION_KEY" ]; then
   warn "INTEGRATION_KEY not found: skipping the run-action checks"
 else
   llm_mode_fixed
-  RUN_ID="$(curl -s -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_key":"HOOK-102","budget_preset":"25k"}' | jq -r '.run_id // empty')"
+  RUN_ID="$(curl -s -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_key":"HOOK-102","budget_preset":"100k"}' | jq -r '.run_id // empty')"
   state_of() { curl -s "$N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty'; }
   wait_state() { for _ in $(seq 1 60); do [ "$(state_of)" = "$1" ] && return 0; sleep 1; done; return 1; }
   if wait_state AWAITING_PLAN_APPROVAL; then pass "a run reached the plan gate ($RUN_ID)"; else fail "the run never reached the plan gate"; fi
