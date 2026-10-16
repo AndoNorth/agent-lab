@@ -185,12 +185,13 @@ A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
 With `OLLAMA=host` the `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and containers reach it as `host.docker.internal`.
 The Ollama on the host needs `OLLAMA_CONTEXT_LENGTH=32768` itself, because neither the plan call nor Claude Code can set a context per request (`ollama ps` shows the context a loaded model has).
 `OLLAMA_HOST_PORT` names its port when it is not 11434.
+`./scripts/ollama-private.sh start` runs one with that context beside the host's own (see [The live pass loop](#the-live-pass-loop-reset-run-verify)).
 If another relay already does that, set `OLLAMA_RELAY=skip`.
 If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
 
 ### Live runs
 
-`./scripts/check-live.sh` starts a run on the first ready ticket of the sandbox repo (or `--ticket ID`), approves the plan, and checks the pull request, the model shown on each step, the tool-call trace and the budget.
+`./scripts/check-live.sh` starts a run on the first ready ticket of the sandbox repo (or `--ticket ID`), approves the plan, and checks the pull request, the model shown on each step, the tool-call trace, the budget count and what GitHub holds (see [The live pass loop](#the-live-pass-loop-reset-run-verify)).
 `--cancel` also cancels a second run while the agent is working, and checks that the harness process is gone within 10 seconds.
 It needs a GPU and the sandbox token, and spends only local inference.
 A run takes a few minutes on an RTX 5060 Ti with `gemma4:latest`.
@@ -203,6 +204,43 @@ The product agent never runs on a Claude subscription.
 `stack.sh up` refuses when `CLAUDE_CODE_OAUTH_TOKEN` is set in the shell or an env file, and the runner refuses to start a job when its environment holds one (a run start then answers `409 harness_refused` and the Start page says why).
 A real Anthropic key is refused too, unless `MODEL_IMPLEMENT` is an `anthropic/` model: that is the one way to run the agent on Claude (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY` in `stacks/ticket-agent/.env`).
 The harness process runs as its own user (uid 10002) and cannot read the runner's environment, where the git token is.
+
+### The live pass loop: reset, run, verify
+
+Three scripts make a live test repeatable on the sandbox repo.
+Each writes only to the repo named by `GITHUB_REPO`, reads the token from the gitignored `.env` and never prints it.
+
+```bash
+./scripts/reset-sandbox.sh --dry-run   # what it would change
+./scripts/reset-sandbox.sh             # back to the seeded state
+./scripts/verify-sandbox.sh 6          # what GitHub holds for issue #6
+./scripts/live-pass.sh --ticket BUG-403
+./scripts/live-pass.sh --ticket BUG-404 --answer
+```
+
+- **Reset.**
+  Every ticket goes back to open with `agent:ready` and no other `agent:*` label, the comments of the agent are deleted, the open pull requests from an `agent/*` branch are closed and every `agent/*` branch is deleted.
+  The agent's comments are the ones with its hidden marker `<!-- ticket-agent run=... kind=... -->`, so a comment of a person stays.
+  It never edits a title or a body, never touches `main` (it only warns when `main` moved), prints the repo it works on, refuses `--repo owner/name` when that is not `GITHUB_REPO`, and a second run finds nothing to do.
+- **Verify.**
+  `verify-sandbox.sh <issue>` reads the ticket from the GitHub API, independent of the app: state, labels, the agent's comments, the pull requests from `agent/*` branches that carry the ticket (branch, commits, files changed, and whether the issue's timeline shows the pull request).
+  `--json` prints the same as one object.
+  Compare it with the run page and with `gh-axi issue view 6 --comments -R AndoNorth/ai-atm-sandbox` and `gh-axi pr view <n> -R AndoNorth/ai-atm-sandbox`.
+- **Live pass.**
+  `live-pass.sh` starts a private Ollama, resets, brings the live stacks up, runs `check-live.sh` on each ticket (it starts the run through the product's API, approves both gates, and at each gate compares the label, the pull request, its files and the result comment with GitHub), prints GitHub before and after, and resets again.
+  `--keep` leaves the sandbox as it ended, to look at it, and `--down` stops the stacks.
+  A ticket that makes the agent ask questions (BUG-404) waits for a person to answer on the run page, or with `--answer` the script answers every question with `ANSWER_TEXT` and checks the plan mentions `ANSWER_KEYWORD`.
+  A run takes several minutes, and BUG-404 with its second plan call takes a few more.
+- **The private Ollama.**
+  The host's Ollama defaults to a context of 4096, which makes the model answer without seeing the task, and the harness cannot set a context per request.
+  `./scripts/ollama-private.sh start|stop|status` runs a second Ollama on `127.0.0.1:11500` with `OLLAMA_CONTEXT_LENGTH=32768` on the same model files, and `live-pass.sh` uses it as `OLLAMA=host OLLAMA_HOST_PORT=11500`.
+  It never touches port 11434, and `stop` ends only the process `start` made.
+  With `--host-ollama` the pass uses the host's Ollama as it is.
+
+An isolated copy (below) works with these scripts as given, after exporting the variables of that section.
+Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `STACK_SUFFIX` is set.
+To look at a run page of the copy, `cd web && N8N_PROXY=http://localhost:15678 vp dev --port 15173`.
+`chrome-devtools-axi` needs a Chrome binary: `CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH=~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome` uses the Playwright one.
 
 ### Running a second copy
 

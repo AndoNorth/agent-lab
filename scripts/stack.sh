@@ -32,6 +32,8 @@
 #                                       N8N_HOST_PORT), and the ports must be set too (N8N_HOST_PORT,
 #                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT,
 #                                       and LOCAL_BACKEND_PORT with a local backend)
+#                                       An isolated copy has its own n8n: its owner and API key are created on the
+#                                       first `up` and kept in stacks/.n8n-api-key<suffix>, unless N8N_API_KEY is set
 #   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
 #
@@ -256,6 +258,14 @@ codehost=$CODEHOST_BACKEND"
       GIT_TOKEN="${GIT_TOKEN:-$(file_value GIT_TOKEN "$AGENT_ENV_FILE")}"
     fi
     export N8N_URL="${N8N_URL:-http://localhost:${N8N_HOST_PORT:-5678}}"
+    # An isolated copy has an n8n of its own, which the API key of the main one does not open. It gets its own
+    # owner and key the first time, kept in a gitignored file so the next `up` finds it again.
+    if [ -n "$SUFFIX" ] && [ -z "${N8N_API_KEY:-}" ]; then
+      KEY_FILE="$ROOT/stacks/.n8n-api-key$SUFFIX"
+      [ -s "$KEY_FILE" ] || { (umask 077; "$ROOT/scripts/bootstrap-n8n-owner.sh" >"$KEY_FILE"); echo "created the n8n owner and API key of this copy ($KEY_FILE)"; }
+      export N8N_API_KEY
+      N8N_API_KEY="$(cat "$KEY_FILE")"
+    fi
     # n8n has no healthcheck of its own: a recreated container is "running" well before its public API
     # answers, and /healthz comes up earlier still, so wait for the API.
     if [ -n "${N8N_API_KEY:-}" ]; then

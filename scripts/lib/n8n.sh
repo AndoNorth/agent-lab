@@ -2,7 +2,7 @@
 #
 # Config (environment variable first, then the files below):
 #   N8N_URL          default http://localhost
-#   N8N_API_KEY      env, or the "env" block of .claude/settings.local.json
+#   N8N_API_KEY      env, or stacks/.n8n-api-key<STACK_SUFFIX> of an isolated copy, or the "env" block of .claude/settings.local.json
 #   INTEGRATION_KEY  env, or stacks/n8n/.env (may be empty)
 #   GITHUB_TOKEN     env, or either stack's .env; GIT_TOKEN is read the same way and is the fallback.
 #                    The values are never printed.
@@ -37,6 +37,10 @@ env_file_value() {
 
 n8n_load_config() {
   local f
+  # An isolated copy of the stacks (STACK_SUFFIX) has its own n8n, whose key stack.sh keeps in a file.
+  if [ -z "${N8N_API_KEY:-}" ] && [ -n "${STACK_SUFFIX:-}" ] && [ -s "$REPO_ROOT/stacks/.n8n-api-key$STACK_SUFFIX" ]; then
+    N8N_API_KEY="$(cat "$REPO_ROOT/stacks/.n8n-api-key$STACK_SUFFIX")"
+  fi
   if [ -z "${N8N_API_KEY:-}" ]; then
     f="$(find_file .claude/settings.local.json)"
     [ -n "$f" ] && N8N_API_KEY="$(jq -r '.env.N8N_API_KEY // empty' "$f")"
