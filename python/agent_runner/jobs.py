@@ -1,20 +1,29 @@
 import asyncio
 import contextlib
 import logging
+import os
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from agent_runner import guard
 from agent_runner import workspace as ws
 from agent_runner.config import Settings
 from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
 from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
 from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState
+from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
 
 log = logging.getLogger("agent_runner")
+
+_SECRET_NAME = ("TOKEN", "KEY", "SECRET", "PASSWORD")
+
+
+class HarnessRefused(Exception):
+    """The environment would let a harness use a credential it must never use (see agent_runner.guard)."""
 
 
 class JobManager:
@@ -25,10 +34,17 @@ class JobManager:
     harness has started, because the agent controls that directory.
     """
 
-    def __init__(self, settings: Settings, harness: Harness, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, settings: Settings, harness: Harness, clock: Callable[[], float] = time.time, environ: Mapping[str, str] | None = None
+    ) -> None:
         self._s = settings
         self._harness = harness
         self._clock = clock
+        environ = self._environ = os.environ if environ is None else environ
+        # Why no job may start, or None. The runner stays up so it can say so, instead of restarting in a loop.
+        self.refusal = guard.refusal(environ, settings.model_implement)
+        # Whatever a tool prints is run through this before it is stored in a trace.
+        self._redact = Redactor([settings.git_token, *(v for k, v in environ.items() if any(w in k.upper() for w in _SECRET_NAME))])
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_poll: dict[str, float] = {}
         self._stop_reason: dict[str, str] = {}
@@ -52,6 +68,12 @@ class JobManager:
         tmp = path.with_suffix(".tmp")
         tmp.write_text(state.model_dump_json())
         tmp.replace(path)
+
+    def trace(self, job_id: str) -> list[TraceEntry] | None:
+        """The tool-call trace of a job, live while it runs. None when the job is unknown."""
+        if self._load(job_id) is None:
+            return None
+        return read_trace(self._dir(job_id) / "trace.jsonl")
 
     def _wipe(self, job_id: str) -> None:
         for sub in ("publish", "workspace"):
@@ -77,6 +99,8 @@ class JobManager:
     # -- the job API -------------------------------------------------------------------------------
 
     async def start(self, req: JobRequest) -> JobState:
+        if self.refusal:
+            raise HarnessRefused(self.refusal)
         self._last_poll[req.job_id] = self._clock()
         existing = self._load(req.job_id)
         task = self._tasks.get(req.job_id)
@@ -180,11 +204,12 @@ class JobManager:
         except GitError as err:
             return self._failed(req, "git_failed", f"git could not prepare the workspace: {err}"), False
 
-        out = await self._run_harness(req, workspace, branch_commits)
+        out, tool_calls = await self._run_harness(req, workspace, branch_commits)
+        stats = {"turns": out.turns, "tool_calls": tool_calls}
         try:
             ws.mirror(workspace, publish)
         except ws.UnsafeWorkspace as err:
-            return self._failed(req, "harness_error", str(err), summary=out.summary, usage=out.usage), False
+            return self._failed(req, "harness_error", str(err), summary=out.summary, usage=out.usage, **stats), False
         try:
             files = await ws.stage(publish)
             if files:
@@ -195,10 +220,21 @@ class JobManager:
             count = await ws.commits_ahead(publish, base)
         except GitError as err:
             message = f"git could not publish the branch: {err}"
-            return self._failed(req, "git_failed", message, summary=out.summary, usage=out.usage), True
-        return self._result(req, out, sha, count, files, branch_commits), False
+            return self._failed(req, "git_failed", message, summary=out.summary, usage=out.usage, **stats), True
+        return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
 
-    async def _run_harness(self, req: JobRequest, workspace: Path, branch_commits: int) -> AdapterOutput:
+    async def _run_harness(self, req: JobRequest, workspace: Path, branch_commits: int) -> tuple[AdapterOutput, int]:
+        """Runs the harness under the job's wall clock. Returns its output and how many tool calls it made."""
+        trace_path = self._dir(req.job_id) / "trace.jsonl"
+        trace_path.unlink(missing_ok=True)
+        sink = TraceSink(trace_path, self._redact, self._clock)
+        run_as = None
+        if self._s.harness_uid is not None:
+            run_as = (self._s.harness_uid, self._s.harness_gid or self._s.harness_uid)
+        env = harness_env(self._model, workspace, self._environ)
+        # The same rule as the startup check, on the exact environment the process will get.
+        if reason := guard.refusal(env, self._s.model_implement):
+            return AdapterOutput("failed", failure=Failure(reason="harness_error", message=reason)), 0
         inp = AdapterInput(
             workspace=workspace,
             task=Task(req.ticket, req.plan_md, req.feedback, req.answers, req.allow_questions, branch_commits),
@@ -206,18 +242,23 @@ class JobManager:
             model=self._s.model_implement,
             base_url=self._model.base_url,
             progress=lambda p: self._progress(req.job_id, p),
-            env=harness_env(self._model.base_url, workspace),
+            env=env,
+            trace=sink,
+            run_as=run_as,
         )
         try:
-            return await asyncio.wait_for(self._harness.run(inp), req.limits.timeout_s)
+            if run_as is not None:
+                ws.chown_tree(workspace, *run_as)
+            out = await asyncio.wait_for(self._harness.run(inp), req.limits.timeout_s)
         except TimeoutError:
             failure = Failure(reason="timeout", message=f"the harness did not finish within {req.limits.timeout_s}s")
-            return AdapterOutput("failed", failure=failure)
+            out = AdapterOutput("failed", failure=failure)
         except asyncio.CancelledError:
             raise
         except Exception as err:
             log.exception("harness crashed")
-            return AdapterOutput("failed", failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"))
+            out = AdapterOutput("failed", failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"))
+        return out, sink.tool_calls
 
     @staticmethod
     def _message(req: JobRequest) -> str:
@@ -226,7 +267,8 @@ class JobManager:
 
     @staticmethod
     def _result(
-        req: JobRequest, out: AdapterOutput, sha: str | None, count: int, files: list[FileChange], branch_commits: int
+        req: JobRequest, out: AdapterOutput, sha: str | None, count: int, files: list[FileChange], branch_commits: int,
+        tool_calls: int,
     ) -> JobResult:
         outcome, failure, summary = out.outcome, out.failure, out.summary
         if outcome == "done" and not files and branch_commits == 0:
@@ -237,7 +279,7 @@ class JobManager:
         return JobResult(
             outcome=outcome, summary=summary, questions=out.questions, failure=failure, usage=out.usage,
             cost_usd=out.cost_usd, log_tail=out.log_tail[-2000:], branch=req.repo.branch, commit_sha=sha,
-            commit_count=count, files_changed=files,
+            commit_count=count, files_changed=files, turns=out.turns, tool_calls=tool_calls,
         )
 
     async def _already_published(self, req: JobRequest, publish: Path) -> JobResult:

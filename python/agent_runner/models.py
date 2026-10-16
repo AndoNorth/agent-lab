@@ -85,6 +85,9 @@ class JobResult(BaseModel):
     commit_sha: str | None = None
     commit_count: int = 0
     files_changed: list[FileChange] = Field(default_factory=list)
+    # What the run page shows about the step without fetching the trace: model round trips and tool calls.
+    turns: int = 0
+    tool_calls: int = 0
 
 
 class JobState(BaseModel):

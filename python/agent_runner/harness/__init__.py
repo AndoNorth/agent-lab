@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Protocol
 
 from agent_runner.models import Failure, Outcome, Usage
+from agent_runner.trace import TraceEntry
 
 
 @dataclass
@@ -34,6 +35,10 @@ class AdapterInput:
     progress: Callable[[dict], None]
     # The only environment a harness process may be given. It holds no git token and no integration key.
     env: dict[str, str] = field(default_factory=dict)
+    # Records one entry of the neutral tool-call trace and returns its seq. The runner numbers, bounds and redacts it.
+    trace: Callable[[TraceEntry], int] = lambda entry: 0
+    # The unprivileged (uid, gid) the harness process must run as, None to stay the runner's own user.
+    run_as: tuple[int, int] | None = None
 
 
 @dataclass
@@ -45,6 +50,8 @@ class AdapterOutput:
     usage: Usage = field(default_factory=Usage)
     cost_usd: float | None = None
     log_tail: str = ""
+    # Model round trips the harness made, for the "7 turns" line on the run page.
+    turns: int = 0
 
 
 class Harness(Protocol):
@@ -57,17 +64,19 @@ class HarnessUnavailable(RuntimeError):
     pass
 
 
-_NOT_YET = ("claude_code", "tool_loop")
-
-
 def resolve_harness(name: str, canned_patch_dir: Path) -> Harness:
-    """`fake` is built in, `module:factory` is the extension point for anything else."""
+    """`fake` and `claude_code` are built in, `module:factory` is the extension point for anything else."""
     if name == "fake":
         from agent_runner.harness.fake import FakeHarness
 
         return FakeHarness(canned_patch_dir)
-    if name in _NOT_YET:
-        raise HarnessUnavailable(f"HARNESS={name} arrives with the real agent harness slice, use HARNESS=fake for now")
+    if name == "claude_code":
+        from agent_runner.harness.claude_code import ClaudeCodeHarness
+
+        return ClaudeCodeHarness()
+    if name == "tool_loop":
+        # The spike showed Claude Code drives the default model, so the fallback loop was not built.
+        raise HarnessUnavailable("HARNESS=tool_loop is not built, use HARNESS=claude_code or HARNESS=fake")
     module, sep, factory = name.partition(":")
     if not sep or not module or not factory:
         raise HarnessUnavailable(f"HARNESS={name!r} must be fake or module:factory")

@@ -12,9 +12,9 @@ export const liveProfile: Profile = {
   profile: 'live',
   tracker: 'github',
   codehost: 'github',
-  harness: 'fake',
-  model_plan: 'ollama/gemma4:e2b',
-  model_implement: 'ollama/gemma4:e2b',
+  harness: 'claude_code',
+  model_plan: 'ollama/gemma4:latest',
+  model_implement: 'ollama/gemma4:latest',
 }
 
 /** Every call of the api object, each answering something harmless unless a test says otherwise. */
@@ -26,6 +26,7 @@ export function apiMock() {
     runs: vi.fn(),
     run: vi.fn(),
     runSync: vi.fn().mockResolvedValue(inSync),
+    runTrace: vi.fn().mockResolvedValue({ entries: [] }),
     reapplyStatus: vi.fn().mockResolvedValue(inSync),
     act: vi.fn(),
   }
@@ -35,5 +36,6 @@ export function apiMock() {
 export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.profile.mockResolvedValue(liveProfile)
   api.runSync.mockResolvedValue(inSync)
+  api.runTrace.mockResolvedValue({ entries: [] })
   api.reapplyStatus.mockResolvedValue(inSync)
 }

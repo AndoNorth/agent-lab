@@ -7,6 +7,16 @@ export type Step =
 
 export type StepStatus = 'pending' | 'running' | 'retrying' | 'waiting' | 'done' | 'failed'
 
+/** What the run page shows about a step beyond its status: the model, its tokens, and for a harness job its id and counts. */
+export interface StepDetail {
+  model?: string | null
+  input_tokens?: number
+  output_tokens?: number
+  job_id?: string
+  turns?: number
+  tool_calls?: number
+}
+
 export interface StepRow {
   step: Step
   iteration: number
@@ -18,6 +28,7 @@ export interface StepRow {
   cost_usd: number
   last_error: string | null
   feedback: string | null
+  detail?: StepDetail | null
   /** The question and answer pairs that caused this iteration. */
   answers: QuestionAnswer[] | null
 }
@@ -48,7 +59,7 @@ export type Gate =
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | { kind: 'budget'; phase: string; default_extend_tokens: number }
 
-export type GateAction = 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes'
+export type GateAction = 'answer' | 'approve_plan' | 'reject_plan' | 'approve_mr' | 'request_changes' | 'cancel'
 
 export interface RunView {
   run_id: string
@@ -118,10 +129,27 @@ export interface Profile {
   model_implement: string | null
 }
 
-export type Preset = '25k' | '50k' | '100k'
+export type Preset = '100k' | '200k' | '400k'
 
+// The agent resends the whole conversation on every model call, so a small edit costs tens of thousands of tokens.
 export const PRESETS: Record<Preset, { plan: number; implement: number; total: number }> = {
-  '25k': { plan: 5_000, implement: 20_000, total: 25_000 },
-  '50k': { plan: 10_000, implement: 40_000, total: 50_000 },
-  '100k': { plan: 20_000, implement: 80_000, total: 100_000 },
+  '100k': { plan: 10_000, implement: 90_000, total: 100_000 },
+  '200k': { plan: 20_000, implement: 180_000, total: 200_000 },
+  '400k': { plan: 40_000, implement: 360_000, total: 400_000 },
+}
+
+export type TraceKind = 'tool_call' | 'tool_result' | 'text'
+
+/** One neutral entry of a harness job's trace. A tool_result names the seq of the call it answers in `ref`. */
+export interface TraceEntry {
+  seq: number
+  kind: TraceKind
+  tool: string | null
+  category: 'read' | 'edit' | 'write' | 'bash' | 'search' | 'other' | null
+  summary: string
+  args: Record<string, string> | null
+  result: string | null
+  ok: boolean | null
+  ts: number
+  ref: number | null
 }

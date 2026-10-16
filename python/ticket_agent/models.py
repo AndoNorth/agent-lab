@@ -26,8 +26,8 @@ class Step(StrEnum):
     comment = "comment"
 
 
-# The actions `act` accepts so far; cancel, pause, resume and extend_budget come with the guardrails.
-GATE_ACTIONS = ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes")
+# The actions `act` accepts so far; pause, resume and extend_budget come with the guardrails.
+GATE_ACTIONS = ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel")
 
 
 class StepStatus(StrEnum):
@@ -47,6 +47,8 @@ TICKET_ID = r"[A-Za-z0-9._-]{1,64}"
 class RunInput:
     ticket_id: str
     preset: str
+    # The runner's wall clock for the harness. The `implement` activity's own timeout is this plus the clone and push.
+    harness_timeout_s: int = 900
 
 
 @dataclass
@@ -61,6 +63,9 @@ class StepRow:
     cost_usd: float = 0.0
     last_error: str | None = None
     feedback: str | None = None
+    # What the run page shows about the step: {model, input_tokens, output_tokens} and, for a harness job,
+    # {job_id, turns, tool_calls}. The full tool-call trace stays on the runner and is fetched by job_id.
+    detail: dict | None = None
     answers: list[dict] | None = None  # the {question, answer} pairs that caused this iteration
 
 

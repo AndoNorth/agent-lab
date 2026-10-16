@@ -78,7 +78,7 @@ GIT=(docker exec "$BACKEND_CONTAINER" git -c 'safe.directory=*' -C /local-git/re
 MAIN_BEFORE="$("${GIT[@]}" rev-parse main)"
 
 echo "a run through both gates"
-RUN_ID="$(api -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"50k\"}" | jq -r '.run_id // empty')"
+RUN_ID="$(api -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\"}" | jq -r '.run_id // empty')"
 [ -n "$RUN_ID" ] || { fail "the run did not start"; exit 1; }
 wait_state AWAITING_PLAN_APPROVAL && pass "the run reaches the plan gate" || fail "no plan gate"
 check "the ticket is needs-input in the file at the plan gate" "$([ "$(file_status "$TICKET_ID")" = needs-input ] && echo true || echo false)" "$(file_status "$TICKET_ID")"

@@ -37,6 +37,17 @@ export function useRun(id: string) {
   })
 }
 
+/** The tool-call trace of a step's harness job. It is fetched when the list is opened, and followed while the step runs. */
+export function useTrace(runId: string, step: string, iteration: number, enabled: boolean, live: boolean) {
+  return useQuery({
+    queryKey: ['trace', runId, step, iteration],
+    queryFn: () => api.runTrace(runId, step, iteration),
+    enabled,
+    retry: retryNetworkErrors,
+    refetchInterval: live ? 2000 : false,
+  })
+}
+
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({

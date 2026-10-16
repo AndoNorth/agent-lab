@@ -32,6 +32,16 @@ class FakeRunner:
         self.cancelled: list[str] = []
         self._polls: dict[str, int] = {}
         self.error: IntegrationError | None = None
+        self.refusal: str | None = None
+        self.traces: dict[str, list[dict]] = {}
+
+    async def ready(self) -> str | None:
+        return self.refusal
+
+    async def trace(self, job_id: str) -> list[dict]:
+        if self.error is not None:
+            raise self.error
+        return self.traces.get(job_id, [])
 
     async def start(self, job: dict) -> dict:
         if self.error is not None:

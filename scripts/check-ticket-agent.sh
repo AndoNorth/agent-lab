@@ -3,7 +3,7 @@
 #
 # End-to-end check of the ticket-agent system through n8n, on the mock profile. It needs the three
 # stacks up (./scripts/stack.sh mock up) and covers the web-facing workflows, the plan call, and a run
-# through both human gates (plan approval, MR review) with a rejection and a change request. The run
+# through both human gates (plan approval, MR review) with a rejection and a change request, the tool-call trace of the implement step, and cancelling a run. The run
 # opens a pull request on the mock GitHub, pushes a branch to the bare repo with the canned `fake`
 # edit, labels the ticket as it goes, and the Tracker and MR check (run-sync) agrees with it at the end.
 # It also covers the clarifying questions: the vague BUG-404 stops at AWAITING_ANSWER, survives a worker
@@ -62,9 +62,9 @@ req GET /webhook/profile
 check "profile reports the mock profile and its providers" 200 '.profile == "mock" and .tracker == "github" and .codehost == "github" and .harness == "fake" and .model_plan == "mock/fixed"'
 req GET /webhook/tickets
 check "GET /webhook/tickets lists the 16 ready issues as summaries" 200 'length == 16 and all(.[]; has("id") and has("key") and has("title") and (has("body") | not))'
-req POST /webhook/runs '{"ticket_id":"a/b","budget_preset":"50k"}'
+req POST /webhook/runs '{"ticket_id":"a/b","budget_preset":"200k"}'
 check "a ticket id with a slash is a 400" 400 '.error == "invalid ticket_id"'
-req POST /webhook/runs '{"ticket_id":"2","budget_preset":"25K"}'
+req POST /webhook/runs '{"ticket_id":"2","budget_preset":"100K"}'
 check "an unknown preset is a 400" 400 '.error == "invalid budget_preset"'
 req GET "/webhook/run?id=run-NOPE-aaaaaaaa"
 check "an unknown run is a 404" 404 '.error == "not_found"'
@@ -100,13 +100,13 @@ wait_run() {
 act() { req POST /webhook/run-action "$(jq -nc --arg id "$RUN_ID" --arg a "$1" --argjson p "${2:-null}" '{run_id: $id, action: $a, payload: $p}')"; }
 
 echo "a run through both gates"
-req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"50k\"}"
+req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\"}"
 check "POST /webhook/runs returns 202 and a run id" 202 '.run_id | startswith("run-2-")'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 check "the run stops at the plan gate with the plan and confidence" 200 '.state == "AWAITING_PLAN_APPROVAL" and .gate.kind == "plan" and (.gate.plan_md | contains("## Plan")) and .gate.confidence == 0.9 and .steps[-1].step == "approve_plan" and .steps[-1].status == "waiting"'
 FIRST_PLAN="$(jq -r '.gate.plan_md // empty' <<<"$BODY")"
-req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"50k\"}"
+req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\"}"
 check "a second run on the same ticket is a 409 ticket_busy naming the running one" 409 ".error == \"ticket_busy\" and .run_id == \"$RUN_ID\""
 req GET "/webhook/run-sync?id=$RUN_ID"
 check "at the plan gate the ticket is needs-input and in sync" 200 '.in_sync == true and .tracker.status == "needs-input" and .tracker.expected == "needs-input" and .mr == null'
@@ -118,7 +118,7 @@ act approve_mr
 check "approve_mr at the plan gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_PLAN_APPROVAL"'
 act reject_plan
 check "reject_plan without feedback is a 400" 400 '.error == "invalid_payload"'
-act cancel
+act pause
 check "an action this slice does not register is a 400" 400 '.error == "unknown_action"'
 req GET "/webhook/run?id=$RUN_ID"
 check "the rejected actions left the run unchanged" 200 '.state == "AWAITING_PLAN_APPROVAL" and (.steps | length) == 3'
@@ -154,6 +154,14 @@ wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "the run completes after the comment step" 200 '.state == "COMPLETED" and .result.mr_url != null and .gate == null'
 check "every step ended done" 200 '[.steps[].step] == ["fetch_ticket","plan","approve_plan","plan","approve_plan","implement","open_mr","review_mr","implement","open_mr","review_mr","comment"] and all(.steps[]; .status == "done")'
 check "plan tokens were counted, re-plan included, and the total adds up (the fake harness uses no model)" 200 '.budget.phases.plan.spent > 0 and .budget.spent_tokens == (.budget.phases.plan.spent + .budget.phases.implement.spent)'
+check "each step says which model ran, and the implement step names its agent job and counts its tool calls" 200 '(.steps[] | select(.step == "plan" and .iteration == 1) | .detail.model) == "mock/fixed" and (.steps[] | select(.step == "implement" and .iteration == 1) | .detail.job_id | endswith("-implement-1")) and (.steps[] | select(.step == "implement" and .iteration == 1) | .detail.tool_calls) > 0'
+req GET "/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1"
+check "the implement step has a tool-call trace of neutral entries" 200 '(.entries | length) > 0 and all(.entries[]; has("seq") and has("kind") and has("summary")) and any(.entries[]; .kind == "tool_call")'
+req GET "/webhook/run-trace?id=$RUN_ID&step=plan&iteration=1"
+check "a step that ran no agent has an empty trace" 200 '.entries == []'
+req GET "/webhook/run-trace?id=run-NOPE-aaaaaaaa"
+check "the trace of an unknown run is a 404" 404 '.error == "not_found"'
+req GET "/webhook/run?id=$RUN_ID"
 check "the ticket and pull request are on the view" 200 '.ticket.id == "2" and .ticket.key == "#2" and .mr.url != null and .mr.commits == 2 and .warnings == []'
 req GET "/webhook/run-sync?id=$RUN_ID"
 check "after approval the ticket is done and still in sync" 200 '.in_sync == true and .tracker.status == "done"'
@@ -163,6 +171,23 @@ req POST /webhook/run-action '{"run_id":"run-NOPE-aaaaaaaa","action":"approve_pl
 check "an action on an unknown run is a 404" 404 '.error == "not_found"'
 req GET /webhook/runs
 if jq -e --arg id "$RUN_ID" 'any(.[]; .run_id == $id)' <<<"$BODY" >/dev/null; then pass "the run is in the list"; else fail "the run is missing from the list: ${BODY:0:200}"; fi
+
+echo "cancelling a run"
+req POST /webhook/runs '{"ticket_id":"3","budget_preset":"100k"}'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+act cancel
+check "cancel at the plan gate is accepted and the run is CANCELLED at once" 202 '.state == "CANCELLED"'
+wait_run "$RUN_ID" '.state == "CANCELLED" and .steps[-1].status == "failed"' || true
+check "the cancelled run has no gate and no error, and its open step is closed as cancelled" 200 '.state == "CANCELLED" and .gate == null and .error == null and .steps[-1].last_error == "Cancelled"'
+for _ in $(seq 1 20); do
+  req POST /webhook/int/tracker-get-issue '{"ticket_id":"3"}' "$INTEGRATION_KEY"
+  [ "$(jq -r '.status // empty' <<<"$BODY")" = "ready" ] && break
+  sleep 1
+done
+check "the ticket is back to ready, so it can be run again" 200 '.status == "ready"'
+act cancel
+check "cancelling a cancelled run is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "CANCELLED"'
 
 # The vague ticket, found by its title. Its sim:ambiguous label makes the mock LLM ask before it plans.
 VAGUE_ID="$(curl -s "$N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("BUG-404")) | .id')"
@@ -176,7 +201,7 @@ check "llm-plan returns numbered questions with ids for the vague ticket" 200 '.
 req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan plans once the questions are answered" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 
-req POST /webhook/runs "{\"ticket_id\":\"$VAGUE_ID\",\"budget_preset\":\"50k\"}"
+req POST /webhook/runs "{\"ticket_id\":\"$VAGUE_ID\",\"budget_preset\":\"200k\"}"
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_ANSWER"' || true
 check "the vague ticket stops with questions instead of a plan" 200 '.state == "AWAITING_ANSWER" and .gate.kind == "questions" and .gate.asked_by == "plan" and .gate.round == 1 and (.gate.questions | length) == 3 and ([.steps[].step] == ["fetch_ticket","plan","answer"]) and .steps[-1].status == "waiting" and .budget.phases.plan.spent > 0'
@@ -222,7 +247,7 @@ finish_run() {
 }
 
 set_llm_mode ask
-req POST /webhook/runs '{"ticket_id":"3","budget_preset":"50k"}'
+req POST /webhook/runs '{"ticket_id":"3","budget_preset":"200k"}'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
 answer_with "one"
@@ -233,7 +258,7 @@ check "after two rounds the round cap forces a plan that states its assumptions"
 finish_run
 
 set_llm_mode ask-always
-req POST /webhook/runs '{"ticket_id":"4","budget_preset":"50k"}'
+req POST /webhook/runs '{"ticket_id":"4","budget_preset":"200k"}'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
 answer_with "one"
@@ -246,7 +271,7 @@ check "and that run completes" 200 '.state == "COMPLETED"'
 set_llm_mode fixed
 
 echo "a run that fails"
-req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"25k"}'
+req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 echo "  (an unknown ticket fails fast; this takes a few seconds)"
 for _ in $(seq 1 30); do

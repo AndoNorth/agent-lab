@@ -126,7 +126,7 @@ The code host keeps `LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner cl
   `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git update-ref refs/heads/main refs/heads/agent/<branch>` fast-forwards main, and the MR then reads `merged`.
 - Isolation, because a path remote has no token and no branch protection: the runner mounts the `repo.git` volume and not `mrs/`, the seed step (`python -m local_backend.seed`, the one-shot `local-git-init` service) gives `repo.git` to the runner's user (10001) with no group or other write bit, and installs a `pre-receive` hook that rejects a push to the base branch.
   A harness process running as any other user cannot write the repo, and the runner itself cannot move the base branch.
-  The `fake` harness runs inside the runner process, so the user separation applies once a harness runs as its own user (the real harness slice).
+  The real harness runs as its own user (uid 10002), so it cannot write the repo.
 
 The service runs as the host user (`LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
 
@@ -140,9 +140,19 @@ class Harness(Protocol):
     async def run(self, inp: AdapterInput) -> AdapterOutput: ...
 ```
 
-`AdapterInput` carries the workspace path, the task (ticket, approved plan, optional reviewer feedback), the limits (`max_tokens`, `timeout_s`), the model, the model base URL, a progress callback and the restricted environment.
-`AdapterOutput` carries the outcome (done, needs input, failed or interrupted), a summary, token usage and a log tail.
+`AdapterInput` carries the workspace path, the task (ticket, approved plan, optional reviewer feedback), the limits (`max_tokens`, `timeout_s`), the model, the model base URL, a progress callback, the restricted environment, a `trace` callback and the unprivileged `run_as` user.
+`AdapterOutput` carries the outcome (done, needs input, failed or interrupted), a summary, token usage, the number of model turns and a log tail.
 `python/agent_runner/harness/__init__.py` has the definitions, and `fake.py` is the reference: it applies a canned patch from `seeds/canned-patches/`, so a run needs no model.
+`claude_code.py` is the real one.
+
+An adapter also reports what the agent did, in the neutral trace the run page shows.
+For each tool the model calls it calls `inp.trace(TraceEntry(kind="tool_call", tool=..., category=..., summary=..., args=...))`, and for each answer `TraceEntry(kind="tool_result", ..., result=..., ok=..., ref=<seq of the call>)`.
+The runner numbers, truncates and redacts the entries, so an adapter only maps its own events.
+`category` is one of `read`, `edit`, `write`, `bash`, `search` or `other`, and `summary` is one short line such as `Edit src/acme/billing.py`.
+A harness that spawns a process starts it in its own process group and kills the group on cancel or timeout, with `inp.run_as` as its user when that is set.
+
+The runner refuses to start a job while the environment holds a Claude subscription token, or a real Anthropic key next to a non-Anthropic `MODEL_IMPLEMENT` (`python/agent_runner/guard.py`).
+A new adapter does not change that, and it must not read credentials from anywhere but `inp.env`.
 
 To use a harness of your own, set `HARNESS=module:factory` for the runner, where `factory()` takes no arguments and returns an object with that `run` method.
 A harness becomes a built-in when it:
@@ -151,9 +161,11 @@ A harness becomes a built-in when it:
 2. has a tool allow-list, so it never waits on a permission prompt;
 3. authenticates through the environment it is given;
 4. returns a machine readable result with token usage;
-5. passes the same adapter contract tests as `fake` (`python/tests/runner/test_harness.py`).
+5. passes the same adapter contract tests as `fake` (`python/tests/runner/test_harness.py`), and maps its events onto the trace (`python/tests/runner/test_claude_code.py` shows how to test that against a fake binary).
 
-`claude_code` and `tool_loop` are reserved names that arrive with the real harness slice.
+`claude_code` is built in (Claude Code 2.1.301, pinned in the runner image).
+It is switched to a hosted Claude model by env only: `MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
+`tool_loop` stays a reserved name, not built, because Claude Code drives the default local model.
 
 ## Model
 

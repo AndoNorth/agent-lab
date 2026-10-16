@@ -51,6 +51,14 @@ async def make_workspace(publish: Path, workspace: Path) -> None:
     await git(["remote", "remove", "origin"], cwd=workspace)
 
 
+def chown_tree(root: Path, uid: int, gid: int) -> None:
+    """Gives the workspace to the harness user. Symlinks are changed themselves and never followed."""
+    os.chown(root, uid, gid, follow_symlinks=False)
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in [*dirnames, *filenames]:
+            os.chown(Path(dirpath) / name, uid, gid, follow_symlinks=False)
+
+
 def _entries(root: Path) -> dict[str, Path]:
     """Every non-directory entry under root outside .git, symlinks included and never followed."""
     found: dict[str, Path] = {}

@@ -40,7 +40,7 @@ describe('start, approve, approve', () => {
     renderAt('/')
 
     await user.click(await screen.findByRole('radio', { name: /#2/ }))
-    await user.click(screen.getByRole('radio', { name: /50k/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     expect(await screen.findByText(/Waiting for your approval of the plan/)).toBeInTheDocument()

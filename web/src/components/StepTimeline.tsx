@@ -22,6 +22,18 @@ function StatusIcon({ status }: { status: StepRow['status'] }) {
   return <Circle size={14} className="text-muted-foreground" aria-hidden="true" />
 }
 
+/** The small print of a step: retries, the model that ran, its tokens, and for the agent its turns and tool calls. */
+function facts(row: StepRow, retries: number): string[] {
+  const detail = row.detail
+  const parts: string[] = []
+  if (retries > 0) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`)
+  if (detail?.model) parts.push(detail.model)
+  if (row.tokens > 0) parts.push(`${row.tokens.toLocaleString()} tokens`)
+  if (detail?.turns) parts.push(`${detail.turns} ${detail.turns === 1 ? 'turn' : 'turns'}`)
+  if (detail?.tool_calls) parts.push(`${detail.tool_calls} ${detail.tool_calls === 1 ? 'tool call' : 'tool calls'}`)
+  return parts
+}
+
 export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: Step | null }) {
   return (
     <ol aria-label="Steps" className="flex flex-col gap-0.5">
@@ -43,10 +55,7 @@ export function StepTimeline({ steps, current }: { steps: StepRow[]; current?: S
                 </span>
                 <span className="text-muted-foreground">{formatDuration(row.duration_ms)}</span>
               </div>
-              <div className="text-[11px] text-muted-foreground">
-                {retries > 0 ? `${retries} ${retries === 1 ? 'retry' : 'retries'}` : ''}
-                {row.tokens > 0 ? `${retries > 0 ? ' · ' : ''}${row.tokens.toLocaleString()} tokens` : ''}
-              </div>
+              <div className="break-words text-[11px] text-muted-foreground">{facts(row, retries).join(' · ')}</div>
               {row.answers?.map((pair, i) => (
                 <div key={i} className="break-words text-[11px] italic text-muted-foreground">
                   “{pair.answer}”

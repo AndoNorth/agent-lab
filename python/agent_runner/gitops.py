@@ -24,7 +24,9 @@ _AUTH_MARKERS = (
 )
 
 # git reads no user or system configuration and runs no hook, so nothing in a directory can change what the runner does.
-_BASE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "safe.directory=*", "-c", "advice.detachedHead=false"]
+_BASE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "advice.detachedHead=false"]
+# The only config file git reads. It sets `safe.directory`, which git honours from a file but ignores on the command line.
+_GITCONFIG = "/etc/runner-gitconfig"
 _HELPER = '!f() { echo "username=$GIT_USERNAME"; echo "password=$GIT_TOKEN"; }; f'
 
 
@@ -34,7 +36,7 @@ def _env(creds: Credentials | None) -> dict[str, str]:
         "LANG": "C",
         "HOME": "/nonexistent",
         "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_GLOBAL": _GITCONFIG if os.path.exists(_GITCONFIG) else "/dev/null",
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_ASKPASS": "/bin/false",
     }

@@ -17,11 +17,16 @@ services:
   wrapper:
     <<: *python
     command: uvicorn ticket_agent.api:create_app --factory --host 0.0.0.0 --port 8100
+    # It reads the tool-call trace and the guard's verdict from the runner, so it is on agent-net too. Every route
+    # needs the integration key, which the runner does not hold, so the harness still cannot use it.
     networks:
       - ai-atm
+      - agent-net
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
+      - RUNNER_URL=http://agent-runner:8200
       - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
       - HARNESS=${HARNESS:-fake}
       - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
@@ -51,11 +56,20 @@ services:
 
   # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks, Temporal or the
   # wrapper, and it holds no INTEGRATION_KEY. It keeps the git token for the push and nothing else.
+  # It starts as root with only the capabilities it needs to hand the harness process to uid 10002 (HARNESS_UID),
+  # so the harness cannot read the runner's environment, which holds the git token.
   agent-runner:
     <<: *python
     build:
       context: ../../python
       target: runner
+    user: root
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # only used when OLLAMA_HOST points at an Ollama on the host
     networks:
       - agent-net
     volumes:
@@ -70,6 +84,13 @@ services:
       - GIT_TOKEN=${RUNNER_GIT_TOKEN-${GIT_TOKEN:-${GITHUB_TOKEN:-}}}
       - HARNESS=${HARNESS:-fake}
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - HARNESS_UID=10002
+      - HARNESS_GID=10002
+      # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
+      # The harness itself is handed only what its model needs. ANTHROPIC_API_KEY is for MODEL_IMPLEMENT=anthropic/*.
+      - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
+      - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
       - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
       - CANNED_PATCH_DIR=/seeds/canned-patches
@@ -126,13 +147,13 @@ services:
   # ── profile host-ollama ───────────────────────────────────────────────────────
   # A stock Ollama listens on 127.0.0.1 only, which a container cannot reach. This forwards the docker0
   # address of the host to it, so Ollama on the host works without reconfiguring it. Not exposed beyond
-  # this machine. Use it with live.env's OLLAMA_HOST and LLM_URL pointed at http://host.docker.internal:11434.
+  # this machine. scripts/stack.sh points OLLAMA_HOST and LLM_URL at it. OLLAMA_HOST_PORT is the port of the host's Ollama.
   ollama-relay:
     image: alpine/socat
     profiles: [host-ollama]
     restart: unless-stopped
     network_mode: host
-    command: TCP-LISTEN:11434,fork,reuseaddr,bind=${OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:11434
+    command: TCP-LISTEN:${OLLAMA_HOST_PORT:-11434},fork,reuseaddr,bind=${OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:${OLLAMA_HOST_PORT:-11434}
 
   # ── profile mock ──────────────────────────────────────────────────────────────
   mock-apis:

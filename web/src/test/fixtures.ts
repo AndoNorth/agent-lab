@@ -1,4 +1,4 @@
-import type { Gate, RunView, StepRow } from '@/lib/types'
+import type { Gate, RunView, StepRow, TraceEntry } from '@/lib/types'
 
 export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
   return {
@@ -22,7 +22,7 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     run_id: 'run-2-aaaaaaaa',
     state: 'COMPLETED',
     budget: {
-      preset: '50k',
+      preset: '200k',
       total_tokens: 50_000,
       spent_tokens: 5_500,
       cost_usd: 0.0305,
@@ -132,6 +132,20 @@ export function awaitingMr(overrides: Partial<RunView> = {}): RunView {
       stepRow({ step: 'open_mr', duration_ms: 1000 }),
       stepRow({ step: 'review_mr', status: 'waiting', duration_ms: null }),
     ],
+    ...overrides,
+  })
+}
+
+export function traceEntry(overrides: Partial<TraceEntry> = {}): TraceEntry {
+  return { seq: 1, kind: 'tool_call', tool: 'Read', category: 'read', summary: 'Read src/acme/billing.py', args: null, result: null, ok: null, ts: 1, ref: null, ...overrides }
+}
+
+/** A step row that ran an agent job, which is what makes the run page offer its tool calls. */
+export function implementRow(overrides: Partial<StepRow> = {}): StepRow {
+  return stepRow({
+    step: 'implement',
+    tokens: 54_000,
+    detail: { job_id: 'run-2-aaaaaaaa-implement-1', model: 'ollama/gemma4:latest', input_tokens: 52_000, output_tokens: 2_000, turns: 9, tool_calls: 12 },
     ...overrides,
   })
 }

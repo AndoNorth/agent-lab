@@ -36,13 +36,13 @@ describe('api', () => {
   it('posts the run request as JSON', async () => {
     const spy = respond(202, '{"run_id":"run-2-aaaaaaaa"}')
 
-    const result = await api.startRun('HOOK-102', '50k')
+    const result = await api.startRun('HOOK-102', '200k')
 
     expect(result.run_id).toBe('run-2-aaaaaaaa')
     const [url, init] = spy.mock.calls[0]
     expect(url).toBe('/webhook/runs')
     expect(init?.method).toBe('POST')
-    expect(JSON.parse(init?.body as string)).toEqual({ ticket_id: 'HOOK-102', budget_preset: '50k' })
+    expect(JSON.parse(init?.body as string)).toEqual({ ticket_id: 'HOOK-102', budget_preset: '200k' })
   })
 
   it('encodes the run id in the query', async () => {
@@ -54,7 +54,20 @@ describe('api', () => {
   })
 })
 
+describe('runTrace', () => {
+  it('asks for the trace of one step iteration by run id', async () => {
+    const spy = respond(200, '{"entries":[]}')
+
+    expect(await api.runTrace('run-2-aaaaaaaa', 'implement', 2)).toEqual({ entries: [] })
+    expect(spy).toHaveBeenCalledWith('/webhook/run-trace?id=run-2-aaaaaaaa&step=implement&iteration=2', expect.anything())
+  })
+})
+
 describe('errorMessage', () => {
+  it('prefers the sentence a refusal explains itself with', () => {
+    expect(errorMessage(new ApiError(409, { error: 'harness_refused', message: 'CLAUDE_CODE_OAUTH_TOKEN is set' }))).toBe('CLAUDE_CODE_OAUTH_TOKEN is set')
+  })
+
   it('uses a text body, truncated', () => {
     expect(errorMessage(new ApiError(502, 'x'.repeat(300)))).toHaveLength(200)
   })

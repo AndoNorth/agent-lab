@@ -82,4 +82,22 @@ describe('StepTimeline', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('Plan #2')
     expect(screen.getByRole('listitem')).toHaveTextContent('“Too vague”')
   })
+
+  it('shows the model, tokens, turns and tool calls of an agent step', () => {
+    render(
+      <StepTimeline
+        steps={[stepRow({ step: 'implement', tokens: 54_000, detail: { model: 'ollama/gemma4:latest', turns: 1, tool_calls: 1, job_id: 'j' } })]}
+        current={null}
+      />,
+    )
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('ollama/gemma4:latest · 54,000 tokens · 1 turn · 1 tool call')
+  })
+
+  it('shows the model of a plan step that has no turns', () => {
+    render(<StepTimeline steps={[stepRow({ step: 'plan', tokens: 900, detail: { model: 'ollama/gemma4:latest' } })]} current={null} />)
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('ollama/gemma4:latest · 900 tokens')
+    expect(screen.getByRole('listitem')).not.toHaveTextContent('turn')
+  })
 })

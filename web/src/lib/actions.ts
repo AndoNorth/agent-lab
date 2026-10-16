@@ -22,6 +22,11 @@ const BY_STATE: Partial<Record<RunState, ActionSpec[]>> = {
   ],
 }
 
+/** A run can be cancelled whatever it is doing, until it has finished. */
+export function canCancel(state: RunState): boolean {
+  return !['FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'].includes(state)
+}
+
 export function actionsFor(state: RunState): ActionSpec[] {
   return BY_STATE[state] ?? []
 }

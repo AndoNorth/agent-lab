@@ -4,7 +4,8 @@
 # Seeds the sandbox repo the live profile works on, so a fresh one is a single command away:
 #   1. the default branch (main), as one commit of seeds/sandbox-package/, when the repo has no commits
 #   2. the labels: the six agent:* status labels, and the project:, type:, priority: and sim: labels
-#   3. the live issues from seeds/tickets.json (the small tickets and the vague one), all agent:ready
+#   3. the live issues from seeds/tickets.json (the two small bugs a local model fixed in the slice 5 runs, and the
+#      vague one), all agent:ready
 # It is idempotent: a label or an issue that exists is left alone, so a second run changes nothing, and
 # it never edits an issue, because the agent relabels those as it works.
 # Every write goes to the one repo named by GITHUB_REPO and nowhere else.
@@ -36,7 +37,8 @@ TOKEN="${GITHUB_TOKEN:-${GIT_TOKEN:-}}"
 [ -n "$TOKEN" ] || TOKEN="$(env_file_value GIT_TOKEN)"
 [ -n "$TOKEN" ] || { echo "GITHUB_TOKEN (or GIT_TOKEN) is not set, in the environment or in a stack .env" >&2; exit 1; }
 [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "GITHUB_REPO must look like owner/name" >&2; exit 1; }
-LIVE_SIMS='["small","ambiguous"]'
+# The tickets gemma4:latest fixed with passing tests in the live runs ("Observed results (slice 5)"), and the vague one.
+LIVE_KEYS='["BUG-401","BUG-403","BUG-404"]'
 STATUS_LABELS=("agent:ready:0e8a16" "agent:running:1d76db" "agent:needs-input:fbca04" "agent:in-review:5319e7" "agent:done:6f42c1" "agent:failed:d73a4a")
 CREATED=0
 KEPT=0
@@ -135,7 +137,7 @@ for entry in "${STATUS_LABELS[@]}"; do
   ensure_label "${entry%:*}" "${entry##*:}"
 done
 
-TICKETS="$(jq -c --argjson sims "$LIVE_SIMS" '[.[] | select(.sim as $s | $sims | index($s))]' "$SEEDS/tickets.json")"
+TICKETS="$(jq -c --argjson keys "$LIVE_KEYS" '[.[] | select(.key as $k | $keys | index($k))]' "$SEEDS/tickets.json")"
 labels_of() {  # the labels one ticket carries, same rule as the mock profile
   jq -c '["agent:ready", "project:\(.project)", "type:\(.type)", "priority:\(.priority)", "sim:\(.sim)"] + .labels' <<<"$1"
 }

@@ -22,7 +22,10 @@
 #   OLLAMA=host                         live only: use the Ollama on this host through ollama-relay
 #                                       instead of starting one in compose. OLLAMA_RELAY=skip leaves the
 #                                       relay out when something already forwards the host's Ollama to
-#                                       host.docker.internal:11434 (for example another copy of this stack)
+#                                       host.docker.internal:<port> (for example another copy of this stack).
+#                                       The host's Ollama needs OLLAMA_CONTEXT_LENGTH=32768, because the
+#                                       harness and the plan call cannot set a context per request
+#   OLLAMA_HOST_PORT                    OLLAMA=host only: the port of the host's Ollama, default 11434
 #   MODEL_PLAN, MODEL_IMPLEMENT         override the models of the profile; both stacks get the same values
 #   STACK_SUFFIX=-x                     runs a second, isolated copy: project names, networks and the
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
@@ -31,6 +34,10 @@
 #                                       and LOCAL_BACKEND_PORT with a local backend)
 #   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
+#
+# The product agent never runs on a Claude subscription: `up` refuses when CLAUDE_CODE_OAUTH_TOKEN, or a value
+# that is an OAuth token, is in the shell or an env file, and when a real Anthropic key sits next to a model
+# that is not an `anthropic/` one. The runner applies the same rule at its own start.
 #
 # Secrets stay in the gitignored env files. The profile's own settings come from live.env or mock.env in
 # each stack, passed after .env so the profile wins for every name it defines. `mock` unsets the real
@@ -110,9 +117,28 @@ MODEL_IMPLEMENT="$(profile_model MODEL_IMPLEMENT)"
 export MODEL_PLAN MODEL_IMPLEMENT TRACKER_BACKEND CODEHOST_BACKEND
 
 if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
-  export OLLAMA_HOST="${OLLAMA_HOST:-http://host.docker.internal:11434}"
-  export LLM_URL="${LLM_URL:-http://host.docker.internal:11434}"
+  export OLLAMA_HOST_PORT="${OLLAMA_HOST_PORT:-11434}"
+  export OLLAMA_HOST="${OLLAMA_HOST:-http://host.docker.internal:$OLLAMA_HOST_PORT}"
+  export LLM_URL="${LLM_URL:-http://host.docker.internal:$OLLAMA_HOST_PORT}"
 fi
+
+# Refuses before anything starts when a Claude subscription, or a real key beside a local model, is configured.
+refuse_subscription() {
+  local file name value hit="" implement_is_anthropic=false
+  [ "${MODEL_IMPLEMENT#anthropic/}" = "$MODEL_IMPLEMENT" ] || implement_is_anthropic=true
+  for name in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; do
+    for file in "$AGENT_ENV_FILE" "$N8N_ENV_FILE" /dev/null; do
+      value="${!name:-}"; [ -n "$value" ] || value="$(file_value "$name" "$file")"
+      [ -n "$value" ] || continue
+      case "$name:$value" in
+        CLAUDE_CODE_OAUTH_TOKEN:* | *:*sk-ant-oat*) hit="$name holds a Claude subscription (OAuth) token" ;;
+        ANTHROPIC_API_KEY:sk-ant-*) $implement_is_anthropic || hit="ANTHROPIC_API_KEY is a real Anthropic key, but MODEL_IMPLEMENT=$MODEL_IMPLEMENT is not an anthropic/ model" ;;
+        ANTHROPIC_AUTH_TOKEN:sk-ant-*) hit="ANTHROPIC_AUTH_TOKEN is a real Anthropic token" ;;
+      esac
+    done
+  done
+  [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
+}
 
 # The runner's git settings follow the code host. GitHub is the only host with a folder so far.
 if [ "$CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
@@ -188,6 +214,7 @@ case "$ACTION" in
     ;;
 
   up)
+    refuse_subscription
     use_local_backends
     docker network inspect "$AI_ATM_NETWORK" >/dev/null 2>&1 || docker network create "$AI_ATM_NETWORK" >/dev/null
     want="profile=$PROFILE_NAME
