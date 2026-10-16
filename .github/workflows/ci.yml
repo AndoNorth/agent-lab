@@ -73,7 +73,7 @@ jobs:
           docker compose -f stacks/n8n/compose.yaml up -d --wait
           echo "N8N_API_KEY=$(N8N_URL=http://localhost:5678 ./scripts/bootstrap-n8n-owner.sh)" >> "$GITHUB_ENV"
 
-      # The check scripts start more runs an hour than the default cap of 5 allows.
+      # check-ticket-agent.sh starts more runs an hour than the default run-start cap of 5 allows.
       - name: Mock stack up
         run: RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 
@@ -81,9 +81,6 @@ jobs:
         run: |
           ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
           ./scripts/check-ticket-agent.sh
-
-      - name: Guardrails
-        run: RATE_CAP_PER_HOUR=50 ./scripts/check-guardrails.sh
 
       - name: File tracker and local code host up
         run: RATE_CAP_PER_HOUR=50 TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up

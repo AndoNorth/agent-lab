@@ -231,9 +231,22 @@ Failure injection (a target, a mode such as `503` or `timeout`, the next N calls
 Reset data refuses with `409 runs_active` while a run is going, and Reset anyway forces it.
 The same calls are webhooks: `dev/config`, `dev/failures`, `dev/latency`, `dev/llm-limit` and `dev/reset`.
 
-`./scripts/check-guardrails.sh` shows each of them end to end on the mock profile.
-It starts about a dozen runs, so bring the stack up with `RATE_CAP_PER_HOUR=50` (see [ci.md](ci.md)).
-`--skip-offline` leaves out the section that stops the worker.
+#### Checking the guardrails locally
+
+`./scripts/check-guardrails.sh` shows each of them end to end on the mock profile, through n8n, the way the Dev drawer does (44 checks).
+It is not part of CI, because it takes about 4.5 minutes, stops the worker for a while and brings the stack up again twice.
+Run it before pushing a change to the workflow (`python/ticket_agent`), the gateway (`python/inference_gateway`), the budget or retry code, or the `api-dev-*` workflows.
+
+```bash
+RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+./scripts/check-guardrails.sh
+```
+
+- It starts about a dozen runs, so the stack needs the raised run-start cap, and the script stops at once with that command when the cap is below 40.
+- It runs alone on a fresh stack, and it does not depend on what an earlier script left: it cancels every open run first.
+  Whatever happens, it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the cap back and cancels the runs it started.
+- `--skip-offline` leaves out the section that stops the worker (about 90 s of the total).
+- On an isolated copy, run it with the same environment the stack was started with (the section below).
 
 ### The live pass loop: reset, run, verify
 

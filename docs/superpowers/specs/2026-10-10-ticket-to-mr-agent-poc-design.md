@@ -1478,7 +1478,7 @@ What else the live runs showed:
 ### Observed results (slice 7, mock profile, canned LLM and the `fake` harness)
 
 Every guardrail was shown on an isolated copy of the stack (`STACK_SUFFIX=-z7`), through n8n, the way the Dev drawer drives it.
-`./scripts/check-guardrails.sh` runs 44 checks in about six minutes, `check-ticket-agent.sh` (69 checks), `check-ports.sh` and `check-local-backends.sh` still pass, and the Python (469) and web (181) suites are green.
+`./scripts/check-guardrails.sh` (a local check, not in CI) runs 44 checks in about 4.5 minutes, `check-ticket-agent.sh` (69 checks), `check-ports.sh` and `check-local-backends.sh` still pass, and the Python (469) and web (181) suites are green.
 No real model was called, and no live profile was started.
 
 | Acceptance item | Observed |

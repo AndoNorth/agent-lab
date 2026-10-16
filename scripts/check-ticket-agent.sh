@@ -24,7 +24,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
 : "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 llm_mode_fixed
-trap restore_llm_mode EXIT
+# Nothing an earlier script left open may hold a ticket here, and nothing this one starts may outlive it.
+cleanup() { cancel_open_runs || true; restore_llm_mode; }
+trap cleanup EXIT
+cancel_open_runs
 GATEWAY_DIRECT_URL="${GATEWAY_DIRECT_URL:-http://localhost:8400}"
 # Start from the seeded mock tracker, so the check gives the same answer on a second run.
 curl -fs -X POST "$MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }

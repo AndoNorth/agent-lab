@@ -16,10 +16,16 @@
 #   - the run-start cap: the stack is brought up again with a cap one above what has been used, the next start
 #     passes and the one after is a 429 with the cap in the body
 #
-# It starts about a dozen runs, so bring the stack up with the hourly cap raised first, or the cap stops it early:
-#   export RATE_CAP_PER_HOUR=50; ./scripts/stack.sh mock up
-# The last section runs ./scripts/stack.sh mock up twice itself (a low cap, then back), so run this script with the
-# same environment the stack was started with (STACK_SUFFIX, the ports and env files of a second copy). Takes about four minutes.
+# It is a local integration check and is not part of CI: run it before pushing a change to the workflow, the gateway,
+# the budget or the retry code (docs/dev-env-setup.md, "Guardrails and the Dev drawer"). It takes about 4.5 minutes.
+#
+# It starts about a dozen runs, so the stack must have been brought up with the hourly cap raised, and the script
+# stops at once if it was not:
+#   RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+# It does not depend on what an earlier script left: it cancels every open run first, and on exit, however it ends,
+# it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the
+# run-start cap back and cancels every run that is still open. Run it with the same environment the stack was
+# started with (STACK_SUFFIX, the ports and env files of a second copy).
 #
 # Usage:
 #   ./scripts/check-guardrails.sh [--skip-offline]
@@ -48,6 +54,12 @@ cleanup() {
   curl -s -X POST "$N8N_URL/webhook/dev/latency" -H 'Content-Type: application/json' -d '{"reset":true}' >/dev/null || true
   curl -s -X POST "$N8N_URL/webhook/dev/llm-limit" -H 'Content-Type: application/json' -d '{"tokens_per_minute":600000,"max_concurrent":1}' >/dev/null || true
   docker start "$WORKER_CONTAINER" >/dev/null 2>&1 || true
+  # The cap section brings the stack up with a low cap, and a failure in it must not leave it that way.
+  if [ -n "${CAP_LOWERED:-}" ]; then
+    RATE_CAP_PER_HOUR="$START_CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || echo "stack.sh mock up failed, bring the stack up again" >&2
+    CAP_LOWERED=""
+  fi
+  cancel_open_runs || true
   restore_llm_mode
 }
 trap cleanup EXIT
@@ -97,13 +109,13 @@ LARGE_B=5
 
 echo "guardrails check against $N8N_URL"
 
-# A run left open at a gate holds its ticket and makes stack.sh refuse a backend switch, so cancel every open run.
-cancel_open() {
-  req GET /webhook/runs
-  for RUN_ID in $(jq -r '.[] | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id' <<<"$BODY"); do act cancel; done
-  sleep 3
-}
-cancel_open
+# This script starts about a dozen runs, so the stack must have been brought up with the hourly cap raised. Say so now
+# instead of failing on a mystery 429 later. START_CAP is what the stack is put back to.
+req GET /webhook/rate
+START_CAP="$(jq -r '.cap // 0' <<<"$BODY")"
+[ "$START_CAP" -ge 40 ] || { echo "the run-start cap of this stack is $START_CAP, and this check needs 40 or more: RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up" >&2; exit 2; }
+# Whatever an earlier script left open holds its ticket, so start from no open run.
+cancel_open_runs
 
 echo "budget"
 start "$SMALL" 100k
@@ -281,6 +293,7 @@ req GET /webhook/rate
 USED="$(jq -r '.used' <<<"$BODY")"
 CAP=$((USED + 1))
 echo "  (bringing the stack up again with RATE_CAP_PER_HOUR=$CAP, $USED runs are in the last hour)"
+CAP_LOWERED=1
 RATE_CAP_PER_HOUR="$CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || { echo "stack.sh mock up failed" >&2; exit 2; }
 for _ in $(seq 1 60); do curl -fs -m 3 "$N8N_URL/webhook/rate" >/dev/null 2>&1 && break; sleep 1; done
 # The worker needs a moment to poll again after the recreate, which a start waits for.
@@ -294,10 +307,7 @@ check "the next start is a 429 rate_cap with the numbers and when the window fre
 req GET "/webhook/runs"
 [ "$(jq '[.[] | select(.ticket_id == "4")] | length' <<<"$BODY")" = "$REFUSED_BEFORE" ] && pass "and no run is created for it" || fail "the refused start created a run"
 
-cancel_open
-
-# Put the cap back to what the caller's environment says, so the next check starts under it.
-"$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || echo "stack.sh mock up failed, bring the stack up again" >&2
+# The cleanup on exit puts the cap back to START_CAP and cancels what is still open.
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "All guardrail checks passed."; else echo "$FAILS check(s) failed."; exit 1; fi
