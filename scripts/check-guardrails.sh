@@ -97,10 +97,13 @@ LARGE_B=5
 
 echo "guardrails check against $N8N_URL"
 
-# Earlier checks on the same stack can leave a run open at a gate, which holds its ticket (3 is used below), so cancel them first.
-req GET /webhook/runs
-for RUN_ID in $(jq -r '.[] | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id' <<<"$BODY"); do act cancel; done
-sleep 3
+# A run left open at a gate holds its ticket and makes stack.sh refuse a backend switch, so cancel every open run.
+cancel_open() {
+  req GET /webhook/runs
+  for RUN_ID in $(jq -r '.[] | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id' <<<"$BODY"); do act cancel; done
+  sleep 3
+}
+cancel_open
 
 echo "budget"
 start "$SMALL" 100k
@@ -290,6 +293,8 @@ start 4 100k
 check "the next start is a 429 rate_cap with the numbers and when the window frees up" 429 ".error == \"rate_cap\" and .used == $CAP and .cap == $CAP and .retry_after_s > 0"
 req GET "/webhook/runs"
 [ "$(jq '[.[] | select(.ticket_id == "4")] | length' <<<"$BODY")" = "$REFUSED_BEFORE" ] && pass "and no run is created for it" || fail "the refused start created a run"
+
+cancel_open
 
 # Put the cap back to what the caller's environment says, so the next check starts under it.
 "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || echo "stack.sh mock up failed, bring the stack up again" >&2
