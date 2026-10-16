@@ -144,6 +144,30 @@ def test_pull_requests_are_found_by_head_and_a_duplicate_create_is_a_422(client)
     assert get(client, "/pulls/2").status_code == 404
 
 
+def test_the_flaky_mr_ticket_fails_the_first_pull_request_call_for_each_branch_only(client):
+    # Issue 8 is BILL-204, the one seeded with sim:flaky-mr.
+    def create(head):
+        return client.post(
+            f"{REPO}/pulls",
+            json={"title": "t", "head": head, "base": "main", "body": "b"},
+            headers=AUTH,
+        )
+
+    first = create("agent/8-aaaaaaaa")
+    retry = create("agent/8-aaaaaaaa")
+    other_branch = create("agent/8-bbbbbbbb")
+    ordinary = create("agent/2-aaaaaaaa")
+
+    assert first.status_code == 500 and first.json() == {"message": "Server Error"}
+    assert retry.status_code == 201
+    assert other_branch.status_code == 500
+    assert ordinary.status_code == 201
+    assert [p["head"]["ref"] for p in get(client, "/pulls").json()] == [
+        "agent/8-aaaaaaaa",
+        "agent/2-aaaaaaaa",
+    ]
+
+
 def test_comments_on_a_pull_request_are_issue_comments(client):
     pull = client.post(
         f"{REPO}/pulls", json={"title": "t", "head": "b", "base": "main"}, headers=AUTH

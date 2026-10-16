@@ -17,7 +17,7 @@ def test_keys_are_unique_and_profiles_are_known():
     keys = [t["key"] for t in SEED_TICKETS]
 
     assert len(set(keys)) == 16
-    assert {t["sim"] for t in SEED_TICKETS} <= {"small", "medium", "large", "ambiguous"}
+    assert {t["sim"] for t in SEED_TICKETS} <= {"small", "medium", "large", "ambiguous", "flaky-mr"}
 
 
 def test_the_vague_bug_is_ambiguous():
@@ -25,3 +25,9 @@ def test_the_vague_bug_is_ambiguous():
 
     assert bug["sim"] == "ambiguous"
     assert bug["acceptance"] == []
+
+
+def test_one_ticket_carries_the_flaky_merge_request_scenario():
+    flaky = [t["key"] for t in SEED_TICKETS if t["sim"] == "flaky-mr"]
+
+    assert flaky == ["BILL-204"]
