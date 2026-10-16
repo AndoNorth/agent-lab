@@ -109,11 +109,13 @@ LARGE_B=5
 
 echo "guardrails check against $N8N_URL"
 
-# This script starts about a dozen runs, so the stack must have been brought up with the hourly cap raised. Say so now
-# instead of failing on a mystery 429 later. START_CAP is what the stack is put back to.
+# This script starts about a dozen runs, so the stack must have been brought up with the hourly cap raised, and the
+# last hour must not have used much of it (each run of this script uses 14). Say so now instead of failing on a mystery
+# 429 later. START_CAP is what the stack is put back to.
 req GET /webhook/rate
 START_CAP="$(jq -r '.cap // 0' <<<"$BODY")"
-[ "$START_CAP" -ge 40 ] || { echo "the run-start cap of this stack is $START_CAP, and this check needs 40 or more: RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up" >&2; exit 2; }
+FREE="$(jq -r '(.cap // 0) - (.used // 0)' <<<"$BODY")"
+[ "$FREE" -ge 20 ] || { echo "this stack allows $FREE more run starts this hour (cap $START_CAP), and this check needs 20: RATE_CAP_PER_HOUR=200 ./scripts/stack.sh mock up" >&2; exit 2; }
 # Whatever an earlier script left open holds its ticket, so start from no open run.
 cancel_open_runs
 

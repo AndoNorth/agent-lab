@@ -242,7 +242,7 @@ RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-guardrails.sh
 ```
 
-- It starts about a dozen runs, so the stack needs the raised run-start cap, and the script stops at once with that command when the cap is below 40.
+- It starts 14 runs, so the stack needs the raised run-start cap, and the script stops at once with a fix when fewer than 20 starts are left this hour. Use `RATE_CAP_PER_HOUR=200` to run it more than twice an hour.
 - It runs alone on a fresh stack, and it does not depend on what an earlier script left: it cancels every open run first.
   Whatever happens, it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the cap back and cancels the runs it started.
 - `--skip-offline` leaves out the section that stops the worker (about 90 s of the total).
