@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
@@ -18,6 +19,8 @@ VALID_ACTIONS = {
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
 }
 FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
+# `cancel` is valid in every other state, whatever the run is doing.
+FINISHED = {RunState.FAILED, RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
 MAX_FEEDBACK_CHARS = 2000
 
 INTEGRATION_RETRY = RetryPolicy(
@@ -44,8 +47,10 @@ IMPLEMENT_RETRY = RetryPolicy(
     maximum_attempts=4,
 )
 # The runner's harness wall clock (HARNESS_TIMEOUT_S, default 900) plus 300s for clone and push.
-IMPLEMENT_TIMEOUT = timedelta(seconds=1200)
+CLONE_AND_PUSH_S = 300
 IMPLEMENT_HEARTBEAT_TIMEOUT = timedelta(seconds=10)
+# The one tracker write a cancel makes: a single attempt, so a tracker that is down cannot hold the run open.
+CANCEL_SYNC_TIMEOUT = timedelta(seconds=10)
 _SUMMARY_KEYS = ("id", "key", "title", "url", "status", "labels", "type", "priority", "project")
 
 
@@ -65,6 +70,9 @@ class TicketToMrWorkflow:
         self._decision: tuple[str, dict] | None = None
         self._digest: dict | None = None
         self._synced: str | None = None
+        self._harness_timeout = timedelta(seconds=inp.harness_timeout_s + CLONE_AND_PUSH_S)
+        self._flow: asyncio.Future | None = None
+        self._cancelled = False
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -74,6 +82,16 @@ class TicketToMrWorkflow:
     def act(self, action: str, payload: dict | None = None) -> dict:
         # Taking the decision and leaving the waiting state in one synchronous step is what makes
         # a repeated or conflicting action fail its validator instead of racing the first one.
+        if action == "cancel":
+            # The run is CANCELLED at once. The flow is stopped at whatever it is awaiting: a short activity is
+            # abandoned, a running harness job is told to stop at its next heartbeat, and a gate just stops waiting.
+            self._cancelled = True
+            self._view.state = RunState.CANCELLED
+            self._view.gate = None
+            self._view.retry = None
+            if self._flow is not None:
+                self._flow.cancel()
+            return {"state": self._view.state.value}
         self._decision = (action, payload or {})
         self._view.state = RunState.RUNNING
         self._view.gate = None
@@ -82,6 +100,10 @@ class TicketToMrWorkflow:
     @act.validator
     def _validate_act(self, action: str, payload: dict | None = None) -> None:
         state = self._view.state
+        if action == "cancel":
+            if state in FINISHED:
+                raise ApplicationError(f"cancel does not apply in {state.value}", state.value, type="invalid_state")
+            return
         if action not in VALID_ACTIONS.get(state, ()):
             raise ApplicationError(f"{action} does not apply in {state.value}", state.value, type="invalid_state")
         if action in FEEDBACK_ACTIONS:
@@ -93,6 +115,33 @@ class TicketToMrWorkflow:
 
     @workflow.run
     async def run(self, inp: RunInput) -> RunView:
+        # The flow runs as its own task so a `cancel` update can stop it wherever it is waiting.
+        self._flow = asyncio.ensure_future(self._execute(inp))
+        try:
+            await self._flow
+        except asyncio.CancelledError:
+            if not self._cancelled:
+                raise
+            await self._end_cancelled(inp.ticket_id)
+        return self._view
+
+    async def _end_cancelled(self, ticket_id: str) -> None:
+        """The run is already CANCELLED. Close the step that was open, and put the ticket back to `ready` once."""
+        view = self._view
+        view.current_step = None
+        for row in view.steps:
+            if row.status in (StepStatus.running, StepStatus.retrying, StepStatus.waiting):
+                row.status = StepStatus.failed
+                row.last_error = "Cancelled"
+        try:
+            await workflow.execute_activity(
+                "sync_tracker_status", args=[ticket_id, "ready"], result_type=dict, start_to_close_timeout=CANCEL_SYNC_TIMEOUT,
+                retry_policy=RetryPolicy(maximum_attempts=1),
+            )
+        except ActivityError as err:
+            self._warn("tracker_sync", err, "could not put the ticket back to ready")
+
+    async def _execute(self, inp: RunInput) -> RunView:
         view = self._view
         try:
             ticket = await self._step(Step.fetch_ticket, lambda: self._call("fetch_ticket", inp.ticket_id))
@@ -126,7 +175,7 @@ class TicketToMrWorkflow:
                         "implement", view.run_id, job_id, ticket, plan["plan_md"], feedback,
                         base, branch, self._remaining("implement"), kind="implement",
                     ),
-                    phase="implement", feedback=feedback, check=_implement_failure,
+                    phase="implement", feedback=feedback, check=_implement_failure, job_id=job_id,
                 )
                 mr = await self._step(
                     Step.open_mr,
@@ -173,6 +222,7 @@ class TicketToMrWorkflow:
         try:
             await self._call("comment_mr", mr_id, body, marker)
         except ActivityError as err:
+            self._stop_if_cancelled(err)
             self._warn("mr_comment", err)
 
     async def _plan(self, ticket: dict, feedback: str | None) -> dict:
@@ -187,7 +237,7 @@ class TicketToMrWorkflow:
         timeout, retry = {
             "integration": (INTEGRATION_TIMEOUT, INTEGRATION_RETRY),
             "llm": (LLM_TIMEOUT, LLM_RETRY),
-            "implement": (IMPLEMENT_TIMEOUT, IMPLEMENT_RETRY),
+            "implement": (self._harness_timeout, IMPLEMENT_RETRY),
         }[kind]
         return await workflow.execute_activity(
             activity,
@@ -196,8 +246,15 @@ class TicketToMrWorkflow:
             start_to_close_timeout=timeout,
             retry_policy=retry,
             heartbeat_timeout=IMPLEMENT_HEARTBEAT_TIMEOUT if kind == "implement" else None,
-            cancellation_type=ActivityCancellationType.TRY_CANCEL,
+            # A cancel stops waiting for a short call at once and lets it finish upstream with its result discarded.
+            # A harness job is different: it runs for minutes on the GPU, so it is asked to stop and kills the process.
+            cancellation_type=ActivityCancellationType.TRY_CANCEL if kind == "implement" else ActivityCancellationType.ABANDON,
         )
+
+    def _stop_if_cancelled(self, err: ActivityError) -> None:
+        """A cancel surfaces from an abandoned activity as an ActivityError, which must end the flow and not count as a fault."""
+        if self._cancelled:
+            raise asyncio.CancelledError() from err
 
     async def _sync(self, ticket_id: str, status: str) -> None:
         """Projects the run onto the tracker. A failure is a warning, never a failed run."""
@@ -206,6 +263,7 @@ class TicketToMrWorkflow:
         try:
             await self._call("sync_tracker_status", ticket_id, status)
         except ActivityError as err:
+            self._stop_if_cancelled(err)
             self._warn("tracker_sync", err, f"could not set the ticket to {status}")
         else:
             self._synced = status
@@ -253,20 +311,25 @@ class TicketToMrWorkflow:
         phase: str | None = None,
         feedback: str | None = None,
         check: Callable[[dict], str | None] | None = None,
+        job_id: str | None = None,
     ) -> dict:
         """Runs one step as a row. `check` turns a result that is a failure, not a fault, into a message."""
         view = self._view
         started = workflow.now()
         row = self._new_row(step, StepStatus.running, feedback)
+        if job_id is not None:
+            # Known before the job starts, so the run page can follow the trace of a job that is still running.
+            row.detail = {"job_id": job_id}
         failure = None
         try:
             result = await body()
         except ActivityError as err:
+            self._stop_if_cancelled(err)
             failure = getattr(err.cause, "message", None) or str(err)
         else:
             row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
             if phase is not None:
-                self._spend(phase, result["usage"], row)
+                self._spend(phase, result, row)
             failure = check(result) if check else None
         if failure is not None:
             row.status = StepStatus.failed
@@ -277,7 +340,8 @@ class TicketToMrWorkflow:
         row.status = StepStatus.done
         return result
 
-    def _spend(self, phase: str, usage: dict, row: StepRow) -> None:
+    def _spend(self, phase: str, result: dict, row: StepRow) -> None:
+        usage = result["usage"]
         input_tokens, output_tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
         tokens = input_tokens + output_tokens
         cost = cost_usd(input_tokens, output_tokens, usage.get("model"))
@@ -287,6 +351,11 @@ class TicketToMrWorkflow:
         budget.cost_usd = round(budget.cost_usd + cost, 6)
         row.tokens += tokens
         row.cost_usd = round(row.cost_usd + cost, 6)
+        row.detail = {
+            **(row.detail or {}), "model": usage.get("model"), "input_tokens": input_tokens, "output_tokens": output_tokens,
+            # A harness job also says how many model turns and tool calls it made, a plan call has neither.
+            **{k: result[k] for k in ("turns", "tool_calls") if k in result},
+        }
 
 
 def _implement_failure(result: dict) -> str | None:

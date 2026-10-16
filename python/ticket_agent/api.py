@@ -8,7 +8,16 @@ from pydantic import BaseModel
 from temporalio.client import Client
 
 from ticket_agent.config import Settings
-from ticket_agent.service import InvalidRequest, InvalidState, RunService, TicketBusy, WorkerUnavailable
+from n8n_integration.runner import RunnerClient
+from ticket_agent.service import (
+    HarnessRefused,
+    InvalidRequest,
+    InvalidState,
+    RunnerUnavailable,
+    RunService,
+    TicketBusy,
+    WorkerUnavailable,
+)
 
 
 class StartRequest(BaseModel):
@@ -29,7 +38,9 @@ def create_app() -> FastAPI:
         if not settings.integration_key:
             raise RuntimeError("INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
-        app.state.service = RunService(client, settings.task_queue)
+        app.state.service = RunService(
+            client, settings.task_queue, harness_timeout_s=int(settings.harness_timeout_s), runner=RunnerClient(settings.runner_url)
+        )
         app.state.settings = settings
         app.state.key = settings.integration_key
         yield
@@ -56,6 +67,14 @@ def create_app() -> FastAPI:
     async def unavailable(request: Request, exc: WorkerUnavailable):
         return JSONResponse(status_code=503, content={"error": "worker_unavailable"})
 
+    @app.exception_handler(HarnessRefused)
+    async def refused(request: Request, exc: HarnessRefused):
+        return JSONResponse(status_code=409, content={"error": "harness_refused", "message": str(exc)})
+
+    @app.exception_handler(RunnerUnavailable)
+    async def runner_down(request: Request, exc: RunnerUnavailable):
+        return JSONResponse(status_code=503, content={"error": "runner_unavailable"})
+
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok"}
@@ -81,6 +100,13 @@ def create_app() -> FastAPI:
         if view is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return view
+
+    @app.get("/runs/{run_id}/trace", dependencies=[Depends(require_key)])
+    async def run_trace(run_id: str, request: Request, step: str = "implement", iteration: int = 1):
+        entries = await request.app.state.service.trace(run_id, step, iteration)
+        if entries is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"entries": entries}
 
     @app.post("/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)])
     async def act(run_id: str, action: str, request: Request, payload: dict | None = Body(default=None)):

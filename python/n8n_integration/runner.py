@@ -9,6 +9,8 @@ class JobRunner(Protocol):
     async def start(self, job: dict) -> dict: ...
     async def get(self, job_id: str) -> dict: ...
     async def cancel(self, job_id: str) -> None: ...
+    async def ready(self) -> str | None: ...
+    async def trace(self, job_id: str) -> list[dict]: ...
 
 
 class RunnerClient:
@@ -29,6 +31,11 @@ class RunnerClient:
     @staticmethod
     def _fail(response: httpx.Response) -> IntegrationError:
         text = response.text[:200] or response.reason_phrase
+        try:
+            # The runner explains a refusal in its own words, and that sentence is what a person needs to read.
+            text = response.json()["message"] or text
+        except (ValueError, KeyError, TypeError):
+            pass
         # A job unknown to the runner after a restart is an infrastructure fault, so it is retried.
         retryable = response.status_code == 404 or is_retryable_status(response.status_code)
         return IntegrationError(response.status_code, f"agent runner answered {response.status_code}: {text}", retryable)
@@ -47,6 +54,27 @@ class RunnerClient:
 
     async def cancel(self, job_id: str) -> None:
         await self._send("DELETE", f"/jobs/{job_id}")
+
+    async def ready(self) -> str | None:
+        """Why the runner will not start a job (its subscription guard), or None. An unreachable runner is not a refusal."""
+        try:
+            response = await self._send("GET", "/healthz")
+        except IntegrationError:
+            return None
+        if response.status_code == 503:
+            try:
+                return response.json().get("message")
+            except ValueError:
+                return "the agent runner refused to start"
+        return None
+
+    async def trace(self, job_id: str) -> list[dict]:
+        response = await self._send("GET", f"/jobs/{job_id}/trace")
+        if response.status_code == 404:
+            return []
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()["entries"]
 
     async def aclose(self) -> None:
         await self._http.aclose()

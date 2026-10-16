@@ -5,7 +5,7 @@ from ticket_agent.budget import PRESETS, cost_usd, new_budget
 
 @pytest.mark.parametrize(
     ("preset", "plan", "implement", "total"),
-    [("25k", 5_000, 20_000, 25_000), ("50k", 10_000, 40_000, 50_000), ("100k", 20_000, 80_000, 100_000)],
+    [("100k", 10_000, 90_000, 100_000), ("200k", 20_000, 180_000, 200_000), ("400k", 40_000, 360_000, 400_000)],
 )
 def test_presets_split_plan_and_implement(preset, plan, implement, total):
     budget = new_budget(preset)
@@ -18,11 +18,11 @@ def test_presets_split_plan_and_implement(preset, plan, implement, total):
 
 def test_unknown_preset_is_a_key_error():
     with pytest.raises(KeyError):
-        new_budget("25K")
+        new_budget("100K")
 
 
 def test_all_presets_are_listed():
-    assert set(PRESETS) == {"25k", "50k", "100k"}
+    assert set(PRESETS) == {"100k", "200k", "400k"}
 
 
 def test_cost_uses_per_token_rates():

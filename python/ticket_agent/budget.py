@@ -1,10 +1,12 @@
 from ticket_agent.models import Budget, PhaseBudget
 
-# preset -> (plan allowance, implement allowance), in tokens
+# preset -> (plan allowance, implement allowance), in tokens. The spike measured about 54k tokens at the median
+# (72k at most) for the implement step on a one-function issue, because every model call resends the whole
+# conversation, so the plan gets a tenth and the implement step the rest.
 PRESETS: dict[str, tuple[int, int]] = {
-    "25k": (5_000, 20_000),
-    "50k": (10_000, 40_000),
-    "100k": (20_000, 80_000),
+    "100k": (10_000, 90_000),
+    "200k": (20_000, 180_000),
+    "400k": (40_000, 360_000),
 }
 
 INPUT_USD_PER_TOKEN = 3e-6

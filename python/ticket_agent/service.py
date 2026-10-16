@@ -6,6 +6,8 @@ from temporalio.client import Client, WorkflowUpdateFailedError, WorkflowUpdateR
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
+from n8n_integration.errors import IntegrationError
+from n8n_integration.runner import JobRunner
 from ticket_agent.budget import PRESETS
 from ticket_agent.models import GATE_ACTIONS, TICKET_ID, RunInput, RunState, RunSummary, RunView
 from ticket_agent.workflows import TicketToMrWorkflow
@@ -41,13 +43,25 @@ class InvalidState(Exception):
         self.state = state
 
 
+class HarnessRefused(Exception):
+    """The runner will not start a job, because its subscription guard found a Claude subscription or key in its environment."""
+
+
+class RunnerUnavailable(Exception):
+    pass
+
+
 class RunService:
     """Starts runs and reads their state. The wrapper API is a thin layer over this."""
 
-    def __init__(self, client: Client, task_queue: str, query_timeout_s: float = 3.0) -> None:
+    def __init__(
+        self, client: Client, task_queue: str, query_timeout_s: float = 3.0, harness_timeout_s: int = 900, runner: JobRunner | None = None
+    ) -> None:
         self._client = client
+        self._runner = runner
         self._task_queue = task_queue
         self._query_timeout_s = query_timeout_s
+        self._harness_timeout_s = harness_timeout_s
 
     async def start(self, ticket_id: str, preset: str) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
@@ -57,10 +71,12 @@ class RunService:
         busy = await self._running_run(ticket_id)
         if busy:
             raise TicketBusy(busy)
+        if self._runner is not None and (refusal := await self._runner.ready()):
+            raise HarnessRefused(refusal)
         run_id = f"run-{ticket_id}-{uuid.uuid4().hex[:8]}"
         try:
             await self._client.start_workflow(
-                TicketToMrWorkflow.run, RunInput(ticket_id, preset), id=run_id, task_queue=self._task_queue
+                TicketToMrWorkflow.run, RunInput(ticket_id, preset, self._harness_timeout_s), id=run_id, task_queue=self._task_queue
             )
         except RPCError as err:
             if err.status == RPCStatusCode.UNAVAILABLE:
@@ -95,6 +111,22 @@ class RunService:
             if err.status in (RPCStatusCode.UNAVAILABLE, RPCStatusCode.DEADLINE_EXCEEDED):
                 raise WorkerUnavailable() from err
             raise
+
+    async def trace(self, run_id: str, step: str, iteration: int) -> list[dict] | None:
+        """The tool-call trace of a step's harness job, from the runner. None means the run or step does not exist."""
+        view = await self.get(run_id)
+        if view is None:
+            return None
+        row = next((r for r in view.steps if r.step.value == step and r.iteration == iteration), None)
+        if row is None:
+            return None
+        job_id = (row.detail or {}).get("job_id")
+        if not job_id or self._runner is None:
+            return []
+        try:
+            return await self._runner.trace(job_id)
+        except IntegrationError as err:
+            raise RunnerUnavailable() from err
 
     async def act(self, run_id: str, action: str, payload: dict | None) -> dict | None:
         """Applies a gate action through the workflow's `act` update. None means the run does not exist."""

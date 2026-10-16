@@ -27,7 +27,7 @@ def calls(n8n, name):
     return [payload for call, payload in n8n.calls if call == name]
 
 
-async def start(env, preset: str = "50k"):
+async def start(env, preset: str = "200k"):
     return await env.client.start_workflow(
         TicketToMrWorkflow.run, RunInput("HOOK-102", preset), id=RUN_ID, task_queue=TASK_QUEUE
     )
@@ -301,7 +301,7 @@ async def test_an_action_for_another_state_is_rejected_and_changes_nothing(skip_
         handle = await start(skip_env)
         before = await at_state(handle, PLAN_GATE)
 
-        for action, payload in [("approve_mr", None), ("request_changes", {"feedback": "x"}), ("cancel", None), ("nope", None)]:
+        for action, payload in [("approve_mr", None), ("request_changes", {"feedback": "x"}), ("nope", None)]:
             with pytest.raises(WorkflowUpdateFailedError) as excinfo:
                 await act(handle, action, payload)
             error = update_error(excinfo)
@@ -497,3 +497,101 @@ async def test_contract_breaking_llm_payload_fails_the_run(skip_env, n8n_results
     assert view.state == RunState.FAILED
     assert view.error["step"] == "plan"
     assert "confidence" in view.error["message"]
+
+
+async def test_cancel_at_the_plan_gate_ends_the_run_and_puts_the_ticket_back_to_ready(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+
+        assert await act(handle, "cancel") == {"state": "CANCELLED"}
+        view = await handle.result()
+
+    assert view.state == RunState.CANCELLED
+    assert view.gate is None and view.error is None and view.current_step is None
+    assert view.steps[-1].step == Step.approve_plan
+    assert (view.steps[-1].status, view.steps[-1].last_error) == (StepStatus.failed, "Cancelled")
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")][-1] == "ready"
+    assert runner.started == []
+
+
+async def test_cancel_during_implement_stops_the_harness_job(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result, polls_before_done=10**9)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await at_state(handle, RunState.RUNNING)
+        while not runner.started:
+            await asyncio.sleep(0.05)
+
+        await act(handle, "cancel")
+        view = await handle.result()
+
+    assert view.state == RunState.CANCELLED
+    assert runner.cancelled == [f"{RUN_ID}-implement-1"]
+    assert (view.steps[-1].step, view.steps[-1].status) == (Step.implement, StepStatus.failed)
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")][-1] == "ready"
+
+
+async def test_cancel_at_the_mr_gate_and_a_second_cancel_is_rejected(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+
+        await act(handle, "cancel")
+        view = await handle.result()
+
+    assert view.state == RunState.CANCELLED
+    assert view.steps[-1].step == Step.review_mr
+
+
+async def test_a_tracker_that_is_down_does_not_hold_a_cancelled_run_open(skip_env, n8n_results, job_result):
+    def tracker_status(payload: dict):
+        if payload["status"] == "ready":
+            raise IntegrationError(503, "tracker down", True)
+        return {"status": payload["status"]}
+
+    n8n = FakeIntegrationClient(results={**n8n_results, "tracker-set-status": tracker_status})
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "cancel")
+        view = await handle.result()
+
+    assert view.state == RunState.CANCELLED
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == ["running", "needs-input", "ready"]  # one attempt at ready
+    assert [w["kind"] for w in view.warnings] == ["tracker_sync"]
+
+
+async def test_cancel_is_rejected_once_the_run_has_finished(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await approve_through(handle)
+        with pytest.raises(Exception):
+            await act(handle, "cancel")
+
+
+async def test_steps_carry_the_model_and_the_job_for_the_run_page(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(lambda job: {**job_result(job), "turns": 4, "tool_calls": 7})
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    plan = next(s for s in view.steps if s.step == Step.plan)
+    implement = next(s for s in view.steps if s.step == Step.implement)
+    assert plan.detail == {"model": "mock/fixed", "input_tokens": 900, "output_tokens": 600}
+    assert implement.detail == {
+        "job_id": f"{RUN_ID}-implement-1", "model": "mock/fixed", "input_tokens": 2_400, "output_tokens": 1_600, "turns": 4, "tool_calls": 7,
+    }
