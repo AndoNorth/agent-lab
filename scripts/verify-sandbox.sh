@@ -46,10 +46,12 @@ AGENT_COMMENTS="$(jq -c --arg re "$AGENT_MARKER_RE" '[.[] | select(.body | test(
 TIMELINE="$(gh_all "/issues/$N/timeline")" || exit 1
 LINKED="$(jq -c '[.[] | select(.event == "cross-referenced" and (.source.issue.pull_request != null)) | .source.issue.number]' <<<"$TIMELINE")"
 
+PULLS="$(gh_all "/pulls?state=all")" || exit 1
 PRS='[]'
 while read -r pr; do
   pn="$(jq -r .number <<<"$pr")"
   gh GET "/pulls/$pn"
+  [ "$STATUS" = 200 ] || { echo "could not read /pulls/$pn (HTTP $STATUS)" >&2; exit 1; }
   detail="$BODY"
   files="$(gh_all "/pulls/$pn/files")" || exit 1
   pcomments="$(gh_all "/issues/$pn/comments")" || exit 1
@@ -58,8 +60,8 @@ while read -r pr; do
            head: $d.head.ref, head_sha: $d.head.sha, base: $d.base.ref, commits: $d.commits,
            additions: $d.additions, deletions: $d.deletions, timeline_linked: ($l | index($d.number) != null), agent_comments: ($c | length),
            files: [$f[] | {filename, status, additions, deletions}]}]' <<<"$PRS")"
-done < <(gh_all "/pulls?state=all" | jq -c --arg title "$(jq -r .title <<<"$ISSUE")" --arg url "$URL" \
-  '.[] | select((.head.ref | startswith("agent/")) and ((.title | contains($title)) or ((.body // "") | contains($url + ")"))))')
+done < <(jq -c --arg title "$(jq -r .title <<<"$ISSUE")" --arg url "$URL" \
+  '.[] | select((.head.ref | startswith("agent/")) and ((.title | contains($title)) or ((.body // "") | contains($url + ")"))))' <<<"$PULLS")
 
 OUT="$(jq -n --arg repo "$REPO" --argjson i "$ISSUE" --argjson c "$AGENT_COMMENTS" --argjson p "$PRS" \
   '{repo: $repo,
