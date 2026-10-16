@@ -6,6 +6,7 @@ import os
 import shutil
 import signal
 
+from agent_runner.env import harness_home
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
 from agent_runner.models import Failure, Usage
 from agent_runner.trace import TraceEntry
@@ -103,7 +104,7 @@ class ClaudeCodeHarness:
         model = resolve_model(inp.model, {}).model
         return {
             **inp.env,
-            "CLAUDE_CONFIG_DIR": str(inp.workspace / ".claude-config"),
+            "CLAUDE_CONFIG_DIR": str(harness_home(inp.workspace) / ".claude"),
             # Side requests (titles, summaries) must not name a Claude model the server does not have.
             "ANTHROPIC_MODEL": model, "ANTHROPIC_DEFAULT_HAIKU_MODEL": model, "ANTHROPIC_DEFAULT_SONNET_MODEL": model,
             "ANTHROPIC_DEFAULT_OPUS_MODEL": model,
@@ -112,8 +113,11 @@ class ClaudeCodeHarness:
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         extra = {}
+        home = harness_home(inp.workspace)
+        home.mkdir(parents=True, exist_ok=True)
         if inp.run_as is not None:
             extra = {"user": inp.run_as[0], "group": inp.run_as[1], "extra_groups": []}
+            os.chown(home, *inp.run_as)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *self.command(inp), cwd=inp.workspace, env=self.environment(inp), stdin=asyncio.subprocess.PIPE,

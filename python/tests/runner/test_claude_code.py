@@ -146,7 +146,9 @@ async def test_the_process_gets_the_runner_made_environment_and_a_placeholder_ke
     env = json.loads((tmp_path / "bin" / "record.json").read_text())["env"]
     assert env["ANTHROPIC_BASE_URL"] == "http://ollama:11434" and env["ANTHROPIC_API_KEY"] == "placeholder"
     assert {env["ANTHROPIC_MODEL"], env["ANTHROPIC_DEFAULT_HAIKU_MODEL"], env["ANTHROPIC_DEFAULT_OPUS_MODEL"]} == {"gemma4:latest"}
-    assert env["HOME"] == str(tmp_path / "ws") and env["CLAUDE_CONFIG_DIR"].startswith(str(tmp_path / "ws"))
+    # Its config and caches live beside the workspace, so none of it can end up in the published branch.
+    assert env["HOME"] == str(tmp_path / "harness-home") and env["CLAUDE_CONFIG_DIR"].startswith(str(tmp_path / "harness-home"))
+    assert (tmp_path / "harness-home").is_dir() and not (tmp_path / "ws" / ".claude").exists()
     assert "GIT_TOKEN" not in env and "sk-ant-api03-real" not in json.dumps(env) and "CLAUDE_CODE_OAUTH_TOKEN" not in env
 
 
