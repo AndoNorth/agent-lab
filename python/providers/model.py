@@ -18,7 +18,7 @@ class ResolvedModel:
 # provider -> (upstream URL variable, its default, key variable)
 _PROVIDERS: dict[str, tuple[str | None, str, str | None]] = {
     "ollama": ("OLLAMA_HOST", "http://ollama:11434", None),
-    "anthropic": (None, "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_URL", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
     "mock": ("MOCK_LLM_URL", "http://mock-apis:8000/llm", None),
 }
 

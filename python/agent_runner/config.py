@@ -17,6 +17,8 @@ class Settings:
     retention_s: float
     # The unprivileged user the harness process runs as, so it cannot read the runner's own environment
     # (and so the git token). None keeps the runner's user, which is for tests and the `fake` harness.
+    # The inference gateway's URL. Empty sends the harness straight to its model server, which is for tests.
+    inference_url: str = ""
     harness_uid: int | None = None
     harness_gid: int | None = None
 
@@ -35,6 +37,7 @@ class Settings:
             max_jobs=int(os.environ.get("RUNNER_MAX_JOBS", "2")),
             # How long a lost job or a failed push keeps its directory, so a person can recover the edits.
             retention_s=float(os.environ.get("JOB_RETENTION_S", str(24 * 3600))),
+            inference_url=os.environ.get("INFERENCE_URL", ""),
             harness_uid=int(os.environ["HARNESS_UID"]) if os.environ.get("HARNESS_UID") else None,
             harness_gid=int(os.environ.get("HARNESS_GID") or os.environ.get("HARNESS_UID") or 0) or None,
         )

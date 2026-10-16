@@ -237,3 +237,60 @@ async def test_a_refused_signal_is_logged_and_never_waited_on_forever(monkeypatc
         await proc.wait()
 
     assert "CAP_KILL" in caplog.text
+
+
+def gateway_input(tmp_path: Path, model="anthropic/claude-haiku-5-5") -> AdapterInput:
+    inp, _, _ = make_input(tmp_path, model=model)
+    workspace = inp.workspace
+    env = harness_env(
+        resolve_model(model, {}), workspace, {"PATH": os.environ["PATH"], "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
+        inference_url="http://inference-gateway:8400/", run_id="run-2-aaaaaaaa", job_id="run-2-aaaaaaaa-implement-1",
+    )
+    return AdapterInput(
+        workspace, inp.task, inp.limits, model, env["ANTHROPIC_BASE_URL"], lambda p: None, env=env, trace=TraceSink(), via_gateway=True
+    )
+
+
+def test_through_the_gateway_the_harness_gets_a_run_path_a_job_header_and_only_the_placeholder_key():
+    env = harness_env(
+        resolve_model("anthropic/claude-haiku-5-5", {}), Path("/jobs/j/workspace"), {"PATH": "/bin", "ANTHROPIC_API_KEY": "sk-ant-api03-real"},
+        inference_url="http://inference-gateway:8400/", run_id="run-2-aaaaaaaa", job_id="run-2-aaaaaaaa-implement-1",
+    )
+
+    assert env["ANTHROPIC_BASE_URL"] == "http://inference-gateway:8400/run/run-2-aaaaaaaa"
+    assert env["ANTHROPIC_CUSTOM_HEADERS"] == "X-Job-Id: run-2-aaaaaaaa-implement-1"
+    assert env["ANTHROPIC_API_KEY"] == "placeholder"
+
+
+async def test_through_the_gateway_the_whole_provider_model_string_is_sent_so_the_gateway_can_route(tmp_path):
+    harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
+
+    await harness.run(gateway_input(tmp_path, "ollama/gemma4:latest"))
+
+    record = json.loads((tmp_path / "bin" / "record.json").read_text())
+    assert record["argv"][record["argv"].index("--model") + 1] == "ollama/gemma4:latest"
+    assert record["env"]["ANTHROPIC_MODEL"] == "ollama/gemma4:latest"
+    assert record["env"]["ANTHROPIC_BASE_URL"] == "http://inference-gateway:8400/run/run-2-aaaaaaaa"
+
+
+@pytest.mark.parametrize(
+    ("sentinel", "reason"),
+    [("[gateway:budget]", "budget"), ("[gateway:no_allowance]", "budget"), ("[gateway:rate_limit]", "rate_limit")],
+)
+async def test_a_gateway_refusal_ends_the_job_interrupted_not_failed(tmp_path, sentinel, reason):
+    scenario = [ASSISTANT("m1", {"type": "text", "text": "working"}), RESULT(is_error=True, subtype="error_during_execution", result=f"API Error: 402 stop here. {sentinel}")]
+    harness = ClaudeCodeHarness(install(tmp_path, scenario, exit_code=1))
+
+    out = await harness.run(gateway_input(tmp_path))
+
+    assert out.outcome == "interrupted" and out.failure.reason == reason
+    assert out.usage.input_tokens == 900
+
+
+async def test_a_stalled_upstream_the_gateway_cut_is_a_failure_with_a_plain_message(tmp_path):
+    scenario = [RESULT(is_error=True, result="API Error: 402 cut. [gateway:upstream_timeout]")]
+    harness = ClaudeCodeHarness(install(tmp_path, scenario, exit_code=1))
+
+    out = await harness.run(gateway_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error" and "stopped answering" in out.failure.message

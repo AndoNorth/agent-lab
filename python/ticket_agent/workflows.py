@@ -1,16 +1,16 @@
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, ApplicationError
+from temporalio.exceptions import ActivityError, ApplicationError, RetryState
 from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
     from ticket_agent import mr as mr_text
-    from ticket_agent.budget import cost_usd, new_budget
+    from ticket_agent.budget import cost_usd, default_extend_tokens, new_budget
     from ticket_agent.models import RunInput, RunState, RunView, Step, StepRow, StepStatus
 
 # What `act` accepts in each waiting state. Any other action or state is `invalid_state`.
@@ -18,7 +18,13 @@ VALID_ACTIONS = {
     RunState.AWAITING_ANSWER: {"answer"},
     RunState.AWAITING_PLAN_APPROVAL: {"approve_plan", "reject_plan"},
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
+    RunState.RUNNING: {"pause"},
+    RunState.PAUSED: {"resume"},
+    RunState.BUDGET_EXCEEDED: {"extend_budget"},
 }
+# Runs started before the guardrails existed do not know these, and answer `invalid_state` to them.
+GUARDRAIL_ACTIONS = {"pause", "resume", "extend_budget"}
+MAX_EXTEND_TOKENS = 10_000_000
 FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
 # `cancel` is valid in every other state, whatever the run is doing.
 FINISHED = {RunState.FAILED, RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
@@ -82,6 +88,10 @@ class TicketToMrWorkflow:
         self._flow: asyncio.Future | None = None
         self._cancelled = False
         self._ticket_id = inp.ticket_id
+        # Marks the runs that started with the guardrails, so a history recorded before them still replays.
+        self._guardrails = workflow.patched("guardrails")
+        self._min_llm_tokens = inp.min_llm_tokens
+        self._resumed = False
         self._rounds = {"plan": 0, "implement": 0}
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
 
@@ -100,8 +110,19 @@ class TicketToMrWorkflow:
             self._view.state = RunState.CANCELLED
             self._view.gate = None
             self._view.retry = None
+            self._view.pause = None
+            self._view.pause_requested = False
             if self._flow is not None:
                 self._flow.cancel()
+            return {"state": self._view.state.value}
+        if action == "pause":
+            # Taken at the next step boundary, so a step in flight finishes. Asking twice is the same as once.
+            self._view.pause_requested = True
+            return {"state": self._view.state.value}
+        if action == "resume":
+            self._resumed = True
+            self._view.pause = None
+            self._view.state = RunState.RUNNING
             return {"state": self._view.state.value}
         self._decision = (action, payload or {})
         self._view.state = RunState.RUNNING
@@ -115,8 +136,26 @@ class TicketToMrWorkflow:
             if state in FINISHED:
                 raise ApplicationError(f"cancel does not apply in {state.value}", state.value, type="invalid_state")
             return
-        if action not in VALID_ACTIONS.get(state, ()):
+        valid = VALID_ACTIONS.get(state, set())
+        if not self._guardrails:
+            valid = valid - GUARDRAIL_ACTIONS
+        if action not in valid:
             raise ApplicationError(f"{action} does not apply in {state.value}", state.value, type="invalid_state")
+        if action == "resume":
+            resume_after = (self._view.pause or {}).get("resume_after")
+            if resume_after and workflow.now() < _parse_time(resume_after):
+                # The shared inference limit still holds, and a resume now would only be refused at the next call.
+                raise ApplicationError(
+                    f"resume waits for the shared inference limit until {resume_after}", resume_after, type="rate_limited"
+                )
+        if action == "extend_budget":
+            tokens = (payload or {}).get("tokens")
+            if tokens is not None and (
+                isinstance(tokens, bool) or not isinstance(tokens, int) or not 0 < tokens <= MAX_EXTEND_TOKENS
+            ):
+                raise ApplicationError(
+                    f"extend_budget needs tokens between 1 and {MAX_EXTEND_TOKENS}", type="invalid_payload"
+                )
         if action == "answer":
             _check_answers(self._view.gate["questions"], payload)
         if action in FEEDBACK_ACTIONS:
@@ -223,6 +262,7 @@ class TicketToMrWorkflow:
             await self._sync(inp.ticket_id, "failed")
             return view
         view.state = RunState.COMPLETED
+        view.pause_requested = False
         view.current_step = None
         view.result = {"mr_url": mr["url"], "comment_id": comment["comment_id"]}
         return view
@@ -243,12 +283,12 @@ class TicketToMrWorkflow:
             self._digest = await self._call("get_digest", ticket)
         return await self._call(
             "llm_plan", self._view.run_id, ticket, self._digest, feedback, answers, allow_questions,
-            self._remaining("plan"), kind="llm",
+            self._remaining("plan"), self._job_id(Step.plan), kind="llm",
         )
 
-    def _job_id(self) -> str:
-        """The id of the implement row being run. A retried attempt reuses it, and the next row gets a new one."""
-        return f"{self._view.run_id}-implement-{sum(r.step == Step.implement for r in self._view.steps)}"
+    def _job_id(self, step: Step = Step.implement) -> str:
+        """The id of the model-backed row being run. A retried attempt reuses it, and the next row gets a new one."""
+        return f"{self._view.run_id}-{step.value}-{sum(r.step == step for r in self._view.steps)}"
 
     async def _ask(
         self,
@@ -352,6 +392,7 @@ class TicketToMrWorkflow:
         started = workflow.now()
         row = self._new_row(step, StepStatus.waiting)
         self._decision = None
+        view.pause_requested = False
         view.state = state
         view.gate = gate
         await workflow.wait_condition(lambda: self._decision is not None)
@@ -369,32 +410,104 @@ class TicketToMrWorkflow:
         answers: list[dict] | None = None,
         check: Callable[[dict], str | None] | None = None,
     ) -> dict:
-        """Runs one step as a row. `check` turns a result that is a failure, not a fault, into a message."""
+        """Runs one step as a row. `check` turns a result that is a failure, not a fault, into a message.
+
+        A model-backed step that is stopped by its budget or the shared inference limit does not fail the run.
+        Its row is closed, the run waits for a person, and the step is run again as a new row.
+        """
         view = self._view
-        started = workflow.now()
-        row = self._new_row(step, StepStatus.running, feedback, answers)
-        if step == Step.implement:
-            # Known before the job starts, so the run page can follow the trace of a job that is still running.
-            row.detail = {"job_id": self._job_id()}
-        failure = None
-        try:
-            result = await body()
-        except ActivityError as err:
-            self._stop_if_cancelled(err)
-            failure = getattr(err.cause, "message", None) or str(err)
-        else:
-            row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
-            if phase is not None:
-                self._spend(phase, result, row)
-            failure = check(result) if check else None
-        if failure is not None:
-            row.status = StepStatus.failed
-            row.last_error = failure
-            view.state = RunState.FAILED
-            view.error = {"step": step.value, "message": failure}
-            raise _StepFailed()
-        row.status = StepStatus.done
-        return result
+        while True:
+            if self._guardrails:
+                await self._pause_point()
+                if phase is not None and self._remaining(phase) < self._min_llm_tokens:
+                    await self._budget_gate(phase)
+                    continue
+            started = workflow.now()
+            row = self._new_row(step, StepStatus.running, feedback, answers)
+            if step == Step.implement:
+                # Known before the job starts, so the run page can follow the trace of a job that is still running.
+                row.detail = {"job_id": self._job_id()}
+            failure = None
+            stop = None
+            try:
+                result = await body()
+            except ActivityError as err:
+                self._stop_if_cancelled(err)
+                if self._guardrails and (until := _rate_limited_until(err)):
+                    stop = ("rate_limit", until)
+                else:
+                    failure = getattr(err.cause, "message", None) or str(err)
+                    self._note_attempts(row, err)
+            else:
+                row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
+                if phase is not None:
+                    self._spend(phase, result, row)
+                if self._guardrails and (reason := _stop_reason(result)):
+                    stop = (reason, result.get("blocked_until"))
+                else:
+                    failure = check(result) if check else None
+            if stop is not None:
+                reason, until = stop
+                row.status = StepStatus.failed
+                row.last_error = "Stopped: budget exhausted" if reason == "budget" else "Stopped by the shared inference limit"
+                if reason == "budget":
+                    await self._budget_gate(phase or step.value)
+                else:
+                    await self._rate_pause(until)
+                continue
+            if failure is not None:
+                row.status = StepStatus.failed
+                row.last_error = failure
+                view.state = RunState.FAILED
+                view.error = {"step": step.value, "message": failure}
+                raise _StepFailed()
+            row.status = StepStatus.done
+            return result
+
+    @staticmethod
+    def _note_attempts(row: StepRow, err: ActivityError) -> None:
+        """A call that ran out of attempts shows the attempts it used, not the one the row started with."""
+        if err.retry_state == RetryState.MAXIMUM_ATTEMPTS_REACHED:
+            policy = {"llm_plan": LLM_RETRY, "implement": IMPLEMENT_RETRY}.get(err.activity_type, INTEGRATION_RETRY)
+            row.attempts = policy.maximum_attempts
+
+    async def _pause_point(self) -> None:
+        """Where a pause asked for while a step ran takes effect."""
+        view = self._view
+        if not view.pause_requested:
+            return
+        view.pause_requested = False
+        view.pause = {"reason": "user"}
+        await self._paused()
+
+    async def _rate_pause(self, until: str | None) -> None:
+        """The shared inference limit stopped this run. Resume is refused until the limit has had time to clear."""
+        self._view.pause = {"reason": "rate_limit", "resume_after": until or workflow.now().isoformat()}
+        await self._paused()
+
+    async def _paused(self) -> None:
+        self._resumed = False
+        self._view.pause_requested = False
+        self._view.state = RunState.PAUSED
+        await workflow.wait_condition(lambda: self._resumed)
+
+    async def _budget_gate(self, phase: str) -> None:
+        """Waits for the person to extend the phase's allowance. Nothing finished is redone: the step that ran
+        out is run again as a new row, from what it already pushed."""
+        view = self._view
+        budget = view.budget.phases[phase]
+        self._decision = None
+        view.pause_requested = False
+        view.state = RunState.BUDGET_EXCEEDED
+        view.gate = {
+            "kind": "budget", "phase": phase, "spent": budget.spent, "allowance": budget.allowance,
+            "default_extend_tokens": default_extend_tokens(view.budget.preset, phase),
+        }
+        await workflow.wait_condition(lambda: self._decision is not None)
+        _, payload = self._decision
+        tokens = payload.get("tokens") or default_extend_tokens(view.budget.preset, phase)
+        budget.allowance += tokens
+        view.budget.total_tokens += tokens
 
     def _spend(self, phase: str, result: dict, row: StepRow) -> None:
         usage = result["usage"]
@@ -412,6 +525,29 @@ class TicketToMrWorkflow:
             # A harness job also says how many model turns and tool calls it made, a plan call has neither.
             **{k: result[k] for k in ("turns", "tool_calls") if k in result},
         }
+
+
+def _parse_time(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _rate_limited_until(err: ActivityError) -> str | None:
+    """When the shared inference limit lifts, if that is what stopped the call."""
+    cause = err.cause
+    if isinstance(cause, ApplicationError) and cause.type == "LlmRateLimited":
+        return cause.details[0] if cause.details else None
+    return None
+
+
+def _stop_reason(result: dict) -> str | None:
+    """`budget` or `rate_limit` when a model-backed call stopped short for that reason and the run may carry on."""
+    if result.get("outcome") == "budget":
+        return "budget"
+    if result.get("outcome") == "interrupted":
+        reason = (result.get("failure") or {}).get("reason")
+        return reason if reason in ("budget", "rate_limit") else None
+    return None
 
 
 def _check_answers(questions: list[dict], payload: dict | None) -> None:

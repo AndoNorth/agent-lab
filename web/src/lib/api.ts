@@ -1,4 +1,7 @@
-import type { GateAction, Preset, Profile, RunState, RunSummary, RunSync, RunView, TicketSummary, TraceEntry } from './types'
+import type {
+  DevConfig, FailureMode, FailureRule, FailureTarget, GateAction, Preset, Profile, Rate, RunState, RunSummary, RunSync, RunView,
+  TicketSummary, TraceEntry,
+} from './types'
 
 export class ApiError extends Error {
   constructor(public status: number, public body: unknown) {
@@ -38,7 +41,22 @@ export const api = {
   runSync: (id: string) => request<RunSync>(`/webhook/run-sync?id=${encodeURIComponent(id)}`),
   reapplyStatus: (id: string) =>
     request<RunSync>('/webhook/run-sync', { method: 'POST', body: JSON.stringify({ run_id: id }) }),
-  act: (runId: string, action: GateAction, payload?: { feedback: string } | { answers: { id: string; text: string }[] }) =>
+  rate: () => request<Rate>('/webhook/rate'),
+  devConfig: () => request<DevConfig>('/webhook/dev/config'),
+  injectFailure: (rule: { target: FailureTarget; mode: FailureMode; count?: number; until_cleared?: boolean }) =>
+    request<{ failures: FailureRule[] }>('/webhook/dev/failures', { method: 'POST', body: JSON.stringify(rule) }),
+  clearFailures: () => request<{ failures: FailureRule[] }>('/webhook/dev/failures', { method: 'POST', body: JSON.stringify({ clear: true }) }),
+  setLatency: (target: FailureTarget, ms: number) =>
+    request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', { method: 'POST', body: JSON.stringify({ target, ms }) }),
+  resetLatency: () => request<{ latency_ms: Record<FailureTarget, number> }>('/webhook/dev/latency', { method: 'POST', body: JSON.stringify({ reset: true }) }),
+  setTokenWindow: (tokensPerMinute: number) =>
+    request<{ tpm_limit: number }>('/webhook/dev/llm-limit', { method: 'POST', body: JSON.stringify({ tokens_per_minute: tokensPerMinute }) }),
+  resetData: (force = false) => request<{ status: string }>('/webhook/dev/reset', { method: 'POST', body: JSON.stringify({ force }) }),
+  act: (
+    runId: string,
+    action: GateAction,
+    payload?: { feedback: string } | { answers: { id: string; text: string }[] } | { tokens: number },
+  ) =>
     request<{ state: RunState }>('/webhook/run-action', {
       method: 'POST',
       body: JSON.stringify({ run_id: runId, action, payload }),
@@ -50,6 +68,40 @@ export function busyRunId(error: unknown): string | null {
   if (!(error instanceof ApiError) || error.status !== 409) return null
   const body = error.body as { error?: string; run_id?: string } | null
   return body?.error === 'ticket_busy' && typeof body.run_id === 'string' ? body.run_id : null
+}
+
+/** The number of runs still going, when Reset data was refused with 409 runs_active. */
+export function activeRuns(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null
+  const body = error.body as { error?: string; active?: number | null } | null
+  return body?.error === 'runs_active' ? (body.active ?? 0) : null
+}
+
+/** Minutes and seconds as a person reads them: "45s", "3 min", "1 h 5 min". */
+export function formatWait(seconds: number): string {
+  const s = Math.max(1, Math.round(seconds))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.ceil(s / 60)} min`
+  return `${Math.floor(s / 3600)} h ${Math.ceil((s % 3600) / 60)} min`
+}
+
+/**
+ * Why a start was refused by a guardrail, in the words the Start page shows, or null for any other error.
+ * The cap and the numbers come from the refusal itself, so the page says what was hit and when it clears.
+ */
+export function startRefusal(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null
+  const body = error.body as { error?: string; used?: number; cap?: number; retry_after_s?: number } | null
+  if (error.status === 429 && body?.error === 'rate_cap') {
+    return `Run cap reached: ${body.used} of ${body.cap} runs started in the last hour. The next slot frees up in ${formatWait(body.retry_after_s ?? 0)}.`
+  }
+  if (error.status === 429 && body?.error === 'llm_limit') {
+    return `The shared inference limit is reached, so no run can start for ${formatWait(body.retry_after_s ?? 0)}.`
+  }
+  if (error.status === 503 && body?.error === 'worker_unavailable') {
+    return 'The worker is offline, so nothing was started. Runs already going are safe.'
+  }
+  return null
 }
 
 export function errorMessage(error: unknown): string {

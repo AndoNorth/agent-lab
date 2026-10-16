@@ -1475,6 +1475,38 @@ What else the live runs showed:
 - Not exercised: the Haiku switch (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5`), because no API key exists here.
   It is an env change only, and the adapter passes `--effort low` for an `anthropic/` model.
 
+### Observed results (slice 7, mock profile, canned LLM and the `fake` harness)
+
+Every guardrail was shown on an isolated copy of the stack (`STACK_SUFFIX=-z7`), through n8n, the way the Dev drawer drives it.
+`./scripts/check-guardrails.sh` (a local check, not in CI) runs 44 checks in about 4.5 minutes, `check-ticket-agent.sh` (69 checks), `check-ports.sh` and `check-local-backends.sh` still pass, and the Python (469) and web (181) suites are green.
+No real model was called, and no live profile was started.
+
+| Acceptance item | Observed |
+|---|---|
+| Worker stopped: a start is a 503 and creates no run, an existing run reads degraded | The start answers `503 worker_unavailable` and the run list is unchanged. The run reads `UNKNOWN` with `degraded: true`, no gate and no rate, the list shows it with no spend, `GET /rate` still answers (marked degraded), and an action is a 503. It is noticed about 75 s after the worker stops (the age of its last poll), and the run is readable again, as it was left, once the worker is back. |
+| A large ticket on 100k stops at Budget exceeded, Extend continues without redoing finished calls | The `sim:large` ticket spent exactly the implement allowance of 90,000 and stopped with the gate `{phase: implement, spent: 90000, allowance: 90000, default_extend_tokens: 90000}`. The plan row is kept (one row), Extend adds a new implement job that starts from the pushed work in progress, the merge request has 2 commits, and no second plan call is made. Cancel at the gate works. |
+| A 6th start in an hour gets 429 | With the stack brought up at a cap of used + 1, the next start is `429 rate_cap` with `used`, `cap` and `retry_after_s`, and no run is created. The check scripts start many more runs than 5 an hour, so they need `RATE_CAP_PER_HOUR=50` or more. |
+| Two runs under a shared limit both pause, and Resume stays locked until the reset | With a window of 300 tokens and the model slowed, the first run finished its plan call (about 420 tokens) and the other two paused with the reason `rate_limit` and a `resume_after`. `GET /rate` showed `llm_blocked_until`, a start answered `429 llm_limit`, Resume answered `409 rate_limited` with the time, and after the window had aged out (about 60 s) both resumed and reached the plan gate. |
+| A failure that outlasts 5 attempts ends FAILED, and pause shows Pausing and then PAUSED | A tracker 503 until cleared showed the retry overlay (attempt, limit, last error, next try), the run ended `FAILED` with the step and message and `attempts == 5` after about a minute, and cancel in the middle of the retries ended `CANCELLED`. Pause answered at once, the view showed `pause_requested`, and the run reached `PAUSED` with the reason `user` at the next step boundary. |
+| The gateway ledger matches the reported spend | The ledger's input plus output tokens for the plan job equalled the plan spend the run reports (430). |
+
+What the runs also showed:
+
+- A pause asked for during the last step before a gate (the plan call, with the plan gate next) never shows as `PAUSED`: the gate already waits, so the request is dropped when the gate opens.
+  Pausing while the run is still fetching the ticket or implementing is taken at the next step.
+- With the worker stopped, `start` answered `409 ticket_busy` for a ticket that already had a run and only then `503`, and an update to a run with no poller on the queue was refused as `invalid_state`.
+  Both are fixed: a start and an action check for a poller first and answer `503 worker_unavailable`.
+- A cancel is asked, not instant, so a second run of the same ticket right after it can still be `409 ticket_busy` for a moment.
+  The check script retries that start for up to 20 s, and the Start page shows the existing refusal.
+- The token window counts the rows of the last 60 s of the ledger, so it survives a gateway restart.
+  A window lowered to 300 while earlier calls were still inside the minute held the first run too, which is why the check waits for an empty window first.
+- `<input type="number" step="1000">` with `min="1"` made the browser refuse 20000 as a value that is not on the step, so Extend did nothing.
+  The step is gone, and a unit test types a custom amount.
+- Looked at in a browser: the Dev drawer (inference limit, failure injection, latency, reset data), the retry notice, Pausing... and PAUSED, Budget exceeded with Extend, the inference limit refusal on the Start page, the inference limit banner and the worker offline banner.
+  The drawer sits under the header and pushes the page left, so Start stays reachable with it open.
+  When a run cannot be read, the page says so once and hides the empty Steps and Budget cards.
+- Not exercised: a `sim:flaky-mr` fake scenario (left to slice 8), and any live model run.
+
 ## Rollout / Implementation slices
 
 Slices 1 and 2 are done.

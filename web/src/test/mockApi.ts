@@ -1,5 +1,5 @@
 import { vi } from 'vite-plus/test'
-import type { Profile, RunSync } from '@/lib/types'
+import type { DevConfig, Profile, Rate, RunSync } from '@/lib/types'
 
 export const inSync: RunSync = {
   in_sync: true,
@@ -17,6 +17,19 @@ export const liveProfile: Profile = {
   model_implement: 'ollama/gemma4:latest',
 }
 
+export const idleRate: Rate = { used: 1, cap: 5, window_s: 3600, resets_in_s: 3000, llm_blocked_until: null, window_tokens: 0, tpm_limit: 600000 }
+
+export const mockDevConfig: DevConfig = {
+  profile: 'mock',
+  tpm_limit: 600000,
+  max_concurrent: 1,
+  window_tokens: 0,
+  blocked_until: null,
+  links: { temporal_ui: 'http://localhost:8233', n8n: 'http://localhost' },
+  failures: [],
+  latency_ms: { llm: 0, tracker: 0, codehost: 0 },
+}
+
 /** Every call of the api object, each answering something harmless unless a test says otherwise. */
 export function apiMock() {
   return {
@@ -29,6 +42,14 @@ export function apiMock() {
     runTrace: vi.fn().mockResolvedValue({ entries: [] }),
     reapplyStatus: vi.fn().mockResolvedValue(inSync),
     act: vi.fn(),
+    rate: vi.fn().mockResolvedValue(idleRate),
+    devConfig: vi.fn().mockResolvedValue(mockDevConfig),
+    injectFailure: vi.fn().mockResolvedValue({ failures: [] }),
+    clearFailures: vi.fn().mockResolvedValue({ failures: [] }),
+    setLatency: vi.fn().mockResolvedValue({ latency_ms: {} }),
+    resetLatency: vi.fn().mockResolvedValue({ latency_ms: {} }),
+    setTokenWindow: vi.fn().mockResolvedValue({ tpm_limit: 0 }),
+    resetData: vi.fn().mockResolvedValue({ status: 'reset' }),
   }
 }
 
@@ -38,4 +59,6 @@ export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.runSync.mockResolvedValue(inSync)
   api.runTrace.mockResolvedValue({ entries: [] })
   api.reapplyStatus.mockResolvedValue(inSync)
+  api.rate.mockResolvedValue(idleRate)
+  api.devConfig.mockResolvedValue(mockDevConfig)
 }

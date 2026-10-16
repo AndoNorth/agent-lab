@@ -172,7 +172,8 @@ It is switched to a hosted Claude model by env only: `MODEL_IMPLEMENT=anthropic/
 A model is one string, `provider/model`, such as `ollama/gemma4:e2b`.
 `MODEL_PLAN` is used by the plan call and `MODEL_IMPLEMENT` by the harness, so the two phases can use different providers.
 `python/providers/model.py` has `resolve_model`, which parses the string into the provider, the bare model id, the upstream URL and the key variable, and `require_model_keys`, which stops the worker at startup with a message naming the missing variable instead of failing mid-run.
-`int-llm-plan` carries a short copy of the rule for `ollama/` and `mock/`, because n8n cannot import Python.
+Neither phase calls a model directly: `int-llm-plan` and the harness runner send the full `provider/model` string to the inference gateway, which resolves it with the same `resolve_model`, forwards the call, counts the tokens and enforces the budget and the shared rate limit.
+So a new provider row needs no change in n8n or the runner, and the model keys live only on the gateway (see [Guardrails and the Dev drawer](../dev-env-setup.md#guardrails-and-the-dev-drawer)).
 
 A model becomes a built-in when it speaks the Anthropic Messages shape (or is wrapped to), reports token usage, and stops generating when the connection closes.
 Ollama serves that shape at `/v1/messages`.

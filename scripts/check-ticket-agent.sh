@@ -10,6 +10,8 @@
 # restart, and plans with the answers, and a model that keeps asking is stopped by the round cap.
 # The port operations themselves are checked by scripts/check-ports.sh.
 #
+# A run counts against the hourly run-start cap (RATE_CAP_PER_HOUR, 5 by default), and this script starts more than
+# that, so bring the stack up with the cap raised: RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 # The mock tracker is reset to its seeds first. The mock LLM is switched to its fixed-reply mode for the
 # checks, so none of them needs Ollama, and put back to the mode it was in when the script ends.
 #
@@ -22,7 +24,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
 : "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 llm_mode_fixed
-trap restore_llm_mode EXIT
+# Nothing an earlier script left open may hold a ticket here, and nothing this one starts may outlive it.
+cleanup() { cancel_open_runs || true; restore_llm_mode; }
+trap cleanup EXIT
+cancel_open_runs
+GATEWAY_DIRECT_URL="${GATEWAY_DIRECT_URL:-http://localhost:8400}"
 # Start from the seeded mock tracker, so the check gives the same answer on a second run.
 curl -fs -X POST "$MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
 # The seeded ticket the run works on: mock issue 2, "Sign webhook payloads", which has a canned patch.
@@ -72,18 +78,21 @@ req GET "/webhook/run-sync?id=run-NOPE-aaaaaaaa"
 check "run-sync on an unknown run is a 404" 404 '.error == "not_found"'
 
 echo "plan call"
+# Every model call goes through the inference gateway, which refuses a job that has no token allowance.
+curl -fs -X PUT "$GATEWAY_DIRECT_URL/runs/run-2-aaaaaaaa/allowance" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' \
+  -d '{"job_id":"run-2-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $GATEWAY_DIRECT_URL" >&2; exit 2; }
 TICKET="$(curl -s -X POST "$N8N_URL/webhook/int/tracker-get-issue" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\"}")"
 DIGEST="$(curl -s -X POST "$N8N_URL/webhook/int/codehost-get-digest" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"hint_paths":["src/acme/webhooks.py"]}')"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan returns a plan, a confidence and usage with the model" 200 '.outcome == "plan" and (.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and .usage.model == "mock/fixed"'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan passes the feedback into the next plan" 200 '(.plan_md | contains("too vague"))'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')"
 [ "$STATUS" = "403" ] && pass "llm-plan without an integration key is rejected with 403" || fail "llm-plan without a key returned $STATUS"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan puts the answers into the prompt, and the plan reflects them" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 set_llm_mode fail
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "a failing LLM gives a retryable 500 contract error" 500 '.error.retryable == true and .error.status == 500'
 set_llm_mode fixed
 
@@ -119,7 +128,9 @@ check "approve_mr at the plan gate is a 409 invalid_state" 409 '.error == "inval
 act reject_plan
 check "reject_plan without feedback is a 400" 400 '.error == "invalid_payload"'
 act pause
-check "an action this slice does not register is a 400" 400 '.error == "unknown_action"'
+check "pause at a gate is a 409 invalid_state, it only applies while the run is working" 409 '.error == "invalid_state" and .state == "AWAITING_PLAN_APPROVAL"'
+act explode
+check "an action nobody registered is a 400" 400 '.error == "unknown_action"'
 req GET "/webhook/run?id=$RUN_ID"
 check "the rejected actions left the run unchanged" 200 '.state == "AWAITING_PLAN_APPROVAL" and (.steps | length) == 3'
 act reject_plan '{"feedback":"too vague"}'
@@ -196,9 +207,11 @@ VAGUE_ID="$(curl -s "$N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | st
 answer_with() { act answer "$(jq -c --arg t "$1" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$BODY")"; }
 
 echo "clarifying questions"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" --arg id "$VAGUE_ID" '{run_id: "run-q-aaaaaaaa", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+curl -fs -X PUT "$GATEWAY_DIRECT_URL/runs/run-q-aaaaaaaa/allowance" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' \
+  -d '{"job_id":"run-q-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $GATEWAY_DIRECT_URL" >&2; exit 2; }
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" --arg id "$VAGUE_ID" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan returns numbered questions with ids for the vague ticket" 200 '.outcome == "questions" and (.questions | length) == 3 and .questions[0].id == "q1" and (.questions[0].text | length) > 0 and .plan_md == null and .usage.output_tokens > 0'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$INTEGRATION_KEY"
 check "llm-plan plans once the questions are answered" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 
 req POST /webhook/runs "{\"ticket_id\":\"$VAGUE_ID\",\"budget_preset\":\"200k\"}"
@@ -246,8 +259,9 @@ finish_run() {
   wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 }
 
+# Not a sim:large ticket (3, 5, 9), whose first implement job stops at the allowance by design and never reaches the MR gate.
 set_llm_mode ask
-req POST /webhook/runs '{"ticket_id":"3","budget_preset":"200k"}'
+req POST /webhook/runs '{"ticket_id":"6","budget_preset":"200k"}'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_ANSWER" and .gate.round == 1' || true
 answer_with "one"
@@ -256,6 +270,7 @@ answer_with "two"
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 check "after two rounds the round cap forces a plan that states its assumptions" 200 '([.steps[] | select(.step == "answer")] | length) == 2 and (.gate.plan_md | contains("Assumption:")) and .gate.confidence == 0.9 and (.gate.plan_md | contains("one; one; one; two; two"))'
 finish_run
+check "and that run completes" 200 '.state == "COMPLETED"'
 
 set_llm_mode ask-always
 req POST /webhook/runs '{"ticket_id":"4","budget_preset":"200k"}'

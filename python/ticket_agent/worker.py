@@ -6,7 +6,8 @@ from temporalio.worker import Worker
 
 from n8n_integration.client import IntegrationClient
 from n8n_integration.runner import RunnerClient
-from providers.model import require_model_keys
+from n8n_integration.gateway import GatewayClient
+from providers.model import resolve_model
 from ticket_agent.activities import Activities
 from ticket_agent.config import Settings
 from ticket_agent.workflows import TicketToMrWorkflow
@@ -19,7 +20,12 @@ def build_worker(client: Client, acts: Activities, task_queue: str) -> Worker:
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
     settings = Settings.from_env()
-    require_model_keys({"MODEL_PLAN": settings.model_plan, "MODEL_IMPLEMENT": settings.model_implement})
+    # The gateway holds the provider keys and checks them at its own startup, so only the spelling is checked here.
+    for setting, spec in {"MODEL_PLAN": settings.model_plan, "MODEL_IMPLEMENT": settings.model_implement}.items():
+        try:
+            resolve_model(spec)
+        except ValueError as err:
+            raise SystemExit(f"{setting}: {err}") from err
     client = await Client.connect(settings.temporal_address)
     key = settings.integration_key
     acts = Activities(
@@ -27,6 +33,7 @@ async def main() -> None:
         IntegrationClient(settings.codehost_base_url, key),
         IntegrationClient(settings.llm_base_url, key),
         RunnerClient(settings.runner_url),
+        gateway=GatewayClient(settings.inference_url, key),
         # n8n's own node times out ten seconds earlier, so its contract answer arrives before this gives up.
         llm_timeout_s=settings.llm_plan_timeout_s - 5,
         harness_timeout_s=settings.harness_timeout_s,

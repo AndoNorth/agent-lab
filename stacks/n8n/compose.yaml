@@ -148,7 +148,12 @@ services:
       - CODEHOST_BASE_URL=${CODEHOST_BASE_URL:-http://localhost:5678/webhook/int}
       - GITHUB_API_URL=${GITHUB_API_URL:-https://api.github.com}
       - GITHUB_REPO=${GITHUB_REPO:-AndoNorth/ai-atm-sandbox}
-      - LLM_URL=${LLM_URL:-http://ollama:11434}
+      # The plan call goes to the inference gateway, which routes by the provider prefix of MODEL_PLAN.
+      - LLM_URL=${LLM_URL:-http://inference-gateway:8400}
+      - GATEWAY_URL=${GATEWAY_URL:-http://inference-gateway:8400}
+      # Where a person looks at runs and executions, for the Dev drawer links. scripts/stack.sh sets them from the ports.
+      - TEMPORAL_UI_URL=${TEMPORAL_UI_URL:-http://localhost:8233}
+      - N8N_PUBLIC_URL=${N8N_PUBLIC_URL:-http://localhost}
       - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - HARNESS=${HARNESS:-fake}

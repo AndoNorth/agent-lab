@@ -585,3 +585,21 @@ async def test_the_harness_runs_as_the_configured_user_and_owns_its_workspace(se
     await finished(manager, "run-2-aaaaaaaa-implement-1")
 
     assert seen["run_as"] == (10002, 10002) and chowned == [("workspace", 10002, 10002)]
+
+
+async def test_with_a_gateway_the_harness_is_pointed_at_it_under_the_run_and_told_the_job(settings):
+    seen = {}
+
+    async def script(inp):
+        seen.update(base_url=inp.base_url, via=inp.via_gateway, env=dict(inp.env))
+        (inp.workspace / "new.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    gated = settings.__class__(**{**settings.__dict__, "inference_url": "http://inference-gateway:8400"})
+    manager = JobManager(gated, ScriptedHarness(script))
+    await manager.start(request())
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert seen["via"] is True
+    assert seen["base_url"] == "http://inference-gateway:8400/run/run-2-aaaaaaaa"
+    assert seen["env"]["ANTHROPIC_CUSTOM_HEADERS"] == "X-Job-Id: run-2-aaaaaaaa-implement-1"

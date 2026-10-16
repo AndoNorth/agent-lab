@@ -26,8 +26,10 @@ class Step(StrEnum):
     comment = "comment"
 
 
-# The actions `act` accepts so far; pause, resume and extend_budget come with the guardrails.
-GATE_ACTIONS = ("answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "cancel")
+# Every action `act` accepts. Which of them applies depends on the state the run is in.
+ACTIONS = (
+    "answer", "approve_plan", "reject_plan", "approve_mr", "request_changes", "extend_budget", "pause", "resume", "cancel",
+)
 
 
 class StepStatus(StrEnum):
@@ -49,6 +51,8 @@ class RunInput:
     preset: str
     # The runner's wall clock for the harness. The `implement` activity's own timeout is this plus the clone and push.
     harness_timeout_s: int = 900
+    # Below this many tokens left in a phase the run stops at Budget exceeded instead of making a call.
+    min_llm_tokens: int = 500
 
 
 @dataclass
@@ -112,9 +116,10 @@ class RunSummary:
     title: str
     state: RunState
     current_step: Step | None
-    spent_tokens: int
-    total_tokens: int
-    cost_usd: float
+    # None when the worker is offline and the run cannot be read.
+    spent_tokens: int | None
+    total_tokens: int | None
+    cost_usd: float | None
     started_at: str | None
     updated_at: str | None
 

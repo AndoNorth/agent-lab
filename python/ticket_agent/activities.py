@@ -6,16 +6,25 @@ from temporalio.exceptions import ApplicationError
 
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
+from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
 from n8n_integration.temporal import to_application_error
 
 _TICKET_KEYS = ("id", "key", "title", "body", "labels", "acceptance_criteria")
 _DIGEST_KEYS = ("default_branch", "files", "readme", "snippets")
-_PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",)}
+# `budget` is a plan call the gateway refused because the job's allowance was spent.
+_PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",), "budget": ()}
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
 # Paths a ticket body names, so the plan prompt gets those files and not only the tree.
 _PATH = re.compile(r"(?<![\w./-])((?:[\w-]+/)+[\w.-]+\.\w+|[\w-]+\.(?:py|md|sql|toml|json|ya?ml|txt))(?![\w/-])")
+
+
+def rate_limited(blocked_until: str) -> ApplicationError:
+    """The shared inference limit is in force. Not retried: the run pauses until the person resumes it after `blocked_until`."""
+    return ApplicationError(
+        f"the shared inference limit is reached until {blocked_until}", blocked_until, type="LlmRateLimited", non_retryable=True
+    )
 
 
 def hint_paths(ticket: dict, limit: int = 5) -> list[str]:
@@ -38,6 +47,7 @@ class Activities:
         llm: IntegrationCaller,
         runner: JobRunner,
         *,
+        gateway: GatewayCaller | None = None,
         llm_timeout_s: float = 295.0,
         harness_timeout_s: float = 900.0,
         poll_interval_s: float = 3.0,
@@ -46,6 +56,8 @@ class Activities:
         self._codehost = codehost
         self._llm = llm
         self._runner = runner
+        # None leaves the model calls unmetered, which only a test without a gateway wants.
+        self._gateway = gateway
         self._llm_timeout_s = llm_timeout_s
         self._harness_timeout_s = harness_timeout_s
         self._poll_interval_s = poll_interval_s
@@ -64,6 +76,36 @@ class Activities:
                 f"{name} payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
             )
         return result
+
+    async def _admit(self, run_id: str, job_id: str, tokens: int) -> None:
+        """Before a model call: gives the job its token allowance, and raises `LlmRateLimited` while the shared limit holds.
+
+        The allowance is set once per job, so a retried attempt sees what the earlier ones spent.
+        """
+        if self._gateway is None:
+            return
+        try:
+            await self._gateway.set_allowance(run_id, job_id, max(tokens, 1))
+            blocked = (await self._gateway.status()).get("blocked_until")
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        if blocked:
+            raise rate_limited(blocked)
+
+    async def _ledger(self, run_id: str, job_id: str) -> dict | None:
+        """What the gateway counted for a job, or None when it counted nothing, in which case the caller's own figure stands."""
+        if self._gateway is None:
+            return None
+        try:
+            used = await self._gateway.usage(run_id, job_id)
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return used if used.get("requests") else None
+
+    @staticmethod
+    def _ledger_usage(used: dict, model: str | None) -> dict:
+        usage = {"input_tokens": used["input_tokens"], "output_tokens": used["output_tokens"], "model": model}
+        return {**usage, "estimated": True} if used.get("estimated") else usage
 
     @activity.defn
     async def fetch_ticket(self, ticket_id: str) -> dict:
@@ -87,13 +129,43 @@ class Activities:
         answers: list[dict] | None,
         allow_questions: bool,
         max_tokens: int,
+        job_id: str | None = None,
     ) -> dict:
-        """A plan, or the questions a model asked instead (`outcome`: `plan` or `questions`)."""
+        """A plan, or the questions a model asked instead (`outcome`: `plan` or `questions`), or `budget` when the gateway
+        refused the call because the job's allowance was spent."""
+        if job_id:
+            await self._admit(run_id, job_id, max_tokens)
         payload = {
-            "run_id": run_id, "ticket": ticket, "digest": digest, "feedback": feedback, "answers": answers,
+            "run_id": run_id, "job_id": job_id, "ticket": ticket, "digest": digest, "feedback": feedback, "answers": answers,
             "allow_questions": allow_questions, "max_tokens": max_tokens,
         }
-        result = await self._call(self._llm, "llm-plan", payload, ("outcome", "usage"), self._llm_timeout_s)
+        try:
+            result = await self._call_llm(payload)
+        except IntegrationError as err:
+            if job_id and err.status == 402:
+                used = await self._ledger(run_id, job_id)
+                return {"outcome": "budget", "usage": self._ledger_usage(used or {"input_tokens": 0, "output_tokens": 0}, None)}
+            if job_id and err.status == 429 and self._gateway is not None:
+                # A 429 while the shared limit is in force pauses the run. One from a full queue is an ordinary retry.
+                try:
+                    blocked = (await self._gateway.status()).get("blocked_until")
+                except IntegrationError:
+                    blocked = None
+                if blocked:
+                    raise rate_limited(blocked) from err
+            raise to_application_error(err) from err
+        if job_id and (used := await self._ledger(run_id, job_id)):
+            # The ledger is the authority on what the job spent, the reply's own usage covers only its last call.
+            result["usage"] = self._ledger_usage(used, result["usage"].get("model"))
+        return result
+
+    async def _call_llm(self, payload: dict) -> dict:
+        result = await self._llm.call("llm-plan", payload, self._llm_timeout_s)
+        missing = [k for k in ("outcome", "usage") if not isinstance(result, dict) or k not in result]
+        if missing:
+            raise ApplicationError(
+                f"llm-plan payload is missing: {', '.join(missing)}", type="InvalidIntegrationResponse", non_retryable=True
+            )
         outcome = result["outcome"]
         missing = [k for k in _PLAN_KEYS.get(outcome, ()) if k not in result]
         if outcome not in _PLAN_KEYS or missing:
@@ -121,13 +193,14 @@ class Activities:
             "plan_md": plan_md, "feedback": feedback, "answers": answers, "allow_questions": allow_questions,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
+        await self._admit(run_id, job_id, job["limits"]["max_tokens"])
         try:
             await self._runner.start(job)
             while True:
                 activity.heartbeat(job_id)
                 state = await self._runner.get(job_id)
                 if state["state"] == "done":
-                    return self._checked(state["result"])
+                    return await self._settled(run_id, job_id, self._checked(state["result"]))
                 if state["state"] in ("lost", "cancelled"):
                     raise ApplicationError(f"agent runner job {job_id} is {state['state']}", type="JobLost")
                 await asyncio.sleep(self._poll_interval_s)
@@ -137,6 +210,18 @@ class Activities:
             # The workflow stopped waiting, so the harness must not keep running on the GPU.
             await asyncio.shield(self._runner.cancel(job_id))
             raise
+
+    async def _settled(self, run_id: str, job_id: str, result: dict) -> dict:
+        """The job's result with the gateway's count of its tokens in place of the harness's own, when the gateway has one."""
+        if (used := await self._ledger(run_id, job_id)) is not None:
+            result["usage"] = {**result.get("usage", {}), **self._ledger_usage(used, (result.get("usage") or {}).get("model"))}
+        failure = result.get("failure") or {}
+        if result.get("outcome") == "interrupted" and failure.get("reason") == "rate_limit" and self._gateway is not None:
+            try:
+                result["blocked_until"] = (await self._gateway.status()).get("blocked_until")
+            except IntegrationError:
+                pass
+        return result
 
     @staticmethod
     def _checked(result: dict) -> dict:

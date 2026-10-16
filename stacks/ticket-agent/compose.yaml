@@ -1,8 +1,10 @@
 name: ticket-agent
 
-# Wrapper API, Temporal worker and agent runner for the ticket-to-MR PoC, plus by profile:
+# Wrapper API, Temporal worker, agent runner and inference gateway for the ticket-to-MR PoC, plus by profile:
 #   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
 #   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
+# Every model call goes through the inference gateway (the plan call from n8n, the coding harness from the runner),
+# which counts tokens, enforces each job's allowance and the shared limit, and holds the provider keys.
 # and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
 #   file-tracker  - tickets in a json or yaml file (TRACKER_BACKEND=file), served by local-backend
 #   local-git     - a bare repo and an MR record per branch (CODEHOST_BACKEND=local), served by local-backend
@@ -31,6 +33,11 @@ services:
       - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - RATE_CAP_PER_HOUR=${RATE_CAP_PER_HOUR:-5}
+      - MIN_LLM_TOKENS=${MIN_LLM_TOKENS:-500}
+      - INFERENCE_URL=http://inference-gateway:8400
+    depends_on:
+      inference-gateway:
+        condition: service_healthy
     ports:
       - "127.0.0.1:${WRAPPER_PORT:-8100}:8100"   # direct access for debugging
 
@@ -53,6 +60,46 @@ services:
       - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - LLM_PLAN_TIMEOUT_S=${LLM_PLAN_TIMEOUT_S:-300}
       - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
+      - INFERENCE_URL=http://inference-gateway:8400
+    depends_on:
+      inference-gateway:
+        condition: service_healthy
+
+  # The one door to every model. It runs on both networks: n8n and the worker reach it on ai-atm, the harness on
+  # agent-net, and it reaches Ollama (ai-atm only), the mock LLM or the Anthropic API. The ledger, the job allowances
+  # and the limits live in its SQLite file, so they survive a restart. The provider keys are in its environment and
+  # nowhere else, so neither the runner nor the harness can read one. Its model route needs no key and the admin routes
+  # need the integration key, which the runner does not hold.
+  inference-gateway:
+    <<: *python
+    command: uvicorn inference_gateway.app:create_app --factory --host 0.0.0.0 --port 8400
+    networks:
+      - ai-atm
+      - agent-net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # only used when OLLAMA_HOST points at an Ollama on the host
+    volumes:
+      - gateway_data:/data
+    environment:
+      - GATEWAY_DB_PATH=/data/gateway.db
+      - INTEGRATION_KEY=${INTEGRATION_KEY:?INTEGRATION_KEY must be set}
+      - MODEL_PLAN=${MODEL_PLAN:-ollama/gemma4:e2b}
+      - MODEL_IMPLEMENT=${MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      # One shared token window and one call at a time, since a local GPU serves a single request at once.
+      - INFERENCE_TPM_LIMIT=${INFERENCE_TPM_LIMIT:-600000}
+      - INFERENCE_MAX_CONCURRENT=${INFERENCE_MAX_CONCURRENT:-1}
+      - INFERENCE_QUEUE_WAIT_S=${INFERENCE_QUEUE_WAIT_S:-120}
+      - INFERENCE_UPSTREAM_TIMEOUT_S=${INFERENCE_UPSTREAM_TIMEOUT_S:-300}
+      - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
+      - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8400/healthz')"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8400}:8400"   # direct access for debugging
 
   # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks, Temporal or the
   # wrapper, and it holds no INTEGRATION_KEY. It keeps the git token for the push and nothing else.
@@ -68,8 +115,6 @@ services:
     cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
     security_opt:
       - no-new-privileges:true
-    extra_hosts:
-      - "host.docker.internal:host-gateway"   # only used when OLLAMA_HOST points at an Ollama on the host
     networks:
       - agent-net
     volumes:
@@ -87,15 +132,16 @@ services:
       - HARNESS_UID=10002
       - HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
-      # The harness itself is handed only what its model needs. ANTHROPIC_API_KEY is for MODEL_IMPLEMENT=anthropic/*.
+      # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.
       - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
       - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - OLLAMA_HOST=${OLLAMA_HOST:-http://ollama:11434}
-      - MOCK_LLM_URL=${MOCK_LLM_URL:-http://mock-apis:8000/llm}
+      # Every model call of the harness goes here, so the job's allowance and the shared limit apply inside the job.
+      - INFERENCE_URL=http://inference-gateway:8400
       - CANNED_PATCH_DIR=/seeds/canned-patches
       - HARNESS_TIMEOUT_S=${HARNESS_TIMEOUT_S:-900}
     depends_on:
+      inference-gateway:
+        condition: service_healthy
       git-init:
         condition: service_completed_successfully
         required: false
@@ -105,13 +151,13 @@ services:
 
   # ── profile live ──────────────────────────────────────────────────────────────
   # The server's default context is set here, because Ollama's own default of 4096 truncates a repo digest.
+  # On ai-atm only: the gateway is the one thing that reaches it, so no model call can skip the limits.
   ollama:
     image: ollama/ollama:0.20.5
     profiles: [live]
     restart: unless-stopped
     networks:
       - ai-atm
-      - agent-net
     volumes:
       - ollama_models:/root/.ollama
     environment:
@@ -278,6 +324,7 @@ networks:
   agent-net: {}
 
 volumes:
+  gateway_data:
   mock_data:
   runner_jobs:
   git_data:

@@ -1,9 +1,12 @@
+import { useState } from 'react'
 import { Link, Outlet, Route, Routes } from 'react-router-dom'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { Button } from '@/components/ui/button'
+import { DevDrawer } from '@/features/dev/DevDrawer'
 import { RunPage } from '@/features/run/RunPage'
 import { StartPage } from '@/features/start/StartPage'
-import { profileLabel } from '@/lib/format'
-import { useProfile } from '@/lib/queries'
+import { formatClock, profileLabel } from '@/lib/format'
+import { useProfile, useRate } from '@/lib/queries'
 
 function ProfilePill() {
   const { data } = useProfile()
@@ -23,7 +26,28 @@ function ProfilePill() {
   )
 }
 
+/** What a guardrail is doing to every run at once, so it is seen on any page. */
+function Banners() {
+  const { data } = useRate()
+  if (!data) return null
+  return (
+    <>
+      {data.degraded ? (
+        <p role="status" className="border-b border-s-cancel bg-s-cancel/10 px-6 py-2">
+          Worker offline, runs are safe. Their state shows again as soon as the worker is back.
+        </p>
+      ) : null}
+      {data.llm_blocked_until ? (
+        <p role="status" className="border-b border-s-wait bg-s-wait/10 px-6 py-2">
+          Inference limit reached, runs pause at their next model call until {formatClock(data.llm_blocked_until)}.
+        </p>
+      ) : null}
+    </>
+  )
+}
+
 function Layout() {
+  const [dev, setDev] = useState(false)
   return (
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b border-border bg-nav px-6 py-2.5">
@@ -32,12 +56,19 @@ function Layout() {
         </Link>
         <div className="flex items-center gap-3">
           <ProfilePill />
+          <Button variant="outline" aria-pressed={dev} onClick={() => setDev(!dev)}>
+            Dev
+          </Button>
           <ThemeToggle />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl p-6">
-        <Outlet />
-      </main>
+      <Banners />
+      <div className={dev ? 'pr-[340px]' : ''}>
+        <main className="mx-auto max-w-6xl p-6">
+          <Outlet />
+        </main>
+      </div>
+      {dev ? <DevDrawer onClose={() => setDev(false)} /> : null}
     </div>
   )
 }

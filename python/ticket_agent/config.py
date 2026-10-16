@@ -16,6 +16,9 @@ class Settings:
     model_implement: str
     llm_plan_timeout_s: float
     harness_timeout_s: float
+    inference_url: str
+    rate_cap_per_hour: int
+    min_llm_tokens: int
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -35,6 +38,9 @@ class Settings:
             model_implement=os.environ.get("MODEL_IMPLEMENT", "mock/fixed"),
             llm_plan_timeout_s=float(os.environ.get("LLM_PLAN_TIMEOUT_S", "300")),
             harness_timeout_s=float(os.environ.get("HARNESS_TIMEOUT_S", "900")),
+            inference_url=os.environ.get("INFERENCE_URL", "http://inference-gateway:8400"),
+            rate_cap_per_hour=int(os.environ.get("RATE_CAP_PER_HOUR", "5")),
+            min_llm_tokens=int(os.environ.get("MIN_LLM_TOKENS", "500")),
         )
 
     @property

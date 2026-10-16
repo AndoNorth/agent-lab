@@ -14,6 +14,15 @@ from providers.model import resolve_model
 
 log = logging.getLogger("agent_runner.claude_code")
 
+# What the gateway puts in the message of a refusal, which Claude Code prints in its final result. A refusal is a 402
+# so that Claude Code gives up at once, and these say why.
+_GATEWAY_STOPS = {
+    "[gateway:budget]": ("budget", "the job's token allowance is spent"),
+    "[gateway:no_allowance]": ("budget", "the job has no token allowance"),
+    "[gateway:rate_limit]": ("rate_limit", "the shared inference limit was reached"),
+}
+_UPSTREAM_TIMEOUT = "[gateway:upstream_timeout]"
+
 # The agent edits files and runs the tests, and nothing else: no git, no network, no other shell command.
 # `dontAsk` denies anything not listed, where the default `auto` mode adds a model-judged classifier request
 # of about 32k tokens to every tool call, which a small local model cannot afford.
@@ -92,7 +101,7 @@ class ClaudeCodeHarness:
     def command(self, inp: AdapterInput) -> list[str]:
         model = resolve_model(inp.model, {})
         cmd = [
-            self._binary, "-p", "--output-format", "stream-json", "--verbose", "--model", model.model,
+            self._binary, "-p", "--output-format", "stream-json", "--verbose", "--model", self._model_name(inp),
             "--allowedTools", ALLOWED_TOOLS, "--permission-mode", "dontAsk", "--disable-slash-commands",
             "--tools", TOOLS, "--no-session-persistence",
         ]
@@ -100,8 +109,12 @@ class ClaudeCodeHarness:
             cmd += ["--effort", "low"]
         return cmd
 
+    @staticmethod
+    def _model_name(inp: AdapterInput) -> str:
+        return inp.model if inp.via_gateway else resolve_model(inp.model, {}).model
+
     def environment(self, inp: AdapterInput) -> dict[str, str]:
-        model = resolve_model(inp.model, {}).model
+        model = self._model_name(inp)
         return {
             **inp.env,
             "CLAUDE_CONFIG_DIR": str(harness_home(inp.workspace) / ".claude"),
@@ -257,6 +270,16 @@ class _Stream:
         tail = "\n".join(filter(None, [summary[-1500:], stderr_tail[-500:]]))
         if code != 0 or result.get("is_error"):
             reason_text = summary or stderr_tail.strip() or f"claude ended with {result.get('subtype')}"
+            seen = f"{summary}\n{stderr_tail}"
+            for sentinel, (reason, message) in _GATEWAY_STOPS.items():
+                if sentinel in seen:
+                    # Not a fault: the run can carry on once a person extends the budget or the limit has cleared.
+                    return AdapterOutput(
+                        "interrupted", failure=Failure(reason=reason, message=message), usage=usage, cost_usd=cost,
+                        log_tail=tail, turns=turns,
+                    )
+            if _UPSTREAM_TIMEOUT in seen:
+                return _failed("harness_error", "the model server stopped answering and the gateway cut the call", usage=usage, cost_usd=cost, log_tail=tail, turns=turns)
             return _failed("harness_error", reason_text, usage=usage, cost_usd=cost, log_tail=tail, turns=turns)
         if self._retries:
             log.info("claude retried %d model call(s)", self._retries)

@@ -75,3 +75,20 @@ llm_mode_fixed() {
 }
 
 restore_llm_mode() { [ -z "${LLM_MODE_BEFORE:-}" ] || set_llm_mode "$LLM_MODE_BEFORE"; }
+
+# Cancels every run that has not finished and waits until none is left, so a script leaves nothing holding a ticket
+# (and stack.sh is not refused a backend switch because a run is still open). Needs the worker running, which is
+# why it keeps sending the cancel until the list is empty. Warns, and returns 1, when runs are still open.
+cancel_open_runs() {
+  local open id _
+  for _ in $(seq 1 60); do
+    open="$(curl -s -m 20 "$N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id' 2>/dev/null || true)"
+    [ -n "$open" ] || return 0
+    for id in $open; do
+      curl -s -m 20 -X POST "$N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null || true
+    done
+    sleep 1
+  done
+  echo "runs are still open after cancelling: $open" >&2
+  return 1
+}

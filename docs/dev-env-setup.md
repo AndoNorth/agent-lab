@@ -205,6 +205,49 @@ The product agent never runs on a Claude subscription.
 A real Anthropic key is refused too, unless `MODEL_IMPLEMENT` is an `anthropic/` model: that is the one way to run the agent on Claude (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY` in `stacks/ticket-agent/.env`).
 The harness process runs as its own user (uid 10002) and cannot read the runner's environment, where the git token is.
 
+### Guardrails and the Dev drawer
+
+Every model call goes through the inference gateway (`inference-gateway` in `stacks/ticket-agent`, published on `GATEWAY_PORT`, default 8400).
+It counts tokens per job in a ledger, refuses a call whose job has spent its allowance, and refuses calls while the last minute holds `tpm_limit` tokens (the shared limit).
+n8n's `int-llm-plan` and the harness runner both reach models only through it, so the runner holds no model key and no Ollama address.
+`TPM_LIMIT` and `MAX_CONCURRENT` in `stacks/ticket-agent/.env` set the limit and the number of calls that may run at once (default 1 on local inference).
+`RATE_CAP_PER_HOUR` (default 5) caps run starts an hour, and `MIN_LLM_TOKENS` is the smallest allowance a model call may start with.
+
+What each guardrail looks like on the run page:
+
+- **Budget exceeded**: a step spent its phase allowance.
+  The run keeps what it finished, and Extend (default one more phase allowance) or Cancel are the only ways on.
+- **Pause**: asked for while the run works, taken at the next step boundary (the step in flight finishes first).
+  Resume continues it.
+  A run paused by the shared limit says so, and its Resume unlocks when the window has room.
+- **Retrying**: a flaky tracker or code host shows the attempt, the limit, the last error and the next try, instead of hiding it.
+  After 5 attempts the run fails with that step and message.
+- **Worker offline**: runs are safe in Temporal, the page and the banner say so, the list shows them as unknown, and starting a run answers 503.
+  It is noticed within about 75 seconds of the worker stopping.
+
+The Dev drawer (the `Dev` button in the header) makes each one happen on demand.
+The inference limit works on both profiles.
+Failure injection (a target, a mode such as `503` or `timeout`, the next N calls or until cleared), latency sliders and Reset data are mock-only, and the Dev API answers `404 mock_only` for them on live.
+Reset data refuses with `409 runs_active` while a run is going, and Reset anyway forces it.
+The same calls are webhooks: `dev/config`, `dev/failures`, `dev/latency`, `dev/llm-limit` and `dev/reset`.
+
+#### Checking the guardrails locally
+
+`./scripts/check-guardrails.sh` shows each of them end to end on the mock profile, through n8n, the way the Dev drawer does (44 checks).
+It is not part of CI, because it takes about 4.5 minutes, stops the worker for a while and brings the stack up again twice.
+Run it before pushing a change to the workflow (`python/ticket_agent`), the gateway (`python/inference_gateway`), the budget or retry code, or the `api-dev-*` workflows.
+
+```bash
+RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+./scripts/check-guardrails.sh
+```
+
+- It starts 14 runs, so the stack needs the raised run-start cap, and the script stops at once with a fix when fewer than 20 starts are left this hour. Use `RATE_CAP_PER_HOUR=200` to run it more than twice an hour.
+- It runs alone on a fresh stack, and it does not depend on what an earlier script left: it cancels every open run first.
+  Whatever happens, it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the cap back and cancels the runs it started.
+- `--skip-offline` leaves out the section that stops the worker (about 90 s of the total).
+- On an isolated copy, run it with the same environment the stack was started with (the section below).
+
 ### The live pass loop: reset, run, verify
 
 Three scripts make a live test repeatable on the sandbox repo.
@@ -248,8 +291,8 @@ To look at a run page of the copy, `cd web && N8N_PROXY=http://localhost:15678 v
 Set every port too, and point the scripts at it:
 
 ```bash
-export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000 LOCAL_BACKEND_PORT=18300
-export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin
+export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000 LOCAL_BACKEND_PORT=18300 GATEWAY_PORT=18400
+export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin GATEWAY_DIRECT_URL=http://localhost:18400
 ./scripts/stack.sh mock up
 ```
 
@@ -259,7 +302,7 @@ export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:180
 - A marker comment is found among the first 100 comments of an issue or pull request, with no `since` filter.
 - The plan call's timeout inside `int-llm-plan` is a fixed 300s, not derived from the activity timeout.
 - The `ticket_busy` guard looks at the runs the wrapper can see, so it is a best effort and not a lock.
-- The wrapper has no `/runs/active` endpoint yet, so `stack.sh` counts the runs that are not finished from `/runs`.
+- `stack.sh` counts the runs that are not finished from the wrapper's `GET /runs/active`. Runs it cannot read while the worker is offline are not counted.
 - A run is COMPLETED only with its pull request still open, as the spec requires.
 
 ### Migrating from an earlier slice

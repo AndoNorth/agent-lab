@@ -1,4 +1,5 @@
 import hmac
+import json
 from contextlib import asynccontextmanager
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
@@ -8,16 +9,23 @@ from pydantic import BaseModel
 from temporalio.client import Client
 
 from ticket_agent.config import Settings
+from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent.service import (
     HarnessRefused,
     InvalidRequest,
     InvalidState,
+    RateLimited,
+    ResumeLocked,
     RunnerUnavailable,
     RunService,
     TicketBusy,
     WorkerUnavailable,
 )
+
+
+# An action payload is a feedback text, a few answers or a token count, so this is generous.
+MAX_PAYLOAD_CHARS = 20_000
 
 
 class StartRequest(BaseModel):
@@ -28,7 +36,7 @@ class StartRequest(BaseModel):
 def require_key(request: Request, x_integration_key: str | None = Header(default=None)) -> None:
     expected = request.app.state.key
     if not expected or not x_integration_key or not hmac.compare_digest(x_integration_key, expected):
-        raise HTTPException(status_code=403, detail="invalid integration key")
+        raise HTTPException(status_code=403, detail={"error": "forbidden"})
 
 
 def create_app() -> FastAPI:
@@ -39,7 +47,9 @@ def create_app() -> FastAPI:
             raise RuntimeError("INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
         app.state.service = RunService(
-            client, settings.task_queue, harness_timeout_s=int(settings.harness_timeout_s), runner=RunnerClient(settings.runner_url)
+            client, settings.task_queue, harness_timeout_s=int(settings.harness_timeout_s), runner=RunnerClient(settings.runner_url),
+            gateway=GatewayClient(settings.inference_url, settings.integration_key),
+            rate_cap=settings.rate_cap_per_hour, min_llm_tokens=settings.min_llm_tokens,
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
@@ -50,6 +60,24 @@ def create_app() -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
         return JSONResponse(status_code=400, content={"error": "invalid request body"})
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        # The body is always {error}, so a caller reads one shape for every refusal.
+        content = exc.detail if isinstance(exc.detail, dict) else {"error": str(exc.detail)}
+        return JSONResponse(status_code=exc.status_code, content=content)
+
+    @app.exception_handler(RateLimited)
+    async def limited(request: Request, exc: RateLimited):
+        return JSONResponse(
+            status_code=429, content=exc.body, headers={"Retry-After": str(exc.body.get("retry_after_s", 1))}
+        )
+
+    @app.exception_handler(ResumeLocked)
+    async def resume_locked(request: Request, exc: ResumeLocked):
+        return JSONResponse(
+            status_code=409, content={"error": "rate_limited", "state": "PAUSED", "resume_after": exc.resume_after}
+        )
 
     @app.exception_handler(InvalidRequest)
     async def invalid(request: Request, exc: InvalidRequest):
@@ -90,6 +118,14 @@ def create_app() -> FastAPI:
         run_id = await request.app.state.service.start(body.ticket_id, body.budget_preset)
         return {"run_id": run_id}
 
+    @app.get("/rate", dependencies=[Depends(require_key)])
+    async def rate(request: Request):
+        return await request.app.state.service.rate(fresh=True)
+
+    @app.get("/runs/active", dependencies=[Depends(require_key)])
+    async def active_runs(request: Request):
+        return {"active": await request.app.state.service.active()}
+
     @app.get("/runs", dependencies=[Depends(require_key)])
     async def list_runs(request: Request):
         return await request.app.state.service.list()
@@ -110,6 +146,8 @@ def create_app() -> FastAPI:
 
     @app.post("/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)])
     async def act(run_id: str, action: str, request: Request, payload: dict | None = Body(default=None)):
+        if payload is not None and len(json.dumps(payload)) > MAX_PAYLOAD_CHARS:
+            raise InvalidRequest("invalid_payload")
         result = await request.app.state.service.act(run_id, action, payload)
         if result is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})

@@ -18,6 +18,7 @@ http://localhost:5678     ← n8n direct access (fallback)
 localhost:7233            ← Temporal gRPC (stacks/temporal, independent of n8n)
 http://localhost:8233     ← Temporal UI
 http://localhost:8100     ← ticket-agent wrapper API (stacks/ticket-agent)
+http://localhost:8400     ← inference gateway: every model call, token ledger, limits (stacks/ticket-agent)
 ```
 
 Every published port is bound to 127.0.0.1 only.
@@ -154,6 +155,10 @@ docker compose -f stacks/temporal/compose.yaml up -d
 # Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
 ./scripts/check-ticket-agent.sh
+
+# Guardrails (budget, rate limits, retries, pause, offline worker) end to end, about 4.5 minutes, not in CI:
+# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with RATE_CAP_PER_HOUR=50)
+./scripts/check-guardrails.sh
 
 # No-account demo: file tracker + local code host (see docs/dev-env-setup.md#local-backends-no-account)
 TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
