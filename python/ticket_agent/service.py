@@ -116,12 +116,13 @@ class RunService:
             raise InvalidRequest("invalid ticket_id")
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
+        # start_workflow succeeds with no worker, and the run would then sit unseen, so a start waits for a worker.
+        # That is also the more useful answer than a busy ticket, which cannot be acted on while no worker runs.
+        if self._check_worker and not await self._worker_online():
+            raise WorkerUnavailable()
         busy = await self._running_run(ticket_id)
         if busy:
             raise TicketBusy(busy)
-        # start_workflow succeeds with no worker, and the run would then sit unseen, so a start waits for a worker.
-        if self._check_worker and not await self._worker_online():
-            raise WorkerUnavailable()
         if self._runner is not None and (refusal := await self._runner.ready()):
             raise HarnessRefused(refusal)
         rate = await self.rate(fresh=True)
