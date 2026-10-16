@@ -1409,7 +1409,7 @@ Claude Code's failure responses (proof 7), with the base URL answering the statu
   The plan step used about 3k.
   So the 25k, 50k and 100k presets cannot finish a run.
   Rescale to 100k, 200k and 400k and change the split from 20 and 80 to 10 and 90.
-  A larger repo will use more, so the first live run in slice 5 should confirm the numbers.
+  The slice 5 live runs measured 43k to 419k on the seeded issues ("Observed results (slice 5)"), and the presets stay.
 - **O6:** unchanged, (a). The pass rate on this issue (5 of 5) does not justify an automatic retry yet.
 - **Gateway stop status: 402.**
   It is the one terminal status Claude Code does not retry, exits in under a second and prints the gateway's message.
@@ -1426,6 +1426,50 @@ Claude Code's failure responses (proof 7), with the base URL answering the statu
   It recovered in every run here, but it adds time and tokens.
 - The stall in proof 6 was injected with the proxy, not a real hang.
 - codex through the proxy and opencode, pi and codex tuning were not pursued past their time box.
+
+### Observed results (slice 5, live end to end)
+
+The default stack on an RTX 5060 Ti: `HARNESS=claude_code`, `MODEL_IMPLEMENT=ollama/gemma4:latest`, a server context of 32768, the sandbox repo `AndoNorth/ai-atm-sandbox`, and every run started through the same API the Start page uses.
+Each run was approved at the plan gate and left at the merge request gate, then its branch was cloned and the repo's tests were run on it.
+
+The spike's bar was a non-empty diff in at least 3 of 5 attempts and tests passing in at least 1 of 5.
+`gemma4:latest` met it with 5 of 5 on both (see "Observed results (spike)").
+The slice's own bar is the seeded issues, run once each at the 400k preset:
+
+| Ticket | Size | Result | Implement tokens | Time | Turns |
+|---|---|---|---|---|---|
+| BUG-401 (invoice total off by one cent) | small | Passes: rounds once on the total, 11 tests pass | 67k, and 126k and 322k on two earlier runs | 109 s | 10 |
+| BUG-403 (plus sign in the login email) | small | Passes: 11 tests pass, the fix widens the email pattern and adds a user to the store | 43k | 67 s | 7 |
+| BILL-203 (currency field and migration) | small | Fails: the two migrations and the model change are there, but 2 tests fail | 299k | 342 s | 29 |
+| AUTH-303 (rate-limit login) | small | Fails: 104 lines of new code, and the agent rewrote the tests, 3 fail | 234k | 290 s | 21 |
+| HOOK-102 (sign webhook payloads) | small | Fails: touches four files, and `tests/test_auth.py` no longer imports | 419k | 398 s | 48 |
+
+So the issues that pass are the two single-function bugs, and the live seed set is those two plus BUG-404 (the vague one, for the questions slice).
+The features that touch several files fail with a 4 billion parameter local model, so a small ticket is not enough: the ticket has to be one edit in one place.
+`seeds/tickets.json` keeps every ticket for the mock profile, and `scripts/seed-sandbox.sh` seeds only the live set.
+
+What else the live runs showed:
+
+- Usage is not the spike's 54k.
+  It runs from 43k for a clean fix to 419k when the agent wanders (denied shell commands, edits to tests, re-reading files), and each turn resends the conversation.
+  The plan step is steady at about 830 tokens and 25 s.
+  The 100k, 200k and 400k presets are kept: 400k covers every run above but one, and the 200k default overshoots on the harder tickets.
+  Budget enforcement for implement is slice 7, so for now an overshoot only shows on the meter, and the run is not stopped.
+- Ollama's Anthropic endpoint ignores `thinking: {type: disabled}` and `think: false` and still returns a thinking block, where the native chat endpoint and the OpenAI-compatible endpoint with `reasoning_effort: none` do disable it.
+  The spike's empty plan replies came from `max_tokens` starvation, not from thinking.
+  The plan call stays on `/v1/messages`, sends `thinking: disabled` (which real Claude honours) and has a cap of 4000 tokens.
+- Cancel during implement: after the runner was given `CAP_KILL` the harness process was gone 2 s after the cancel and the run was `CANCELLED`.
+  Before that the first attempt took 38 s and the cancel call timed out, because a root process without that capability cannot signal a process of another uid, and `_kill_group` waited on a process it could not kill.
+  It now logs the refusal and waits only a bounded time.
+  A cancel at the merge request gate also works: the ticket goes back to `ready` and the open step is closed as cancelled.
+- The subscription guard refuses an OAuth token in the harness environment from `stack.sh` and in the runner, and a real Anthropic key unless the implement model is an `anthropic/` one (see "Subscription guard").
+- The harness runs as uid 10002 with no capabilities.
+  `docker exec -u 10002` could not read `/proc/1/environ` of the runner, which holds the git token.
+- The Claude Code config directory had been created in the workspace, so a pull request carried its `.claude-config` files.
+  It now lives beside the workspace, outside the repo.
+- Claude Code in `dontAsk` mode still allows read-only shell commands such as `ls` without being listed, and the trace shows a denied or failed call with `ok: false`.
+- Not exercised: the Haiku switch (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5`), because no API key exists here.
+  It is an env change only, and the adapter passes `--effort low` for an `anthropic/` model.
 
 ## Rollout / Implementation slices
 

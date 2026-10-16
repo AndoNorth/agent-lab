@@ -85,7 +85,8 @@ Seed a fresh sandbox repo once:
 ./scripts/seed-sandbox.sh
 ```
 
-It pushes the first commit (a small sample package from `seeds/sandbox-package/`), creates the `agent:*` status labels and the project, type and priority labels, and opens the live tickets from `seeds/tickets.json`.
+It pushes the first commit (a small sample package from `seeds/sandbox-package/`), creates the `agent:*` status labels and the project, type and priority labels, and opens the live tickets from `seeds/tickets.json`: BUG-401 and BUG-403, the two small bugs a local model fixed in the live runs, and the vague BUG-404.
+The features in the file (HOOK-102, BILL-203, AUTH-303) stay in the mock profile, because `gemma4:latest` did not pass them.
 It is idempotent, never edits an existing issue and writes only to `GITHUB_REPO`.
 A refused write names the token permission that is missing.
 Against the mock service it runs the same labels and issues: `GITHUB_API_URL=http://localhost:8000/github GITHUB_REPO=mock/sandbox GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
