@@ -1,3 +1,4 @@
+import re
 import shutil
 import subprocess
 import sys
@@ -119,3 +120,56 @@ class _Custom:
 
 def make_custom():
     return _Custom()
+
+
+LARGE = {"id": "3", "title": "HOOK-102: x", "labels": ["agent:ready", "sim:large"]}
+
+
+async def test_a_large_ticket_commits_half_the_patch_then_stops_at_its_whole_allowance(tmp_path):
+    work = fresh_workspace(tmp_path)
+
+    out = await FakeHarness(PATCHES).run(adapter_input(work, LARGE))
+
+    assert out.outcome == "interrupted" and out.failure.reason == "budget"
+    assert out.usage.input_tokens + out.usage.output_tokens == 1000
+    changed = sh("diff", "--name-only", cwd=work).split()
+    assert 0 < len(changed) < PATCHES.joinpath("HOOK-102.patch").read_text().count("diff --git")
+
+
+async def test_the_next_job_on_the_branch_finishes_the_rest_of_the_patch(tmp_path):
+    work = fresh_workspace(tmp_path)
+    harness = FakeHarness(PATCHES)
+    await harness.run(adapter_input(work, LARGE))
+    sh("add", "-A", cwd=work)
+    sh("commit", "-m", "wip", cwd=work)
+
+    out = await harness.run(adapter_input(work, LARGE, branch_commits=1))
+
+    assert out.outcome == "done"
+    full = fresh_workspace(tmp_path / "full")
+    sh("apply", str(PATCHES / "HOOK-102.patch"), cwd=full)
+    patched = PATCHES.joinpath("HOOK-102.patch").read_text()
+    for path in dict.fromkeys(re.findall(r"^diff --git a/(\S+) b/", patched, flags=re.MULTILINE)):
+        assert (work / path).read_text() == (full / path).read_text()
+
+
+async def test_a_large_ticket_without_a_patch_writes_a_wip_note_and_then_the_plan(tmp_path):
+    work = fresh_workspace(tmp_path)
+    harness = FakeHarness(PATCHES)
+    ticket = {"id": "9", "title": "No key", "labels": ["sim:large"]}
+
+    first = await harness.run(adapter_input(work, ticket))
+    sh("add", "-A", cwd=work)
+    sh("commit", "-m", "wip", cwd=work)
+    rest = await harness.run(adapter_input(work, ticket, branch_commits=1))
+
+    assert (first.outcome, rest.outcome) == ("interrupted", "done")
+    assert (work / "agent-notes" / "9-wip.md").is_file() and (work / "agent-notes" / "9.md").is_file()
+
+
+async def test_a_large_ticket_reworked_after_review_takes_the_rework_path(tmp_path):
+    work = fresh_workspace(tmp_path)
+
+    out = await FakeHarness(PATCHES).run(adapter_input(work, LARGE, branch_commits=2, feedback="more tests"))
+
+    assert out.outcome == "done" and "more tests" in out.summary

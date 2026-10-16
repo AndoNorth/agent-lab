@@ -39,6 +39,9 @@ class AdapterInput:
     trace: Callable[[TraceEntry], int] = lambda entry: 0
     # The unprivileged (uid, gid) the harness process must run as, None to stay the runner's own user.
     run_as: tuple[int, int] | None = None
+    # True when `base_url` is the inference gateway, which routes by the `provider/model` prefix, so the model is
+    # sent whole. A model server reached directly only knows the bare id.
+    via_gateway: bool = False
 
 
 @dataclass

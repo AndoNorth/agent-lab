@@ -231,7 +231,10 @@ class JobManager:
         run_as = None
         if self._s.harness_uid is not None:
             run_as = (self._s.harness_uid, self._s.harness_gid or self._s.harness_uid)
-        env = harness_env(self._model, workspace, self._environ)
+        env = harness_env(
+            self._model, workspace, self._environ,
+            inference_url=self._s.inference_url, run_id=req.run_id, job_id=req.job_id,
+        )
         # The same rule as the startup check, on the exact environment the process will get.
         if reason := guard.refusal(env, self._s.model_implement):
             return AdapterOutput("failed", failure=Failure(reason="harness_error", message=reason)), 0
@@ -240,7 +243,8 @@ class JobManager:
             task=Task(req.ticket, req.plan_md, req.feedback, req.answers, req.allow_questions, branch_commits),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s),
             model=self._s.model_implement,
-            base_url=self._model.base_url,
+            base_url=env["ANTHROPIC_BASE_URL"],
+            via_gateway=bool(self._s.inference_url),
             progress=lambda p: self._progress(req.job_id, p),
             env=env,
             trace=sink,

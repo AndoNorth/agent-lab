@@ -16,6 +16,10 @@ class FakeHarness:
     The patch is found by ticket id, then by the key a seed title starts with (`HOOK-102: ...`), so live
     GitHub issues, mock issues and a file tracker share one patch per seed. A job on a branch that
     already has commits (rework, Extend) adds a note file quoting the feedback instead.
+
+    A ticket labelled `sim:large` stands in for work that outgrows its budget. Its first job commits half of the
+    work as work in progress and stops with `interrupted` and `reason: budget` having used its whole allowance, the
+    result a gateway refusal gives a real harness. The next job on the branch (after Extend) commits the rest.
     """
 
     def __init__(self, patch_dir: Path) -> None:
@@ -42,6 +46,11 @@ class FakeHarness:
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
+        if _is_large(ticket):
+            if task.branch_commits == 0:
+                return await self._large_first(inp, label)
+            if not task.feedback:
+                return await self._large_rest(inp, label)
         if task.branch_commits > 0:
             note = Path("agent-notes") / f"rework-{task.branch_commits}.md"
             text = f"# Rework {task.branch_commits}\n\n{task.feedback or 'Continue from the earlier commits.'}\n"
@@ -72,7 +81,50 @@ class FakeHarness:
             "done", f"Applied the canned patch for {label} (fake harness).", usage=usage, log_tail=f"applied {patch.name}", turns=1
         )
 
+    async def _large_first(self, inp: AdapterInput, label: str) -> AdapterOutput:
+        """Half of the work, then out of budget."""
+        patch = self._find_patch(inp.task.ticket)
+        if patch is not None and len(paths := _patch_paths(patch)) > 1:
+            first = paths[: len(paths) // 2]
+            args = ["apply", "--whitespace=nowarn", *(f"--include={p}" for p in first), str(patch)]
+            inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "apply_patch"})
+            await git(args, cwd=inp.workspace)
+            self._traced(inp, "apply_patch", "edit", f"Apply the first half of {patch.name}", {"patch": patch.name}, f"applied {', '.join(first)}")
+        else:
+            note = Path("agent-notes") / f"{inp.task.ticket.get('id', 'ticket')}-wip.md"
+            self._write(inp.workspace / note, f"# {label}: work in progress\n\n{inp.task.plan_md}\n")
+            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+        budget = inp.limits.max_tokens
+        usage = Usage(input_tokens=budget * 9 // 10, output_tokens=budget - budget * 9 // 10, requests=1, model="fake")
+        failure = Failure(reason="budget", message="the job's token allowance is spent")
+        return AdapterOutput("interrupted", f"Stopped {label} at its token allowance with the work in progress.", failure=failure, usage=usage, turns=1)
+
+    async def _large_rest(self, inp: AdapterInput, label: str) -> AdapterOutput:
+        """The other half, from the work in progress the first job pushed."""
+        patch = self._find_patch(inp.task.ticket)
+        usage = Usage(requests=0, model="fake")
+        if patch is not None and len(paths := _patch_paths(patch)) > 1:
+            first = paths[: len(paths) // 2]
+            args = ["apply", "--whitespace=nowarn", *(f"--exclude={p}" for p in first), str(patch)]
+            await git(args, cwd=inp.workspace)
+            self._traced(inp, "apply_patch", "edit", f"Apply the rest of {patch.name}", {"patch": patch.name}, f"applied the rest of {patch.name}")
+        else:
+            note = Path("agent-notes") / f"{inp.task.ticket.get('id', 'ticket')}.md"
+            self._write(inp.workspace / note, f"# {label}\n\n{inp.task.plan_md}\n")
+            self._traced(inp, "write_file", "write", f"Write {note}", {"path": str(note)}, f"wrote {note}")
+        inp.progress({"turns": 1, "tokens_so_far": 0, "last_tool": "apply_patch"})
+        return AdapterOutput("done", f"Finished {label} from the work in progress (fake harness).", usage=usage, log_tail="finished", turns=1)
+
     @staticmethod
     def _write(path: Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+
+def _is_large(ticket: dict) -> bool:
+    return "sim:large" in [str(label) for label in ticket.get("labels") or []]
+
+
+def _patch_paths(patch: Path) -> list[str]:
+    """The files a patch touches, in order. Only a patch of two or more files can be split into two jobs."""
+    return list(dict.fromkeys(re.findall(r"^diff --git a/(\S+) b/", patch.read_text(), flags=re.MULTILINE)))
