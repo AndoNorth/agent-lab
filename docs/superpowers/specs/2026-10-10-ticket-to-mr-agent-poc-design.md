@@ -132,7 +132,7 @@ Each follows one pattern, borrowed from Sandcastle's `AgentProvider` and `Sandbo
 |---|---|---|---|
 | Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (json or yaml), `jira` | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
 | Code host | `AIATM_CODEHOST_BACKEND` | `github`, `gitlab`, `local` (a bare repo) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
-| Agent harness | `AIATM_HARNESS` (the default, the user picks per run) | `fake`, `local`, `claude_code`, `tool_loop` (reserved) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
+| Agent harness | `AIATM_HARNESS` (the default, the user picks per run) | `fake`, `claude_code`, `local` (planned, not built yet), `tool_loop` (reserved) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN` and `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `anthropic/<id>`, `mock/<name>` | A row in the gateway's provider table (a base URL and an optional key variable) for any server that speaks the Anthropic Messages shape |
 
 Rules that keep it one pattern and not four special cases:
@@ -827,10 +827,10 @@ There are three harnesses.
 | Harness | What it is |
 |---|---|
 | `fake` | Canned patches, no model. `mock` profile and CI. |
-| `local` | Claude Code wrapped around a local Ollama model, which is what the live profile runs today. |
+| `local` | Planned, not built yet. Claude Code wrapped around a local Ollama model. Today `claude_code` is the only built-in name and it covers the Ollama path the live profile runs. |
 | `claude_code` | Claude Code on Anthropic models through an API key, held by the gateway. Never a subscription: the Subscription guard stays. |
 
-- `local` and `claude_code` are one adapter with two model paths, so the adapter table in Adapters keeps one real adapter.
+- `local` and `claude_code` will be one adapter with two model paths, so the adapter table in Adapters keeps one real adapter.
 - The user picks the harness and the model for each run from a short list that the deployment configures, with the deployment default preselected.
   The choice is run input and the run records it, so it is not an env change and a restart.
 - Plan and implement keep their own model, as today.

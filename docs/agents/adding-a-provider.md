@@ -8,7 +8,7 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 |---|---|---|---|
 | Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice; it will go through `acli`, opt-in by label) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
 | Code host | `AIATM_CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
-| Agent harness | `AIATM_HARNESS` (the default) | `fake`, `local`, `claude_code` | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
+| Agent harness | `AIATM_HARNESS` (the default) | `fake`, `claude_code` (`local` is planned, not built yet) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
 
 The web app, wrapper, Temporal workflow and activities never learn which provider is in use.
@@ -169,10 +169,10 @@ The harnesses have three names:
 | Name | What it is |
 |---|---|
 | `fake` | Canned patches, no model. |
-| `local` | Claude Code wrapped around a local Ollama model. |
+| `local` | Planned, not built yet. Claude Code wrapped around a local Ollama model. Today `claude_code` is the only built-in name, and it covers the Ollama path. |
 | `claude_code` | Claude Code on Claude through an API key, never a subscription. |
 
-`local` and `claude_code` share one adapter (Claude Code 2.1.301, pinned in the runner image), and the name picks the model path.
+`local` and `claude_code` will share one adapter (Claude Code 2.1.301, pinned in the runner image), and the name will pick the model path.
 `claude_code` takes a hosted Claude model by env only: `AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
 `tool_loop` stays a reserved name, not built, because Claude Code drives the default local model.
 
