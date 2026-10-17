@@ -494,4 +494,4 @@ Migrating an existing checkout is one command, which prefixes the old names in y
 ```
 
 `stack.sh` and every script that talks to n8n refuse to start while an old name is set in the shell or in one of those files, and name the replacement.
-`./scripts/check-env-names.sh` (part of `scripts/check.sh` and of CI) allows the standard tool names above and fails on an unprefixed variable that this repository introduced.
+`./scripts/check-env-names.sh` (part of `scripts/check.sh`, so the git hooks run it; CI has no separate job for it) allows the standard tool names above and fails on an unprefixed variable that this repository introduced.
