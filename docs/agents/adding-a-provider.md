@@ -6,14 +6,15 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|
-| Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
+| Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice; it will go through `acli`, opt-in by label) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
 | Code host | `AIATM_CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
-| Agent harness | `AIATM_HARNESS` | `fake` | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
+| Agent harness | `AIATM_HARNESS` (the default) | `fake`, `local`, `claude_code` | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
 
 The web app, wrapper, Temporal workflow and activities never learn which provider is in use.
 Nothing provider specific crosses the contracts below.
-The selection is read at deploy time from the compose env, not per run, so a swap is an env change and a restart.
+The tracker, code host and model are read at deploy time from the compose env, so a swap is an env change and a restart.
+The harness and model are also picked per run, from a short list the deployment configures.
 The four kinds are independent, so any combination works.
 
 ## Tracker and code host
@@ -163,8 +164,16 @@ A harness becomes a built-in when it:
 4. returns a machine readable result with token usage;
 5. passes the same adapter contract tests as `fake` (`python/tests/runner/test_harness.py`), and maps its events onto the trace (`python/tests/runner/test_claude_code.py` shows how to test that against a fake binary).
 
-`claude_code` is built in (Claude Code 2.1.301, pinned in the runner image).
-It is switched to a hosted Claude model by env only: `AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
+The harnesses have three names:
+
+| Name | What it is |
+|---|---|
+| `fake` | Canned patches, no model. |
+| `local` | Claude Code wrapped around a local Ollama model. |
+| `claude_code` | Claude Code on Claude through an API key, never a subscription. |
+
+`local` and `claude_code` share one adapter (Claude Code 2.1.301, pinned in the runner image), and the name picks the model path.
+`claude_code` takes a hosted Claude model by env only: `AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
 `tool_loop` stays a reserved name, not built, because Claude Code drives the default local model.
 
 ## Model
