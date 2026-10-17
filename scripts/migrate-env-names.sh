@@ -29,9 +29,19 @@ for file in "$@"; do
     case "$file" in
       *.json)
         tmp="$(mktemp)"
-        jq --arg o "$name" --arg n "$new" 'if ((.env // {}) | has($o)) and ((.env | has($n)) | not) then .env |= (.[$n] = .[$o] | del(.[$o])) else . end' "$file" >"$tmp"
+        jq --arg o "$name" --arg n "$new" 'if (.env // {}) | has($o) then .env |= (if (.[$n] // "") == "" then .[$n] = .[$o] else . end | del(.[$o])) else . end' "$file" >"$tmp"
         cat "$tmp" >"$file"; rm -f "$tmp" ;;
-      *) grep -qE "^(# *|export +)?$new=" "$file" || sed -i -E "s/^(# *|export +)?$name=/\1$new=/" "$file" ;;
+      *)
+        if grep -qE "^(export +)?$new=" "$file"; then
+          tmp="$(mktemp)"
+          VAL="$(sed -n -E "s/^(export +)?$name=//p" "$file" | head -n1)" awk -v o="$name" -v n="$new" '
+            $0 ~ "^(export +)?" o "=" { next }
+            $0 ~ "^(export +)?" n "=$" && ENVIRON["VAL"] != "" { print substr($0, 1, index($0, "=")) ENVIRON["VAL"]; next }
+            { print }' "$file" >"$tmp"
+          cat "$tmp" >"$file"; rm -f "$tmp"
+        else
+          sed -i -E "s/^(# *|export +)?$name=/\1$new=/" "$file"
+        fi ;;
     esac
   done
   echo "migrated $file"
