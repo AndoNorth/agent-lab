@@ -25,8 +25,8 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         if mgr is None:
             settings = Settings.from_env()
             if not settings.git_clone_url:
-                raise RuntimeError("GIT_CLONE_URL must be set")
-            require_model_keys({"MODEL_IMPLEMENT": settings.model_implement})
+                raise RuntimeError("AIATM_GIT_CLONE_URL must be set")
+            require_model_keys({"AIATM_MODEL_IMPLEMENT": settings.model_implement})
             mgr = JobManager(settings, resolve_harness(settings.harness, settings.canned_patch_dir))
             if mgr.refusal:
                 logging.getLogger("agent_runner").error("refusing every job: %s", mgr.refusal)

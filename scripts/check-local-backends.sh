@@ -9,15 +9,15 @@
 # the MR record it leaves are harmless: the next run uses a new branch.
 #
 # Needs the stack up with both local backends (the mock profile needs no GPU, network or token):
-#   TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
-# Run it once per file format to cover both: TRACKER_FILE=<path>/tickets.json ./scripts/stack.sh mock up
+#   AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+# Run it once per file format to cover both: AIATM_TRACKER_FILE=<path>/tickets.json ./scripts/stack.sh mock up
 #
 # Usage:
 #   ./scripts/check-local-backends.sh [--ticket ID]
 #
 # Environment (the same names stack.sh takes, so a second copy of the stacks works too):
-#   N8N_URL, STACK_SUFFIX, LOCAL_BACKEND_PORT
-#   TRACKER_FILE   the ticket file on this host, default stacks/ticket-agent/data/tickets/tickets.yaml
+#   AIATM_N8N_URL, AIATM_STACK_SUFFIX, AIATM_LOCAL_BACKEND_PORT
+#   AIATM_TRACKER_FILE   the ticket file on this host, default stacks/ticket-agent/data/tickets/tickets.yaml
 #                  (or tickets.json, whichever the stack was started with)
 
 set -euo pipefail
@@ -25,12 +25,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 
 TICKET_ID=HOOK-102
 [ "${1:-}" != --ticket ] || TICKET_ID="${2:?--ticket needs an id}"
-: "${INTEGRATION_KEY:=$(env_file_value INTEGRATION_KEY)}"
-: "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
-FILE="${TRACKER_FILE:-$REPO_ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}"
-[ -f "$FILE" ] || { echo "no ticket file at $FILE, set TRACKER_FILE" >&2; exit 2; }
-BACKEND_URL="http://localhost:${LOCAL_BACKEND_PORT:-8300}"
-BACKEND_CONTAINER="ticket-agent${STACK_SUFFIX:-}-local-backend-1"
+: "${AIATM_INTEGRATION_KEY:=$(env_file_value AIATM_INTEGRATION_KEY)}"
+: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+FILE="${AIATM_TRACKER_FILE:-$REPO_ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}"
+[ -f "$FILE" ] || { echo "no ticket file at $FILE, set AIATM_TRACKER_FILE" >&2; exit 2; }
+BACKEND_URL="http://localhost:${AIATM_LOCAL_BACKEND_PORT:-8300}"
+BACKEND_CONTAINER="ticket-agent${AIATM_STACK_SUFFIX:-}-local-backend-1"
 
 FAILS=0
 pass() { echo "  PASS  $1"; }
@@ -38,11 +38,11 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { if [ "$2" = true ]; then pass "$1"; else fail "$1${3:+ ($3)}"; fi; }
 
 api() { curl -s -m 30 "$@"; }
-act() { api -X POST "$N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$RUN_ID\",\"action\":\"$1\"}" >/dev/null; }
+act() { api -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$RUN_ID\",\"action\":\"$1\"}" >/dev/null; }
 wait_state() {  # wait_state STATE [SECONDS]
   local s
   for _ in $(seq 1 "${2:-60}"); do
-    s="$(api "$N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty')"
+    s="$(api "$AIATM_N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty')"
     [ "$s" = "$1" ] && return 0
     sleep 1
   done
@@ -54,7 +54,7 @@ file_status() {
   else awk -v id="$1" '$1 == "-" && $2 == "id:" {cur = $3} cur == id && $1 == "status:" {print $2; exit}' "$FILE"; fi
 }
 
-PROFILE="$(api "$N8N_URL/webhook/profile")"
+PROFILE="$(api "$AIATM_N8N_URL/webhook/profile")"
 [ "$(jq -r '.tracker + "/" + .codehost' <<<"$PROFILE")" = "file/local" ] \
   || { echo "the stack is not running the file tracker and the local code host: $PROFILE" >&2; exit 2; }
 echo "local backends check: $FILE, ticket $TICKET_ID"
@@ -63,14 +63,14 @@ cp -p "$FILE" "$BACKUP"
 trap 'cat "$BACKUP" >"$FILE"; rm -f "$BACKUP"' EXIT
 
 echo "the Start page"
-api "$N8N_URL/webhook/tickets" | jq -e --arg id "$TICKET_ID" 'any(.[]; .id == $id)' >/dev/null \
+api "$AIATM_N8N_URL/webhook/tickets" | jq -e --arg id "$TICKET_ID" 'any(.[]; .id == $id)' >/dev/null \
   && pass "the ticket is listed" || fail "the ticket is not listed"
 if [[ "$FILE" == *.json ]]; then
   jq '.tickets += [{"id": "HAND-1", "title": "Added by hand", "status": "ready"}]' "$BACKUP" >"$FILE"
 else
   printf '  - id: HAND-1\n    title: Added by hand\n    status: ready\n' >>"$FILE"
 fi
-api "$N8N_URL/webhook/tickets" | jq -e 'any(.[]; .id == "HAND-1" and .key == "HAND-1")' >/dev/null \
+api "$AIATM_N8N_URL/webhook/tickets" | jq -e 'any(.[]; .id == "HAND-1" and .key == "HAND-1")' >/dev/null \
   && pass "an item added to the file by hand shows on a refresh" || fail "the hand-added item did not show"
 cat "$BACKUP" >"$FILE"
 
@@ -78,23 +78,23 @@ GIT=(docker exec "$BACKEND_CONTAINER" git -c 'safe.directory=*' -C /local-git/re
 MAIN_BEFORE="$("${GIT[@]}" rev-parse main)"
 
 echo "a run through both gates"
-RUN_ID="$(api -X POST "$N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\"}" | jq -r '.run_id // empty')"
+RUN_ID="$(api -X POST "$AIATM_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\"}" | jq -r '.run_id // empty')"
 [ -n "$RUN_ID" ] || { fail "the run did not start"; exit 1; }
 wait_state AWAITING_PLAN_APPROVAL && pass "the run reaches the plan gate" || fail "no plan gate"
 check "the ticket is needs-input in the file at the plan gate" "$([ "$(file_status "$TICKET_ID")" = needs-input ] && echo true || echo false)" "$(file_status "$TICKET_ID")"
 act approve_plan
 wait_state AWAITING_MR_REVIEW && pass "the run reaches the MR gate" || fail "no MR gate"
-VIEW="$(api "$N8N_URL/webhook/run?id=$RUN_ID")"
+VIEW="$(api "$AIATM_N8N_URL/webhook/run?id=$RUN_ID")"
 BRANCH="$(jq -r '.mr.branch // empty' <<<"$VIEW")"
 MR_ID="$(jq -r '.mr.id // empty' <<<"$VIEW")"
 check "the MR gate carries a branch, an MR id, a commit and no url" "$(jq -r '.gate.commits == 1 and .gate.mr_url == null and (.mr.branch | startswith("agent/"))' <<<"$VIEW")"
 act approve_mr
-wait_state COMPLETED && pass "the run completes" || fail "the run did not complete: $(api "$N8N_URL/webhook/run?id=$RUN_ID" | jq -c '{state, error}')"
+wait_state COMPLETED && pass "the run completes" || fail "the run did not complete: $(api "$AIATM_N8N_URL/webhook/run?id=$RUN_ID" | jq -c '{state, error}')"
 
 echo "the result"
 check "the status changed in the file (done)" "$([ "$(file_status "$TICKET_ID")" = done ] && echo true || echo false)" "$(file_status "$TICKET_ID")"
 check "a comment from the run is in the file" "$(grep -qF "run=$RUN_ID kind=result" "$FILE" && echo true || echo false)"
-MR="$(api -X POST "$BACKEND_URL/codehost-get-mr" -H "X-Integration-Key: $INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"mr_id\":\"$MR_ID\"}")"
+MR="$(api -X POST "$BACKEND_URL/codehost-get-mr" -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"mr_id\":\"$MR_ID\"}")"
 check "the MR record is open for the branch, with no url" "$(jq -r --arg b "$BRANCH" '.state == "open" and .branch == $b and .url == null and .base == "main"' <<<"$MR")" "$MR"
 check "the branch holds the commit, one ahead of main" "$([ "$("${GIT[@]}" rev-list --count "main..$BRANCH" 2>/dev/null)" = 1 ] && echo true || echo false)"
 check "the MR head is the branch tip" "$([ "$(jq -r .head_sha <<<"$MR")" = "$("${GIT[@]}" rev-parse "$BRANCH" 2>/dev/null)" ] && echo true || echo false)"

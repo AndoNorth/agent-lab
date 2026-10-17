@@ -144,11 +144,11 @@ docker compose -f stacks/temporal/compose.yaml up -d
 ./scripts/check-ticket-agent.sh
 
 # Guardrails (budget, rate limits, retries, pause, offline worker) end to end, about 4.5 minutes, not in CI:
-# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with RATE_CAP_PER_HOUR=50)
+# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with AIATM_RATE_CAP_PER_HOUR=50)
 ./scripts/check-guardrails.sh
 
 # No-account demo: file tracker + local code host (see docs/dev-env-setup.md#local-backends-no-account)
-TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 
 # View logs

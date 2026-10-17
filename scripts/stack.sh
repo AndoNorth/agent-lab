@@ -4,37 +4,41 @@
 # Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n
 # workflows for the selected backends.
 #
-#   live  - real GitHub (the repo in GITHUB_REPO) and a real Ollama
+#   live  - real GitHub (the repo in AIATM_GITHUB_REPO) and a real Ollama
 #   mock  - GitHub-shaped fakes, a bare git remote and a canned LLM: no network, no GPU, no token
 #
 # Usage:
 #   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
 #
 # Environment (shell variables rank above the env files, so these choose the providers):
-#   TRACKER_BACKEND, CODEHOST_BACKEND   which backend serves each port, default github. `file` (a json or
+#   AIATM_TRACKER_BACKEND, AIATM_CODEHOST_BACKEND
+#                                       which backend serves each port, default github. `file` (a json or
 #                                       yaml ticket file) and `local` (a bare repo with an MR record per
 #                                       branch) need no account: local-backend serves them, and the
 #                                       file-tracker and local-git compose profiles are added for you
-#   TRACKER_FILE=path                   file tracker only: the ticket file on this host, default
+#   AIATM_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
 #                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
 #                                       in seeds/file-tracker when missing). The extension picks the format,
 #                                       and tickets.json is the json sample
-#   OLLAMA=host                         live only: use the Ollama on this host through ollama-relay
-#                                       instead of starting one in compose. OLLAMA_RELAY=skip leaves the
+#   AIATM_OLLAMA=host                   live only: use the Ollama on this host through ollama-relay
+#                                       instead of starting one in compose. AIATM_OLLAMA_RELAY=skip leaves the
 #                                       relay out when something already forwards the host's Ollama to
 #                                       host.docker.internal:<port> (for example another copy of this stack).
 #                                       The host's Ollama needs OLLAMA_CONTEXT_LENGTH=32768, because the
 #                                       harness and the plan call cannot set a context per request
-#   OLLAMA_HOST_PORT                    OLLAMA=host only: the port of the host's Ollama, default 11434
-#   MODEL_PLAN, MODEL_IMPLEMENT         override the models of the profile; both stacks get the same values
-#   STACK_SUFFIX=-x                     runs a second, isolated copy: project names, networks and the
+#   AIATM_OLLAMA_HOST_PORT              AIATM_OLLAMA=host only: the port of the host's Ollama, default 11434
+#   AIATM_MODEL_PLAN, AIATM_MODEL_IMPLEMENT
+#                                       override the models of the profile; both stacks get the same values
+#   AIATM_STACK_SUFFIX=-x               runs a second, isolated copy: project names, networks and the
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
-#                                       N8N_HOST_PORT), and the ports must be set too (N8N_HOST_PORT,
-#                                       TEMPORAL_PORT, TEMPORAL_UI_PORT, WRAPPER_PORT, MOCK_APIS_PORT,
-#                                       GATEWAY_PORT, and LOCAL_BACKEND_PORT with a local backend)
+#                                       AIATM_N8N_HOST_PORT), and the ports must be set too (AIATM_N8N_HOST_PORT,
+#                                       AIATM_TEMPORAL_PORT, AIATM_TEMPORAL_UI_PORT, AIATM_WRAPPER_PORT,
+#                                       AIATM_MOCK_APIS_PORT, AIATM_GATEWAY_PORT, and AIATM_LOCAL_BACKEND_PORT
+#                                       with a local backend)
 #                                       An isolated copy has its own n8n: its owner and API key are created on the
 #                                       first `up` and kept in stacks/.n8n-api-key<suffix>, unless N8N_API_KEY is set
-#   N8N_ENV_FILE, AGENT_ENV_FILE        the gitignored env files, default stacks/n8n/.env and
+#   AIATM_N8N_ENV_FILE, AIATM_AGENT_ENV_FILE
+#                                       the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
 #
 # The product agent never runs on a Claude subscription: `up` refuses when CLAUDE_CODE_OAUTH_TOKEN, or a value
@@ -61,15 +65,17 @@ case "$PROFILE_NAME:$ACTION" in
   *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 
-SUFFIX="${STACK_SUFFIX:-}"
-export AI_ATM_NETWORK="${AI_ATM_NETWORK:-ai-atm$SUFFIX}"
-export N8N_DEFAULT_NETWORK="${N8N_DEFAULT_NETWORK:-n8n-compose_default$SUFFIX}"
-TRACKER_BACKEND="${TRACKER_BACKEND:-github}"
-CODEHOST_BACKEND="${CODEHOST_BACKEND:-github}"
-N8N_ENV_FILE="${N8N_ENV_FILE:-$ROOT/stacks/n8n/.env}"
-AGENT_ENV_FILE="${AGENT_ENV_FILE:-$ROOT/stacks/ticket-agent/.env}"
+SUFFIX="${AIATM_STACK_SUFFIX:-}"
+export AIATM_NETWORK="${AIATM_NETWORK:-ai-atm$SUFFIX}"
+export AIATM_N8N_DEFAULT_NETWORK="${AIATM_N8N_DEFAULT_NETWORK:-n8n-compose_default$SUFFIX}"
+AIATM_TRACKER_BACKEND="${AIATM_TRACKER_BACKEND:-github}"
+AIATM_CODEHOST_BACKEND="${AIATM_CODEHOST_BACKEND:-github}"
+AIATM_N8N_ENV_FILE="${AIATM_N8N_ENV_FILE:-$ROOT/stacks/n8n/.env}"
+AIATM_AGENT_ENV_FILE="${AIATM_AGENT_ENV_FILE:-$ROOT/stacks/ticket-agent/.env}"
+source "$ROOT/scripts/lib/env-names.sh"
+reject_old_env_names "$AIATM_N8N_ENV_FILE" "$AIATM_AGENT_ENV_FILE"
 STATE_FILE="$ROOT/stacks/.stack-state$SUFFIX"
-WRAPPER_PORT="${WRAPPER_PORT:-8100}"
+AIATM_WRAPPER_PORT="${AIATM_WRAPPER_PORT:-8100}"
 TEMPORAL_PROJECT="temporal$SUFFIX"
 N8N_PROJECT="n8n-compose$SUFFIX"
 AGENT_PROJECT="ticket-agent$SUFFIX"
@@ -87,7 +93,7 @@ file_value() {
 compose() {  # compose <stack> <project> <args...>
   local stack="$1" project="$2" env_file files=()
   shift 2
-  if [ "$stack" = n8n ]; then env_file="$N8N_ENV_FILE"; else env_file="$AGENT_ENV_FILE"; fi
+  if [ "$stack" = n8n ]; then env_file="$AIATM_N8N_ENV_FILE"; else env_file="$AIATM_AGENT_ENV_FILE"; fi
   files=(-f "$ROOT/stacks/$stack/compose.yaml")
   if [ "$stack" = ticket-agent ] && [ "$GPU" = true ]; then files+=(-f "$ROOT/stacks/ticket-agent/compose.gpu.yaml"); fi
   local envs=()
@@ -97,73 +103,72 @@ compose() {  # compose <stack> <project> <args...>
 }
 
 GPU=false
-if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" != host ] && command -v nvidia-smi >/dev/null 2>&1; then GPU=true; fi
+if [ "$PROFILE_NAME" = live ] && [ "${AIATM_OLLAMA:-local}" != host ] && command -v nvidia-smi >/dev/null 2>&1; then GPU=true; fi
 
 # The models are one setting for the plan call in n8n, the worker and the runner.
 profile_model() {
   local name="$1" value
   value="${!name:-}"
   [ -n "$value" ] || value="$(file_value "$name" "$ROOT/stacks/ticket-agent/$PROFILE_NAME.env")"
-  [ -n "$value" ] || value="$(file_value "$name" "$AGENT_ENV_FILE")"
+  [ -n "$value" ] || value="$(file_value "$name" "$AIATM_AGENT_ENV_FILE")"
   printf '%s' "$value"
 }
 
 if [ "$PROFILE_NAME" = mock ]; then
   # The profile defines a dummy for each of these. Unsetting the real values first means a token in
-  # the caller's shell cannot outrank them. GITHUB_API_URL is set by GitHub Actions runners to the real
-  # api.github.com, which would otherwise outrank the mock service's URL from mock.env.
-  unset GITHUB_API_URL GITHUB_TOKEN GIT_TOKEN GITLAB_TOKEN JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  # the caller's shell cannot outrank them.
+  unset AIATM_GITHUB_API_URL AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN AIATM_GITLAB_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
 fi
-MODEL_PLAN="$(profile_model MODEL_PLAN)"
-MODEL_IMPLEMENT="$(profile_model MODEL_IMPLEMENT)"
-export MODEL_PLAN MODEL_IMPLEMENT TRACKER_BACKEND CODEHOST_BACKEND
+AIATM_MODEL_PLAN="$(profile_model AIATM_MODEL_PLAN)"
+AIATM_MODEL_IMPLEMENT="$(profile_model AIATM_MODEL_IMPLEMENT)"
+export AIATM_MODEL_PLAN AIATM_MODEL_IMPLEMENT AIATM_TRACKER_BACKEND AIATM_CODEHOST_BACKEND
 
-if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
-  export OLLAMA_HOST_PORT="${OLLAMA_HOST_PORT:-11434}"
+if [ "$PROFILE_NAME" = live ] && [ "${AIATM_OLLAMA:-local}" = host ]; then
+  export AIATM_OLLAMA_HOST_PORT="${AIATM_OLLAMA_HOST_PORT:-11434}"
   # Only the inference gateway reaches Ollama, and it reads this one setting.
-  export OLLAMA_HOST="${OLLAMA_HOST:-http://host.docker.internal:$OLLAMA_HOST_PORT}"
+  export AIATM_OLLAMA_HOST="${AIATM_OLLAMA_HOST:-http://host.docker.internal:$AIATM_OLLAMA_HOST_PORT}"
 fi
 
 # Where the Dev drawer points a person at Temporal and n8n, as a browser on this host reaches them.
-export TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:${TEMPORAL_UI_PORT:-8233}}"
-if [ -z "$SUFFIX" ]; then export N8N_PUBLIC_URL="${N8N_PUBLIC_URL:-http://localhost}"; else export N8N_PUBLIC_URL="${N8N_PUBLIC_URL:-http://localhost:${N8N_HOST_PORT:-5678}}"; fi
+export AIATM_TEMPORAL_UI_URL="${AIATM_TEMPORAL_UI_URL:-http://localhost:${AIATM_TEMPORAL_UI_PORT:-8233}}"
+if [ -z "$SUFFIX" ]; then export AIATM_N8N_PUBLIC_URL="${AIATM_N8N_PUBLIC_URL:-http://localhost}"; else export AIATM_N8N_PUBLIC_URL="${AIATM_N8N_PUBLIC_URL:-http://localhost:${AIATM_N8N_HOST_PORT:-5678}}"; fi
 
 # Refuses before anything starts when a Claude subscription, or a real key beside a local model, is configured.
 refuse_subscription() {
   local file name value hit="" implement_is_anthropic=false
-  [ "${MODEL_IMPLEMENT#anthropic/}" = "$MODEL_IMPLEMENT" ] || implement_is_anthropic=true
+  [ "${AIATM_MODEL_IMPLEMENT#anthropic/}" = "$AIATM_MODEL_IMPLEMENT" ] || implement_is_anthropic=true
   for name in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; do
-    for file in "$AGENT_ENV_FILE" "$N8N_ENV_FILE" /dev/null; do
+    for file in "$AIATM_AGENT_ENV_FILE" "$AIATM_N8N_ENV_FILE" /dev/null; do
       value="${!name:-}"; [ -n "$value" ] || value="$(file_value "$name" "$file")"
       [ -n "$value" ] || continue
       case "$name:$value" in
         CLAUDE_CODE_OAUTH_TOKEN:* | *:*sk-ant-oat*) hit="$name holds a Claude subscription (OAuth) token" ;;
-        ANTHROPIC_API_KEY:sk-ant-*) $implement_is_anthropic || hit="ANTHROPIC_API_KEY is a real Anthropic key, but MODEL_IMPLEMENT=$MODEL_IMPLEMENT is not an anthropic/ model" ;;
+        ANTHROPIC_API_KEY:sk-ant-*) $implement_is_anthropic || hit="ANTHROPIC_API_KEY is a real Anthropic key, but AIATM_MODEL_IMPLEMENT=$AIATM_MODEL_IMPLEMENT is not an anthropic/ model" ;;
         ANTHROPIC_AUTH_TOKEN:sk-ant-*) hit="ANTHROPIC_AUTH_TOKEN is a real Anthropic token" ;;
       esac
     done
   done
-  [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
+  [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use AIATM_MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
 }
 
 # The runner's git settings follow the code host. GitHub is the only host with a folder so far.
-if [ "$CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
-  repo="${GITHUB_REPO:-$(file_value GITHUB_REPO "$AGENT_ENV_FILE")}"
+if [ "$AIATM_CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
+  repo="${AIATM_GITHUB_REPO:-$(file_value AIATM_GITHUB_REPO "$AIATM_AGENT_ENV_FILE")}"
   repo="${repo:-AndoNorth/ai-atm-sandbox}"
-  export GITHUB_REPO="$repo"
+  export AIATM_GITHUB_REPO="$repo"
 fi
 
 # The file tracker and the local code host are answered by one service, local-backend, on the ai-atm network.
 # Everything they need is chosen here, before any stack starts, because n8n reads its base URLs at creation.
 LOCAL_BACKEND_URL="http://local-backend:8300"
-LOCAL_BACKEND_PORT="${LOCAL_BACKEND_PORT:-8300}"
+AIATM_LOCAL_BACKEND_PORT="${AIATM_LOCAL_BACKEND_PORT:-8300}"
 PROFILES="$PROFILE_NAME"
-[ "$TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
-[ "$CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
+[ "$AIATM_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
+[ "$AIATM_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
 
 use_local_backends() {
-  if [ "$TRACKER_BACKEND" = file ]; then
-    local file="${TRACKER_FILE:-$ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}" sample
+  if [ "$AIATM_TRACKER_BACKEND" = file ]; then
+    local file="${AIATM_TRACKER_FILE:-$ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}" sample
     case "$file" in /*) ;; *) file="$PWD/$file" ;; esac
     mkdir -p "$(dirname "$file")"
     if [ ! -f "$file" ]; then
@@ -174,21 +179,21 @@ use_local_backends() {
     fi
     # The service runs as this user, so a rewrite keeps the file editable here. Its directory is mounted
     # whole, because a rewrite replaces the file by rename.
-    export TICKETS_DIR TRACKER_FILE_NAME TRACKER_BASE_URL
-    TICKETS_DIR="$(dirname "$file")" TRACKER_FILE_NAME="$(basename "$file")" TRACKER_BASE_URL="$LOCAL_BACKEND_URL"
+    export AIATM_TICKETS_DIR AIATM_TRACKER_FILE_NAME AIATM_TRACKER_BASE_URL
+    AIATM_TICKETS_DIR="$(dirname "$file")" AIATM_TRACKER_FILE_NAME="$(basename "$file")" AIATM_TRACKER_BASE_URL="$LOCAL_BACKEND_URL"
   fi
-  if [ "$CODEHOST_BACKEND" = local ]; then
+  if [ "$AIATM_CODEHOST_BACKEND" = local ]; then
     # The runner clones and pushes to the repo by path, with no token, and mounts that repo alone.
-    export CODEHOST_BASE_URL="$LOCAL_BACKEND_URL" GIT_CLONE_URL=/git/repo.git RUNNER_GIT_MOUNT=local_repo:/git/repo.git RUNNER_GIT_TOKEN=
+    export AIATM_CODEHOST_BASE_URL="$LOCAL_BACKEND_URL" AIATM_GIT_CLONE_URL=/git/repo.git AIATM_RUNNER_GIT_MOUNT=local_repo:/git/repo.git AIATM_RUNNER_GIT_TOKEN=
   fi
-  export LOCAL_UID LOCAL_GID LOCAL_BACKEND_PORT
-  LOCAL_UID="$(id -u)" LOCAL_GID="$(id -g)"
+  export AIATM_LOCAL_UID AIATM_LOCAL_GID AIATM_LOCAL_BACKEND_PORT
+  AIATM_LOCAL_UID="$(id -u)" AIATM_LOCAL_GID="$(id -g)"
 }
 
 agent_services() {
-  if [ "$PROFILE_NAME" = live ] && [ "${OLLAMA:-local}" = host ]; then
+  if [ "$PROFILE_NAME" = live ] && [ "${AIATM_OLLAMA:-local}" = host ]; then
     # Naming the services turns on the host-ollama profile and leaves the compose ollama out.
-    if [ "${OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
+    if [ "${AIATM_OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
     [ "$PROFILES" = "$PROFILE_NAME" ] || echo local-backend
   fi
 }
@@ -196,13 +201,13 @@ agent_services() {
 active_runs() {
   # The wrapper counts the runs that are not finished from Temporal visibility, so it needs no worker.
   local key
-  key="$(file_value INTEGRATION_KEY "$AGENT_ENV_FILE")"
+  key="$(file_value AIATM_INTEGRATION_KEY "$AIATM_AGENT_ENV_FILE")"
   local n
-  n="$(curl -fs -m 5 -H "X-Integration-Key: $key" "http://localhost:$WRAPPER_PORT/runs/active" 2>/dev/null | jq -r '.active // 0' 2>/dev/null || true)"
+  n="$(curl -fs -m 5 -H "X-Integration-Key: $key" "http://localhost:$AIATM_WRAPPER_PORT/runs/active" 2>/dev/null | jq -r '.active // 0' 2>/dev/null || true)"
   echo "${n:-0}"
 }
 
-remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$TRACKER_BACKEND" "$CODEHOST_BACKEND" >"$STATE_FILE"; }
+remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$AIATM_TRACKER_BACKEND" "$AIATM_CODEHOST_BACKEND" >"$STATE_FILE"; }
 
 case "$ACTION" in
   status)
@@ -222,10 +227,10 @@ case "$ACTION" in
   up)
     refuse_subscription
     use_local_backends
-    docker network inspect "$AI_ATM_NETWORK" >/dev/null 2>&1 || docker network create "$AI_ATM_NETWORK" >/dev/null
+    docker network inspect "$AIATM_NETWORK" >/dev/null 2>&1 || docker network create "$AIATM_NETWORK" >/dev/null
     want="profile=$PROFILE_NAME
-tracker=$TRACKER_BACKEND
-codehost=$CODEHOST_BACKEND"
+tracker=$AIATM_TRACKER_BACKEND
+codehost=$AIATM_CODEHOST_BACKEND"
     if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" != "$want" ]; then
       echo "profile or backend changed since the last start: Temporal history will be reset"
       if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
@@ -238,7 +243,7 @@ codehost=$CODEHOST_BACKEND"
 
     compose temporal "$TEMPORAL_PROJECT" up -d --wait
     if [ -n "$SUFFIX" ]; then
-      TRAEFIK_ENABLE=false compose n8n "$N8N_PROJECT" up -d --wait postgres n8n
+      AIATM_TRAEFIK_ENABLE=false compose n8n "$N8N_PROJECT" up -d --wait postgres n8n
     else
       compose n8n "$N8N_PROJECT" up -d --wait
     fi
@@ -246,22 +251,22 @@ codehost=$CODEHOST_BACKEND"
     COMPOSE_PROFILES="$PROFILES" compose ticket-agent "$AGENT_PROJECT" up -d --build $(agent_services)
     remember
     if [ "$PROFILES" != "$PROFILE_NAME" ]; then
-      for _ in $(seq 1 90); do curl -fs -m 2 "http://localhost:$LOCAL_BACKEND_PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
+      for _ in $(seq 1 90); do curl -fs -m 2 "http://localhost:$AIATM_LOCAL_BACKEND_PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
     fi
 
     # What the deploy script sees. Mock gets the profile's dummies, so a real token never reaches its
-    # n8n credentials. Live gets the real ones from the gitignored env files (GIT_TOKEN is the fallback).
-    export INTEGRATION_KEY="${INTEGRATION_KEY:-$(file_value INTEGRATION_KEY "$N8N_ENV_FILE")}"
+    # n8n credentials. Live gets the real ones from the gitignored env files (AIATM_GIT_TOKEN is the fallback).
+    export AIATM_INTEGRATION_KEY="${AIATM_INTEGRATION_KEY:-$(file_value AIATM_INTEGRATION_KEY "$AIATM_N8N_ENV_FILE")}"
     if [ "$PROFILE_NAME" = mock ]; then
-      export GITHUB_TOKEN GIT_TOKEN
-      GITHUB_TOKEN="$(file_value GITHUB_TOKEN "$ROOT/stacks/n8n/mock.env")"
-      GIT_TOKEN="$(file_value GIT_TOKEN "$ROOT/stacks/n8n/mock.env")"
+      export AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN
+      AIATM_GITHUB_TOKEN="$(file_value AIATM_GITHUB_TOKEN "$ROOT/stacks/n8n/mock.env")"
+      AIATM_GIT_TOKEN="$(file_value AIATM_GIT_TOKEN "$ROOT/stacks/n8n/mock.env")"
     else
-      export GITHUB_TOKEN GIT_TOKEN
-      GITHUB_TOKEN="${GITHUB_TOKEN:-$(file_value GITHUB_TOKEN "$AGENT_ENV_FILE")}"
-      GIT_TOKEN="${GIT_TOKEN:-$(file_value GIT_TOKEN "$AGENT_ENV_FILE")}"
+      export AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN
+      AIATM_GITHUB_TOKEN="${AIATM_GITHUB_TOKEN:-$(file_value AIATM_GITHUB_TOKEN "$AIATM_AGENT_ENV_FILE")}"
+      AIATM_GIT_TOKEN="${AIATM_GIT_TOKEN:-$(file_value AIATM_GIT_TOKEN "$AIATM_AGENT_ENV_FILE")}"
     fi
-    export N8N_URL="${N8N_URL:-http://localhost:${N8N_HOST_PORT:-5678}}"
+    export AIATM_N8N_URL="${AIATM_N8N_URL:-http://localhost:${AIATM_N8N_HOST_PORT:-5678}}"
     # An isolated copy has an n8n of its own, which the API key of the main one does not open. It gets its own
     # owner and key the first time, kept in a gitignored file so the next `up` finds it again.
     if [ -n "$SUFFIX" ] && [ -z "${N8N_API_KEY:-}" ]; then
@@ -274,13 +279,13 @@ codehost=$CODEHOST_BACKEND"
     # answers, and /healthz comes up earlier still, so wait for the API.
     if [ -n "${N8N_API_KEY:-}" ]; then
       for _ in $(seq 1 120); do
-        curl -fs -m 3 -H "X-N8N-API-KEY: $N8N_API_KEY" "$N8N_URL/api/v1/workflows?limit=1" >/dev/null 2>&1 && break
+        curl -fs -m 3 -H "X-N8N-API-KEY: $N8N_API_KEY" "$AIATM_N8N_URL/api/v1/workflows?limit=1" >/dev/null 2>&1 && break
         sleep 1
       done
     else
-      for _ in $(seq 1 90); do curl -fs -m 2 "$N8N_URL/healthz" >/dev/null 2>&1 && break; sleep 1; done
+      for _ in $(seq 1 90); do curl -fs -m 2 "$AIATM_N8N_URL/healthz" >/dev/null 2>&1 && break; sleep 1; done
     fi
     "$ROOT/scripts/deploy-workflows.sh"
-    echo "$PROFILE_NAME stack is up (tracker: $TRACKER_BACKEND, codehost: $CODEHOST_BACKEND)"
+    echo "$PROFILE_NAME stack is up (tracker: $AIATM_TRACKER_BACKEND, codehost: $AIATM_CODEHOST_BACKEND)"
     ;;
 esac

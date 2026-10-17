@@ -36,7 +36,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $env.PROFILE }}",
+              "leftValue": "={{ $env.AIATM_PROFILE }}",
               "rightValue": "mock",
               "operator": {
                 "type": "string",
@@ -67,7 +67,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.MOCK_ADMIN_URL }}/latency",
+        "url": "={{ $env.AIATM_MOCK_ADMIN_URL }}/latency",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

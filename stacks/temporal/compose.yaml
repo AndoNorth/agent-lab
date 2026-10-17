@@ -8,8 +8,8 @@ services:
     command: server start-dev --ip 0.0.0.0 --db-filename /home/temporal/temporal.db
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${TEMPORAL_PORT:-7233}:7233"   # gRPC frontend (SDK clients and workers)
-      - "127.0.0.1:${TEMPORAL_UI_PORT:-8233}:8233"   # Web UI
+      - "127.0.0.1:${AIATM_TEMPORAL_PORT:-7233}:7233"   # gRPC frontend (SDK clients and workers)
+      - "127.0.0.1:${AIATM_TEMPORAL_UI_PORT:-8233}:8233"   # Web UI
     networks:
       - default
       - ai-atm
@@ -23,9 +23,9 @@ services:
 
 networks:
   # Shared with stacks/n8n and stacks/ticket-agent (docker network create ai-atm).
-  # AI_ATM_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
+  # AIATM_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
   ai-atm:
-    name: ${AI_ATM_NETWORK:-ai-atm}
+    name: ${AIATM_NETWORK:-ai-atm}
     external: true
 
 volumes:

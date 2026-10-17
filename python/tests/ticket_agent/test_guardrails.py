@@ -12,13 +12,13 @@ from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
 
-TASK_QUEUE = "guardrail-queue"
+QUEUE = "guardrail-queue"
 RUN_ID = "run-HOOK-102-aaaaaaaa"
 
 
 def worker(env, n8n, runner, gateway=None):
     acts = Activities(n8n, n8n, n8n, runner, gateway=gateway, poll_interval_s=0)
-    return build_worker(env.client, acts, TASK_QUEUE)
+    return build_worker(env.client, acts, QUEUE)
 
 
 async def start(env, preset="200k", **kwargs):
@@ -26,7 +26,7 @@ async def start(env, preset="200k", **kwargs):
         TicketToMrWorkflow.run,
         RunInput("HOOK-102", preset, **kwargs),
         id=RUN_ID,
-        task_queue=TASK_QUEUE,
+        task_queue=QUEUE,
     )
 
 

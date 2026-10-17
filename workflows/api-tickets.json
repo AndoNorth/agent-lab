@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.TRACKER_BASE_URL }}/tracker-list-issues",
+        "url": "={{ $env.AIATM_TRACKER_BASE_URL }}/tracker-list-issues",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

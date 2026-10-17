@@ -185,8 +185,8 @@ async def test_a_lost_job_with_no_push_runs_again_from_the_branch_tip(settings, 
 
 
 async def test_the_harness_environment_and_workspace_hold_no_token_or_remote(settings, monkeypatch):
-    monkeypatch.setenv("GIT_TOKEN", "ghp_supersecret")
-    monkeypatch.setenv("INTEGRATION_KEY", "integration-secret")
+    monkeypatch.setenv("AIATM_GIT_TOKEN", "ghp_supersecret")
+    monkeypatch.setenv("AIATM_INTEGRATION_KEY", "integration-secret")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-real")
     seen = {}
 
@@ -205,7 +205,7 @@ async def test_the_harness_environment_and_workspace_hold_no_token_or_remote(set
     assert (
         "ghp_supersecret" not in blob and "integration-secret" not in blob and "sk-real" not in blob
     )
-    assert not {"GIT_TOKEN", "INTEGRATION_KEY"} & set(seen["env"])
+    assert not {"AIATM_GIT_TOKEN", "AIATM_INTEGRATION_KEY"} & set(seen["env"])
     assert seen["env"]["ANTHROPIC_API_KEY"] == "placeholder"
     assert "remote" not in seen["config"] and "ghp_supersecret" not in seen["config"]
 
@@ -640,7 +640,7 @@ async def test_the_trace_is_redacted_and_restarted_with_the_job(settings):
             TraceEntry(
                 kind="tool_result",
                 tool="Bash",
-                result="GIT_TOKEN=ghp_supersecretvalue",
+                result="AIATM_GIT_TOKEN=ghp_supersecretvalue",
                 ok=True,
                 ref=seq,
             )
@@ -655,7 +655,7 @@ async def test_the_trace_is_redacted_and_restarted_with_the_job(settings):
     entries = manager.trace("run-2-aaaaaaaa-implement-1")
     assert (
         "ghp_supersecretvalue" not in " ".join(e.result or "" for e in entries)
-        and "GIT_TOKEN=***" in entries[1].result
+        and "AIATM_GIT_TOKEN=***" in entries[1].result
     )
     assert (result.turns, result.tool_calls) == (2, 1)
     # A lost job that runs again starts a fresh trace, not one appended to the old run's.

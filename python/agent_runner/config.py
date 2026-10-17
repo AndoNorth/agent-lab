@@ -25,20 +25,26 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
-            jobs_dir=Path(os.environ.get("JOBS_DIR", "/jobs")),
-            git_clone_url=os.environ.get("GIT_CLONE_URL", ""),
-            git_username=os.environ.get("GIT_USERNAME", "x-access-token"),
-            git_token=os.environ.get("GIT_TOKEN", ""),
-            harness=os.environ.get("HARNESS", "fake"),
-            model_implement=os.environ.get("MODEL_IMPLEMENT", "mock/fixed"),
-            canned_patch_dir=Path(os.environ.get("CANNED_PATCH_DIR", "/seeds/canned-patches")),
+            jobs_dir=Path(os.environ.get("AIATM_JOBS_DIR", "/jobs")),
+            git_clone_url=os.environ.get("AIATM_GIT_CLONE_URL", ""),
+            git_username=os.environ.get("AIATM_GIT_USERNAME", "x-access-token"),
+            git_token=os.environ.get("AIATM_GIT_TOKEN", ""),
+            harness=os.environ.get("AIATM_HARNESS", "fake"),
+            model_implement=os.environ.get("AIATM_MODEL_IMPLEMENT", "mock/fixed"),
+            canned_patch_dir=Path(
+                os.environ.get("AIATM_CANNED_PATCH_DIR", "/seeds/canned-patches")
+            ),
             # Longer than the heartbeat timeout plus a worker restart, so a short outage kills no healthy job.
-            poller_grace_s=float(os.environ.get("POLLER_GRACE_S", "300")),
-            max_jobs=int(os.environ.get("RUNNER_MAX_JOBS", "2")),
+            poller_grace_s=float(os.environ.get("AIATM_POLLER_GRACE_S", "300")),
+            max_jobs=int(os.environ.get("AIATM_RUNNER_MAX_JOBS", "2")),
             # How long a lost job or a failed push keeps its directory, so a person can recover the edits.
-            retention_s=float(os.environ.get("JOB_RETENTION_S", str(24 * 3600))),
-            inference_url=os.environ.get("INFERENCE_URL", ""),
-            harness_uid=int(os.environ["HARNESS_UID"]) if os.environ.get("HARNESS_UID") else None,
-            harness_gid=int(os.environ.get("HARNESS_GID") or os.environ.get("HARNESS_UID") or 0)
+            retention_s=float(os.environ.get("AIATM_JOB_RETENTION_S", str(24 * 3600))),
+            inference_url=os.environ.get("AIATM_INFERENCE_URL", ""),
+            harness_uid=int(os.environ["AIATM_HARNESS_UID"])
+            if os.environ.get("AIATM_HARNESS_UID")
+            else None,
+            harness_gid=int(
+                os.environ.get("AIATM_HARNESS_GID") or os.environ.get("AIATM_HARNESS_UID") or 0
+            )
             or None,
         )

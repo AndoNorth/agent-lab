@@ -20,7 +20,7 @@ TICKET = {"id": "HOOK-102", "key": "HOOK-102", "title": "Sign webhook payloads w
 
 @pytest.fixture
 async def local_git(tmp_path):
-    """LOCAL_GIT_DIR as the seed step makes it. The test user stands in for the runner's user."""
+    """AIATM_LOCAL_GIT_DIR as the seed step makes it. The test user stands in for the runner's user."""
     root = tmp_path / "local-git"
     await seed(root, SANDBOX, os.getuid(), os.getuid())
     return root

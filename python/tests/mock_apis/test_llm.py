@@ -93,7 +93,7 @@ def test_an_unknown_mode_is_a_400_and_changes_nothing(client, mode):
 
 
 def test_the_initial_mode_comes_from_the_environment(tmp_path, monkeypatch):
-    monkeypatch.setenv("MOCK_LLM_MODE", "fail")
+    monkeypatch.setenv("AIATM_MOCK_LLM_MODE", "fail")
 
     assert (
         TestClient(create_app(str(tmp_path / "mock.db"))).get("/_admin/llm-mode").json()["mode"]

@@ -137,7 +137,7 @@ def make_input(
         "http://ollama:11434",
         progress.append,
         env=harness_env(
-            resolve_model(model, {"OLLAMA_HOST": "http://ollama:11434"}),
+            resolve_model(model, {"AIATM_OLLAMA_HOST": "http://ollama:11434"}),
             workspace,
             environ or {"PATH": os.environ["PATH"]},
         ),
@@ -220,7 +220,7 @@ async def test_the_process_gets_the_runner_made_environment_and_a_placeholder_ke
         tmp_path,
         environ={
             "PATH": os.environ["PATH"],
-            "GIT_TOKEN": "ghp_x",
+            "AIATM_GIT_TOKEN": "ghp_x",
             "ANTHROPIC_API_KEY": "sk-ant-api03-real",
         },
     )
@@ -243,7 +243,7 @@ async def test_the_process_gets_the_runner_made_environment_and_a_placeholder_ke
     )
     assert (tmp_path / "harness-home").is_dir() and not (tmp_path / "ws" / ".claude").exists()
     assert (
-        "GIT_TOKEN" not in env
+        "AIATM_GIT_TOKEN" not in env
         and "sk-ant-api03-real" not in json.dumps(env)
         and "CLAUDE_CODE_OAUTH_TOKEN" not in env
     )

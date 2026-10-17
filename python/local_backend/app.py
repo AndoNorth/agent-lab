@@ -137,13 +137,13 @@ def create_app(
 def from_env() -> FastAPI:
     """The groups follow the backend values the stack runs with, so a profile that does not use one leaves it out."""
     tracker = (
-        FileTracker(Path(os.environ["TRACKER_FILE"]))
-        if os.environ.get("TRACKER_BACKEND") == "file"
+        FileTracker(Path(os.environ["AIATM_TRACKER_FILE"]))
+        if os.environ.get("AIATM_TRACKER_BACKEND") == "file"
         else None
     )
     codehost = (
-        LocalCodeHost(Path(os.environ.get("LOCAL_GIT_DIR", "/local-git")))
-        if os.environ.get("CODEHOST_BACKEND") == "local"
+        LocalCodeHost(Path(os.environ.get("AIATM_LOCAL_GIT_DIR", "/local-git")))
+        if os.environ.get("AIATM_CODEHOST_BACKEND") == "local"
         else None
     )
-    return create_app(tracker, codehost, os.environ.get("INTEGRATION_KEY", ""))
+    return create_app(tracker, codehost, os.environ.get("AIATM_INTEGRATION_KEY", ""))

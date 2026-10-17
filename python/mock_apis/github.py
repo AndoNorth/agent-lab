@@ -18,11 +18,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 
 from mock_apis.chaos import inject
-from mock_apis.seed import SEED_TICKETS, SEEDS_DIR
+from mock_apis.seed import SEED_TICKETS, SEEDS_ROOT
 
 WEB_BASE = "http://mock-github.test"
 LABEL_COLOR = "ededed"
-SANDBOX_DIR = Path(os.environ.get("SANDBOX_DIR") or SEEDS_DIR / "sandbox-package")
+SANDBOX_ROOT = Path(os.environ.get("AIATM_SANDBOX_DIR") or SEEDS_ROOT / "sandbox-package")
 
 
 def _now() -> str:
@@ -452,17 +452,17 @@ async def get_pull(owner: str, repo: str, number: int, request: Request):
 
 
 def _files() -> list[str]:
-    if not SANDBOX_DIR.is_dir():
+    if not SANDBOX_ROOT.is_dir():
         return []
     return sorted(
-        str(p.relative_to(SANDBOX_DIR))
-        for p in SANDBOX_DIR.rglob("*")
+        str(p.relative_to(SANDBOX_ROOT))
+        for p in SANDBOX_ROOT.rglob("*")
         if p.is_file() and "__pycache__" not in p.parts and ".pytest_cache" not in p.parts
     )
 
 
 def _file_json(path: str) -> dict:
-    data = (SANDBOX_DIR / path).read_bytes()
+    data = (SANDBOX_ROOT / path).read_bytes()
     return {
         "type": "file",
         "name": Path(path).name,
@@ -491,14 +491,14 @@ async def get_tree(ref: str, request: Request, recursive: str = ""):
 async def get_readme(request: Request):
     if (failed := await inject(request, "codehost")) is not None:
         return failed
-    return _file_json("README.md") if (SANDBOX_DIR / "README.md").is_file() else not_found()
+    return _file_json("README.md") if (SANDBOX_ROOT / "README.md").is_file() else not_found()
 
 
 @router.get("/contents/{path:path}")
 async def get_contents(path: str, request: Request, ref: str = ""):
     if (failed := await inject(request, "codehost")) is not None:
         return failed
-    target = (SANDBOX_DIR / path).resolve()
-    if not target.is_relative_to(SANDBOX_DIR.resolve()) or not target.is_file():
+    target = (SANDBOX_ROOT / path).resolve()
+    if not target.is_relative_to(SANDBOX_ROOT.resolve()) or not target.is_file():
         return not_found()
-    return _file_json(str(target.relative_to(SANDBOX_DIR.resolve())))
+    return _file_json(str(target.relative_to(SANDBOX_ROOT.resolve())))

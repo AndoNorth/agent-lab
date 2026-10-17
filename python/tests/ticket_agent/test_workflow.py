@@ -13,7 +13,7 @@ from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
 
-TASK_QUEUE = "test-queue"
+QUEUE = "test-queue"
 RUN_ID = "run-HOOK-102-aaaaaaaa"
 PLAN_GATE = RunState.AWAITING_PLAN_APPROVAL
 MR_GATE = RunState.AWAITING_MR_REVIEW
@@ -21,7 +21,7 @@ MR_GATE = RunState.AWAITING_MR_REVIEW
 
 def worker(env, n8n, runner):
     acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0)
-    return build_worker(env.client, acts, TASK_QUEUE)
+    return build_worker(env.client, acts, QUEUE)
 
 
 def calls(n8n, name):
@@ -30,7 +30,7 @@ def calls(n8n, name):
 
 async def start(env, preset: str = "200k"):
     return await env.client.start_workflow(
-        TicketToMrWorkflow.run, RunInput("HOOK-102", preset), id=RUN_ID, task_queue=TASK_QUEUE
+        TicketToMrWorkflow.run, RunInput("HOOK-102", preset), id=RUN_ID, task_queue=QUEUE
     )
 
 
@@ -811,7 +811,7 @@ async def test_a_run_waiting_for_answers_survives_a_worker_restart(
     # The first process caches no workflow, so it leaves no sticky queue behind that the next one would wait out.
     first = Worker(
         skip_env.client,
-        task_queue=TASK_QUEUE,
+        task_queue=QUEUE,
         workflows=[TicketToMrWorkflow],
         activities=acts.all,
         max_cached_workflows=0,
