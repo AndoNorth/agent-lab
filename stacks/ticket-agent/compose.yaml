@@ -126,7 +126,7 @@ services:
       - AIATM_GIT_CLONE_URL=${AIATM_GIT_CLONE_URL:-https://github.com/${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
       - AIATM_GIT_USERNAME=${AIATM_GIT_USERNAME:-x-access-token}
       # AIATM_RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
-      - AIATM_GIT_TOKEN=${AIATM_RUNNER_GIT_TOKEN-${AIATM_GIT_TOKEN:-${AIATM_GITHUB_TOKEN:-}}}
+      - AIATM_GIT_TOKEN=${AIATM_RUNNER_GIT_TOKEN-${AIATM_GIT_TOKEN:-}}
       - AIATM_HARNESS=${AIATM_HARNESS:-fake}
       - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - AIATM_HARNESS_UID=10002

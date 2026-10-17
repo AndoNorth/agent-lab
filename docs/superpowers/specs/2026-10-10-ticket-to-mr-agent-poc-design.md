@@ -285,7 +285,7 @@ A commit through the provider API would only be needed if a future host could no
 | Mock GitHub | Same workflows, base URL changed to `mock-apis` | Same, with a local bare repo as the git remote | Identical workflow JSON. Only env differs. |
 | JIRA (slice 11) | Through `acli`, which is already logged in, so no token is configured. Opt-in by a label: only tickets that carry it are listed, and a write to one without it is refused. Status is carried in labels, one at a time. A workflow transition happens only when a status map is configured (each neutral status to a JIRA status name), and that is off by default. Comments are found again by their marker. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter. Where `acli` runs is decided in the slice. |
 | Local file (`file`, slice 9) | A json or yaml file named by `AIATM_TRACKER_FILE`, served by `local-backend`. Status is a field on the item. | None. Pair it with any code host. | No account needed. See the service below. |
-| GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `AIATM_GITLAB_URL` (default `https://gitlab.com`), `AIATM_GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `AIATM_GITLAB_TOKEN`, a project access token with `api` and `write_repository`. `stack.sh` builds `AIATM_GIT_CLONE_URL` as `${AIATM_GITLAB_URL}/${AIATM_GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `AIATM_GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
+| GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `GITLAB_URL` (default `https://gitlab.com`), `GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `AIATM_GIT_TOKEN` (the deploy script fills `GITLAB_TOKEN` from it when the GitLab backend is selected), a project access token with `api` and `write_repository`. `stack.sh` builds `AIATM_GIT_CLONE_URL` as `${GITLAB_URL}/${GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `AIATM_GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
 | Local (`local`, slice 9) | None. Pair it with any tracker. | A bare repo and one JSON record per MR on a volume, served by `local-backend`. | No account and no web page. A person reviews with `git diff`. See the service below. |
 
 A new backend passes when `scripts/check-ports.sh` passes against it.
@@ -344,7 +344,7 @@ Two profiles run the same system.
 
 | Service | Stack | `live` | `mock` | Differs by |
 |---|---|---|---|---|
-| n8n, Postgres, Traefik | `stacks/n8n` | yes | yes | Env only (`AIATM_GITHUB_API_URL`, `PROFILE`, `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`, `AIATM_LLM_URL`, `AIATM_MODEL_PLAN`) and the backend's credential value (`GitHub Token`, and from slice 10 `GitLab Token`). |
+| n8n, Postgres, Traefik | `stacks/n8n` | yes | yes | Env only (`GITHUB_API_URL`, `PROFILE`, `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`, `AIATM_LLM_URL`, `AIATM_MODEL_PLAN`) and the backend's credential value (`GitHub Token`, and from slice 10 `GitLab Token`). |
 | Temporal | `stacks/temporal` | yes | yes | Nothing |
 | wrapper, worker | `stacks/ticket-agent` | yes | yes | Env only |
 | agent-runner | `stacks/ticket-agent` | yes | yes | `AIATM_HARNESS` and the git remote |
@@ -359,7 +359,7 @@ Two profiles run the same system.
 - Different: base URLs, credentials, the harness adapter, the model, the Dev drawer (mock only), and how the data is seeded.
 - Switch: `scripts/stack.sh <live|mock> <up|down>` sets `COMPOSE_PROFILES` and the env file for all three stacks, because n8n reads its base URLs at container creation.
   It adds `file-tracker` or `local-git` when those backends are selected.
-  Secrets stay in each stack's gitignored `.env` (`AIATM_INTEGRATION_KEY`, `AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`, `AIATM_GITHUB_REPO`).
+  Secrets stay in each stack's gitignored `.env` (`AIATM_INTEGRATION_KEY`, `AIATM_GIT_TOKEN`, `ANTHROPIC_API_KEY`, `AIATM_GITHUB_REPO`).
   The non-secret per-profile settings are committed as `live.env` and `mock.env` in both `stacks/n8n/` and `stacks/ticket-agent/`, and the script passes `--env-file .env --env-file <profile>.env`, so the profile wins for every name it defines.
   `mock.env` defines a dummy for every secret name above, `stack.sh mock` unsets those names in its own shell, and it passes the resolved values to `deploy-workflows.sh`, so no real token reaches the `mock` stack or its n8n credentials.
   Providers are chosen with shell variables, which compose ranks above env files: `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up`.
@@ -407,8 +407,8 @@ Two profiles run the same system.
 - Config by env var, grouped by what it configures:
   - Core: `PROFILE`, `TEMPORAL_ADDRESS`, `AIATM_N8N_BASE_URL`, `AIATM_INTEGRATION_KEY`, `AIATM_RATE_CAP_PER_HOUR`, and in n8n `AIATM_WRAPPER_URL` and `AIATM_MOCK_ADMIN_URL` (mock only).
   - Tracker and code host: `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`.
-    GitHub: `AIATM_GITHUB_REPO`, `AIATM_GITHUB_TOKEN`, `AIATM_GITHUB_API_URL`.
-    GitLab: `AIATM_GITLAB_URL`, `AIATM_GITLAB_PROJECT`, `AIATM_GITLAB_TOKEN`.
+    GitHub: `AIATM_GITHUB_REPO`, `AIATM_GIT_TOKEN`, `GITHUB_API_URL`.
+    GitLab: `GITLAB_URL`, `GITLAB_PROJECT`, `AIATM_GIT_TOKEN`.
     JIRA: `AIATM_JIRA_BASE_JQL`, `AIATM_JIRA_LABEL`, `AIATM_JIRA_STATUS_MAP` (optional, off by default), and no token, because `acli` holds the login.
     Local: `AIATM_TRACKER_FILE`, `AIATM_LOCAL_GIT_DIR`.
   - Runner git: `AIATM_GIT_CLONE_URL`, `AIATM_GIT_USERNAME` (default `x-access-token`), `AIATM_GIT_TOKEN`.
@@ -419,7 +419,7 @@ Two profiles run the same system.
   `stack.sh` passes the same `AIATM_MODEL_PLAN` and `AIATM_MODEL_IMPLEMENT` to both stacks, so n8n, the wrapper and the runner agree.
 - `AIATM_INTEGRATION_KEY` is one shared secret that must match in `stacks/n8n/.env` and `stacks/ticket-agent/.env` (both gitignored, template in `.env.example`).
   Both compose files use `${AIATM_INTEGRATION_KEY:?}`, so a stack refuses to start without it, and every key check rejects an empty header.
-- Tokens and keys (`AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`) live only in the gitignored env files.
+- Tokens and keys (`AIATM_GIT_TOKEN`, `ANTHROPIC_API_KEY`) live only in the gitignored env files.
   The runner receives the token for git, and the agent process never does (see The implement step).
 - n8n sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so integration workflows can read base URLs from `$env`.
 
@@ -443,8 +443,8 @@ Two profiles run the same system.
   Do not use `export-workflows.sh` or `import-workflows.sh` for these workflows, because export writes `<id>.json` files with resolved ids and import would load the placeholder files as broken duplicates.
 - Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper.
   The check is one shared Header Auth credential named `Integration Key`.
-- The deploy script creates a `GitHub Token` Header Auth credential from `AIATM_GITHUB_TOKEN`, and updates its value on every run.
-  Slice 10 adds `GitLab Token` (from `AIATM_GITLAB_TOKEN`) the same way, created only when its backend is selected.
+- The deploy script creates a `GitHub Token` Header Auth credential from `GITHUB_TOKEN`, which the deploy script fills from `AIATM_GIT_TOKEN`, and updates its value on every run.
+  Slice 10 adds `GitLab Token` (from `GITLAB_TOKEN`, filled from `AIATM_GIT_TOKEN`) the same way, created only when its backend is selected.
   The JIRA backend holds no credential, because `acli` carries its own login.
   This differs from the integration key, which is created once, because the token changes with the profile: a dummy value in `mock`, the real token in `live`.
   Updating it on every run means a profile switch cannot leave a stale credential behind.
@@ -640,7 +640,7 @@ A mismatch (for example a person relabels the issue by hand, or the PR was close
 ### 6. n8n integration workflows to services
 
 - Tracker and code host: the selected backend's endpoints with its base URL and credential.
-  GitHub's are listed in the GitHub backend section (`AIATM_GITHUB_API_URL`, the `GitHub Token` credential), and the GitLab and JIRA ones in What each backend needs.
+  GitHub's are listed in the GitHub backend section (`GITHUB_API_URL`, the `GitHub Token` credential), and the GitLab and JIRA ones in What each backend needs.
   The `file` and `local` providers call no outside service.
 - Plan LLM: `POST {AIATM_LLM_URL}/v1/messages` in the Anthropic Messages shape, with `model` set to `AIATM_MODEL_PLAN`, the header `X-Run-Id: <run_id>` and the reply's `usage.input_tokens` and `usage.output_tokens`.
   Until the gateway exists, n8n strips the provider prefix itself and supports `ollama/` and `mock/` only.

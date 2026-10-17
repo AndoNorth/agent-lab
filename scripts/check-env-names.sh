@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # check-env-names.sh
 #
-# Fails when a variable this repository owns is not prefixed AIATM_, so a name in a compose file, script or .env is
-# either ours (AIATM_*) or an external tool's. Needs no stack. Two checks:
+# Fails when a variable this repository introduced is not prefixed AIATM_, so a name in a compose file, script or .env
+# is either ours (AIATM_*) or an external tool's, which keeps the tool's own name. Needs no stack. Four checks:
 #   1. No tracked file still uses a name from OLD_ENV_NAMES (scripts/lib/env-names.sh), the names before the rename.
 #   2. Every name that an env file, a compose file, a Python os.environ read, an n8n `$env.` expression or the web
 #      dev server reads is AIATM_* or one of the external names below.
+#   3. No tracked file uses a stale name from STALE_ENV_NAMES, a tool's name that the first pass wrongly prefixed.
+#   4. Only scripts/lib/env-names.sh and the deploy script assign GITHUB_TOKEN or GITLAB_TOKEN, from AIATM_GIT_TOKEN.
 #
 # A new external name goes in EXTERNAL with a comment on the tool that reads it, and anything else gets the prefix.
 
@@ -14,8 +16,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 source scripts/lib/env-names.sh
 
 # Names an external tool reads or sets: Anthropic and Claude Code, the Ollama server, the postgres image, n8n itself,
-# Temporal's SDK, docker compose, git and the process environment.
-EXTERNAL='^(ANTHROPIC_|CLAUDE_|OLLAMA_|POSTGRES_(USER|PASSWORD|DB)$|N8N_(API_KEY|MCP_TOKEN|ENCRYPTION_KEY|ENFORCE_SETTINGS_FILE_PERMISSIONS|HOST|PORT|PROTOCOL|RUNNERS_ENABLED|BLOCK_ENV_ACCESS_IN_NODE)$|DB_|NODES_EXCLUDE$|NODE_ENV$|TZ$|GENERIC_TIMEZONE$|WEBHOOK_URL$|COMPOSE_|TEMPORAL_ADDRESS$|PATH$|HOME$|LANG$|GIT_(ASKPASS|TERMINAL_PROMPT|CONFIG_)|UV_|XDG_)'
+# Temporal's SDK, docker compose, git, the process environment, the n8n-hosting compose settings (DOMAIN_NAME,
+# SUBDOMAIN, SSL_EMAIL), the postgres setup of the n8n image's init script, and GitHub's API URL (also set by Actions).
+# GITHUB_TOKEN and GITLAB_TOKEN are tool names too, but only check 4's two files may set them.
+EXTERNAL='^(ANTHROPIC_|CLAUDE_|OLLAMA_|POSTGRES_(USER|PASSWORD|DB)$|N8N_(API_KEY|MCP_TOKEN|ENCRYPTION_KEY|ENFORCE_SETTINGS_FILE_PERMISSIONS|HOST|PORT|PROTOCOL|RUNNERS_ENABLED|BLOCK_ENV_ACCESS_IN_NODE)$|DB_|NODES_EXCLUDE$|NODE_ENV$|TZ$|GENERIC_TIMEZONE$|WEBHOOK_URL$|COMPOSE_|TEMPORAL_ADDRESS$|PATH$|HOME$|LANG$|GIT_(ASKPASS|TERMINAL_PROMPT|CONFIG_)|UV_|XDG_|GITHUB_API_URL$|GITLAB_(URL|PROJECT)$|DOMAIN_NAME$|SUBDOMAIN$|SSL_EMAIL$|POSTGRES_NON_ROOT_(USER|PASSWORD)$)'
 # Names that keep their old spelling because a tool reads them in a few documented places.
 DUAL_USE='OLLAMA OLLAMA_HOST OLLAMA_CONTEXT_LENGTH PROFILE'
 # Not tracked content, or content about other projects.
@@ -31,6 +35,19 @@ done
 pattern="$(IFS='|'; echo "${old[*]}")"
 if hits="$(git grep -nwE "$pattern" -- . "${EXCLUDE[@]}")"; then
   echo "unprefixed names from before the AIATM_ rename:" >&2
+  echo "$hits" >&2
+  failed=1
+fi
+
+stale="$(printf '%s\n' "${STALE_ENV_NAMES[@]}" | cut -d: -f1 | grep '^AIATM_' | paste -sd'|')"
+if hits="$(git grep -nwE "$stale" -- . "${EXCLUDE[@]}")"; then
+  echo "names from the first AIATM_ pass that a tool defines (STALE_ENV_NAMES in scripts/lib/env-names.sh):" >&2
+  echo "$hits" >&2
+  failed=1
+fi
+
+if hits="$(git grep -nE '(^|[^A-Za-z0-9_])(GITHUB|GITLAB)_TOKEN=' -- scripts stacks python workflows web ':!scripts/lib/env-names.sh' ':!scripts/check-env-names.sh' ':!scripts/migrate-env-names.sh' ':!scripts/deploy-workflows.sh')"; then
+  echo "GITHUB_TOKEN and GITLAB_TOKEN are filled from AIATM_GIT_TOKEN by export_git_tool_token only:" >&2
   echo "$hits" >&2
   failed=1
 fi

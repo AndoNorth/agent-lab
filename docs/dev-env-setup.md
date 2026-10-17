@@ -76,7 +76,8 @@ The agent runner has no route to n8n, the wrapper or Temporal: it sits on its ow
 
 The live profile writes to one repo, set by `AIATM_GITHUB_REPO` (default `AndoNorth/ai-atm-sandbox`).
 Create a fine-grained personal access token restricted to that repo with Issues, Pull requests and Contents (all read and write).
-Put it in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`; `AIATM_GITHUB_TOKEN` is an alias for the same value.
+Put it in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`, the only token to set.
+The deploy script fills `GITHUB_TOKEN` from it (see [Env names](#env-names)).
 That single value feeds n8n's `GitHub Token` credential (rewritten by `./scripts/deploy-workflows.sh` on every run, so a rotated token takes effect on the next deploy) and the runner's push.
 The runner passes it to git through a credential helper, so it is never in the harness environment or `.git/config`.
 Never paste the token into an issue, a pull request or a log.
@@ -91,7 +92,7 @@ It pushes the first commit (a small sample package from `seeds/sandbox-package/`
 The features in the file (HOOK-102, BILL-203, AUTH-303) stay in the mock profile, because `gemma4:latest` did not pass them.
 It is idempotent, never edits an existing issue and writes only to `AIATM_GITHUB_REPO`.
 A refused write names the token permission that is missing.
-Against the mock service it runs the same labels and issues: `AIATM_GITHUB_API_URL=http://localhost:8000/github AIATM_GITHUB_REPO=mock/sandbox AIATM_GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
+Against the mock service it runs the same labels and issues: `GITHUB_API_URL=http://localhost:8000/github AIATM_GITHUB_REPO=mock/sandbox AIATM_GIT_TOKEN=x ./scripts/seed-sandbox.sh`.
 
 ### Local backends (no account)
 
@@ -468,15 +469,29 @@ docker compose -f stacks/temporal/compose.yaml down   # keeps data
 
 ## Env names
 
-Every variable this repository owns is named `AIATM_<NAME>`, so a name in a compose file, script or `.env` is either ours or an external tool's.
-These keep their own name, because the tool reads them: `ANTHROPIC_*` and `CLAUDE_*` (the Anthropic API and Claude Code), `OLLAMA_*` (the Ollama server), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` (the postgres image), `N8N_ENCRYPTION_KEY`, `GENERIC_TIMEZONE` and the other settings n8n reads, and `TEMPORAL_ADDRESS` (the Temporal SDK).
+A name in a compose file, script or `.env` is either ours or an external tool's.
+This repository owns only the variables it introduced, each named `AIATM_<NAME>`.
+It never owns a name that a tool or platform defines, because the tool may change it.
+These keep their own name, because the tool reads them: `ANTHROPIC_*` and `CLAUDE_*` (the Anthropic API and Claude Code), `OLLAMA_*` (the Ollama server), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` (the postgres image), `POSTGRES_NON_ROOT_USER` and `POSTGRES_NON_ROOT_PASSWORD` (the n8n-hosting database setup that `stacks/n8n/init-data.sh` reads), `DOMAIN_NAME`, `SUBDOMAIN` and `SSL_EMAIL` (the n8n-hosting domain settings), `GITHUB_API_URL` (also set by GitHub Actions), `GITLAB_URL` and `GITLAB_PROJECT` (reserved for the GitLab backend), `N8N_ENCRYPTION_KEY`, `N8N_API_KEY`, `N8N_MCP_TOKEN`, `GENERIC_TIMEZONE` and the other settings n8n reads, and `TEMPORAL_ADDRESS` (the Temporal SDK).
 Where our own setting feeds one of them, compose maps it: `AIATM_OLLAMA_CONTEXT_LENGTH` becomes `OLLAMA_CONTEXT_LENGTH` in the `ollama` service.
 
-Migrating an existing checkout is one command, which prefixes the old names in your env files and in the `env` block of `.claude/settings.local.json` (restart Claude Code after it):
+One token setting feeds the code host: `AIATM_GIT_TOKEN`, in `stacks/ticket-agent/.env`.
+`AIATM_CODEHOST_BACKEND` decides which tool variable it fills, in `export_git_tool_token` (`scripts/lib/env-names.sh`), which `scripts/deploy-workflows.sh` calls:
+
+| `AIATM_CODEHOST_BACKEND` | Tool variable filled from `AIATM_GIT_TOKEN` |
+|---|---|
+| `github` (default) | `GITHUB_TOKEN`, written into n8n's `GitHub Token` credential |
+| `gitlab` | `GITLAB_TOKEN`, added with the GitLab backend (#13) |
+
+The runner reads `AIATM_GIT_TOKEN` directly.
+No other file sets `GITHUB_TOKEN` or `GITLAB_TOKEN`, and `check-env-names.sh` fails when one does.
+Only one tracker and one code host are active at a time, so one token is enough.
+
+Migrating an existing checkout is one command, which prefixes the old names in your env files, restores the names that a tool defines, folds the token names into `AIATM_GIT_TOKEN` and in the `env` block of `.claude/settings.local.json` (restart Claude Code after it):
 
 ```bash
 ./scripts/migrate-env-names.sh stacks/n8n/.env stacks/ticket-agent/.env .claude/settings.local.json
 ```
 
 `stack.sh` and every script that talks to n8n refuse to start while an old name is set in the shell or in one of those files, and name the replacement.
-`./scripts/check-env-names.sh` (part of `scripts/check.sh` and of CI) fails on an unprefixed variable of ours.
+`./scripts/check-env-names.sh` (part of `scripts/check.sh` and of CI) allows the standard tool names above and fails on an unprefixed variable that this repository introduced.

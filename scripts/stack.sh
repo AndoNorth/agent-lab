@@ -117,7 +117,7 @@ profile_model() {
 if [ "$PROFILE_NAME" = mock ]; then
   # The profile defines a dummy for each of these. Unsetting the real values first means a token in
   # the caller's shell cannot outrank them.
-  unset AIATM_GITHUB_API_URL AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN AIATM_GITLAB_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  unset GITHUB_API_URL GITHUB_TOKEN GITLAB_TOKEN AIATM_GIT_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
 fi
 AIATM_MODEL_PLAN="$(profile_model AIATM_MODEL_PLAN)"
 AIATM_MODEL_IMPLEMENT="$(profile_model AIATM_MODEL_IMPLEMENT)"
@@ -255,15 +255,13 @@ codehost=$AIATM_CODEHOST_BACKEND"
     fi
 
     # What the deploy script sees. Mock gets the profile's dummies, so a real token never reaches its
-    # n8n credentials. Live gets the real ones from the gitignored env files (AIATM_GIT_TOKEN is the fallback).
+    # n8n credentials. Live gets the real ones from the gitignored env files (AIATM_GIT_TOKEN, which the deploy script maps to the code host tool variable).
     export AIATM_INTEGRATION_KEY="${AIATM_INTEGRATION_KEY:-$(file_value AIATM_INTEGRATION_KEY "$AIATM_N8N_ENV_FILE")}"
     if [ "$PROFILE_NAME" = mock ]; then
-      export AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN
-      AIATM_GITHUB_TOKEN="$(file_value AIATM_GITHUB_TOKEN "$ROOT/stacks/n8n/mock.env")"
+      export AIATM_GIT_TOKEN
       AIATM_GIT_TOKEN="$(file_value AIATM_GIT_TOKEN "$ROOT/stacks/n8n/mock.env")"
     else
-      export AIATM_GITHUB_TOKEN AIATM_GIT_TOKEN
-      AIATM_GITHUB_TOKEN="${AIATM_GITHUB_TOKEN:-$(file_value AIATM_GITHUB_TOKEN "$AIATM_AGENT_ENV_FILE")}"
+      export AIATM_GIT_TOKEN
       AIATM_GIT_TOKEN="${AIATM_GIT_TOKEN:-$(file_value AIATM_GIT_TOKEN "$AIATM_AGENT_ENV_FILE")}"
     fi
     export AIATM_N8N_URL="${AIATM_N8N_URL:-http://localhost:${AIATM_N8N_HOST_PORT:-5678}}"

@@ -22,8 +22,9 @@
 # The Integration Key credential is created once, from AIATM_INTEGRATION_KEY, and found again through
 # the workflows that reference it. To rotate the key, delete the credential AND the workflows that
 # reference it (or change the credential in the n8n editor), then run this script again.
-# The GitHub Token credential is rewritten on every run from AIATM_GITHUB_TOKEN (AIATM_GIT_TOKEN when that is
-# unset), because the token differs per profile and a switch must not leave a stale one behind.
+# The GitHub Token credential is rewritten on every run from GITHUB_TOKEN, which export_git_tool_token
+# (scripts/lib/env-names.sh) fills from AIATM_GIT_TOKEN, because the token differs per profile and a switch must
+# not leave a stale one behind.
 #
 # Usage:
 #   ./scripts/deploy-workflows.sh
@@ -126,8 +127,8 @@ delete_unselected_int() {
 }
 
 ensure_github_credential() {
-  local token="${AIATM_GITHUB_TOKEN:-${AIATM_GIT_TOKEN:-}}" id res
-  [ -n "$token" ] || { echo "AIATM_GITHUB_TOKEN (or AIATM_GIT_TOKEN) is not set, and the github backend is selected" >&2; exit 1; }
+  local token="${GITHUB_TOKEN:-}" id res
+  [ -n "$token" ] || { echo "AIATM_GIT_TOKEN is not set, and the github backend is selected" >&2; exit 1; }
   id="$(api "$AIATM_N8N_URL/api/v1/workflows?limit=250" \
     | jq -r --arg n "$GITHUB_CRED_NAME" '[.data[]?.nodes[]? | .credentials.httpHeaderAuth? | select(.name == $n) | .id][0] // empty')"
   if [ -n "$id" ]; then
@@ -143,6 +144,7 @@ ensure_github_credential() {
   echo "$id"
 }
 
+export_git_tool_token
 CRED_ID="$(ensure_credential)"
 GITHUB_CRED_ID=""
 $USES_GITHUB && GITHUB_CRED_ID="$(ensure_github_credential)"

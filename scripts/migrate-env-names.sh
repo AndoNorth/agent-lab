@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # migrate-env-names.sh
 #
-# Prefixes the old variable names of an existing env file with AIATM_ (see scripts/lib/env-names.sh), in place.
+# Prefixes the old variable names of an existing env file with AIATM_, and restores the names of the first pass that a
+# tool defines (see scripts/lib/env-names.sh), in place.
 # Takes NAME=value env files such as stacks/n8n/.env, and a settings JSON such as .claude/settings.local.json, whose
 # "env" block is renamed. A name that is already prefixed is left alone, and a value is never touched.
 #
@@ -21,6 +22,16 @@ for file in "$@"; do
         jq --arg o "$name" --arg n "$new" 'if (.env // {}) | has($o) then .env |= (.[$n] = .[$o] | del(.[$o])) else . end' "$file" >"$tmp"
         cat "$tmp" >"$file"; rm -f "$tmp" ;;
       *) sed -i -E "s/^(# *|export +)?$name=/\1$new=/" "$file" ;;
+    esac
+  done
+  for pair in "${STALE_ENV_NAMES[@]}"; do
+    name="${pair%%:*}" new="${pair#*:}"
+    case "$file" in
+      *.json)
+        tmp="$(mktemp)"
+        jq --arg o "$name" --arg n "$new" 'if ((.env // {}) | has($o)) and ((.env | has($n)) | not) then .env |= (.[$n] = .[$o] | del(.[$o])) else . end' "$file" >"$tmp"
+        cat "$tmp" >"$file"; rm -f "$tmp" ;;
+      *) grep -qE "^(# *|export +)?$new=" "$file" || sed -i -E "s/^(# *|export +)?$name=/\1$new=/" "$file" ;;
     esac
   done
   echo "migrated $file"

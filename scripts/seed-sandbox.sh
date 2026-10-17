@@ -15,12 +15,12 @@
 #
 # Environment:
 #   AIATM_GITHUB_REPO      owner/name, default AndoNorth/ai-atm-sandbox
-#   AIATM_GITHUB_TOKEN     the token, or AIATM_GIT_TOKEN. Both are also read from the stacks' gitignored .env files.
+#   AIATM_GIT_TOKEN        the token. Also read from the stacks' gitignored .env files.
 #                    The value is never printed.
-#   AIATM_GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
+#   GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
 #                    (http://localhost:8000/github) runs the same labels and issues against the mock.
 #   AIATM_GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$AIATM_GITHUB_REPO.git.
-#                    With a AIATM_GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
+#                    With a GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
 #
 # Permissions the token needs on the repo: Issues (read and write) for the labels and issues, and
 # Contents (read and write) for the first commit. A refused write names the permission that is missing.
