@@ -30,9 +30,9 @@ When you're ready to expose n8n on a real domain with SSL:
 2. Open ports 80 and 443 in your firewall
 3. In `stacks/n8n/.env`, set:
    ```
-   AIATM_DOMAIN_NAME=yourdomain.com
-   AIATM_SUBDOMAIN=n8n
-   AIATM_SSL_EMAIL=you@yourdomain.com
+   DOMAIN_NAME=yourdomain.com
+   SUBDOMAIN=n8n
+   SSL_EMAIL=you@yourdomain.com
    ```
 4. In `stacks/n8n/compose.yaml`, follow the `PRODUCTION ONLY` comments:
    - Uncomment the `websecure` entrypoint and `certificatesresolvers` lines in the Traefik command

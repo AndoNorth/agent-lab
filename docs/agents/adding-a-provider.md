@@ -35,7 +35,7 @@ workflows/backends/<backend>/int-codehost-comment-mr.json
 
 `./scripts/deploy-workflows.sh` deploys the folder named by `AIATM_TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `AIATM_CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
 A backend that is not an n8n folder runs as a service instead: set `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to its URL, and it answers the same operations.
-Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `AIATM_GIT_TOKEN` or `AIATM_GITHUB_TOKEN`).
+Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GITHUB_TOKEN`, which `export_git_tool_token` fills from `AIATM_GIT_TOKEN`; a new code host adds its case there).
 
 `file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
 It is also the shortest model to copy for another backend that is not an n8n folder: [the local backends](#the-local-backends-file-and-local) below.

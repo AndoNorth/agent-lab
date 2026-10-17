@@ -13,7 +13,7 @@
 #
 #   --json   print one JSON object (repo, issue, comments, prs) instead of the text. check-live.sh and live-pass.sh use it.
 #
-# Environment: AIATM_GITHUB_REPO, AIATM_GITHUB_TOKEN or AIATM_GIT_TOKEN and AIATM_GITHUB_API_URL, as reset-sandbox.sh.
+# Environment: AIATM_GITHUB_REPO, AIATM_GIT_TOKEN and GITHUB_API_URL, as reset-sandbox.sh.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"

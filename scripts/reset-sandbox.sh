@@ -17,8 +17,8 @@
 #   --dry-run   print what would change and change nothing
 #   --repo      refuses to run unless it is the repo AIATM_GITHUB_REPO names, so a pasted command cannot reach another one
 #
-# Environment: AIATM_GITHUB_REPO (default AndoNorth/ai-atm-sandbox), AIATM_GITHUB_TOKEN or AIATM_GIT_TOKEN, both also read from the
-# stacks' gitignored .env files and never printed, and AIATM_GITHUB_API_URL (default https://api.github.com).
+# Environment: AIATM_GITHUB_REPO (default AndoNorth/ai-atm-sandbox), AIATM_GIT_TOKEN, also read from the
+# stacks' gitignored .env files and never printed, and GITHUB_API_URL (default https://api.github.com).
 # Permissions the token needs: Issues, Pull requests and Contents (all read and write).
 
 set -euo pipefail

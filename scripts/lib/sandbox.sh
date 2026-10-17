@@ -2,8 +2,8 @@
 #
 #   REPO             owner/name, from AIATM_GITHUB_REPO (environment, then a stack .env), default AndoNorth/ai-atm-sandbox.
 #                    Every request is built under /repos/$REPO, so a script that sources this file cannot reach another repo.
-#   API              AIATM_GITHUB_API_URL, default https://api.github.com
-#   TOKEN            AIATM_GITHUB_TOKEN or AIATM_GIT_TOKEN, from the environment or a stack .env. Never printed, and given to curl
+#   API              GITHUB_API_URL, default https://api.github.com
+#   TOKEN            AIATM_GIT_TOKEN, from the environment or a stack .env. Never printed, and given to curl
 #                    on stdin, so it is not on a command line.
 #   LIVE_KEYS        the seeded tickets of the live profile (shared by seed-sandbox.sh and reset-sandbox.sh)
 #   gh METHOD PATH [JSON]   one request under the repo, sets STATUS and BODY
@@ -15,12 +15,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/n8n.sh"
 REPO="${AIATM_GITHUB_REPO:-}"
 [ -n "$REPO" ] || REPO="$(env_file_value AIATM_GITHUB_REPO)"
 REPO="${REPO:-AndoNorth/ai-atm-sandbox}"
-API="${AIATM_GITHUB_API_URL:-https://api.github.com}"
+API="${GITHUB_API_URL:-https://api.github.com}"
 API="${API%/}"
-TOKEN="${AIATM_GITHUB_TOKEN:-${AIATM_GIT_TOKEN:-}}"
-[ -n "$TOKEN" ] || TOKEN="$(env_file_value AIATM_GITHUB_TOKEN)"
+TOKEN="${AIATM_GIT_TOKEN:-}"
 [ -n "$TOKEN" ] || TOKEN="$(env_file_value AIATM_GIT_TOKEN)"
-[ -n "$TOKEN" ] || { echo "AIATM_GITHUB_TOKEN (or AIATM_GIT_TOKEN) is not set, in the environment or in a stack .env" >&2; exit 1; }
+[ -n "$TOKEN" ] || { echo "AIATM_GIT_TOKEN is not set, in the environment or in a stack .env" >&2; exit 1; }
 [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "AIATM_GITHUB_REPO must look like owner/name" >&2; exit 1; }
 # The tickets gemma4:latest fixed with passing tests in the live runs ("Observed results (slice 5)"), and the vague one.
 LIVE_KEYS='["BUG-401","BUG-403","BUG-404"]'

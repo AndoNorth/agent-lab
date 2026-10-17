@@ -4,8 +4,7 @@
 #   AIATM_N8N_URL          default http://localhost
 #   N8N_API_KEY      env, or stacks/.n8n-api-key<AIATM_STACK_SUFFIX> of an isolated copy, or the "env" block of .claude/settings.local.json
 #   AIATM_INTEGRATION_KEY  env, or stacks/n8n/.env (may be empty)
-#   AIATM_GITHUB_TOKEN     env, or either stack's .env; AIATM_GIT_TOKEN is read the same way and is the fallback.
-#                        The values are never printed.
+#   AIATM_GIT_TOKEN        env, or either stack's .env. The value is never printed.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$REPO_ROOT/scripts/lib/env-names.sh"
@@ -53,9 +52,8 @@ n8n_load_config() {
   fi
   : "${N8N_API_KEY:?N8N_API_KEY not found. Set it in the environment or in .claude/settings.local.json}"
   AIATM_INTEGRATION_KEY="${AIATM_INTEGRATION_KEY:-}"
-  [ -n "${AIATM_GITHUB_TOKEN:-}" ] || AIATM_GITHUB_TOKEN="$(env_file_value AIATM_GITHUB_TOKEN)"
   [ -n "${AIATM_GIT_TOKEN:-}" ] || AIATM_GIT_TOKEN="$(env_file_value AIATM_GIT_TOKEN)"
-  AIATM_GITHUB_TOKEN="${AIATM_GITHUB_TOKEN:-}" AIATM_GIT_TOKEN="${AIATM_GIT_TOKEN:-}"
+  AIATM_GIT_TOKEN="${AIATM_GIT_TOKEN:-}"
 }
 
 api() { curl -s -H "X-N8N-API-KEY: $N8N_API_KEY" -H "Content-Type: application/json" "$@"; }
