@@ -30,7 +30,7 @@ export default defineConfig({
   },
   plugins: lazyPlugins(() => [react(), tailwindcss()]),
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
-  // N8N_PROXY points the dev server at another n8n, for example an isolated copy of the stacks.
-  server: { port: 5173, proxy: { '/webhook': process.env.N8N_PROXY ?? 'http://localhost' } },
+  // AIATM_N8N_PROXY points the dev server at another n8n, for example an isolated copy of the stacks.
+  server: { port: 5173, proxy: { '/webhook': process.env.AIATM_N8N_PROXY ?? 'http://localhost' } },
   test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], globals: true, css: false },
 })

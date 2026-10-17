@@ -6,10 +6,10 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|
-| Tracker | `TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `TRACKER_BASE_URL` |
-| Code host | `CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `CODEHOST_BASE_URL` |
-| Agent harness | `HARNESS` | `fake` | A Python class that implements the adapter contract, named as `HARNESS=module:factory` |
-| Model | `MODEL_PLAN`, `MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
+| Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
+| Code host | `AIATM_CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
+| Agent harness | `AIATM_HARNESS` | `fake` | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
+| Model | `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
 
 The web app, wrapper, Temporal workflow and activities never learn which provider is in use.
 Nothing provider specific crosses the contracts below.
@@ -32,11 +32,11 @@ workflows/backends/<backend>/int-codehost-get-mr.json
 workflows/backends/<backend>/int-codehost-comment-mr.json
 ```
 
-`./scripts/deploy-workflows.sh` deploys the folder named by `TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
-A backend that is not an n8n folder runs as a service instead: set `TRACKER_BASE_URL` or `CODEHOST_BASE_URL` to its URL, and it answers the same operations.
-Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GIT_TOKEN` or `GITHUB_TOKEN`).
+`./scripts/deploy-workflows.sh` deploys the folder named by `AIATM_TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `AIATM_CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
+A backend that is not an n8n folder runs as a service instead: set `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to its URL, and it answers the same operations.
+Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `AIATM_GIT_TOKEN` or `AIATM_GITHUB_TOKEN`).
 
-`file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `TRACKER_BASE_URL` or `CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
+`file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
 It is also the shortest model to copy for another backend that is not an n8n folder: [the local backends](#the-local-backends-file-and-local) below.
 
 ### The operations
@@ -91,11 +91,11 @@ It relabels the ticket it is given and puts it back as it found it.
 ### The local backends (`file` and `local`)
 
 `python/local_backend/` is one small FastAPI service with two groups of routes, `POST /<operation>` with `X-Integration-Key`, answering the contract above and its error shape.
-`TRACKER_BACKEND=file` turns on the tracker group, `CODEHOST_BACKEND=local` the code host group, and a group that is not selected has no routes.
+`AIATM_TRACKER_BACKEND=file` turns on the tracker group, `AIATM_CODEHOST_BACKEND=local` the code host group, and a group that is not selected has no routes.
 `stack.sh` adds the `file-tracker` and `local-git` compose profiles from those two values and points the base URLs at `http://local-backend:8300`.
 Nothing else changes: the workflows, the worker and the web app run as they do for GitHub.
 
-The tracker reads `TRACKER_FILE`, and the extension picks the format.
+The tracker reads `AIATM_TRACKER_FILE`, and the extension picks the format.
 The sample files are `seeds/file-tracker/tickets.yaml` and `tickets.json`, one item for each live seed, with the `id` equal to the name of its canned patch.
 
 ```yaml
@@ -117,7 +117,7 @@ tickets:
 - An item with a missing or repeated `id`, an unknown `status` or no `title` fails every operation with a non-retryable 422 that names the item.
 - `Ticket.url` is null, and only items whose `status` is `ready` are listed as ready.
 
-The code host keeps `LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner clones and pushes to) and `mrs/` (one JSON file per MR, `id` is the branch with `/` replaced by `-`).
+The code host keeps `AIATM_LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner clones and pushes to) and `mrs/` (one JSON file per MR, `id` is the branch with `/` replaced by `-`).
 
 - `codehost-open-mr` returns the record for the branch when there is one, so the same branch twice is one MR, and it refuses a branch that is not in the repo.
 - `codehost-get-mr` reads the head from the branch ref and reports `merged` when the branch tip is an ancestor of the base and has moved since the MR opened.
@@ -128,7 +128,7 @@ The code host keeps `LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner cl
   A harness process running as any other user cannot write the repo, and the runner itself cannot move the base branch.
   The real harness runs as its own user (uid 10002), so it cannot write the repo.
 
-The service runs as the host user (`LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
+The service runs as the host user (`AIATM_LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
 
 ## Agent harness
 
@@ -151,10 +151,10 @@ The runner numbers, truncates and redacts the entries, so an adapter only maps i
 `category` is one of `read`, `edit`, `write`, `bash`, `search` or `other`, and `summary` is one short line such as `Edit src/acme/billing.py`.
 A harness that spawns a process starts it in its own process group and kills the group on cancel or timeout, with `inp.run_as` as its user when that is set.
 
-The runner refuses to start a job while the environment holds a Claude subscription token, or a real Anthropic key next to a non-Anthropic `MODEL_IMPLEMENT` (`python/agent_runner/guard.py`).
+The runner refuses to start a job while the environment holds a Claude subscription token, or a real Anthropic key next to a non-Anthropic `AIATM_MODEL_IMPLEMENT` (`python/agent_runner/guard.py`).
 A new adapter does not change that, and it must not read credentials from anywhere but `inp.env`.
 
-To use a harness of your own, set `HARNESS=module:factory` for the runner, where `factory()` takes no arguments and returns an object with that `run` method.
+To use a harness of your own, set `AIATM_HARNESS=module:factory` for the runner, where `factory()` takes no arguments and returns an object with that `run` method.
 A harness becomes a built-in when it:
 
 1. has a non-interactive run mode and takes its prompt through stdin or a file;
@@ -164,13 +164,13 @@ A harness becomes a built-in when it:
 5. passes the same adapter contract tests as `fake` (`python/tests/runner/test_harness.py`), and maps its events onto the trace (`python/tests/runner/test_claude_code.py` shows how to test that against a fake binary).
 
 `claude_code` is built in (Claude Code 2.1.301, pinned in the runner image).
-It is switched to a hosted Claude model by env only: `MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
+It is switched to a hosted Claude model by env only: `AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY`.
 `tool_loop` stays a reserved name, not built, because Claude Code drives the default local model.
 
 ## Model
 
 A model is one string, `provider/model`, such as `ollama/gemma4:e2b`.
-`MODEL_PLAN` is used by the plan call and `MODEL_IMPLEMENT` by the harness, so the two phases can use different providers.
+`AIATM_MODEL_PLAN` is used by the plan call and `AIATM_MODEL_IMPLEMENT` by the harness, so the two phases can use different providers.
 `python/providers/model.py` has `resolve_model`, which parses the string into the provider, the bare model id, the upstream URL and the key variable, and `require_model_keys`, which stops the worker at startup with a message naming the missing variable instead of failing mid-run.
 Neither phase calls a model directly: `int-llm-plan` and the harness runner send the full `provider/model` string to the inference gateway, which resolves it with the same `resolve_model`, forwards the call, counts the tokens and enforces the budget and the shared rate limit.
 So a new provider row needs no change in n8n or the runner, and the model keys live only on the gateway (see [Guardrails and the Dev drawer](../dev-env-setup.md#guardrails-and-the-dev-drawer)).

@@ -26,7 +26,7 @@ Edit `stacks/n8n/.env` (gitignored):
 - `N8N_ENCRYPTION_KEY` - `openssl rand -hex 32`. Set it before storing any credentials and never change it afterwards, or saved credentials become unreadable.
 
 The Temporal stack needs no config.
-The shared `ai-atm` network and `INTEGRATION_KEY` for the ticket-agent stack are set up in [dev-env-setup.md](dev-env-setup.md#0-check-for-a-running-stack).
+The shared `ai-atm` network and `AIATM_INTEGRATION_KEY` for the ticket-agent stack are set up in [dev-env-setup.md](dev-env-setup.md#0-check-for-a-running-stack).
 
 ## Skills
 

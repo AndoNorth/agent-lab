@@ -36,7 +36,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.WRAPPER_URL }}/config",
+        "url": "={{ $env.AIATM_WRAPPER_URL }}/config",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -60,7 +60,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// tracker and codehost come from n8n's own env, the rest from the wrapper, which is what the worker runs.\nconst r = $input.first().json;\nconst cfg = r.statusCode === 200 && r.body ? r.body : {};\nreturn [{ json: {\n  profile: $env.PROFILE || 'live',\n  tracker: $env.TRACKER_BACKEND || null,\n  codehost: $env.CODEHOST_BACKEND || null,\n  harness: cfg.harness ?? null,\n  model_plan: cfg.model_plan ?? $env.MODEL_PLAN ?? null,\n  model_implement: cfg.model_implement ?? $env.MODEL_IMPLEMENT ?? null,\n} }];\n"
+        "jsCode": "// tracker and codehost come from n8n's own env, the rest from the wrapper, which is what the worker runs.\nconst r = $input.first().json;\nconst cfg = r.statusCode === 200 && r.body ? r.body : {};\nreturn [{ json: {\n  profile: $env.AIATM_PROFILE || 'live',\n  tracker: $env.AIATM_TRACKER_BACKEND || null,\n  codehost: $env.AIATM_CODEHOST_BACKEND || null,\n  harness: cfg.harness ?? null,\n  model_plan: cfg.model_plan ?? $env.AIATM_MODEL_PLAN ?? null,\n  model_implement: cfg.model_implement ?? $env.AIATM_MODEL_IMPLEMENT ?? null,\n} }];\n"
       }
     },
     {

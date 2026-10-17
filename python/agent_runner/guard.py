@@ -23,7 +23,7 @@ def refusal(environ: Mapping[str, str], model_implement: str) -> str | None:
     if environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
         return (
             "CLAUDE_CODE_OAUTH_TOKEN is set. The ticket agent never runs on a Claude subscription: "
-            "remove it and use a local model, or an Anthropic API key with MODEL_IMPLEMENT=anthropic/<model>."
+            "remove it and use a local model, or an Anthropic API key with AIATM_MODEL_IMPLEMENT=anthropic/<model>."
         )
     for name, value in environ.items():
         if _OAUTH_VALUE.search(value or ""):
@@ -37,7 +37,7 @@ def refusal(environ: Mapping[str, str], model_implement: str) -> str | None:
             anthropic_model and name == "ANTHROPIC_API_KEY"
         ):
             return (
-                f"{name} holds a real Anthropic key, but MODEL_IMPLEMENT={model_implement} is not an anthropic/ model. "
-                f"Remove the key, or set MODEL_IMPLEMENT=anthropic/<model> to use it on purpose."
+                f"{name} holds a real Anthropic key, but AIATM_MODEL_IMPLEMENT={model_implement} is not an anthropic/ model. "
+                f"Remove the key, or set AIATM_MODEL_IMPLEMENT=anthropic/<model> to use it on purpose."
             )
     return None

@@ -12,7 +12,7 @@ class IntegrationCaller(Protocol):
 class IntegrationClient:
     """Calls a port operation (`POST <base_url>/<name>`) and classifies failures.
 
-    `base_url` is `TRACKER_BASE_URL`, `CODEHOST_BASE_URL` or n8n's `/webhook/int`, so the same client
+    `base_url` is `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL` or n8n's `/webhook/int`, so the same client
     reaches an n8n workflow or a local backend service.
     """
 

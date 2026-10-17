@@ -24,15 +24,15 @@ It lives in `evals/` and not in `scripts/spikes/` because it is meant to be reru
 
 `ollama` serving the model, `git`, `python3` with `pytest`, and the harness CLI (`claude`, `opencode`, `pi` or `codex`).
 Nothing is installed or configured for you.
-Every harness is given throwaway config under `$SPIKE_DATA`, never your real config or credentials.
+Every harness is given throwaway config under `$AIATM_SPIKE_DATA`, never your real config or credentials.
 
 ## Rerun
 
 ```bash
-export SPIKE_DATA=$HOME/.cache/harness-bench   # scratch output, the default
+export AIATM_SPIKE_DATA=$HOME/.cache/harness-bench   # scratch output, the default
 cd evals/harness-bench
 ./seed-repo.sh                                  # builds the throwaway bare repo from issues/truncate-suffix
-OLLAMA_URL=http://127.0.0.1:11434 ./start-proxy.sh
+AIATM_OLLAMA_URL=http://127.0.0.1:11434 ./start-proxy.sh
 ```
 
 One harness and model pair, 5 attempts:
@@ -40,10 +40,10 @@ One harness and model pair, 5 attempts:
 ```bash
 # Claude Code (reference), normal prompt: label g4-full
 ./run-matrix.sh full 5 gemma4:latest=g4
-# another harness: label g4-opencode, g4-pi, g4-codex (the label is <candidate>-<HARNESS_LABEL>)
-HARNESS=opencode HARNESS_LABEL=opencode ATTEMPT_TIMEOUT_S=300 ./run-matrix.sh full 5 gemma4:latest=g4
-HARNESS=pi       HARNESS_LABEL=pi       ./run-matrix.sh full 5 gemma4:latest=g4
-HARNESS=codex    HARNESS_LABEL=codex    ./run-matrix.sh full 5 gemma4:latest=g4
+# another harness: label g4-opencode, g4-pi, g4-codex (the label is <candidate>-<AIATM_HARNESS_LABEL>)
+AIATM_HARNESS=opencode AIATM_HARNESS_LABEL=opencode AIATM_ATTEMPT_TIMEOUT_S=300 ./run-matrix.sh full 5 gemma4:latest=g4
+AIATM_HARNESS=pi       AIATM_HARNESS_LABEL=pi       ./run-matrix.sh full 5 gemma4:latest=g4
+AIATM_HARNESS=codex    AIATM_HARNESS_LABEL=codex    ./run-matrix.sh full 5 gemma4:latest=g4
 # another Ollama server for one candidate: gemma4:e2b=g4e2b@http://127.0.0.1:11435
 ```
 
@@ -58,7 +58,7 @@ python3 report.py g4                            # table for labels starting with
 python3 export-results.py results/my-run.jsonl --issue truncate-suffix
 ```
 
-Attempt directories under `$SPIKE_DATA/attempts/` keep the raw event stream, the diff and the verify output for each attempt.
+Attempt directories under `$AIATM_SPIKE_DATA/attempts/` keep the raw event stream, the diff and the verify output for each attempt.
 `resummarize.sh` rebuilds the summaries after a change to `summarize.py`.
 
 ## Add an issue
@@ -66,7 +66,7 @@ Attempt directories under `$SPIKE_DATA/attempts/` keep the raw event stream, the
 1. Create `issues/<id>/repo/` with the starting files (a failing test is the verification).
 2. Add `issues/<id>/ISSUE.md`, the ticket text.
 3. Add `issues/<id>/issue.json` with the same keys as `issues/truncate-suffix/issue.json`: `plan`, `verify_command`, `restore_before_verify` (the files the agent must not be able to edit, restored before verifying), and `plan_checks` (proof 9).
-4. Run with `ISSUE_ID=<id> ./seed-repo.sh` and then `ISSUE_ID=<id> ./run-matrix.sh ...`.
+4. Run with `AIATM_ISSUE_ID=<id> ./seed-repo.sh` and then `AIATM_ISSUE_ID=<id> ./run-matrix.sh ...`.
 
 ## Add a harness
 

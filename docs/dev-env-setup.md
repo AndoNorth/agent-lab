@@ -16,10 +16,10 @@ Create the network once, and set the shared integration key before the first sta
 
 ```bash
 docker network create ai-atm
-openssl rand -hex 24    # put this as INTEGRATION_KEY in stacks/n8n/.env
+openssl rand -hex 24    # put this as AIATM_INTEGRATION_KEY in stacks/n8n/.env
 ```
 
-Use the same value as `INTEGRATION_KEY` in `stacks/ticket-agent/.env` (section 3).
+Use the same value as `AIATM_INTEGRATION_KEY` in `stacks/ticket-agent/.env` (section 3).
 
 ## 1. n8n stack
 
@@ -49,7 +49,7 @@ One script starts all three stacks in a profile and deploys the n8n workflows fo
 ```bash
 ./scripts/stack.sh mock up         # no token, no GPU: the quickest way to a working system
 ./scripts/stack.sh live up         # real GitHub sandbox and Ollama in compose (needs the token below)
-OLLAMA=host ./scripts/stack.sh live up   # live, using the Ollama already running on this host
+AIATM_OLLAMA=host ./scripts/stack.sh live up   # live, using the Ollama already running on this host
 ./scripts/stack.sh <profile> status
 ./scripts/stack.sh <profile> down
 ```
@@ -58,11 +58,11 @@ OLLAMA=host ./scripts/stack.sh live up   # live, using the Ollama already runnin
 The secrets stay in the gitignored `.env` files, so copy the examples first:
 
 ```bash
-cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # INTEGRATION_KEY, and GIT_TOKEN for live
+cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # AIATM_INTEGRATION_KEY, and AIATM_GIT_TOKEN for live
 ```
 
-`INTEGRATION_KEY` must match `stacks/n8n/.env`.
-`TRACKER_BACKEND` and `CODEHOST_BACKEND` choose which backend serves each port, and default to `github`.
+`AIATM_INTEGRATION_KEY` must match `stacks/n8n/.env`.
+`AIATM_TRACKER_BACKEND` and `AIATM_CODEHOST_BACKEND` choose which backend serves each port, and default to `github`.
 Workflows for the other backends are not deployed, and the n8n workflows keep one name per operation whichever backend runs.
 Switching profile or backend recreates the Temporal volume, so the run list never mixes histories.
 The base images in `python/Dockerfile` (Python, uv and Node) are pinned by digest.
@@ -74,9 +74,9 @@ The agent runner has no route to n8n, the wrapper or Temporal: it sits on its ow
 
 ### The sandbox token (live)
 
-The live profile writes to one repo, set by `GITHUB_REPO` (default `AndoNorth/ai-atm-sandbox`).
+The live profile writes to one repo, set by `AIATM_GITHUB_REPO` (default `AndoNorth/ai-atm-sandbox`).
 Create a fine-grained personal access token restricted to that repo with Issues, Pull requests and Contents (all read and write).
-Put it in `stacks/ticket-agent/.env` as `GIT_TOKEN`; `GITHUB_TOKEN` is an alias for the same value.
+Put it in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`; `AIATM_GITHUB_TOKEN` is an alias for the same value.
 That single value feeds n8n's `GitHub Token` credential (rewritten by `./scripts/deploy-workflows.sh` on every run, so a rotated token takes effect on the next deploy) and the runner's push.
 The runner passes it to git through a credential helper, so it is never in the harness environment or `.git/config`.
 Never paste the token into an issue, a pull request or a log.
@@ -89,9 +89,9 @@ Seed a fresh sandbox repo once:
 
 It pushes the first commit (a small sample package from `seeds/sandbox-package/`), creates the `agent:*` status labels and the project, type and priority labels, and opens the live tickets from `seeds/tickets.json`: BUG-401 and BUG-403, the two small bugs a local model fixed in the live runs, and the vague BUG-404.
 The features in the file (HOOK-102, BILL-203, AUTH-303) stay in the mock profile, because `gemma4:latest` did not pass them.
-It is idempotent, never edits an existing issue and writes only to `GITHUB_REPO`.
+It is idempotent, never edits an existing issue and writes only to `AIATM_GITHUB_REPO`.
 A refused write names the token permission that is missing.
-Against the mock service it runs the same labels and issues: `GITHUB_API_URL=http://localhost:8000/github GITHUB_REPO=mock/sandbox GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
+Against the mock service it runs the same labels and issues: `AIATM_GITHUB_API_URL=http://localhost:8000/github AIATM_GITHUB_REPO=mock/sandbox AIATM_GITHUB_TOKEN=x ./scripts/seed-sandbox.sh`.
 
 ### Local backends (no account)
 
@@ -99,15 +99,15 @@ The tracker and the code host can both run on this machine, with no GitHub accou
 With the `live` profile and a local Ollama that is the whole demo on one machine, and with `mock` it needs no GPU either.
 
 ```bash
-TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ```
 
 `stack.sh` adds the `file-tracker` and `local-git` compose profiles, which run `local-backend` (see [agents/adding-a-provider.md](agents/adding-a-provider.md#the-local-backends-file-and-local)), and sets the base URLs, the runner's clone URL and its volume.
-The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code host works too, and so does `CODEHOST_BACKEND=local` with a GitHub tracker.
+The two values are independent, so `AIATM_TRACKER_BACKEND=file` with a GitHub code host works too, and so does `AIATM_CODEHOST_BACKEND=local` with a GitHub tracker.
 
 - **The ticket file.**
-  `TRACKER_FILE` is the path on this host, default `stacks/ticket-agent/data/tickets/tickets.yaml`.
-  When it does not exist `stack.sh` copies the sample of the same name from `seeds/file-tracker/` (`tickets.yaml` or `tickets.json`), so `TRACKER_FILE=$PWD/todo.json` starts from the json sample.
+  `AIATM_TRACKER_FILE` is the path on this host, default `stacks/ticket-agent/data/tickets/tickets.yaml`.
+  When it does not exist `stack.sh` copies the sample of the same name from `seeds/file-tracker/` (`tickets.yaml` or `tickets.json`), so `AIATM_TRACKER_FILE=$PWD/todo.json` starts from the json sample.
   The extension picks the format, and the file is yours to edit while the stack runs: a ticket added to it shows on the Start page after a refresh.
   The agent changes `status` as the run moves and adds its comments under `comments`, and a yaml file keeps its own comments.
   The file's directory is mounted into `local-backend`, which runs as your user, so the file stays editable by you.
@@ -125,7 +125,7 @@ The two values are independent, so `TRACKER_BACKEND=file` with a GitHub code hos
   `./scripts/check-ports.sh http://localhost:8300 http://localhost:8300 --ticket HOOK-102 --branch <a branch in the repo>` is the port contract against `local-backend`.
   A branch to give it, a fresh one each time because the MR record of an earlier check stays behind: `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git branch check-ports-$(date +%s) main`.
   `./scripts/check-local-backends.sh` runs the end-to-end acceptance through n8n: a hand-added ticket on the Start page, a run through both gates, the status and comment in the file, and an MR record whose branch holds the commit while `main` stays put.
-  Run it once per file format (`TRACKER_FILE=...tickets.json ./scripts/stack.sh mock up`, then again with the yaml).
+  Run it once per file format (`AIATM_TRACKER_FILE=...tickets.json ./scripts/stack.sh mock up`, then again with the yaml).
   It puts the ticket file back as it found it.
 - **Isolation.**
   The repo belongs to the runner's user (10001) and has no group or other write bit, so a harness process running as another user cannot write it, and nothing in the runner can move `main`.
@@ -168,7 +168,7 @@ A failed first deploy can leave a duplicate credential, so delete the extras in 
 ### Mock LLM
 
 The mock profile answers the plan call from the mock LLM (`mock-apis`, path `/llm`), with no model.
-It has four modes, switched at runtime and set at startup by `MOCK_LLM_MODE`:
+It has four modes, switched at runtime and set at startup by `AIATM_MOCK_LLM_MODE`:
 
 | Mode    | Behaviour                                                                                          |
 |---------|----------------------------------------------------------------------------------------------------|
@@ -193,17 +193,17 @@ Each mock ticket behaves in one of these ways, set by its `sim` value in `seeds/
 | `ambiguous` | The plan call asks questions first (see Mock LLM above). |
 | `flaky-mr` | `POST /pulls` answers 500 once for each branch (`BILL-204`), so the Open MR step shows Retrying for about 3 seconds (the first retry interval) and then succeeds. |
 
-The live profile runs Claude Code (`HARNESS=claude_code`) against a local model for the implement step and calls the same model directly for the plan (`MODEL_PLAN`, `MODEL_IMPLEMENT`, default `ollama/gemma4:latest`).
+The live profile runs Claude Code (`AIATM_HARNESS=claude_code`) against a local model for the implement step and calls the same model directly for the plan (`AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, default `ollama/gemma4:latest`).
 `OLLAMA_CONTEXT_LENGTH` (32768) matters for both: the harness's first prompt is about 5k tokens, and Ollama's own default of 4096 makes the model answer without calling a tool.
 The first plan call loads the model, so it can take close to a minute on a cold GPU.
 
 A stock Ollama listens on `127.0.0.1` only, which a container cannot reach.
-With `OLLAMA=host` the `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and containers reach it as `host.docker.internal`.
+With `AIATM_OLLAMA=host` the `ollama-relay` service forwards the `docker0` address (`172.17.0.1`) to it, and containers reach it as `host.docker.internal`.
 The Ollama on the host needs `OLLAMA_CONTEXT_LENGTH=32768` itself, because neither the plan call nor Claude Code can set a context per request (`ollama ps` shows the context a loaded model has).
-`OLLAMA_HOST_PORT` names its port when it is not 11434.
+`AIATM_OLLAMA_HOST_PORT` names its port when it is not 11434.
 `./scripts/ollama-private.sh start` runs one with that context beside the host's own (see [The live pass loop](#the-live-pass-loop-reset-run-verify)).
-If another relay already does that, set `OLLAMA_RELAY=skip`.
-If `docker0` has another address, set `OLLAMA_RELAY_BIND` to it.
+If another relay already does that, set `AIATM_OLLAMA_RELAY=skip`.
+If `docker0` has another address, set `AIATM_OLLAMA_RELAY_BIND` to it.
 
 ### Live runs
 
@@ -218,16 +218,16 @@ A run can be cancelled from the page at any time, and a cancelled run puts its t
 
 The product agent never runs on a Claude subscription.
 `stack.sh up` refuses when `CLAUDE_CODE_OAUTH_TOKEN` is set in the shell or an env file, and the runner refuses to start a job when its environment holds one (a run start then answers `409 harness_refused` and the Start page says why).
-A real Anthropic key is refused too, unless `MODEL_IMPLEMENT` is an `anthropic/` model: that is the one way to run the agent on Claude (`MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY` in `stacks/ticket-agent/.env`).
+A real Anthropic key is refused too, unless `AIATM_MODEL_IMPLEMENT` is an `anthropic/` model: that is the one way to run the agent on Claude (`AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5` and `ANTHROPIC_API_KEY` in `stacks/ticket-agent/.env`).
 The harness process runs as its own user (uid 10002) and cannot read the runner's environment, where the git token is.
 
 ### Guardrails and the Dev drawer
 
-Every model call goes through the inference gateway (`inference-gateway` in `stacks/ticket-agent`, published on `GATEWAY_PORT`, default 8400).
+Every model call goes through the inference gateway (`inference-gateway` in `stacks/ticket-agent`, published on `AIATM_GATEWAY_PORT`, default 8400).
 It counts tokens per job in a ledger, refuses a call whose job has spent its allowance, and refuses calls while the last minute holds `tpm_limit` tokens (the shared limit).
 n8n's `int-llm-plan` and the harness runner both reach models only through it, so the runner holds no model key and no Ollama address.
-`TPM_LIMIT` and `MAX_CONCURRENT` in `stacks/ticket-agent/.env` set the limit and the number of calls that may run at once (default 1 on local inference).
-`RATE_CAP_PER_HOUR` (default 5) caps run starts an hour, and `MIN_LLM_TOKENS` is the smallest allowance a model call may start with.
+`AIATM_INFERENCE_TPM_LIMIT` and `AIATM_INFERENCE_MAX_CONCURRENT` in `stacks/ticket-agent/.env` set the limit and the number of calls that may run at once (default 1 on local inference).
+`AIATM_RATE_CAP_PER_HOUR` (default 5) caps run starts an hour, and `AIATM_MIN_LLM_TOKENS` is the smallest allowance a model call may start with.
 
 What each guardrail looks like on the run page:
 
@@ -254,11 +254,11 @@ It is not part of CI, because it takes about 4.5 minutes, stops the worker for a
 Run it before pushing a change to the workflow (`python/ticket_agent`), the gateway (`python/inference_gateway`), the budget or retry code, or the `api-dev-*` workflows.
 
 ```bash
-RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-guardrails.sh
 ```
 
-- It starts 14 runs, so the stack needs the raised run-start cap, and the script stops at once with a fix when fewer than 20 starts are left this hour. Use `RATE_CAP_PER_HOUR=200` to run it more than twice an hour.
+- It starts 14 runs, so the stack needs the raised run-start cap, and the script stops at once with a fix when fewer than 20 starts are left this hour. Use `AIATM_RATE_CAP_PER_HOUR=200` to run it more than twice an hour.
 - It runs alone on a fresh stack, and it does not depend on what an earlier script left: it cancels every open run first.
   Whatever happens, it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the cap back and cancels the runs it started.
 - `--skip-offline` leaves out the section that stops the worker (about 90 s of the total).
@@ -267,7 +267,7 @@ RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ### The live pass loop: reset, run, verify
 
 Three scripts make a live test repeatable on the sandbox repo.
-Each writes only to the repo named by `GITHUB_REPO`, reads the token from the gitignored `.env` and never prints it.
+Each writes only to the repo named by `AIATM_GITHUB_REPO`, reads the token from the gitignored `.env` and never prints it.
 
 ```bash
 ./scripts/reset-sandbox.sh --dry-run   # what it would change
@@ -280,7 +280,7 @@ Each writes only to the repo named by `GITHUB_REPO`, reads the token from the gi
 - **Reset.**
   Every ticket goes back to open with `agent:ready` and no other `agent:*` label, the comments of the agent are deleted, the open pull requests from an `agent/*` branch are closed and every `agent/*` branch is deleted.
   The agent's comments are the ones with its hidden marker `<!-- ticket-agent run=... kind=... -->`, so a comment of a person stays.
-  It never edits a title or a body, never touches `main` (it only warns when `main` moved), prints the repo it works on, refuses `--repo owner/name` when that is not `GITHUB_REPO`, and a second run finds nothing to do.
+  It never edits a title or a body, never touches `main` (it only warns when `main` moved), prints the repo it works on, refuses `--repo owner/name` when that is not `AIATM_GITHUB_REPO`, and a second run finds nothing to do.
 - **Verify.**
   `verify-sandbox.sh <issue>` reads the ticket from the GitHub API, independent of the app: state, labels, the agent's comments, the pull requests from `agent/*` branches that carry the ticket (branch, commits, files changed, and whether the issue's timeline shows the pull request).
   `--json` prints the same as one object.
@@ -288,27 +288,27 @@ Each writes only to the repo named by `GITHUB_REPO`, reads the token from the gi
 - **Live pass.**
   `live-pass.sh` starts a private Ollama, resets, brings the live stacks up, runs `check-live.sh` on each ticket (it starts the run through the product's API, approves both gates, and at each gate compares the label, the pull request, its files and the result comment with GitHub), prints GitHub before and after, and resets again.
   `--keep` leaves the sandbox as it ended, to look at it, and `--down` stops the stacks.
-  A ticket that makes the agent ask questions (BUG-404) waits for a person to answer on the run page, or with `--answer` the script answers every question with `ANSWER_TEXT` and checks the plan mentions `ANSWER_KEYWORD`.
+  A ticket that makes the agent ask questions (BUG-404) waits for a person to answer on the run page, or with `--answer` the script answers every question with `AIATM_ANSWER_TEXT` and checks the plan mentions `AIATM_ANSWER_KEYWORD`.
   A run takes several minutes, and BUG-404 with its second plan call takes a few more.
 - **The private Ollama.**
   The host's Ollama defaults to a context of 4096, which makes the model answer without seeing the task, and the harness cannot set a context per request.
-  `./scripts/ollama-private.sh start|stop|status` runs a second Ollama on `127.0.0.1:11500` with `OLLAMA_CONTEXT_LENGTH=32768` on the same model files, and `live-pass.sh` uses it as `OLLAMA=host OLLAMA_HOST_PORT=11500`.
+  `./scripts/ollama-private.sh start|stop|status` runs a second Ollama on `127.0.0.1:11500` with `OLLAMA_CONTEXT_LENGTH=32768` on the same model files, and `live-pass.sh` uses it as `AIATM_OLLAMA=host AIATM_OLLAMA_HOST_PORT=11500`.
   It never touches port 11434, and `stop` ends only the process `start` made.
   With `--host-ollama` the pass uses the host's Ollama as it is.
 
 An isolated copy (below) works with these scripts as given, after exporting the variables of that section.
-Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `STACK_SUFFIX` is set.
-To look at a run page of the copy, `cd web && N8N_PROXY=http://localhost:15678 vp dev --port 15173`.
+Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `AIATM_STACK_SUFFIX` is set.
+To look at a run page of the copy, `cd web && AIATM_N8N_PROXY=http://localhost:15678 vp dev --port 15173`.
 `chrome-devtools-axi` needs a Chrome binary: `CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH=~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome` uses the Playwright one.
 
 ### Running a second copy
 
-`STACK_SUFFIX=-x` runs an isolated copy beside a running one: project names, networks and the stack-state file get the suffix, and Traefik is left out.
+`AIATM_STACK_SUFFIX=-x` runs an isolated copy beside a running one: project names, networks and the stack-state file get the suffix, and Traefik is left out.
 Set every port too, and point the scripts at it:
 
 ```bash
-export STACK_SUFFIX=-x N8N_HOST_PORT=15678 TEMPORAL_PORT=17233 TEMPORAL_UI_PORT=18233 WRAPPER_PORT=18100 MOCK_APIS_PORT=18000 LOCAL_BACKEND_PORT=18300 GATEWAY_PORT=18400
-export N8N_URL=http://localhost:15678 MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin GATEWAY_DIRECT_URL=http://localhost:18400
+export AIATM_STACK_SUFFIX=-x AIATM_N8N_HOST_PORT=15678 AIATM_TEMPORAL_PORT=17233 AIATM_TEMPORAL_UI_PORT=18233 AIATM_WRAPPER_PORT=18100 AIATM_MOCK_APIS_PORT=18000 AIATM_LOCAL_BACKEND_PORT=18300 AIATM_GATEWAY_PORT=18400
+export AIATM_N8N_URL=http://localhost:15678 AIATM_MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin AIATM_GATEWAY_DIRECT_URL=http://localhost:18400
 ./scripts/stack.sh mock up
 ```
 
@@ -331,7 +331,7 @@ The `int-jira-*` workflows moved to `workflows/backends/jira/` under neutral nam
 ### Migrating from slice 4 to the real harness
 
 The budget presets are renamed `100k`, `200k` and `400k` (a 10 and 90 split), the wrapper joins `agent-net`, and the runner starts as root to hand the harness to its own user, so rebuild the images (`stack.sh` does).
-The live profile now defaults to `HARNESS=claude_code` and `ollama/gemma4:latest`.
+The live profile now defaults to `AIATM_HARNESS=claude_code` and `ollama/gemma4:latest`.
 Finish or cancel the runs that are open first, because a run's workflow input changed again.
 
 ## 4. Web app
@@ -339,7 +339,7 @@ Finish or cancel the runs that are open first, because a run's workflow input ch
 ```bash
 cd web
 vp install
-vp dev             # http://localhost:5173, proxies /webhook to http://localhost (N8N_PROXY=<url> to change)
+vp dev             # http://localhost:5173, proxies /webhook to http://localhost (AIATM_N8N_PROXY=<url> to change)
 vp test run
 ```
 
@@ -465,3 +465,18 @@ docker compose -f stacks/n8n/compose.yaml down        # keeps data
 docker compose -f stacks/temporal/compose.yaml down   # keeps data
 # down -v wipes that stack's volumes (n8n: accounts, workflows, credentials)
 ```
+
+## Env names
+
+Every variable this repository owns is named `AIATM_<NAME>`, so a name in a compose file, script or `.env` is either ours or an external tool's.
+These keep their own name, because the tool reads them: `ANTHROPIC_*` and `CLAUDE_*` (the Anthropic API and Claude Code), `OLLAMA_*` (the Ollama server), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` (the postgres image), `N8N_ENCRYPTION_KEY`, `GENERIC_TIMEZONE` and the other settings n8n reads, and `TEMPORAL_ADDRESS` (the Temporal SDK).
+Where our own setting feeds one of them, compose maps it: `AIATM_OLLAMA_CONTEXT_LENGTH` becomes `OLLAMA_CONTEXT_LENGTH` in the `ollama` service.
+
+Migrating an existing checkout is one command, which prefixes the old names in your env files and in the `env` block of `.claude/settings.local.json` (restart Claude Code after it):
+
+```bash
+./scripts/migrate-env-names.sh stacks/n8n/.env stacks/ticket-agent/.env .claude/settings.local.json
+```
+
+`stack.sh` and every script that talks to n8n refuse to start while an old name is set in the shell or in one of those files, and name the replacement.
+`./scripts/check-env-names.sh` (part of `scripts/check.sh` and of CI) fails on an unprefixed variable of ours.

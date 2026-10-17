@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.WRAPPER_URL }}/runs",
+        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

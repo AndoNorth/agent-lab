@@ -24,7 +24,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// One item in: {ctx, reqs: [{method, path, body?, tolerate?}]}. One item out per request, or a single skip item.\nconst input = $input.first().json;\nconst base = String($env.GITHUB_API_URL || 'https://api.github.com').replace(/\\/+$/, '');\nconst reqs = input.reqs || [];\nif (!reqs.length) return [{ json: { ctx: input.ctx, skip: true } }];\nreturn reqs.map((r) => ({\n  json: { ctx: input.ctx, method: r.method, url: base + r.path, body: r.body ?? null, tolerate: r.tolerate || [] },\n}));\n"
+        "jsCode": "// One item in: {ctx, reqs: [{method, path, body?, tolerate?}]}. One item out per request, or a single skip item.\nconst input = $input.first().json;\nconst base = String($env.AIATM_GITHUB_API_URL || 'https://api.github.com').replace(/\\/+$/, '');\nconst reqs = input.reqs || [];\nif (!reqs.length) return [{ json: { ctx: input.ctx, skip: true } }];\nreturn reqs.map((r) => ({\n  json: { ctx: input.ctx, method: r.method, url: base + r.path, body: r.body ?? null, tolerate: r.tolerate || [] },\n}));\n"
       }
     },
     {

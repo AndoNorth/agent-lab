@@ -18,7 +18,7 @@ RUN npm install -g @anthropic-ai/claude-code@2.1.301
 # The harness runs inside this image, so it holds git, the Claude Code binary and pytest (the agent runs the tests
 # of the repo it edits), and nothing that can reach n8n or Temporal (the compose file also keeps it off their
 # network). Uid 10001 owns the jobs volume and the bare repo the mock profile pushes to. The harness process runs
-# as uid 10002 when the runner is started as root with HARNESS_UID set, so it cannot read the runner's environment.
+# as uid 10002 when the runner is started as root with AIATM_HARNESS_UID set, so it cannot read the runner's environment.
 # git refuses a repository owned by another uid unless `safe.directory` comes from a config file (never from `-c`),
 # and the root-owned runner meets the 10001-owned bare repo and the 10002-owned workspace, so it reads /etc/runner-gitconfig.
 FROM base AS runner
@@ -32,10 +32,10 @@ RUN apt-get update \
     && chown runner /jobs \
     && printf '[safe]\n\tdirectory = *\n' > /etc/runner-gitconfig
 COPY --from=claude-code /usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe /usr/local/bin/claude
-# The compose file starts this image as root and drops what it does not need. Without HARNESS_UID the process
+# The compose file starts this image as root and drops what it does not need. Without AIATM_HARNESS_UID the process
 # stays whoever it is started as, which is what the tests and a plain `docker run --user` want.
 USER runner
-ENV JOBS_DIR=/jobs
+ENV AIATM_JOBS_DIR=/jobs
 CMD ["uvicorn", "agent_runner.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8200"]
 
 FROM base AS app

@@ -103,10 +103,10 @@ class ClaudeCodeHarness:
     """
 
     def __init__(self, binary: str | None = None) -> None:
-        self._binary = binary or os.environ.get("CLAUDE_BIN", "claude")
+        self._binary = binary or os.environ.get("AIATM_CLAUDE_BIN", "claude")
         if shutil.which(self._binary) is None:
             raise HarnessUnavailable(
-                f"HARNESS=claude_code needs the claude CLI, and {self._binary!r} is not on PATH"
+                f"AIATM_HARNESS=claude_code needs the claude CLI, and {self._binary!r} is not on PATH"
             )
 
     def command(self, inp: AdapterInput) -> list[str]:

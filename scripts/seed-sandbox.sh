@@ -8,19 +8,19 @@
 #      vague one), all agent:ready
 # It is idempotent: a label or an issue that exists is left alone, so a second run changes nothing, and
 # it never edits an issue, because the agent relabels those as it works.
-# Every write goes to the one repo named by GITHUB_REPO and nowhere else.
+# Every write goes to the one repo named by AIATM_GITHUB_REPO and nowhere else.
 #
 # Usage:
 #   ./scripts/seed-sandbox.sh
 #
 # Environment:
-#   GITHUB_REPO      owner/name, default AndoNorth/ai-atm-sandbox
-#   GITHUB_TOKEN     the token, or GIT_TOKEN. Both are also read from the stacks' gitignored .env files.
+#   AIATM_GITHUB_REPO      owner/name, default AndoNorth/ai-atm-sandbox
+#   AIATM_GITHUB_TOKEN     the token, or AIATM_GIT_TOKEN. Both are also read from the stacks' gitignored .env files.
 #                    The value is never printed.
-#   GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
+#   AIATM_GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
 #                    (http://localhost:8000/github) runs the same labels and issues against the mock.
-#   GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$GITHUB_REPO.git.
-#                    With a GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
+#   AIATM_GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$AIATM_GITHUB_REPO.git.
+#                    With a AIATM_GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
 #
 # Permissions the token needs on the repo: Issues (read and write) for the labels and issues, and
 # Contents (read and write) for the first commit. A refused write names the permission that is missing.
@@ -46,7 +46,7 @@ echo "seeding $REPO"
 # ---------------------------------------------------------------------------- 1. the first commit
 host_is_github=false
 [ "$API" = "https://api.github.com" ] && host_is_github=true
-CLONE_URL="${GIT_CLONE_URL:-}"
+CLONE_URL="${AIATM_GIT_CLONE_URL:-}"
 [ -n "$CLONE_URL" ] || ! $host_is_github || CLONE_URL="https://github.com/$REPO.git"
 
 gh GET "/commits?per_page=1"
@@ -71,7 +71,7 @@ if [ "$STATUS" = 409 ] && [ -n "$CLONE_URL" ]; then
     exit 1
   fi
 elif [ "$STATUS" = 409 ]; then
-  echo "  the repo has no commits, and no GIT_CLONE_URL is set for a non-GitHub host: skipping the first commit"
+  echo "  the repo has no commits, and no AIATM_GIT_CLONE_URL is set for a non-GitHub host: skipping the first commit"
 elif [ "$STATUS" = 200 ]; then
   echo "  main exists, leaving the code alone"
   KEPT=$((KEPT + 1))

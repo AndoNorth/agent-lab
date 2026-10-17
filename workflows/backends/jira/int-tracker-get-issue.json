@@ -37,7 +37,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.MOCK_JIRA_URL }}/rest/api/3/issue/{{ encodeURIComponent($json.body.ticket_id) }}",
+        "url": "={{ $env.AIATM_MOCK_JIRA_URL }}/rest/api/3/issue/{{ encodeURIComponent($json.body.ticket_id) }}",
         "options": {
           "timeout": 10000,
           "response": {

@@ -17,9 +17,9 @@ class ResolvedModel:
 
 # provider -> (upstream URL variable, its default, key variable)
 _PROVIDERS: dict[str, tuple[str | None, str, str | None]] = {
-    "ollama": ("OLLAMA_HOST", "http://ollama:11434", None),
-    "anthropic": ("ANTHROPIC_API_URL", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
-    "mock": ("MOCK_LLM_URL", "http://mock-apis:8000/llm", None),
+    "ollama": ("AIATM_OLLAMA_HOST", "http://ollama:11434", None),
+    "anthropic": ("AIATM_ANTHROPIC_API_URL", "https://api.anthropic.com", "ANTHROPIC_API_KEY"),
+    "mock": ("AIATM_MOCK_LLM_URL", "http://mock-apis:8000/llm", None),
 }
 
 
@@ -47,7 +47,7 @@ def resolve_model(spec: str, env: Mapping[str, str] | None = None) -> ResolvedMo
 def require_model_keys(specs: Mapping[str, str], env: Mapping[str, str] | None = None) -> None:
     """Stops startup with the variable named when a model's provider needs a key that is not set.
 
-    `specs` maps the setting name (`MODEL_IMPLEMENT`) to its value, so the message names both.
+    `specs` maps the setting name (`AIATM_MODEL_IMPLEMENT`) to its value, so the message names both.
     """
     env = os.environ if env is None else env
     for setting, spec in specs.items():

@@ -47,7 +47,7 @@ def create_app(
         s = settings or Settings.from_env()
         e = os.environ if env is None else env
         if not s.integration_key:
-            raise RuntimeError("INTEGRATION_KEY must be set")
+            raise RuntimeError("AIATM_INTEGRATION_KEY must be set")
         # A model whose provider needs a key the gateway lacks stops the stack here, not in the middle of a run.
         require_model_keys(s.models, e)
         logging.basicConfig(level=logging.INFO)

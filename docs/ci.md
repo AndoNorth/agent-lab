@@ -4,7 +4,7 @@
 > It uses no secret and has read-only permissions (`contents: read`), and the mock stack runs on dummy tokens and a canned LLM, so it needs no network model and no account.
 > Each job runs the same commands as the local ones in [dev-env-setup.md](dev-env-setup.md), so a red check reproduces on your machine.
 
-The check names a pipeline step can wait for are `Python tests`, `Web tests, lint and build` and `Mock stack checks`.
+The check names a pipeline step can wait for are `Python tests`, `Web tests, lint and build`, `Env names` and `Mock stack checks`.
 They are reported on the PR as ordinary check runs (`gh-axi pr checks`, `gh-axi run list`).
 Making them required in branch protection is a separate decision for the repo owner.
 
@@ -24,24 +24,32 @@ cd python && uv run --frozen ruff format --check && uv run --frozen ruff check &
 cd web && vp install && npm run fmt:check && npm test && npm run lint && npm run build
 ```
 
+**Env names**
+
+```bash
+./scripts/check-env-names.sh
+```
+
+It fails on a variable of this repository that is not prefixed `AIATM_` ([dev-env-setup.md](dev-env-setup.md#env-names)).
+
 **Mock stack checks**
 
 ```bash
-RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
 ./scripts/check-ticket-agent.sh
 
-RATE_CAP_PER_HOUR=50 TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 ```
 
-The ticket-agent check starts more runs an hour than the default run-start cap of 5, so the stack is brought up with `RATE_CAP_PER_HOUR=50`.
+The ticket-agent check starts more runs an hour than the default run-start cap of 5, so the stack is brought up with `AIATM_RATE_CAP_PER_HOUR=50`.
 `check-guardrails.sh` is not in CI: it takes about 4.5 minutes and stops the worker, so it is a local check to run before pushing a change to the workflow, gateway, budget or retry code ([dev-env-setup.md](dev-env-setup.md#guardrails-and-the-dev-drawer)).
 This job needs the env files and an n8n API key first, see [dev-env-setup.md](dev-env-setup.md#3-ticket-agent-stack-and-profiles).
 CI has no setup wizard, so it creates the owner and the key with `scripts/bootstrap-n8n-owner.sh` against a fresh n8n, and `scripts/stack.sh` then deploys the workflows with it.
 Do not run that script against an n8n you use: it only works on an instance with no owner yet.
 
-If another stack holds the default ports, run a second copy with `STACK_SUFFIX`, see the header of `scripts/stack.sh`.
+If another stack holds the default ports, run a second copy with `AIATM_STACK_SUFFIX`, see the header of `scripts/stack.sh`.
 
 ## Pinned actions
 

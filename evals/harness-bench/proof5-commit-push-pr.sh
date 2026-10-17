@@ -29,4 +29,4 @@ import json,sys
 title,branch,sha=sys.argv[1:4]
 print(json.dumps({"title":title,"head":branch,"base":"main","body":f"Opened by the agent runner.\n\nJob-Id trailer is on commit {sha[:8]}.","draft":False},indent=2))
 PY
-echo 'curl -sS -X POST -H "Authorization: Bearer $GIT_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/AndoNorth/ai-atm-sandbox/pulls -d @payload.json   # pending token'
+echo 'curl -sS -X POST -H "Authorization: Bearer $AIATM_GIT_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/AndoNorth/ai-atm-sandbox/pulls -d @payload.json   # pending token'

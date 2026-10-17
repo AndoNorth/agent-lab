@@ -6,7 +6,7 @@ import os
 import statistics as st
 import sys
 
-data = os.environ.get("SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
+data = os.environ.get("AIATM_SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
 want = sys.argv[1:]  # optional label filters
 rows = {}
 for p in sorted(glob.glob(f"{data}/attempts/*/summary.json")):

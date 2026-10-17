@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Local quality gate for the Python and web code: format check, lint, type check and unit tests.
+# Local quality gate: env names, and for the Python and web code format check, lint, type check and unit tests.
 # Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv and the web deps (`cd web && vp install`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+echo "== env names"
+./scripts/check-env-names.sh
 
 echo "== python: format, lint, tests"
 (

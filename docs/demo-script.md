@@ -19,7 +19,7 @@ The `mock` profile has no network, no GPU and no token, so every part but 1 runs
 
 Do this once per machine, and the first time you demo a profile.
 
-1. Finish [repo-setup.md](repo-setup.md): the `ai-atm` Docker network, `stacks/n8n/.env` and `stacks/ticket-agent/.env` with the same `INTEGRATION_KEY`.
+1. Finish [repo-setup.md](repo-setup.md): the `ai-atm` Docker network, `stacks/n8n/.env` and `stacks/ticket-agent/.env` with the same `AIATM_INTEGRATION_KEY`.
 2. Install the web app once: `cd web && vp install`.
 3. Start the web app in a second terminal and leave it running:
 
@@ -29,7 +29,7 @@ Do this once per machine, and the first time you demo a profile.
 
    Open http://localhost:5173.
    It proxies `/webhook` to n8n on `http://localhost`.
-   Against an isolated copy of the stacks, start it with `N8N_PROXY=http://localhost:15678 vp dev` (see [Running a second copy](dev-env-setup.md#running-a-second-copy)).
+   Against an isolated copy of the stacks, start it with `AIATM_N8N_PROXY=http://localhost:15678 vp dev` (see [Running a second copy](dev-env-setup.md#running-a-second-copy)).
 4. Use a window about 1280 px wide.
    The colour mode follows your system, and the `System` button in the header cycles system, dark and light.
 
@@ -45,7 +45,7 @@ Two things to know while you demo:
   Closing the tab loses nothing, and the `Runs` list finds the run again (story [S11](#s11-close-the-tab-at-a-gate-and-come-back)).
 - A run counts against an hourly cap of 5 starts.
   The `Runs this hour: n of 5` line on the Start page shows what is left.
-  Bring the mock stack up with `RATE_CAP_PER_HOUR=50` for the stories, except for [S9](#s9-the-hourly-run-cap).
+  Bring the mock stack up with `AIATM_RATE_CAP_PER_HOUR=50` for the stories, except for [S9](#s9-the-hourly-run-cap).
 
 ## 1. The live happy path
 
@@ -54,17 +54,17 @@ It uses the sandbox repo `AndoNorth/ai-atm-sandbox` and writes nothing anywhere 
 
 ### 1.1 Prepare
 
-1. Put the sandbox token in `stacks/ticket-agent/.env` as `GIT_TOKEN` (see [The sandbox token](dev-env-setup.md#the-sandbox-token-live)).
+1. Put the sandbox token in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN` (see [The sandbox token](dev-env-setup.md#the-sandbox-token-live)).
    Never paste it into a terminal log, an issue or a pull request.
 2. Start a local Ollama with the context the agent needs and bring the live stack up:
 
    ```bash
    ./scripts/ollama-private.sh start         # a private Ollama on 127.0.0.1:11500, context 32768
-   OLLAMA=host OLLAMA_HOST_PORT=11500 ./scripts/stack.sh live up
+   AIATM_OLLAMA=host AIATM_OLLAMA_HOST_PORT=11500 ./scripts/stack.sh live up
    ```
 
    It leaves the Ollama on port 11434 alone.
-   With your own Ollama on 11434, set `OLLAMA_CONTEXT_LENGTH=32768` for it and use `OLLAMA=host ./scripts/stack.sh live up`.
+   With your own Ollama on 11434, set `OLLAMA_CONTEXT_LENGTH=32768` for it and use `AIATM_OLLAMA=host ./scripts/stack.sh live up`.
 3. Put the sandbox back to its seeded state, so the issues are open and unlabelled by earlier runs:
 
    ```bash
@@ -114,7 +114,7 @@ Or run the whole happy path unattended: `./scripts/live-pass.sh --ticket BUG-403
 Bring the mock stack up and keep the web app open:
 
 ```bash
-RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ```
 
 Reload http://localhost:5173 and check the pill reads `MOCK`.
@@ -226,7 +226,7 @@ Every story starts from the Start page: pick the ticket, pick a budget, `Start r
 1. Bring the stack up with a cap of one more than it has used:
 
    ```bash
-   RATE_CAP_PER_HOUR=<used + 1> ./scripts/stack.sh mock up
+   AIATM_RATE_CAP_PER_HOUR=<used + 1> ./scripts/stack.sh mock up
    ```
 
    `used` is the `Runs this hour: n of ...` number on the Start page.
@@ -264,7 +264,7 @@ A ticket with a run leaves the Start list as soon as the page reloads, so this n
 ### Check the whole mock profile in one command
 
 ```bash
-RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-ticket-agent.sh
 ```
 
@@ -288,7 +288,7 @@ The tickets come from a file you can edit while the stack runs, and the merge re
 1. Bring it up:
 
    ```bash
-   TRACKER_BACKEND=file CODEHOST_BACKEND=local RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+   AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
    ```
 
    **You see:** the pill reads `MOCK`, and the Start page lists the tickets of `stacks/ticket-agent/data/tickets/tickets.yaml` (a copy of the sample in `seeds/file-tracker/`).
@@ -311,7 +311,7 @@ The tickets come from a file you can edit while the stack runs, and the merge re
 5. `./scripts/check-local-backends.sh` runs this end to end and puts the file back as it found it.
 
 Details and the merge step are in [Local backends](dev-env-setup.md#local-backends-no-account).
-With a local Ollama, `TRACKER_BACKEND=file CODEHOST_BACKEND=local ./scripts/stack.sh live up` is the whole live demo on one machine, without GitHub.
+With a local Ollama, `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up` is the whole live demo on one machine, without GitHub.
 
 ### 3.3 GitLab code host (not built yet)
 
@@ -341,7 +341,7 @@ Resize the browser to under 720 px wide (or open the page on a phone through the
 
 | You see | Cause and fix |
 |---|---|
-| The page is empty or says `Could not load tickets: The server answered 502` | n8n is not up on the port the dev server proxies to. Check `docker ps`, and `N8N_PROXY`. |
+| The page is empty or says `Could not load tickets: The server answered 502` | n8n is not up on the port the dev server proxies to. Check `docker ps`, and `AIATM_N8N_PROXY`. |
 | `Could not load the Dev API` | The `api-dev-*` workflows are not deployed. Run `./scripts/deploy-workflows.sh`. |
 | The pill is missing | The profile call failed, and the page still works. Reload after n8n is up. |
 | Start answers `harness_refused`, shown as a sentence | The runner refuses a Claude subscription token. Unset `CLAUDE_CODE_OAUTH_TOKEN`. The product agent never runs on one. |

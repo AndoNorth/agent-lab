@@ -47,7 +47,7 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI):
         settings = Settings.from_env()
         if not settings.integration_key:
-            raise RuntimeError("INTEGRATION_KEY must be set")
+            raise RuntimeError("AIATM_INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
         app.state.service = RunService(
             client,

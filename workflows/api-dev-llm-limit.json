@@ -36,7 +36,7 @@
       },
       "parameters": {
         "method": "PUT",
-        "url": "={{ $env.GATEWAY_URL }}/limits",
+        "url": "={{ $env.AIATM_GATEWAY_URL }}/limits",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

@@ -36,7 +36,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.GATEWAY_URL }}/status",
+        "url": "={{ $env.AIATM_GATEWAY_URL }}/status",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -68,7 +68,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $env.PROFILE }}",
+              "leftValue": "={{ $env.AIATM_PROFILE }}",
               "rightValue": "mock",
               "operator": {
                 "type": "string",
@@ -99,7 +99,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.MOCK_ADMIN_URL }}/config",
+        "url": "={{ $env.AIATM_MOCK_ADMIN_URL }}/config",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -123,7 +123,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "// What the Dev drawer shows: the inference limit from the gateway, the injected failures and latency from the\n// mock (mock profile only), and where to look at Temporal and n8n. A part that cannot be read is left null.\nconst gw = $('Gateway status').first().json;\nconst status = gw.statusCode === 200 && gw.body ? gw.body : null;\nconst out = {\n  profile: $env.PROFILE || 'live',\n  tpm_limit: status ? status.tpm_limit : null,\n  max_concurrent: status ? status.max_concurrent : null,\n  window_tokens: status ? status.window_tokens : null,\n  blocked_until: status ? status.blocked_until : null,\n  links: { temporal_ui: $env.TEMPORAL_UI_URL || null, n8n: $env.N8N_PUBLIC_URL || null },\n};\nif (out.profile === 'mock') {\n  const mock = $input.first().json;\n  const cfg = mock.statusCode === 200 && mock.body ? mock.body : null;\n  out.failures = cfg ? cfg.failures : null;\n  out.latency_ms = cfg ? cfg.latency_ms : null;\n}\nreturn [{ json: out }];\n"
+        "jsCode": "// What the Dev drawer shows: the inference limit from the gateway, the injected failures and latency from the\n// mock (mock profile only), and where to look at Temporal and n8n. A part that cannot be read is left null.\nconst gw = $('Gateway status').first().json;\nconst status = gw.statusCode === 200 && gw.body ? gw.body : null;\nconst out = {\n  profile: $env.AIATM_PROFILE || 'live',\n  tpm_limit: status ? status.tpm_limit : null,\n  max_concurrent: status ? status.max_concurrent : null,\n  window_tokens: status ? status.window_tokens : null,\n  blocked_until: status ? status.blocked_until : null,\n  links: { temporal_ui: $env.AIATM_TEMPORAL_UI_URL || null, n8n: $env.AIATM_N8N_PUBLIC_URL || null },\n};\nif (out.profile === 'mock') {\n  const mock = $input.first().json;\n  const cfg = mock.statusCode === 200 && mock.body ? mock.body : null;\n  out.failures = cfg ? cfg.failures : null;\n  out.latency_ms = cfg ? cfg.latency_ms : null;\n}\nreturn [{ json: out }];\n"
       }
     },
     {

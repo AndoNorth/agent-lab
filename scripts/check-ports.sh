@@ -22,7 +22,7 @@
 #
 # The check relabels the ticket it is given and puts it back as it found it. It leaves one comment
 # carrying a fixed marker, which later runs update in place, so repeated runs do not add comments.
-# INTEGRATION_KEY comes from the environment or stacks/n8n/.env.
+# AIATM_INTEGRATION_KEY comes from the environment or stacks/n8n/.env.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -44,10 +44,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$BRANCH" ] || [ -z "$MOCK_ADMIN" ] || BRANCH="agent/check-ports-$(date +%s)"
 
-if [ -z "${INTEGRATION_KEY:-}" ]; then
-  INTEGRATION_KEY="$(env_file_value INTEGRATION_KEY)"
+if [ -z "${AIATM_INTEGRATION_KEY:-}" ]; then
+  AIATM_INTEGRATION_KEY="$(env_file_value AIATM_INTEGRATION_KEY)"
 fi
-: "${INTEGRATION_KEY:?INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 
 FAILS=0
 STATUS=""
@@ -58,7 +58,7 @@ skip() { echo "  SKIP  $1"; }
 
 # call BASE NAME JSON [KEY]  ->  STATUS and BODY. KEY defaults to the integration key, "-" sends none.
 call() {
-  local base="$1" name="$2" data="$3" key="${4-$INTEGRATION_KEY}" out
+  local base="$1" name="$2" data="$3" key="${4-$AIATM_INTEGRATION_KEY}" out
   local args=(-s -m 60 -w $'\n%{http_code}' -X POST "$base/$name" -H 'Content-Type: application/json' -d "$data")
   # curl sends an empty header only with the trailing-semicolon form.
   if [ -z "$key" ]; then args+=(-H "X-Integration-Key;"); elif [ "$key" != "-" ]; then args+=(-H "X-Integration-Key: $key"); fi

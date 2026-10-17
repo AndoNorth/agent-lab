@@ -65,7 +65,7 @@ A healthy run looks like this:
   PASS  workflow created (id ...)
   PASS  workflow activated
   PASS  webhook with the right key returns 200 and echoes the body
-  PASS  nodes can read $env (MOCK_JIRA_URL = http://mock-apis:8000/jira)
+  PASS  nodes can read $env (AIATM_MOCK_JIRA_URL = http://mock-apis:8000/jira)
   PASS  a wrong key is rejected with 401
   PASS  a missing key is rejected with 401
 All checks passed.
@@ -81,9 +81,9 @@ What each check proves:
 | nodes can read `$env` | `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` is applied |
 | wrong or missing key returns 401 | The `X-Integration-Key` pattern works |
 
-The key checks need `INTEGRATION_KEY` in `stacks/n8n/.env`.
+The key checks need `AIATM_INTEGRATION_KEY` in `stacks/n8n/.env`.
 Without it the script skips them and says so.
-A `WARN` about `MOCK_ADMIN_URL` means n8n was started from an older compose file. Recreate it (see Troubleshooting).
+A `WARN` about `AIATM_MOCK_ADMIN_URL` means n8n was started from an older compose file. Recreate it (see Troubleshooting).
 
 ## 4. Test the MCP tools
 
@@ -128,10 +128,10 @@ If the network is missing, create it once with `docker network create ai-atm`.
 | `n8n-community` shows `CONNECTION_CLOSED` | A corrupt npx cache (`ENOTEMPTY` when run by hand) | Delete the matching `~/.npm/_npx/<hash>` directory and reconnect. The REST API works meanwhile. |
 | Smoke test: "REST API returned 401" | Wrong or missing `N8N_API_KEY` | Create a new key in Settings, n8n API. |
 | Smoke test: webhook returns 404 "not registered" | The workflow is not active, or its webhook node has no `webhookId` | Activate it. Workflows built through the API need a `webhookId` on the webhook node. |
-| Smoke test: `$env.MOCK_JIRA_URL` is empty | n8n blocks `$env` in nodes, or was started from an older compose file | Check `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` in `stacks/n8n/compose.yaml`, then recreate n8n. |
+| Smoke test: `$env.AIATM_MOCK_JIRA_URL` is empty | n8n blocks `$env` in nodes, or was started from an older compose file | Check `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` in `stacks/n8n/compose.yaml`, then recreate n8n. |
 | `http://localhost` returns 504, `:5678` works | Traefik picked the wrong Docker network, because n8n is on two networks | The n8n service needs the label `traefik.docker.network=n8n-compose_default`. |
 | Traefik will not start, "port is already allocated" | Host port 8080 is used by something else | The dashboard is published on 8081 (`http://localhost:8081`). |
-| `docker compose` says `INTEGRATION_KEY must be set` | The key is missing from the `.env` file | Add `INTEGRATION_KEY` (`openssl rand -hex 24`) to `stacks/n8n/.env` and `stacks/ticket-agent/.env`. Both must match. |
+| `docker compose` says `AIATM_INTEGRATION_KEY must be set` | The key is missing from the `.env` file | Add `AIATM_INTEGRATION_KEY` (`openssl rand -hex 24`) to `stacks/n8n/.env` and `stacks/ticket-agent/.env`. Both must match. |
 
 Recreate n8n after changing its compose file or `.env`:
 
