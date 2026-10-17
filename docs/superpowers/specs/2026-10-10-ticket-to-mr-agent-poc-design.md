@@ -1,8 +1,8 @@
 ---
 status: draft
 date: 2026-10-10
-updated: 2026-10-16
-issues: [2, 3, 4]
+updated: 2026-10-17
+issues: [2, 3, 4, 13, 14, 26]
 scope: [web, n8n, temporal, python, github, gitlab, jira, compose]
 ---
 
@@ -32,7 +32,7 @@ GitHub and a local Ollama model come first only because they are the cheapest to
   Models: a local Ollama model or Claude, as a `provider/model` string.
   Moving between them changes configuration and, for the n8n-hosted backends, the deployed workflows, with no change to the web app, wrapper, Temporal workflow or activities.
 - The implement step is done by a tool-using coding agent working in a repository checkout inside a container.
-  The harness is a provider too: Claude Code or our own loop, on a local model through Ollama or on Claude (Haiku with low reasoning is the first cloud setting), chosen by `AIATM_HARNESS` and `AIATM_MODEL_IMPLEMENT`.
+  The harness is a provider too: `fake`, `local` (Claude Code on a local Ollama model) or `claude_code` (Claude Code on Claude through an API key), with `AIATM_HARNESS` and `AIATM_MODEL_IMPLEMENT` as the default and the user picking the pair for each run (see Agent process).
 - The run keeps the plan gate and the MR gate with free-text feedback, and adds a clarifying-questions state with a prompt box that works with any model.
 - Guardrails hold on local inference: token budgets from real usage counts, a run-rate cap, a shared inference rate limit, retries, pause and cancel.
 - A run waiting at a gate or for an answer survives closing the browser and restarting the worker.
@@ -71,8 +71,8 @@ Small local models can fail real edits, so acceptance is the pipeline on one sma
   Authentication is also absent, so the stacks bind `127.0.0.1` and the PoC must not be exposed.
 - A separate dollar cost cap.
   Tokens are enforced, and cost is a derived display value.
-- Retrying a failed run from the UI.
-  A failed run is terminal and the user starts a new one.
+- Rerunning a run from the start with the same inputs.
+  A failed run restarts from its failed step (see Agent process), and anything else starts a new run.
 - Push updates (SSE or WebSocket).
   The UI polls.
 - Per-user rate caps, and more than one repo per deployment.
@@ -132,15 +132,16 @@ Each follows one pattern, borrowed from Sandcastle's `AgentProvider` and `Sandbo
 |---|---|---|---|
 | Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (json or yaml), `jira` | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
 | Code host | `AIATM_CODEHOST_BACKEND` | `github`, `gitlab`, `local` (a bare repo) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
-| Agent harness | `AIATM_HARNESS` | `claude_code`, `tool_loop`, `fake` | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
+| Agent harness | `AIATM_HARNESS` (the default, the user picks per run) | `fake`, `claude_code`, `local` (planned, not built yet), `tool_loop` (reserved) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN` and `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `anthropic/<id>`, `mock/<name>` | A row in the gateway's provider table (a base URL and an optional key variable) for any server that speaks the Anthropic Messages shape |
 
 Rules that keep it one pattern and not four special cases:
 
 - The interface is the contract already in this spec: the neutral shapes and operations for the tracker and the code host, the adapter contract in The implement step for the harness, and the Messages API for the model.
   Nothing provider specific crosses it, so the web app, wrapper, Temporal workflow and activities never learn which provider is in use.
-- The selection is read at deploy time from the compose env, not per run.
+- The tracker, code host and model providers are read at deploy time from the compose env.
   A swap is an env change and a restart.
+  The harness and the model are also chosen per run, from a short list (see Agent process).
 - The four kinds are independent, so any combination works.
 - A provider is built in only if it clears the bar, which is written down in `docs/agents/adding-a-provider.md` (slice 4), after Sandcastle's `docs/agents/adding-an-agent-provider.md`:
   - Tracker or code host: it passes `scripts/check-ports.sh` (the rate-limit assertion only where failures can be injected), maps its failures to the integration error contract, and takes its configuration from env only.
@@ -230,8 +231,8 @@ Mr {
   A backend maps it to its own mechanism: a label on GitHub, a workflow transition on JIRA, a field on the item in a local file.
 - `acceptance_criteria` is a list so the plan prompt and the UI do not parse markdown.
   A backend extracts it from the body, or returns an empty list.
-- `Mr.ci` is display only.
-  The strip shows it when present, and it never gates a run, because the human at the MR gate decides.
+- `Mr.ci` is shown in the strip when present.
+  The `watch_ci` step reads it before the MR gate (see Agent process), and a code host that reports none skips the watch.
   GitLab returns it in the MR response (`head_pipeline.status`), and GitHub leaves it absent until a change adds a check-runs call.
 
 #### Port operations
@@ -282,7 +283,7 @@ A commit through the provider API would only be needed if a future host could no
 |---|---|---|---|
 | GitHub (first) | Issues API. Status is a single `agent:*` label. | Pulls API for the MR. Git over HTTPS for branch and commit. | Details in the GitHub backend section. |
 | Mock GitHub | Same workflows, base URL changed to `mock-apis` | Same, with a local bare repo as the git remote | Identical workflow JSON. Only env differs. |
-| JIRA (slice 11) | Get and search exist as `int-jira-*` (moved to `workflows/backends/jira/` in slice 4). Missing: comment (ADF body, found again by its marker), status through a workflow transition (`GET` then `POST /transitions`), and a status map (each neutral status to a JIRA status name for reads and the transition that reaches it for writes). | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Config: `AIATM_JIRA_BASE_URL`, `AIATM_JIRA_PROJECT`, `AIATM_JIRA_EMAIL`, `AIATM_JIRA_API_TOKEN`, `AIATM_JIRA_STATUS_MAP`. A neutral status with no entry in the map is skipped and logged, because JIRA workflows differ. |
+| JIRA (slice 11) | Through `acli`, which is already logged in, so no token is configured. Opt-in by a label: only tickets that carry it are listed, and a write to one without it is refused. Status is carried in labels, one at a time. A workflow transition happens only when a status map is configured (each neutral status to a JIRA status name), and that is off by default. Comments are found again by their marker. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter. Where `acli` runs is decided in the slice. |
 | Local file (`file`, slice 9) | A json or yaml file named by `AIATM_TRACKER_FILE`, served by `local-backend`. Status is a field on the item. | None. Pair it with any code host. | No account needed. See the service below. |
 | GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `AIATM_GITLAB_URL` (default `https://gitlab.com`), `AIATM_GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `AIATM_GITLAB_TOKEN`, a project access token with `api` and `write_repository`. `stack.sh` builds `AIATM_GIT_CLONE_URL` as `${AIATM_GITLAB_URL}/${AIATM_GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `AIATM_GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
 | Local (`local`, slice 9) | None. Pair it with any tracker. | A bare repo and one JSON record per MR on a volume, served by `local-backend`. | No account and no web page. A person reviews with `git diff`. See the service below. |
@@ -343,7 +344,7 @@ Two profiles run the same system.
 
 | Service | Stack | `live` | `mock` | Differs by |
 |---|---|---|---|---|
-| n8n, Postgres, Traefik | `stacks/n8n` | yes | yes | Env only (`AIATM_GITHUB_API_URL`, `PROFILE`, `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`, `AIATM_LLM_URL`, `AIATM_MODEL_PLAN`) and the backend's credential value (`GitHub Token`, and from slices 10 and 11 `GitLab Token` and `Jira Basic Auth`). |
+| n8n, Postgres, Traefik | `stacks/n8n` | yes | yes | Env only (`AIATM_GITHUB_API_URL`, `PROFILE`, `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`, `AIATM_LLM_URL`, `AIATM_MODEL_PLAN`) and the backend's credential value (`GitHub Token`, and from slice 10 `GitLab Token`). |
 | Temporal | `stacks/temporal` | yes | yes | Nothing |
 | wrapper, worker | `stacks/ticket-agent` | yes | yes | Env only |
 | agent-runner | `stacks/ticket-agent` | yes | yes | `AIATM_HARNESS` and the git remote |
@@ -358,7 +359,7 @@ Two profiles run the same system.
 - Different: base URLs, credentials, the harness adapter, the model, the Dev drawer (mock only), and how the data is seeded.
 - Switch: `scripts/stack.sh <live|mock> <up|down>` sets `COMPOSE_PROFILES` and the env file for all three stacks, because n8n reads its base URLs at container creation.
   It adds `file-tracker` or `local-git` when those backends are selected.
-  Secrets stay in each stack's gitignored `.env` (`AIATM_INTEGRATION_KEY`, `AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `AIATM_JIRA_API_TOKEN`, `ANTHROPIC_API_KEY`, `AIATM_GITHUB_REPO`).
+  Secrets stay in each stack's gitignored `.env` (`AIATM_INTEGRATION_KEY`, `AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`, `AIATM_GITHUB_REPO`).
   The non-secret per-profile settings are committed as `live.env` and `mock.env` in both `stacks/n8n/` and `stacks/ticket-agent/`, and the script passes `--env-file .env --env-file <profile>.env`, so the profile wins for every name it defines.
   `mock.env` defines a dummy for every secret name above, `stack.sh mock` unsets those names in its own shell, and it passes the resolved values to `deploy-workflows.sh`, so no real token reaches the `mock` stack or its n8n credentials.
   Providers are chosen with shell variables, which compose ranks above env files: `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up`.
@@ -408,7 +409,7 @@ Two profiles run the same system.
   - Tracker and code host: `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`.
     GitHub: `AIATM_GITHUB_REPO`, `AIATM_GITHUB_TOKEN`, `AIATM_GITHUB_API_URL`.
     GitLab: `AIATM_GITLAB_URL`, `AIATM_GITLAB_PROJECT`, `AIATM_GITLAB_TOKEN`.
-    JIRA: `AIATM_JIRA_BASE_URL`, `AIATM_JIRA_PROJECT`, `AIATM_JIRA_EMAIL`, `AIATM_JIRA_API_TOKEN`, `AIATM_JIRA_STATUS_MAP`.
+    JIRA: `AIATM_JIRA_BASE_JQL`, `AIATM_JIRA_LABEL`, `AIATM_JIRA_STATUS_MAP` (optional, off by default), and no token, because `acli` holds the login.
     Local: `AIATM_TRACKER_FILE`, `AIATM_LOCAL_GIT_DIR`.
   - Runner git: `AIATM_GIT_CLONE_URL`, `AIATM_GIT_USERNAME` (default `x-access-token`), `AIATM_GIT_TOKEN`.
     `stack.sh` fills them from the selected code host's settings, and for `local` the clone URL is a path and there is no token.
@@ -418,7 +419,7 @@ Two profiles run the same system.
   `stack.sh` passes the same `AIATM_MODEL_PLAN` and `AIATM_MODEL_IMPLEMENT` to both stacks, so n8n, the wrapper and the runner agree.
 - `AIATM_INTEGRATION_KEY` is one shared secret that must match in `stacks/n8n/.env` and `stacks/ticket-agent/.env` (both gitignored, template in `.env.example`).
   Both compose files use `${AIATM_INTEGRATION_KEY:?}`, so a stack refuses to start without it, and every key check rejects an empty header.
-- Tokens and keys (`AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `AIATM_JIRA_API_TOKEN`, `ANTHROPIC_API_KEY`) live only in the gitignored env files.
+- Tokens and keys (`AIATM_GITHUB_TOKEN`, `AIATM_GITLAB_TOKEN`, `ANTHROPIC_API_KEY`) live only in the gitignored env files.
   The runner receives the token for git, and the agent process never does (see The implement step).
 - n8n sets `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` so integration workflows can read base URLs from `$env`.
 
@@ -443,7 +444,8 @@ Two profiles run the same system.
 - Webhook conventions: production URLs only, a Respond to Webhook node for explicit status codes, and an `X-Integration-Key` check on every `int-*` webhook and on every call from n8n to the wrapper.
   The check is one shared Header Auth credential named `Integration Key`.
 - The deploy script creates a `GitHub Token` Header Auth credential from `AIATM_GITHUB_TOKEN`, and updates its value on every run.
-  Slices 10 and 11 add `GitLab Token` (from `AIATM_GITLAB_TOKEN`) and `Jira Basic Auth` (from `AIATM_JIRA_EMAIL` and `AIATM_JIRA_API_TOKEN`) the same way, each created only when its backend is selected.
+  Slice 10 adds `GitLab Token` (from `AIATM_GITLAB_TOKEN`) the same way, created only when its backend is selected.
+  The JIRA backend holds no credential, because `acli` carries its own login.
   This differs from the integration key, which is created once, because the token changes with the profile: a dummy value in `mock`, the real token in `live`.
   Updating it on every run means a profile switch cannot leave a stale credential behind.
 
@@ -472,7 +474,7 @@ Every component implements against this section.
 | `POST /webhook/dev/llm-limit` | `{tokens_per_minute}` | `200`. Sets the gateway limit, in both profiles. |
 | `POST /webhook/dev/reset` | `{force?: true}` | `200` (resets mock data, not Temporal history) or `409 {error: "runs_active", active}` when runs are active and `force` is not set. Mock profile only. |
 
-`action` is one of `approve_plan`, `reject_plan` (`payload.feedback`), `approve_mr`, `request_changes` (`payload.feedback`), `answer` (`payload.answers`), `extend_budget` (`payload.tokens`, defaulting to the preset allowance of the exhausted phase, which is the `default_extend_tokens` the gate carries), `pause`, `resume`, `cancel`.
+`action` is one of `approve_plan`, `reject_plan` (`payload.feedback`), `approve_mr`, `request_changes` (`payload.feedback`), `answer` (`payload.answers`), `extend_budget` (`payload.tokens`, defaulting to the preset allowance of the exhausted phase, which is the `default_extend_tokens` the gate carries), `pause`, `resume`, `restart` (valid only in `FAILED`), `cancel`.
 A `resume` after a rate-limit pause is rejected with `409 rate_limited` until `resume_after`.
 Route parameters are avoided in favour of query and body to keep the n8n webhook setup trivial.
 `run-sync` is separate from `run` on purpose.
@@ -495,9 +497,9 @@ The `api-dev-*` workflows call the mock `/_admin/*` endpoints and the gateway ad
 
 ```
 RunState = RUNNING | AWAITING_ANSWER | AWAITING_PLAN_APPROVAL | AWAITING_MR_REVIEW | PAUSED
-         | BUDGET_EXCEEDED | FAILED | CANCELLED | COMPLETED
+         | BUDGET_EXCEEDED | FAILED | CANCELLED | COMPLETED   // FAILED waits for restart or cancel
          | UNKNOWN            // set by the wrapper only, when the worker is offline and the state cannot be read
-Step     = fetch_ticket | plan | answer | approve_plan | implement | open_mr | review_mr | comment
+Step     = fetch_ticket | plan | answer | approve_plan | implement | open_mr | watch_ci | review_mr | comment
 StepStatus = pending | running | retrying | waiting | done | failed
 
 RunSummary { run_id, ticket_id, ticket_key,   // ticket_key is Ticket.key, the display string
@@ -549,11 +551,11 @@ Expected tracker status per run state, used by `run-sync` to compute `in_sync`:
 | Run state | Expected `TicketStatus` | MR |
 |---|---|---|
 | `RUNNING` (before `open_mr`) | `running` | none |
-| `RUNNING` (rework after review) | `running` | open |
+| `RUNNING` (rework after review, or watching CI) | `running` | open |
 | `AWAITING_ANSWER`, `AWAITING_PLAN_APPROVAL` | `needs-input` | none, or open if raised during rework |
 | `AWAITING_MR_REVIEW` | `in-review` | open |
 | `PAUSED`, `BUDGET_EXCEEDED` | unchanged from the interrupted state | unchanged |
-| `FAILED` | `failed` | open if one existed |
+| `FAILED` | `failed`, and `running` again after a restart | open if one existed |
 | `CANCELLED` | `ready` (pickable again) | left open for a human to close |
 | `COMPLETED` | `done` | open |
 
@@ -567,7 +569,7 @@ A mismatch (for example a person relabels the issue by hand, or the PR was close
 - Query `get_view` returns `RunView` without `rate`, without `degraded`, and without live retry info.
 - The wrapper overlays live retry info from `describe().pending_activities` (`attempt`, `last_failure`, next scheduled time): the top-level `retry` block, and `status = retrying` plus `attempts` on the matching step row.
   It also adds the `rate` block.
-- One update, `act(action, payload) -> {state}`, handles all nine actions.
+- One update, `act(action, payload) -> {state}`, handles all ten actions.
   Its validator rejects an action that does not apply to the current state with `ApplicationError(type="invalid_state")`, and a `resume` before `resume_after` with `ApplicationError(type="rate_limited")`.
   The wrapper maps these to `409`.
   There is no separate pre-check and no race.
@@ -653,7 +655,7 @@ A mismatch (for example a person relabels the issue by hand, or the PR was close
 ### Happy path and gates
 
 ```
-fetch_ticket -> [sync running] -> plan ----> [GATE plan] -> implement -> open_mr -> [GATE mr] -> comment -> [sync done] -> COMPLETED
+fetch_ticket -> [sync running] -> plan ----> [GATE plan] -> implement -> open_mr -> watch_ci -> [GATE mr] -> comment -> [sync done] -> COMPLETED
                                    |  ^  reject_plan(feedback)  ^           | request_changes(feedback)
                                    |  +-------------------------+           +--> back to implement
                                    +--> [GATE questions] --answer--> back to plan (or to implement, same loop)
@@ -796,6 +798,145 @@ The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
   This is the durability demo.
 - Runner workspaces are disposable.
   The remote branch is the only state that matters, so a `lost` job restarts from the branch tip.
+
+## Agent process
+
+This section records the logical process the agent follows from a ticket to a merge request that is ready for review.
+It adds no agent, no per-step workflow and no service.
+It names what the one `TicketToMrWorkflow` does, plus two additions: a CI watch, and restart from a failed step.
+Each extra step is more state to test and validate with no guarantee of a better result, so a step is added only to prevent a failure that has been seen.
+
+### Scope and assumptions
+
+- One tracker and one code host are active at a time (`AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`).
+- One project is configured, and it is a polyglot monorepo for a multi-tenant cloud platform.
+  Only the code host settings and the runner's clone URL name it, so a group of projects or a project per ticket can be added later by letting the run input carry a project reference that those two resolve.
+  That is not built here.
+- Monorepo assumptions:
+  - A ticket does not name a code area.
+    The agent explores from the repo digest (`get_digest`) and its own search, because the repo is too large to read whole.
+  - The tree holds many languages and toolchains, so the process assumes none.
+    The checks to run are found in the repo, not configured here.
+  - Instruction files may sit at the root and in each area (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`), and the harness reads them.
+  - The repo's own CI is the final check, and it can be slow, which is why the workflow watches it.
+
+### Harness and model choice
+
+There are three harnesses.
+
+| Harness | What it is |
+|---|---|
+| `fake` | Canned patches, no model. `mock` profile and CI. |
+| `local` | Planned, not built yet. Claude Code wrapped around a local Ollama model. Today `claude_code` is the only built-in name and it covers the Ollama path the live profile runs. |
+| `claude_code` | Claude Code on Anthropic models through an API key, held by the gateway. Never a subscription: the Subscription guard stays. |
+
+- `local` and `claude_code` will be one adapter with two model paths, so the adapter table in Adapters keeps one real adapter.
+- The user picks the harness and the model for each run from a short list that the deployment configures, with the deployment default preselected.
+  The choice is run input and the run records it, so it is not an env change and a restart.
+- Plan and implement keep their own model, as today.
+  The harness choice applies to the implement step and the CI fix jobs.
+
+### Steps and states
+
+Each step keeps its own state in the one workflow: a row in `steps` with `status`, `attempts`, `iteration`, `last_error` and its inputs.
+The run state is read off the current step's row, and nothing else holds state.
+
+| Step | Does | Pauses or waits | Fails |
+|---|---|---|---|
+| `fetch_ticket` | Reads the ticket from the tracker | Pause at the step boundary | A non-retryable port error, or retries exhausted |
+| `plan` | Plan call with the repo digest | `AWAITING_ANSWER` when it asks questions. `PAUSED` on an inference rate limit. | As `fetch_ticket`, or `BUDGET_EXCEEDED` |
+| `approve_plan` | Human gate | `AWAITING_PLAN_APPROVAL`, no timeout | Never fails. Reject loops to `plan`. |
+| `implement` | One harness job (see below) | `AWAITING_ANSWER` on `needs_input`. `PAUSED` on `interrupted` for a rate limit. | `failed` result, or infrastructure retries exhausted. `BUDGET_EXCEEDED` on `interrupted` for budget. |
+| `open_mr` | Opens the MR for the branch | Pause at the step boundary | Port error, retries exhausted |
+| `watch_ci` | Polls the MR's CI, and starts a fix job when it fails | Waits on a timer between polls | Attempts exhausted, or CI never finishes |
+| `review_mr` | Human gate | `AWAITING_MR_REVIEW`, no timeout | Never fails. Request changes loops to `implement`, then `watch_ci`. |
+| `comment` | Posts the MR link and a summary, then the final tracker sync | Pause at the step boundary | Port error, retries exhausted |
+
+- A pause for a rate limit, a gate, a question or a budget is a wait, and it resumes from the same step with the action that the state table lists.
+- A failure is a step row with `status: failed`, and the run goes to `FAILED` with `error.step` and `error.message`.
+- `watch_ci` is a new `Step` value.
+  A CI fix is an `implement` row with the next `iteration`, so the step list does not grow beyond that one entry.
+
+### Restart from the failed step
+
+Change: `FAILED` is no longer terminal.
+A failed run waits for one of two actions, `restart` or `cancel`.
+
+- `restart` is a new action, valid only in `FAILED`, with no payload.
+  The update validator rejects it elsewhere with `invalid_state`.
+- The workflow appends a new row for `error.step` with the next `iteration` and continues from it.
+  Rows that are `done` do not run again, and their outputs stay: the approved plan, the branch and the MR.
+- The restart is safe because the writes are already idempotent: the branch tip's `Job-Id` trailer, `open_mr` per branch and the comment marker.
+- A restart does not reset the budget.
+  If the phase allowance has run out, the run goes to `BUDGET_EXCEEDED`, where Extend applies.
+  A restart of `watch_ci` gets a fresh set of fix attempts.
+- A `FAILED` run counts as open: it is in `GET /runs/active` and a new run for its ticket is refused with `ticket_busy`.
+  The user restarts it or cancels it first.
+- The tracker shows `failed` while the run is in `FAILED`, and `running` again after a restart.
+
+The state table changes in these places: the `RunState` comment, the action list in Contract 1 and the update in Contract 4, the expected-status table, the action panel (`FAILED` gets Restart and Cancel), and the Non-Goals and Out of Scope entries that called a failed run terminal.
+
+### The implement job
+
+Implementation is one harness job.
+There is no separate reviewer, test runner or docs agent, and Falanx is not used for review.
+The job prompt asks the harness, in order, to:
+
+1. Make the change from the approved plan.
+2. Review its own diff against the plan and the acceptance criteria, and fix what it finds.
+3. Verify with the repo's own checks.
+   It finds them from the instructions files and the task runner of the area it touched (a `Makefile`, `justfile`, `package.json` scripts and the like), runs the narrowest checks that cover the change, and fixes failures.
+   It does not invent a command.
+4. Update docs where the change makes them wrong, at its own discretion.
+5. Finish with a summary that says what changed, which checks ran and how they ended, and what it could not verify.
+
+- No new outcome: the job still ends `done`, `needs_input`, `failed` or `interrupted`.
+- A job that ends `done` with a check it could not pass says so in its summary, which goes into the MR body, and CI is the backstop.
+- The review and the checks spend the job's allowance, so a budget stop applies to them.
+
+### CI watch and fix
+
+After `open_mr` the workflow watches the MR's CI before the human gate, so a person reviews a green MR.
+
+- `watch_ci` reads `Mr.ci` through `codehost-get-mr`, with a workflow timer between polls (`AIATM_CI_POLL_S`).
+- `passing` or no CI at all (`ci` absent) goes on to `review_mr`.
+- `pending` keeps waiting, up to `AIATM_CI_WAIT_S`, after which the step fails with "CI did not finish".
+- `failing` starts a fix job when fewer than `AIATM_CI_FIX_ATTEMPTS` (default 2) have run since the step began.
+  It is the same harness and model as the run, on the same branch, with the failing check and its log excerpt as feedback and the instruction to continue from the existing commits.
+  The push triggers new CI, `comment_mr` says what changed, and the step polls again.
+- When the attempts are spent and CI still fails, the step fails and the run is `FAILED`, restartable.
+- Fix jobs draw on the implement allowance, so `BUDGET_EXCEEDED` and rate-limit pauses apply to them like to any job.
+- The tracker stays `running` while the CI is watched, because the MR is open and the work is not yet with a person.
+
+### Jira and state in labels
+
+- Jira is reached through `acli`, behind the tracker port, so the workflow does not know it.
+- It is opt-in by a label: only tickets that carry it are listed, and a write to a ticket without it is refused.
+- The run state is carried in labels, one at a time, like the `agent:*` labels on GitHub.
+  The Jira workflow status is moved only when a status map is configured, which is off by default.
+
+### Decisions and open questions
+
+Settled:
+
+- One tracker and one code host are active at a time.
+- One configured project, a polyglot monorepo for a multi-tenant cloud platform, shaped so a group or per-ticket project can be added later.
+- Harnesses are `fake`, `local` and `claude_code`, with an API key and never a subscription, and the user picks the harness and model per run from a short list.
+- Implementation is one harness job that reviews its own diff, verifies with the repo's checks, and updates docs at its own discretion.
+- The workflow watches CI after the MR opens, and the same harness fixes failures in a bounded number of attempts.
+- Each step keeps its own state in the one workflow, and a failed run restarts from its failed step.
+- Falanx is not used for review.
+- Jira through `acli`, with an opt-in label and state in labels.
+
+Open:
+
+- How a ticket points at a code area.
+  The default is that the agent explores.
+  A ticket could carry optional hint paths, which `get_digest` already accepts.
+- The list of harness and model pairs, and which one is the default (issue #26).
+- How CI failure text reaches the harness when a code host reports only a status.
+  GitLab and GitHub both have job logs, but `Mr.ci` carries no excerpt yet.
+- The defaults for CI fix attempts and wait time are guesses to tune on the first runs.
 
 ## The implement step
 
@@ -1076,7 +1217,7 @@ The pipeline, one agent role per column:
 |---|---|---|
 | Inbox | A read-only triage agent: group duplicates, check the claims against the code, give a verdict, and move the card to a Ready column or to Needs info | Not designed here |
 | Ready for the agent | This run: plan, a human gate, implement, a human gate | This spec |
-| In review | A person, and later a review agent | Person only |
+| In review | A person | Person only |
 
 Dogfooding:
 
@@ -1217,7 +1358,7 @@ The ledger sits on a volume so a restart keeps history, and the window rebuilds 
 | `AWAITING_MR_REVIEW` | PR link, summary, files changed | Approve (default), Request changes, Cancel |
 | `BUDGET_EXCEEDED` | phase, spend vs allowance | Extend (pre-filled with that phase's preset allowance, default), Cancel |
 | `PAUSED` | paused marker, reason, and for a rate-limit pause a countdown to `resume_after` | Resume (locked until `resume_after` for a rate-limit pause), Cancel |
-| `FAILED` | error and step | none (start a new run) |
+| `FAILED` | error and step | Restart (default, from the failed step), Cancel |
 | `CANCELLED`, `COMPLETED` | totals, PR link on completion | none |
 | `UNKNOWN` | last known data and a "Worker offline" banner | none |
 
@@ -1728,10 +1869,11 @@ This is the first point at which the PoC meets the revised goal.
 
 - Goal: tickets come from JIRA, and status and comments go back to it, by changing `AIATM_TRACKER_BACKEND`.
 - Scope outline:
-  - Finish `workflows/backends/jira/`: `tracker-comment` (ADF body, found again by its marker) and `tracker-set-status` (read the transitions, post the one that `AIATM_JIRA_STATUS_MAP` gives for the status, and converge when the issue is already there).
-  - `tracker-get-issue` and `tracker-list-issues` map the JIRA status name back to a neutral status through the same map, and listing `ready` is a JQL on its status name.
-    A JIRA status with no entry reads as no status.
-  - The `Jira Basic Auth` credential, the `JIRA_*` settings and the JIRA failure mapping.
+  - A JIRA tracker backend that talks through `acli` and answers the four tracker operations.
+    It replaces the n8n-folder JIRA backend and its Basic Auth credential.
+  - Opt-in by a label, with writes to an unlabelled ticket refused, and the run state carried in labels, one at a time.
+    A workflow transition happens only when a status map is configured, and that is off by default.
+  - `tracker-comment` finds its comment again by marker, and the failure mapping covers `acli` errors.
   - The mock JIRA wired into the `mock` profile for CI, with transitions and comments added.
   - A patch under `canned-patches/` for each mock JIRA key that a mock run uses (keys such as `HOOK-102`), so the `fake` harness can make the edit.
 - Acceptance outline:
@@ -1896,7 +2038,7 @@ JIRA options:
 
 Recommendation: for GitLab, (a) or (b), whichever lets the captain create a throwaway project, and not (c), because a GitLab container needs several GB of memory and minutes to start for a PoC that already has a mock.
 For JIRA, (b) if a sandbox project exists, else (a).
-Needed from the captain: the GitLab URL, project and token, and the JIRA site URL, project key, account email, API token and the workflow's status names and transition names for `AIATM_JIRA_STATUS_MAP`.
+Needed from the captain: the GitLab URL, project and token, and the JIRA site and a base JQL, plus the opt-in label to put on the sandbox tickets (`acli` is already logged in, so no token).
 They arrive through the gitignored env file and are never committed.
 This spec creates none of them.
 
@@ -1928,7 +2070,8 @@ Closed since the original: `$env` access in n8n nodes, the shared network name, 
 
 ## Out of Scope
 
-- Retry-from-failure and rerun-with-same-inputs controls.
+- Rerun-with-same-inputs controls.
+  Restart from the failed step is in scope (see Agent process).
 - Push updates (SSE or WebSocket).
 - Merging the PR, and an agent that picks up `agent:ready` issues by itself.
 - More built-in providers than the Providers section lists.
