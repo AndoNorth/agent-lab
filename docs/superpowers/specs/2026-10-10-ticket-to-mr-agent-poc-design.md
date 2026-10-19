@@ -483,11 +483,11 @@ Route parameters are avoided in favour of query and body to keep the n8n webhook
 That keeps GitHub traffic near 6 calls per minute per open run page, far inside the 5,000 requests per hour that GitHub documents for a user token.
 `api-run-sync` fetches the run from the wrapper, then calls `tracker-get-issue` and `codehost-get-mr` over HTTP (same pattern `api-tickets` uses), and joins them with the expected status table below.
 The `api-dev-*` workflows call the mock `/_admin/*` endpoints and the gateway admin endpoints directly.
-`api-dev-reset` first asks the wrapper `GET /runs/active` for the number of non-terminal runs, and answers `409 runs_active` unless `force` is set.
+`api-dev-reset` first asks the wrapper `GET /runs/active` for the number of open runs (every run that has not ended, which includes a `FAILED` one waiting for a restart), and answers `409 runs_active` unless `force` is set.
 
 ### 2. n8n to wrapper (HTTP, header `X-Integration-Key`)
 
-- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/trace?step=&iteration=`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of non-terminal runs), with the same bodies and status codes as above.
+- `POST /runs`, `GET /runs`, `GET /runs/{id}`, `GET /runs/{id}/trace?step=&iteration=`, `POST /runs/{id}/actions/{action}`, `GET /rate`, and `GET /runs/active` (the count of open runs, a `FAILED` run included), with the same bodies and status codes as above.
 - `GET /config` returns `{harness, model_plan, model_implement}` from the wrapper's env (`AIATM_HARNESS`, `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`).
 - A missing or wrong `X-Integration-Key` is `403`, with FastAPI's default `{detail}` body today.
   Slice 7 reshapes it to the `{error}` form used everywhere else.
@@ -573,6 +573,8 @@ A mismatch (for example a person relabels the issue by hand, or the PR was close
   Its validator rejects an action that does not apply to the current state with `ApplicationError(type="invalid_state")`, and a `resume` before `resume_after` with `ApplicationError(type="rate_limited")`.
   The wrapper maps these to `409`.
   There is no separate pre-check and no race.
+- `restart` is valid only in `FAILED` and takes no payload.
+  Any other state answers `invalid_state`, and so does a run that ended before restart existed.
 - `answer` is valid only in `AWAITING_ANSWER`.
   Its validator requires every question id answered once, each answer 1 to 2000 characters, and no unknown ids, else `ApplicationError(type="invalid_payload")`.
 - Queries and updates need a running worker.
@@ -587,7 +589,7 @@ A mismatch (for example a person relabels the issue by hand, or the PR was close
 - Run list: list workflows of type `TicketToMrWorkflow`, newest first, capped at the 50 most recent, and add every still-running one older than that (also capped at 50), so a run waiting at a gate cannot fall off the list.
   Then query each in parallel with the same 3s timeout.
 - Run-start cap: the wrapper counts workflows of that type started in the last hour from Temporal visibility and refuses a start at `AIATM_RATE_CAP_PER_HOUR` (default 5).
-  It also refuses a start for a ticket that already has a non-terminal run (`409 ticket_busy`).
+  It also refuses a start for a ticket that already has an open run (`409 ticket_busy`), and a `FAILED` run is open until it is restarted or cancelled.
   Both checks are best effort: visibility lags and the workflow id is random, so a double submit can start two runs.
   The UI disables Start after the first click.
   The upgrade is a deterministic per-ticket lock id with the conflict policy set to fail.
@@ -746,7 +748,7 @@ The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
   At the next step boundary the state becomes `PAUSED`, and an in-flight activity (including its retries) finishes first.
   A second `pause` while `pause_requested` is set is accepted and changes nothing.
   `resume` returns to `RUNNING` at `current_step`.
-- `cancel` is valid in every non-terminal state.
+- `cancel` is valid in every state a run has not ended in, `FAILED` included.
 - Short activities (tracker, code host, plan LLM) use `cancellation_type=ABANDON`, so cancel stops waiting at once and the run ends in `CANCELLED` even mid-retry.
   The abandoned call may still finish upstream, and its result is discarded.
 - The `implement` activity uses `TRY_CANCEL` with a heartbeat on every poll (3s) and a 10s heartbeat timeout.
@@ -784,10 +786,10 @@ The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
 | `implement` | initial 10s, x2, max interval 60s, 4 attempts, 10s heartbeat timeout, start-to-close `AIATM_HARNESS_TIMEOUT_S` (default 900) plus 300s for clone and push | Job outcomes are results, never errors. Only infrastructure failures are retried: runner unreachable, a 5xx, a 404 for an unknown job after a runner restart, and a job reported `lost`. |
 | tracker, code host, `get_digest`, `sync_tracker_status` | initial 3s, x2, max interval 20s, 5 attempts, 45s start-to-close | 404, 401, 422, other 4xx except 408 and 429 |
 
-- When attempts are exhausted the run goes to `FAILED` with `error.step` and `error.message`.
+- When attempts are exhausted the run goes to `FAILED` with `error.step` and `error.message`, and waits for a restart or a cancel.
 - A non-retryable error fails fast to `FAILED`, except `LlmRateLimited`, which pauses the run (see Inference limit pause), and the budget refusal, which gives `BUDGET_EXCEEDED`.
 - A harness job that ends `failed` (for example `no_changes`) is a result.
-  The workflow charges its usage, then ends the run in `FAILED` with a plain-language message.
+  The workflow charges its usage, then puts the run in `FAILED` with a plain-language message.
   Decision O6 covers whether to retry once automatically.
 
 ### Determinism and durability
@@ -873,6 +875,18 @@ A failed run waits for one of two actions, `restart` or `cancel`.
 - A `FAILED` run counts as open: it is in `GET /runs/active` and a new run for its ticket is refused with `ticket_busy`.
   The user restarts it or cancels it first.
 - The tracker shows `failed` while the run is in `FAILED`, and `running` again after a restart.
+
+As built:
+
+- The failed step loops in place.
+  The step that failed ends its row `failed`, sets `FAILED` and `error`, syncs the tracker, and waits for `restart`.
+  It then clears `error`, syncs `running`, and runs the same step again as a new row, so every value the flow holds (the ticket, the plan, the branch, the MR) is the one it had.
+- `error` is cleared by a restart and by a cancel, and the failed step row keeps its `last_error`.
+- `restart` is gated by `workflow.patched("restart")`.
+  A run that began before it ended in `FAILED` as before, so a history recorded earlier still replays.
+- The wrapper adds `restart` to its list of actions and the web app adds it to `GateAction`.
+  n8n `api-run-action` passes the action name through, so it needed no change.
+- The run page keeps polling a `FAILED` run, and the header's Cancel run button stays off it, because the action panel carries its own Cancel.
 
 The state table changes in these places: the `RunState` comment, the action list in Contract 1 and the update in Contract 4, the expected-status table, the action panel (`FAILED` gets Restart and Cancel), and the Non-Goals and Out of Scope entries that called a failed run terminal.
 
@@ -1283,9 +1297,9 @@ Dogfooding:
 What from the original guardrails slice (#3) still holds:
 
 - The three budget presets with per-phase allowances, the check before each call, usage added after it, and the Budget exceeded gate with Extend.
-- Pause at the next step boundary, resume, and cancel from every non-terminal state.
+- Pause at the next step boundary, resume, and cancel from every state a run has not ended in.
 - The shared limit UX: runs pause at their next model call, Resume is locked until the limit resets, new starts are refused.
-- The retry policies, the integration error contract, and the exhausted-retries `FAILED` ending.
+- The retry policies, the integration error contract, and the exhausted-retries `FAILED` state.
 - Worker-offline behaviour: `503 worker_unavailable` on start, a degraded `RunView`, an `UNKNOWN` row in the list, a degraded `GET /rate`.
 - The Dev drawer, now mock-profile only for failure injection.
 
@@ -1393,7 +1407,7 @@ The ledger sits on a volume so a restart keeps history, and the window rebuilds 
 
 ## Validation
 
-- Workflow tests with the Temporal Python time-skipping test environment and fake activities: happy path through both gates, plan reject loop, MR change loop, question rounds (answer, round cap, wrong ids rejected), budget exceed and extend, budget exceed and cancel, retryable and non-retryable failures, pause and resume, cancel from each state, cancel during an `implement` poll (the activity receives the cancellation), pause requested during an activity, an action in the wrong state rejected as `invalid_state`, `resume` before `resume_after` rejected, a tracker sync failure becoming a warning, and an extension that is too small re-entering `BUDGET_EXCEEDED`.
+- Workflow tests with the Temporal Python time-skipping test environment and fake activities: happy path through both gates, plan reject loop, MR change loop, question rounds (answer, round cap, wrong ids rejected), budget exceed and extend, budget exceed and cancel, retryable and non-retryable failures, pause and resume, cancel from each state, cancel during an `implement` poll (the activity receives the cancellation), pause requested during an activity, an action in the wrong state rejected as `invalid_state`, a restart from each failing step (fetch ticket, plan, implement, open MR, comment) that completes without repeating a done step, a restart that does not reset the budget, a failed run that is open (counted active and busy) until it is cancelled, `resume` before `resume_after` rejected, a tracker sync failure becoming a warning, and an extension that is too small re-entering `BUDGET_EXCEEDED`.
 - Runner tests: the git handling against a temporary bare repo (clone, branch from base, commit, push, nothing changed gives `no_changes`, rework adds a commit, a retried `job_id` does not run twice), the adapter contract against `fake`, cancel kills the process, an orphaned job is killed after the poller goes silent, the harness environment holds no token, and with the `local` code host the harness user cannot write `AIATM_LOCAL_GIT_DIR` and a push to the base branch is rejected.
 - Gateway tests: ledger rows from a plain and a streamed reply, an estimated row when usage is missing, run allowance refusal, token-window block and `blocked_until`, concurrency queue order and queue timeout, restart rebuilding the window, an unknown provider prefix refused, and a stalled upstream cut by `AIATM_INFERENCE_UPSTREAM_TIMEOUT_S`.
 - Provider tests: `resolve_model` for each prefix, a keyless `ollama/` model needing no key, an `anthropic/` model with no key stopping startup with the variable named, and an unknown prefix rejected.

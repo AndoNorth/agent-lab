@@ -10,4 +10,5 @@ The app calls `GET /webhook/tickets` to list tickets.
 It calls `POST /webhook/runs` to start a run.
 The Start page (Home) lists each ticket once: a ticket with an open run shows its state and an Open run link instead of being offered for a new run, and the `Runs` link in the header carries the open count.
 The Runs screen keeps the full history, and a run page has a Start > Runs > ticket breadcrumb.
-It calls `GET /webhook/run?id=<run_id>` to poll one run until it reaches a terminal state.
+It calls `GET /webhook/run?id=<run_id>` to poll one run until it is Completed or Cancelled.
+A Failed run waits for a restart or a cancel, so it keeps polling.

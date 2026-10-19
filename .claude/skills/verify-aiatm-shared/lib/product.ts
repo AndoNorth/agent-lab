@@ -19,7 +19,9 @@ export interface RunView {
 	budget: { spent_tokens: number; total_tokens: number };
 	result?: { mr_url: string } | null;
 	gate?: unknown;
-	steps: { step: string; status?: string }[];
+	steps: { step: string; iteration?: number; status?: string }[];
+	error?: { step: string; message: string } | null;
+	mr?: { id: string } | null;
 	[key: string]: unknown;
 }
 
@@ -33,10 +35,41 @@ export async function resetMock(): Promise<void> {
 	if (!res.ok) throw new Error(`the mock service did not reset: ${res.status}`);
 }
 
-/** Cancels every run that has not finished, so nothing this journey started holds a ticket afterwards. */
+/** Makes the mock tracker, code host or model fail every call until `clearFailures`. Only the mock has this. */
+export async function failUntilCleared(target: "tracker" | "codehost" | "llm", mode: string): Promise<void> {
+	const res = await fetch(`${base()}/webhook/dev/failures`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ target, mode, until_cleared: true }),
+		signal: AbortSignal.timeout(30_000),
+	});
+	if (!res.ok) throw new Error(`the failure rule was refused: ${res.status}`);
+}
+
+export async function clearFailures(): Promise<void> {
+	await fetch(`${base()}/webhook/dev/failures`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ clear: true }),
+		signal: AbortSignal.timeout(30_000),
+	});
+}
+
+/** Starts a run through the product's own webhook, as the page's Start button does, and returns the status and body. */
+export async function startRun(ticketId: string, preset: string): Promise<{ status: number; body: { run_id?: string; error?: string } }> {
+	const res = await fetch(`${base()}/webhook/runs`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ ticket_id: ticketId, budget_preset: preset }),
+		signal: AbortSignal.timeout(30_000),
+	});
+	return { status: res.status, body: await res.json() };
+}
+
+/** Cancels every run that has not ended (a FAILED run waits for a restart, so it is open), so nothing this journey started holds a ticket afterwards. */
 export async function cancelOpenRuns(): Promise<void> {
 	for (let attempt = 0; attempt < 30; attempt++) {
-		const open = (await runList()).filter((r) => !["COMPLETED", "CANCELLED", "FAILED"].includes(r.state));
+		const open = (await runList()).filter((r) => !["COMPLETED", "CANCELLED"].includes(r.state));
 		if (open.length === 0) return;
 		for (const run of open) {
 			await fetch(`${base()}/webhook/run-action`, {

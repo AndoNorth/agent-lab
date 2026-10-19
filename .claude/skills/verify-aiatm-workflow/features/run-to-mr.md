@@ -7,7 +7,7 @@
 - Clarifying questions: a vague ticket stops at AWAITING_ANSWER, survives a worker restart, plans with the answers, and a model that keeps asking is stopped by the round cap.
 - Implement: Claude Code in the runner with the canned `fake` edit, a pushed branch, and the tool-call trace.
 - Merge request: a pull request on the mock GitHub, the review gate with approve and change request, and the tracker status and comment.
-- Cancel at any gate, a flaky merge request step that retries, and a run that fails with its step and message.
+- Cancel at any gate, a flaky merge request step that retries, a run that fails with its step and message, and its restart (see [restart-from-failed-step.md](restart-from-failed-step.md)).
 - Run sync: the Tracker and MR check agrees with the run at the end.
 
 ## How to get to it (user POV)

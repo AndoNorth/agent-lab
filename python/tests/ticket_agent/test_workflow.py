@@ -50,6 +50,12 @@ async def at_state(handle, state: RunState):
     raise AssertionError(f"run never reached {state}, last state {view.state}")
 
 
+async def failed_view(env, handle):
+    """FAILED waits for a restart, so the run is read there. The sleep runs the retries in skipped time."""
+    await env.sleep(timedelta(minutes=2))
+    return await at_state(handle, RunState.FAILED)
+
+
 async def act(handle, action: str, payload: dict | None = None) -> dict:
     return await handle.execute_update(TicketToMrWorkflow.act, args=[action, payload])
 
@@ -438,7 +444,7 @@ async def test_a_failed_job_ends_the_run_failed_with_the_reason_and_marks_the_ti
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)
         await act(handle, "approve_plan")
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
         queried = await view_of(handle)
 
     assert view.state == RunState.FAILED
@@ -472,7 +478,7 @@ async def test_an_interrupted_job_is_not_handled_in_this_build_and_fails_the_run
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)
         await act(handle, "approve_plan")
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert view.state == RunState.FAILED
     assert outcome in view.error["message"]
@@ -491,7 +497,7 @@ async def test_a_step_failing_after_a_gate_ends_the_run_failed_with_no_gate(
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)
         await act(handle, "approve_plan")
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert view.state == RunState.FAILED
     assert view.error == {"step": "open_mr", "message": "Validation Failed"}
@@ -534,7 +540,7 @@ async def test_query_returns_the_same_view(skip_env, n8n_results, job_result):
 async def test_unknown_ticket_fails_fast(skip_env):
     n8n = FakeIntegrationClient(error=IntegrationError(404, "Issue does not exist", False))
     async with worker(skip_env, n8n, FakeRunner()):
-        view = await (await start(skip_env)).result()
+        view = await failed_view(skip_env, await start(skip_env))
 
     assert view.state == RunState.FAILED
     assert view.error == {"step": "fetch_ticket", "message": "Issue does not exist"}
@@ -547,7 +553,7 @@ async def test_unknown_ticket_fails_fast(skip_env):
 async def test_retryable_errors_stop_after_five_attempts(skip_env):
     n8n = FakeIntegrationClient(error=IntegrationError(503, "n8n is down", True))
     async with worker(skip_env, n8n, FakeRunner()):
-        view = await (await start(skip_env)).result()
+        view = await failed_view(skip_env, await start(skip_env))
 
     assert view.state == RunState.FAILED
     assert view.error["step"] == "fetch_ticket"
@@ -560,7 +566,7 @@ async def test_contract_breaking_ticket_payload_fails_the_run(skip_env, ticket):
         results={"tracker-get-issue": broken, "tracker-set-status": {"status": "failed"}}
     )
     async with worker(skip_env, n8n, FakeRunner()):
-        view = await (await start(skip_env)).result()
+        view = await failed_view(skip_env, await start(skip_env))
 
     assert view.state == RunState.FAILED
     assert view.error["step"] == "fetch_ticket"
@@ -571,7 +577,7 @@ async def test_contract_breaking_llm_payload_fails_the_run(skip_env, n8n_results
     n8n_results["llm-plan"] = lambda payload: {"outcome": "plan", "plan_md": "x", "usage": {}}
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
-        view = await (await start(skip_env)).result()
+        view = await failed_view(skip_env, await start(skip_env))
 
     assert view.state == RunState.FAILED
     assert view.error["step"] == "plan"
@@ -1078,7 +1084,7 @@ async def test_an_implement_job_that_asks_past_the_cap_fails_the_run(
         await act(handle, "answer", answers_for(first))
         second = await _next_gate(handle, 2)
         await act(handle, "answer", answers_for(second))
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert [j["allow_questions"] for j in runner.started] == [True, True, False]
     assert view.state == RunState.FAILED
@@ -1107,7 +1113,7 @@ async def test_an_implement_job_that_needs_input_without_a_question_fails_the_ru
         handle = await start(skip_env)
         await at_state(handle, PLAN_GATE)
         await act(handle, "approve_plan")
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert view.state == RunState.FAILED
     assert view.error["message"] == "the agent asked for input without a question"

@@ -21,13 +21,16 @@ VALID_ACTIONS = {
     RunState.RUNNING: {"pause"},
     RunState.PAUSED: {"resume"},
     RunState.BUDGET_EXCEEDED: {"extend_budget"},
+    RunState.FAILED: {"restart"},
 }
 # Runs started before the guardrails existed do not know these, and answer `invalid_state` to them.
 GUARDRAIL_ACTIONS = {"pause", "resume", "extend_budget"}
+# A run that started before a failure could be restarted ended in FAILED, so it never takes `restart`.
+RESTART_ACTIONS = {"restart"}
 MAX_EXTEND_TOKENS = 10_000_000
 FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
-# `cancel` is valid in every other state, whatever the run is doing.
-FINISHED = {RunState.FAILED, RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
+# `cancel` is valid in every other state, whatever the run is doing. FAILED is not finished: it waits for a restart or a cancel.
+FINISHED = {RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
 MAX_FEEDBACK_CHARS = 2000
 MAX_ANSWER_CHARS = 2000
 # A phase may stop to ask this many times. After that the model is told to state assumptions instead.
@@ -90,6 +93,7 @@ class TicketToMrWorkflow:
         self._ticket_id = inp.ticket_id
         # Marks the runs that started with the guardrails, so a history recorded before them still replays.
         self._guardrails = workflow.patched("guardrails")
+        self._restartable = workflow.patched("restart")
         self._min_llm_tokens = inp.min_llm_tokens
         self._resumed = False
         self._rounds = {"plan": 0, "implement": 0}
@@ -112,6 +116,8 @@ class TicketToMrWorkflow:
             self._view.retry = None
             self._view.pause = None
             self._view.pause_requested = False
+            # A failed run that is cancelled is not failed any more, and its failed row keeps the message.
+            self._view.error = None
             if self._flow is not None:
                 self._flow.cancel()
             return {"state": self._view.state.value}
@@ -141,6 +147,8 @@ class TicketToMrWorkflow:
         valid = VALID_ACTIONS.get(state, set())
         if not self._guardrails:
             valid = valid - GUARDRAIL_ACTIONS
+        if not self._restartable:
+            valid = valid - RESTART_ACTIONS
         if action not in valid:
             raise ApplicationError(
                 f"{action} does not apply in {state.value}", state.value, type="invalid_state"
@@ -543,9 +551,23 @@ class TicketToMrWorkflow:
                 row.last_error = failure
                 view.state = RunState.FAILED
                 view.error = {"step": step.value, "message": failure}
-                raise _StepFailed()
+                if not self._restartable:
+                    raise _StepFailed()
+                await self._wait_for_restart()
+                continue
             row.status = StepStatus.done
             return result
+
+    async def _wait_for_restart(self) -> None:
+        """The run stays FAILED until the person restarts it. The failed step is then run again as a new row,
+        and the steps that are done keep their outputs."""
+        view = self._view
+        self._decision = None
+        view.pause_requested = False
+        await self._sync(self._ticket_id, "failed")
+        await workflow.wait_condition(lambda: self._decision is not None)
+        view.error = None
+        await self._sync(self._ticket_id, "running")
 
     @staticmethod
     def _note_attempts(row: StepRow, err: ActivityError) -> None:

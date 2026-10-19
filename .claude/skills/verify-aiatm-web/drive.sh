@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The same journey as verify.spec.ts through chrome-devtools-axi in a private Chrome, with a screenshot at each step:
-# Home, Start, the plan gate with a rejection, the merge request gate, Completed, the run list.
+# Home, Start, the plan gate with a rejection, the merge request gate, Completed, the run list, and then a failed run
+# that waits for Restart or Cancel.
 # Needs the stack and the web app from verify-aiatm-shared/scripts/launch.sh --web (run.sh does that through prepare.sh).
 # The Playwright spec asserts the page against the API at every step; this driver proves what a person sees and the
 # state the API reports at the end. Usage: drive.sh
@@ -17,7 +18,7 @@ axi_click_text() {
 
 # A start from the seeded mock tickets, with nothing left open from an earlier run.
 curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { axi_log "FAIL the mock service did not reset"; exit 1; }
-for id in $(curl -s "$AIATM_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id'); do
+for id in $(curl -s "$AIATM_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED") | not) | .run_id'); do
 	curl -s -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
 done
 
@@ -75,4 +76,35 @@ axi_wait_for "location.pathname === '/runs'"
 axi_wait_for "document.body.textContent.includes('$run_id')"
 axi_check "the run is listed as Completed" "$(axi_js "[...document.querySelectorAll('ul[aria-label=Runs] a')].find((a) => a.textContent.includes('$run_id')).textContent.includes('Completed')")" "true"
 axi_shot run-list
+
+# A failed run: a pull request outage that outlasts the five attempts fails it at Open MR, and it waits for the person.
+dev_failures() { curl -fs -X POST "$AIATM_N8N_URL/webhook/dev/failures" -H 'Content-Type: application/json' -d "$1" >/dev/null; }
+curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
+axi_open "$AIATM_VERIFY_WEB_URL/"
+axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"
+axi_click 'input[name=ticket][value="7"]'
+axi_click 'input[name=preset][value="100k"]'
+axi_click_text "Start run"
+axi_wait_for "/^\/runs\/[^/]+$/.test(location.pathname)"
+failed_id="$(axi_js 'location.pathname.split("/").pop()')"
+AXI_RUNS+=("$failed_id")
+axi_wait_for "document.body.textContent.includes('Waiting for your approval of the plan')" 90
+dev_failures '{"target":"codehost","mode":"503","until_cleared":true}'
+axi_click_text "Approve"
+axi_log "an outage that lasts every attempt takes about a minute"
+axi_wait_for "document.body.textContent.includes('Restart or cancel the run')" 180
+axi_check "API state of the failed run" "$(axi_run_state "$failed_id")" "FAILED"
+axi_check "API error step" "$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$failed_id" | jq -r .error.step)" "open_mr"
+axi_check "the page names the failed step" "$(axi_js "document.body.textContent.includes('The run failed at Open MR.')")" "true"
+axi_check "buttons in the panel" "$(axi_js "[...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((t) => t === 'Restart' || t === 'Cancel' || t === 'Cancel run').join(',')")" "Restart,Cancel"
+axi_shot failed-run
+dev_failures '{"clear":true}'
+axi_click_text "Restart"
+axi_wait_for "document.body.textContent.includes('Waiting for your approval of the merge request')" 90
+axi_wait_run_state "$failed_id" AWAITING_MR_REVIEW 60
+axi_check "Open MR ran twice, plan and implement once" "$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$failed_id" | jq -r '[([.steps[] | select(.step == "open_mr") | .iteration] | join(",")), ([.steps[] | select(.step == "plan")] | length), ([.steps[] | select(.step == "implement")] | length)] | join(" ")')" "1,2 1 1"
+axi_shot after-restart
+axi_click_text "Approve"
+axi_wait_run_state "$failed_id" COMPLETED 90
+axi_check "the restarted run completes" "$(axi_run_state "$failed_id")" "COMPLETED"
 axi_check "console errors on the pages visited" "$(chrome-devtools-axi console --type error | grep -c '^msgid=' || true)" "0"

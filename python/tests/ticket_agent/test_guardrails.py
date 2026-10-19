@@ -44,6 +44,12 @@ async def at_state(handle, state):
     raise AssertionError(f"run never reached {state}, last state {view.state}")
 
 
+async def failed_view(env, handle):
+    """FAILED waits for a restart, so the run is read there. The sleep runs the retries in skipped time."""
+    await env.sleep(timedelta(minutes=2))
+    return await at_state(handle, RunState.FAILED)
+
+
 async def act(handle, action, payload=None):
     return await handle.execute_update(TicketToMrWorkflow.act, args=[action, payload])
 
@@ -253,7 +259,7 @@ async def test_a_failure_that_outlasts_every_attempt_ends_failed_with_step_and_m
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         handle = await start(skip_env)
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert view.state == RunState.FAILED
     assert view.error["step"] == "plan"
@@ -270,7 +276,7 @@ async def test_a_non_retryable_failure_fails_on_the_first_attempt(
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
         handle = await start(skip_env)
-        view = await handle.result()
+        view = await failed_view(skip_env, handle)
 
     assert (view.state, view.error["step"]) == (RunState.FAILED, "fetch_ticket")
     assert view.steps[0].attempts == 1

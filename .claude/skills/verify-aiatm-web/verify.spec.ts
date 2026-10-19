@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import { evidenceFor } from "../verify-aiatm-shared/lib/evidence";
-import { cancelOpenRuns, resetMock, runList, runView, ticketList } from "../verify-aiatm-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, resetMock, runList, runView, startRun, ticketList } from "../verify-aiatm-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -33,6 +33,7 @@ test.beforeAll(async () => {
 	await cancelOpenRuns();
 });
 test.afterAll(async () => {
+	await clearFailures();
 	await cancelOpenRuns();
 });
 
@@ -179,6 +180,82 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 			ev.check(`horizontal overflow at 390px on ${route}`, await noHorizontalScroll(page), 0);
 		}
 		await ev.shot(page, "narrow-run-page");
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
+// Tickets 7 and 8 of the mock are not sim:large, so a run on 7 reaches the merge request on its first implement job.
+// `beforeStart` runs once the ticket is chosen, for a failure rule that would also fail the ticket list.
+async function startFromHome(page: Page, ticketId: string, beforeStart?: () => Promise<void>): Promise<string> {
+	await page.goto("/");
+	await page.locator(`input[name=ticket][value="${ticketId}"]`).check();
+	await page.getByRole("radio", { name: "100k tokens" }).check();
+	await beforeStart?.();
+	await page.getByRole("button", { name: "Start run" }).click();
+	await page.waitForURL(/\/runs\/[^/]+$/);
+	return new URL(page.url()).pathname.split("/").pop() as string;
+}
+
+test("A failed run waits for Restart or Cancel: Restart runs the failed step again, Cancel ends the run", async ({ page }) => {
+	test.setTimeout(420_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+
+	await ev.step("A pull request outage fails the run at Open MR, and the page offers Restart and Cancel", async () => {
+		runId = await startFromHome(page, "7");
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		await failUntilCleared("codehost", "503");
+		await page.getByRole("button", { name: "Approve" }).click();
+		// The outage outlasts the five attempts of Open MR, which takes about a minute.
+		await expect(page.getByText("Restart or cancel the run")).toBeVisible({ timeout: 180_000 });
+		const view = await apiReaches(runId, "FAILED");
+		ev.check("API error step", view.error?.step, "open_mr");
+		await expect(page.getByText("The run failed at Open MR.")).toBeVisible();
+		await expect(page.getByText(view.error?.message ?? "no message").first()).toBeVisible();
+		ev.check("the failed badge", await page.getByText("Failed", { exact: true }).count() > 0, true);
+		ev.check("Restart is the default", await page.getByRole("button", { name: "Restart" }).evaluate((b) => b === document.activeElement), true);
+		await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+		ev.check("the header has no second Cancel", await page.getByRole("button", { name: "Cancel run" }).count(), 0);
+		ev.json("run-failed", view);
+		await ev.shot(page, "failed-run", { fullPage: true });
+	});
+
+	await ev.step("A failed run still holds its ticket", async () => {
+		const second = await startRun("7", "100k");
+		ev.check("a second run for the ticket", `${second.status} ${second.body.error} ${second.body.run_id}`, `409 ticket_busy ${runId}`);
+	});
+
+	await ev.step("Restart moves the run on from Open MR with the same plan and job", async () => {
+		await clearFailures();
+		await page.getByRole("button", { name: "Restart" }).click();
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
+		const rows = (step: string) => view.steps.filter((r) => r.step === step);
+		ev.check("Open MR ran twice", rows("open_mr").map((r) => `${r.iteration} ${r.status}`).join(", "), "1 failed, 2 done");
+		ev.check("plan ran once", rows("plan").length, 1);
+		ev.check("implement ran once", rows("implement").length, 1);
+		ev.check("one merge request", (view.mr?.id ?? "").length > 0, true);
+		await expect(page.getByText("The run failed at Open MR.")).toHaveCount(0);
+		await ev.shot(page, "after-restart");
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+		ev.check("API state", (await apiReaches(runId, "COMPLETED")).state, "COMPLETED");
+	});
+
+	await ev.step("Cancel ends a failed run and frees its ticket", async () => {
+		const cancelled = await startFromHome(page, "8", () => failUntilCleared("tracker", "503"));
+		await expect(page.getByText("Restart or cancel the run")).toBeVisible({ timeout: 180_000 });
+		ev.check("API step", (await apiReaches(cancelled, "FAILED")).error?.step, "fetch_ticket");
+		await clearFailures();
+		await page.getByRole("button", { name: "Cancel", exact: true }).click();
+		await expect(page.getByText("Cancelled", { exact: true })).toBeVisible({ timeout: 60_000 });
+		ev.check("API state", (await apiReaches(cancelled, "CANCELLED")).state, "CANCELLED");
+		await expect(page.getByRole("button", { name: "Restart" })).toHaveCount(0);
+		await ev.shot(page, "failed-then-cancelled");
 	});
 
 	ev.check("console errors, page errors and failed requests", problems, []);

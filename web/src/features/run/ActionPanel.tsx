@@ -3,11 +3,21 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
 import { useAct } from '@/lib/queries'
+import { STEP_LABELS } from '@/lib/steps'
 import type { RunView } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
 import { PromptBox } from './PromptBox'
 
 function GateContent({ view }: { view: RunView }) {
+  if (view.state === 'FAILED') {
+    const step = view.error ? `the ${STEP_LABELS[view.error.step]} step` : 'the step that failed'
+    return (
+      <p>
+        Restart runs {step} again. What the run already finished is kept and is not redone, and the
+        budget is not reset. Cancel ends the run and puts the ticket back to ready.
+      </p>
+    )
+  }
   const gate = view.gate
   if (gate?.kind === 'plan') {
     return (
@@ -73,6 +83,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
 
   if (actions.length === 0) return null
 
+  const failed = view.state === 'FAILED'
   const waitingOn = view.state === 'AWAITING_PLAN_APPROVAL' ? 'plan' : 'merge request'
 
   function close() {
@@ -88,7 +99,9 @@ function ApprovalPanel({ view }: { view: RunView }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Waiting for your approval of the {waitingOn}</CardTitle>
+        <CardTitle>
+          {failed ? 'Restart or cancel the run' : `Waiting for your approval of the ${waitingOn}`}
+        </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <GateContent view={view} />
@@ -103,7 +116,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
               key={spec.action}
               variant={spec.primary ? 'default' : 'outline'}
               autoFocus={spec.primary}
-              disabled={act.isPending || view.gate === null}
+              disabled={act.isPending || (!failed && view.gate === null)}
               onClick={(event) => {
                 if (spec.feedback) {
                   opener.current = event.currentTarget

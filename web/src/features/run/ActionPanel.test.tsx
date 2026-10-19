@@ -247,19 +247,73 @@ describe('ActionPanel at the MR gate', () => {
   })
 })
 
-describe('ActionPanel in every other state', () => {
-  it.each([
-    'RUNNING',
-    'PAUSED',
-    'BUDGET_EXCEEDED',
-    'FAILED',
-    'CANCELLED',
-    'COMPLETED',
-    'UNKNOWN',
-  ] as const)('renders nothing in %s', (state) => {
-    const { container } = renderPanel(runView({ state, gate: null }))
-
-    expect(container).toBeEmptyDOMElement()
-    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+function failedView() {
+  return runView({
+    state: 'FAILED',
+    result: null,
+    gate: null,
+    error: { step: 'open_mr', message: 'Validation Failed' },
   })
+}
+
+describe('ActionPanel for a failed run', () => {
+  it('says which step Restart runs again, and what it keeps', () => {
+    renderPanel(failedView())
+
+    expect(screen.getByText('Restart or cancel the run')).toBeInTheDocument()
+    expect(screen.getByText(/Restart runs the Open MR step again/)).toBeInTheDocument()
+    expect(screen.getByText(/not redone/)).toBeInTheDocument()
+  })
+
+  it('pre-focuses Restart, with Cancel beside it, though a failed run has no gate', () => {
+    renderPanel(failedView())
+
+    expect(screen.getByRole('button', { name: 'Restart' })).toHaveFocus()
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Restart', 'Cancel'])
+    expect(screen.getByRole('button', { name: 'Restart' })).toBeEnabled()
+  })
+
+  it('restarts with one click and sends no payload', async () => {
+    const user = userEvent.setup()
+    renderPanel(failedView())
+
+    await user.click(screen.getByRole('button', { name: 'Restart' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'restart', undefined)
+  })
+
+  it('cancels with one click', async () => {
+    const user = userEvent.setup()
+    renderPanel(failedView())
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'cancel', undefined)
+  })
+
+  it('shows why a restart was refused', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.act).mockRejectedValue(
+      new ApiError(409, { error: 'invalid_state', state: 'RUNNING' }),
+    )
+    renderPanel(failedView())
+
+    await user.click(screen.getByRole('button', { name: 'Restart' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /no longer applies \(the run is running\)/,
+    )
+  })
+})
+
+describe('ActionPanel in every other state', () => {
+  it.each(['RUNNING', 'PAUSED', 'BUDGET_EXCEEDED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'] as const)(
+    'renders nothing in %s',
+    (state) => {
+      const { container } = renderPanel(runView({ state, gate: null }))
+
+      expect(container).toBeEmptyDOMElement()
+      expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    },
+  )
 })

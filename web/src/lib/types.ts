@@ -102,6 +102,7 @@ export type GateAction =
   | 'extend_budget'
   | 'pause'
   | 'resume'
+  | 'restart'
   | 'cancel'
 
 export interface RunView {

@@ -20,18 +20,19 @@ Read [verify-aiatm-shared](../verify-aiatm-shared/SKILL.md) first.
 S=.claude/skills/verify-aiatm-shared/scripts
 (cd web && npm ci)      # once
 $S/setup.sh             # once: the pinned Playwright
-$S/run.sh web both      # Playwright, then chrome-devtools-axi, about a minute
+$S/run.sh web both      # Playwright, then chrome-devtools-axi, about three minutes
 $S/run.sh web playwright
 $S/run.sh web axi
 ```
 
 `prepare.sh` starts the copy and the web app (`launch.sh --web`), then runs the doctor with `--web`.
-Both drivers run the same journey: they reset the mock tracker, cancel any open run of the copy, and start a fresh run on `HOOK-102` with a budget of 100k.
+Both drivers run the same journey: they reset the mock tracker, cancel any open run of the copy (a failed run is open until it is restarted or cancelled), and start a fresh run on `HOOK-102` with a budget of 100k.
+A second journey then fails a run on ticket 7 and restarts it, which adds about two minutes.
 The two drivers are independent: Playwright is scripted and fast, and chrome-devtools-axi is a separate real Chrome that shows what an agent sees when it drives the page by hand.
 
 ## What it covers
 
-The home page and its ticket list, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, a narrow window, and a clean console.
+The home page and its ticket list, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, a narrow window, a failed run that waits for Restart or Cancel, and a clean console.
 The map is in [features/README.md](features/README.md).
 
 ## Evidence
