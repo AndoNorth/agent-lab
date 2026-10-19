@@ -217,6 +217,13 @@ The service can only run the two read commands `acli jira workitem view` and `ac
   To move to a newer one, download both binaries, read their `sha256sum`, replace the two values in the `acli-amd64` and `acli-arm64` stages, and rebuild.
 - **The live command.**
   `AIATM_TRACKER_BACKEND=jira AIATM_JIRA_BASE_JQL='<your project clause>' AIATM_JIRA_SITE_URL=https://<site>.atlassian.net ./scripts/stack.sh live up`
+- **What read-only rests on.**
+  An `acli` login is not read-only: the OAuth login asks for scopes such as `write:jira-work` and `manage:jira-project`, and an API-token login carries everything the account may do.
+  Read-only is therefore enforced by the allowlist in this repo and by nothing in JIRA.
+  Once the organisation approves `acli`, log in with a dedicated account that holds only the Browse permission on the project, so that JIRA itself refuses a write even if this code were wrong.
+- **Organisation approval.**
+  `acli` needs the organisation's approval before anyone can log in, so the live `acli` run and the real `acli --json` output have not been run.
+  `acli jira auth login` on a machine without a browser opener fails with `authentication failed`, so use `--web` on a machine that has one, or an API token with `--site`, `--email` and `--token`.
 - **Known limits.**
   The mapping of the `acli --json` output (a REST-shaped issue, the description as text or Atlassian Document Format) was written against the documented shape and the fake, and is checked against the real JIRA only by the live run.
   A ticket has no agent status in JIRA, so every labelled ticket is listed as ready, whatever its JIRA status.
