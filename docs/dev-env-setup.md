@@ -101,9 +101,20 @@ With `AIATM_CODEHOST_BACKEND=gitlab` the same `./scripts/seed-sandbox.sh` seeds 
 Both are read from the environment, then from `stacks/ticket-agent/.env`, and every request is built under that one project path.
 The project is private and exists already: the script never creates it.
 
-Create a project access token on that project, with the `Maintainer` role and the `api` and `write_repository` scopes, and put it in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`.
-`api` reads the project and protects the branch, and `write_repository` pushes the first commit.
+Give it a token that can act on that project only, and put it in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`.
+Either kind works:
+
+- A project access token on that project, with the `Maintainer` role and the `api` and `write_repository` scopes.
+- A fine-grained personal access token scoped to that project (checked live) with these permissions:
+  - `Project`: Read.
+  - `Protected Branch`: Read, Create and Delete (`Branch: Protect` and `Branch Rule` do not cover the protected-branches API, and the seed deletes a protection that lets someone push before it creates the right one).
+  - `Code`: Read and Push, for the first commit and for the runner's branch push.
+  - `Branch` and `Commit`: Read and Create.
+  - `Merge Request`: Create, Read, Update and Merge.
+  - `Note`: Create, Read and Update, for the comments the agent posts on the merge request (#13). The seed does not need it, but a token without it gets a 403 on a comment.
+
 The deploy script will fill `GITLAB_TOKEN` from it once the GitLab backend (#13) lands.
+A global `url.<ssh url>.insteadOf` rewrite of `https://gitlab.com/` makes the first push go over SSH and not use the token, so a check of the token's push permission has to disable it (`GIT_CONFIG_GLOBAL=/dev/null`).
 
 ```bash
 AIATM_CODEHOST_BACKEND=gitlab GITLAB_PROJECT=<group>/<name> ./scripts/seed-sandbox.sh
@@ -117,6 +128,7 @@ It does two things, each idempotent:
 
 No issues and no labels are seeded, because tickets and their state labels live in the tracker (JIRA, #14).
 A refused write names the token scope or role that is missing.
+On the real sandbox the seed was run twice (the second run created nothing), then a branch was pushed over HTTPS, a merge request opened and merged by the token, and a direct push to `main` was refused with `You are not allowed to push code to protected branches on this project`.
 Against the mock service: `AIATM_CODEHOST_BACKEND=gitlab GITLAB_URL=http://localhost:8000/gitlab GITLAB_PROJECT=mock/sandbox AIATM_GIT_TOKEN=glpat-dummy AIATM_GIT_CLONE_URL=<bare repo> ./scripts/seed-sandbox.sh` (`python/tests/mock_apis/test_seed_sandbox.py` runs it).
 
 ### Local backends (no account)
