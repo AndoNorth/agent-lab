@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from mock_apis.app import create_app
-from mock_apis.jira import parse_projects
+from mock_apis.jira import parse_labels, parse_projects
 
 
 @pytest.fixture
@@ -68,10 +68,53 @@ def test_search_filters_by_project(client):
         ("project in (HOOK, BILL) ORDER BY key", ["HOOK", "BILL"]),
         ("project = bug and type = Bug", ["BUG"]),
         ("status = Open", None),
+        ('(project in (HOOK,BILL)) AND labels = "x" ORDER BY key ASC', ["HOOK", "BILL"]),
     ],
 )
 def test_parse_projects(jql, expected):
     assert parse_projects(jql) == expected
+
+
+LIVE_KEYS = {"HOOK-102", "BILL-203", "AUTH-303", "BUG-401", "BUG-403", "BUG-404"}
+
+
+def test_the_tickets_of_the_live_seeds_carry_the_sandbox_label_and_the_others_do_not(client):
+    body = client.get("/jira/rest/api/3/search").json()
+
+    labelled = {i["key"] for i in body["issues"] if "aiatm-sandbox" in i["fields"]["labels"]}
+    assert labelled == LIVE_KEYS
+    assert "webhooks" in client.get("/jira/rest/api/3/issue/HOOK-102").json()["fields"]["labels"]
+
+
+def test_search_filters_by_label_and_project_together(client):
+    jql = '(project in (HOOK, BILL, AUTH, BUG)) AND labels = "aiatm-sandbox" ORDER BY key ASC'
+
+    body = client.get("/jira/rest/api/3/search", params={"jql": jql}).json()
+
+    assert {i["key"] for i in body["issues"]} == LIVE_KEYS
+    assert (
+        client.get("/jira/rest/api/3/search", params={"jql": 'labels = "nope"'}).json()["issues"]
+        == []
+    )
+    narrowed = client.get(
+        "/jira/rest/api/3/search", params={"jql": 'project = HOOK AND labels = "aiatm-sandbox"'}
+    )
+    assert [i["key"] for i in narrowed.json()["issues"]] == ["HOOK-102"]
+
+
+@pytest.mark.parametrize(
+    ("jql", "expected"),
+    [
+        ("", None),
+        ("project = HOOK", None),
+        ('labels = "aiatm-sandbox"', ["aiatm-sandbox"]),
+        ("labels = x AND project = HOOK", ["x"]),
+        ('labels in ("a b", c) ORDER BY key', ["a b", "c"]),
+        ('(project in (A,B)) AND labels = "x" ORDER BY key ASC', ["x"]),
+    ],
+)
+def test_parse_labels(jql, expected):
+    assert parse_labels(jql) == expected
 
 
 def test_reset_restores_the_seed(client):

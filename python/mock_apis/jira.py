@@ -3,10 +3,16 @@ import re
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from mock_apis.seed import LIVE_SIMS
+
 router = APIRouter(prefix="/jira")
 
+# The label a person puts on a ticket to put it in play for the agent. The mock labels the tickets of the live
+# seeds, so the others show the opt-in rule: a listing leaves them out.
+SANDBOX_LABEL = "aiatm-sandbox"
+
 _PROJECT_CLAUSE = re.compile(
-    r"project\s*(?:=|in)\s*\(?([^)]*?)\)?\s*(?:and\b|order\b|$)", re.IGNORECASE
+    r"project\s*(?:=|in)\s*\(?([^)]*?)\)*\s*(?:and\b|order\b|$)", re.IGNORECASE
 )
 
 
@@ -16,6 +22,23 @@ def parse_projects(jql: str) -> list[str] | None:
     if not match:
         return None
     return [token.upper() for token in re.findall(r"[A-Za-z][A-Za-z0-9_]*", match.group(1))]
+
+
+_LABEL_CLAUSE = re.compile(
+    r"labels?\s*(?:=|in)\s*\(?\s*([^)]*?)\s*\)?\s*(?:and\b|order\b|$)", re.IGNORECASE
+)
+
+
+def parse_labels(jql: str) -> list[str] | None:
+    """Labels named by a `labels = "x"` or `labels in ("x", "y")` clause, or None for no filter."""
+    match = _LABEL_CLAUSE.search(jql)
+    if not match:
+        return None
+    return [t.strip("\"'") for t in re.findall(r"\"[^\"]*\"|'[^']*'|[^\s,]+", match.group(1))]
+
+
+def labels_of(ticket: dict) -> list[str]:
+    return [*ticket["labels"], *([SANDBOX_LABEL] if ticket["sim"] in LIVE_SIMS else [])]
 
 
 def _adf(text: str) -> dict:
@@ -37,7 +60,7 @@ def to_issue(ticket: dict) -> dict:
             "description": _adf(ticket["description"]),
             "issuetype": {"name": ticket["type"]},
             "priority": {"name": ticket["priority"]},
-            "labels": ticket["labels"],
+            "labels": labels_of(ticket),
             "project": {"key": ticket["project"]},
             "status": {"name": "To Do"},
             "customfield_10100": ticket["acceptance"],
@@ -61,7 +84,11 @@ def get_issue(key: str, request: Request):
 
 @router.get("/rest/api/3/search")
 def search(request: Request, jql: str = "", maxResults: int = 50):
-    tickets = request.app.state.db.list_tickets(parse_projects(jql))[:maxResults]
+    tickets = request.app.state.db.list_tickets(parse_projects(jql))
+    wanted = parse_labels(jql)
+    if wanted is not None:
+        tickets = [t for t in tickets if set(wanted) & set(labels_of(t))]
+    tickets = tickets[:maxResults]
     return {
         "startAt": 0,
         "maxResults": maxResults,
