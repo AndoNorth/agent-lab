@@ -347,12 +347,25 @@ Against the real sandbox project (the GitHub tracker cannot share the one token,
    The merge request stays open for a person to merge.
    `Merge request open · checks passing` appears on the strip when the project has a pipeline that passed.
 
-### 3.4 JIRA tracker (not built yet)
+### 3.4 JIRA tracker (read-only)
 
-> Placeholder.
-> The JIRA tracker is slice 11 ([#14](https://github.com/AndoNorth/ai-atm-n8n/issues/14)) and does not exist yet.
-> Add its steps here when it lands: bring-up command, the Start page, the status changes on the ticket, and the comment with the merge request link.
-> Do not demo it before then, and do not write steps from the design alone.
+Tickets come from JIRA through `acli`, the agent never writes to JIRA, and only tickets that carry the `aiatm-sandbox` label are offered.
+The mock profile runs a fake `acli` over the mock JIRA, so it needs no account.
+
+1. Bring it up:
+
+   ```bash
+   AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+   ```
+
+   **You see:** the Start page lists the labelled tickets only (the keys, such as `HOOK-102`), and the unlabelled `HOOK-101` is not there.
+2. Run `HOOK-102` as in S0 and approve both gates.
+   **You see:** `Completed`.
+   The Comment step reads `Skipped` with the read-only reason, and the Tracker and MR strip says the tracker is read-only, lists each skipped write, and shows the merge request open and in sync, with no `Reapply status`.
+3. The ticket in JIRA is untouched: a person moves it.
+4. `./scripts/check-jira-tracker.sh` runs this end to end and proves the mock JIRA is byte for byte the same afterwards.
+
+The live run uses the owner's `acli` login: [the JIRA tracker](dev-env-setup.md#the-jira-tracker-acli).
 
 ## 4. A narrow window
 

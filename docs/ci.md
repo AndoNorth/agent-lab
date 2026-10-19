@@ -38,6 +38,10 @@ AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
 
 AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
+
+AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+./scripts/check-ports.sh http://localhost:8310 http://localhost/webhook/int --ticket HOOK-102
+./scripts/check-jira-tracker.sh
 ```
 
 The GitLab step is the mixed run, a GitHub tracker with the GitLab code host, against the mock GitLab in `python/mock_apis/gitlab.py`.

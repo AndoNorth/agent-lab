@@ -196,7 +196,7 @@ A port can be served by a small Python service instead (see the `local-backend` 
 Two webhooks exist today: `int/jira-get-issue` and `int/jira-search`.
 They become `tracker-get-issue` and `tracker-list-issues`, and their code moves into a per-backend folder.
 `gitlab-create-mr` and `jira-comment` were planned names only: `open_mr` and `comment_ticket` are stubs that call no webhook.
-The two JIRA workflows keep their code under `workflows/backends/jira/` with the neutral names.
+The two JIRA workflows kept their code under `workflows/backends/jira/` with the neutral names until slice 11, which replaced them with the `jira-tracker` service.
 Slice 4 builds all eight operations for the GitHub backend.
 Six of them (`tracker-comment`, `tracker-set-status`, and all four `codehost-*`) have no earlier workflow at all.
 
@@ -213,7 +213,8 @@ Ticket {
   status: TicketStatus | null,
   labels: [string],
   acceptance_criteria: [string],
-  type?, priority?, project?    // optional. The UI hides what is absent.
+  type?, priority?, project?,   // optional. The UI hides what is absent.
+  read_only?                    // true when the agent never writes to this tracker (JIRA)
 }
 TicketSummary = Ticket without body and acceptance_criteria
 
@@ -229,6 +230,10 @@ Mr {
   The workflow id is `run-<ticket_id>-<8 hex>`, and the branch is `agent/<ticket_id>-<8 hex>`.
 - `status` is the neutral vocabulary of the PoC.
   A backend maps it to its own mechanism: a label on GitHub, a workflow transition on JIRA, a field on the item in a local file.
+- A tracker may be read-only (`read_only: true` on its tickets).
+  It answers `tracker-comment` and `tracker-set-status` with HTTP 200 and `{read_only: true, applied: false, message}`, which is a defined answer and not a failure: the activity does not retry it, and the workflow records the write as skipped.
+  A skipped write is a row in `skipped` on the run, the Comment step is `skipped`, and the run page and the Tracker and MR strip show read-only instead of in sync.
+  A run on a read-only tracker still completes, and the merge request link reaches people through the code host and the run page.
 - `acceptance_criteria` is a list so the plan prompt and the UI do not parse markdown.
   A backend extracts it from the body, or returns an empty list.
 - `Mr.ci` is shown in the strip when present.
@@ -283,7 +288,7 @@ A commit through the provider API would only be needed if a future host could no
 |---|---|---|---|
 | GitHub (first) | Issues API. Status is a single `agent:*` label. | Pulls API for the MR. Git over HTTPS for branch and commit. | Details in the GitHub backend section. |
 | Mock GitHub | Same workflows, base URL changed to `mock-apis` | Same, with a local bare repo as the git remote | Identical workflow JSON. Only env differs. |
-| JIRA (slice 11) | Through `acli`, which is already logged in, so no token is configured. Opt-in by a label: only tickets that carry it are listed, and a write to one without it is refused. Status is carried in labels, one at a time. A workflow transition happens only when a status map is configured (each neutral status to a JIRA status name), and that is off by default. Comments are found again by their marker. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter. Where `acli` runs is decided in the slice. |
+| JIRA (slice 11) | Read-only, through `acli`, which the owner has logged in, so no token is configured. Opt-in by a label (`aiatm-sandbox`): only tickets that carry it are listed or readable. The agent never writes: `tracker-comment` and `tracker-set-status` answer the read-only result, and a person moves the ticket. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter, and ticket status is `null`, so every labelled ticket is listed as ready. `acli` runs in the `jira-tracker` service, with the owner's `~/.config/acli` mounted read-only, and an allowlist of the two read commands is the one place that enforces read-only. |
 | Local file (`file`, slice 9) | A json or yaml file named by `AIATM_TRACKER_FILE`, served by `local-backend`. Status is a field on the item. | None. Pair it with any code host. | No account needed. See the service below. |
 | GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `GITLAB_URL` (default `https://gitlab.com`), `GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `AIATM_GIT_TOKEN` (the deploy script fills `GITLAB_TOKEN` from it when the GitLab backend is selected), a project access token with `api` and `write_repository`. `stack.sh` builds `AIATM_GIT_CLONE_URL` as `${GITLAB_URL}/${GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `AIATM_GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
 | Local (`local`, slice 9) | None. Pair it with any tracker. | A bare repo and one JSON record per MR on a volume, served by `local-backend`. | No account and no web page. A person reviews with `git diff`. See the service below. |
@@ -363,7 +368,7 @@ Two profiles run the same system.
   The non-secret per-profile settings are committed as `live.env` and `mock.env` in both `stacks/n8n/` and `stacks/ticket-agent/`, and the script passes `--env-file .env --env-file <profile>.env`, so the profile wins for every name it defines.
   `mock.env` defines a dummy for every secret name above, `stack.sh mock` unsets those names in its own shell, and it passes the resolved values to `deploy-workflows.sh`, so no real token reaches the `mock` stack or its n8n credentials.
   Providers are chosen with shell variables, which compose ranks above env files: `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up`.
-  The `mock` profile with `AIATM_CODEHOST_BACKEND=gitlab` (slice 10) or `AIATM_TRACKER_BACKEND=jira` (slice 11) points that backend at the mock service through `mock.env`.
+  The `mock` profile with `AIATM_CODEHOST_BACKEND=gitlab` (slice 10) points that backend at the mock service through `mock.env`, and with `AIATM_TRACKER_BACKEND=jira` (slice 11) the `jira-tracker` service runs a fake `acli` over the mock JIRA.
   After the stacks are up the script runs `deploy-workflows.sh`, so the workflows always match the profile.
   Switching profile, or either `*_BACKEND` value, also recreates the Temporal dev volume, so the run list never mixes histories whose ticket ids and branches belong to different systems.
   `stack.sh` remembers the last profile and backend values, and while the stack is up it refuses to recreate the volume when `GET /runs/active` is above 0, unless it is forced.
@@ -378,9 +383,8 @@ Two profiles run the same system.
 - Host ports: every published port binds `127.0.0.1`.
   The n8n stack currently publishes port 80 on all interfaces.
   A run now pushes to a real repo and holds the GPU, so slice 4 binds it to `127.0.0.1`.
-- Mock JIRA stays as code (`mock_apis/jira.py` and its tests) and is not used by either profile until slice 11 wires it in for CI.
-  The `int-jira-*` workflows move to `workflows/backends/jira/` in slice 4 and are not deployed unless `AIATM_TRACKER_BACKEND=jira`.
-  Reason: they are the head start for the JIRA backend and cost nothing to keep.
+- Mock JIRA stays as code (`mock_apis/jira.py` and its tests) and is not used by either profile until `AIATM_TRACKER_BACKEND=jira`, where slice 11's fake `acli` reads it.
+  The `int-jira-*` workflows moved to `workflows/backends/jira/` in slice 4, and slice 11 removed them for the `jira-tracker` service.
 - The `mock` profile serves the GitHub endpoints the GitHub backend uses.
   Slice 10 adds a mock GitLab beside it (`mock_apis/gitlab.py`, GitLab-shaped merge request and notes endpoints), so CI exercises the GitLab backend with no account.
 - The mock LLM keeps its `fixed` and `fail` modes.
@@ -409,7 +413,7 @@ Two profiles run the same system.
   - Tracker and code host: `AIATM_TRACKER_BACKEND`, `AIATM_CODEHOST_BACKEND`, `AIATM_TRACKER_BASE_URL`, `AIATM_CODEHOST_BASE_URL`.
     GitHub: `AIATM_GITHUB_REPO`, `AIATM_GIT_TOKEN`, `GITHUB_API_URL`.
     GitLab: `GITLAB_URL`, `GITLAB_PROJECT`, `AIATM_GIT_TOKEN`.
-    JIRA: `AIATM_JIRA_BASE_JQL`, `AIATM_JIRA_LABEL`, `AIATM_JIRA_STATUS_MAP` (optional, off by default), and no token, because `acli` holds the login.
+    JIRA: `AIATM_JIRA_BASE_JQL`, `AIATM_JIRA_SANDBOX_LABEL`, `AIATM_JIRA_SITE_URL`, `AIATM_JIRA_ACCEPTANCE_FIELD`, `AIATM_ACLI_CONFIG_DIR` (the owner's `acli` login, mounted read-only), and no token, because `acli` holds the login.
     Local: `AIATM_TRACKER_FILE`, `AIATM_LOCAL_GIT_DIR`.
   - Runner git: `AIATM_GIT_CLONE_URL`, `AIATM_GIT_USERNAME` (default `x-access-token`), `AIATM_GIT_TOKEN`.
     `stack.sh` fills them from the selected code host's settings, and for `local` the clone URL is a path and there is no token.
@@ -1881,19 +1885,20 @@ This is the first point at which the PoC meets the revised goal.
 
 ### Slice 11: JIRA tracker
 
-- Goal: tickets come from JIRA, and status and comments go back to it, by changing `AIATM_TRACKER_BACKEND`.
+- Goal: tickets come from JIRA through `acli`, by changing `AIATM_TRACKER_BACKEND`, and nothing goes back to it: JIRA is read-only for now, and a person moves the ticket.
 - Scope outline:
   - A JIRA tracker backend that talks through `acli` and answers the four tracker operations.
     It replaces the n8n-folder JIRA backend and its Basic Auth credential.
-  - Opt-in by a label, with writes to an unlabelled ticket refused, and the run state carried in labels, one at a time.
-    A workflow transition happens only when a status map is configured, and that is off by default.
-  - `tracker-comment` finds its comment again by marker, and the failure mapping covers `acli` errors.
-  - The mock JIRA wired into the `mock` profile for CI, with transitions and comments added.
+  - Opt-in by a label (`aiatm-sandbox`): only labelled tickets are listed or readable.
+  - Read-only, enforced in one place: an allowlist of the two `acli` read commands, with a test that every write is rejected.
+    `tracker-comment` and `tracker-set-status` answer the read-only result, and the workflow records the write as skipped (see Ticket above).
+  - The failure mapping covers `acli` errors.
+  - The mock JIRA wired into the `mock` profile for CI, with a fake `acli` over it and the sandbox label on its live-sim tickets.
   - A patch under `canned-patches/` for each mock JIRA key that a mock run uses (keys such as `HOOK-102`), so the `fake` harness can make the edit.
 - Acceptance outline:
-  - `scripts/check-ports.sh` passes against the mock JIRA in CI.
-  - A run with the JIRA tracker and the GitHub code host moves the issue through its workflow and leaves one comment with the MR link, updated in place on rework.
-  - A run on a real JIRA project passes when O9 provides one.
+  - `scripts/check-ports.sh` passes against the mock JIRA in CI, with its read-only branch.
+  - A run with the JIRA tracker and the GitHub code host completes with the tracker writes recorded as skipped, and the mock JIRA is unchanged afterwards (`scripts/check-jira-tracker.sh`).
+  - A run on the real Campbell Scientific JIRA is the owner's step, with their `acli` login; the `acli --json` output shape is verified only then.
 - Depends on: slice 4, which moves and renames the get and list workflows.
   The live half needs O9.
 - Absorbs from old #3 and #4: nothing.

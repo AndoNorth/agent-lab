@@ -140,7 +140,7 @@ There is one token setting, so `stack.sh` refuses a live GitLab code host with a
 (A GitHub tracker with a GitLab code host works on the mock profile, which takes no token, and is what `check-ticket-agent.sh` runs as the mixed run.)
 Without an account, `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up` runs the same workflows against the mock GitLab (`python/mock_apis/gitlab.py`, project `mock/sandbox`), and `./scripts/check-gitlab.sh` checks it.
 
-No issues and no labels are seeded, because tickets and their state labels live in the tracker (JIRA, #14).
+No issues and no labels are seeded, because tickets and their state labels live in the tracker.
 A refused write names the token scope or role that is missing.
 On the real sandbox the seed was run twice (the second run created nothing), then a branch was pushed over HTTPS, a merge request opened and merged by the token, and a direct push to `main` was refused with `You are not allowed to push code to protected branches on this project`.
 Against the mock service: `AIATM_CODEHOST_BACKEND=gitlab GITLAB_URL=http://localhost:8000/gitlab GITLAB_PROJECT=mock/sandbox AIATM_GIT_TOKEN=glpat-dummy AIATM_GIT_CLONE_URL=<bare repo> ./scripts/seed-sandbox.sh` (`python/tests/mock_apis/test_seed_sandbox.py` runs it).
@@ -187,6 +187,39 @@ The two values are independent, so `AIATM_TRACKER_BACKEND=file` with a GitHub co
   The ticket file and the MR records are written by one instance with a lock, and a person saving the file in the same instant as a status write can lose one of the two edits.
   A run's branch and MR record stay in the volumes after a run: remove them with `docker compose -p ticket-agent down -v` (or the project suffix you use).
   A path remote has no CI, so `Mr.ci` is absent.
+
+### The JIRA tracker (acli)
+
+`AIATM_TRACKER_BACKEND=jira` takes tickets from JIRA through `acli`, the Atlassian command line, and never writes to JIRA.
+Only tickets that carry the `aiatm-sandbox` label are in play: a listing holds no other, and a read of another one answers as if it did not exist.
+The agent does not move the ticket or comment on it, so a person moves it to its next state.
+`tracker-comment` and `tracker-set-status` answer a defined read-only result (`{"read_only": true, "applied": false}`, not an error).
+The run records each such write as skipped: the Comment step reads Skipped, the run's `skipped` list names every write, and the Tracker and MR strip says the tracker is read-only.
+The code host still opens the pull request, and its link reaches people through the pull request and the run page.
+
+`stack.sh` adds the `jira-tracker` compose profile, which runs `python/jira_tracker` in an image that holds `acli`.
+The service can only run the two read commands `acli jira workitem view` and `acli jira workitem search`, and refuses everything else (`python/jira_tracker/acli.py` holds the allowlist, and `python/tests/jira_tracker/test_acli.py` proves that creating, editing, transitioning, commenting and deleting are rejected before a process starts).
+
+- **Mock.**
+  `AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up` runs a fake `acli` over the mock JIRA, so it needs no account, login or network.
+  `./scripts/check-jira-tracker.sh` is the end-to-end check, and `./scripts/check-ports.sh` passes against the service too, with its read-only branch.
+- **Live.**
+  The owner logs in once on this machine with `acli jira auth login`, which writes `~/.config/acli/jira_config.yaml`.
+  `stack.sh live up` mounts that directory read-only at `/acli-login` in the `jira-tracker` container, which runs as your user.
+  The service copies it into a private `tmpfs` at `/acli-home` (mode 0700), because `acli` may want to write beside its login, and the original is never touched.
+  `AIATM_ACLI_CONFIG_DIR` points at another directory, and no token or password is ever put in an environment variable.
+- **Settings.**
+  `AIATM_JIRA_BASE_JQL` is required and scopes every read, for example `project = STX`.
+  The sandbox label is always added to it.
+  `AIATM_JIRA_SANDBOX_LABEL` (default `aiatm-sandbox`), `AIATM_JIRA_SITE_URL` (the base of the ticket links) and `AIATM_JIRA_ACCEPTANCE_FIELD` (a custom field id such as `customfield_10100`, otherwise an "Acceptance criteria" list in the description) are optional.
+- **The `acli` version.**
+  `python/Dockerfile` pins `acli` 1.3.39-stable by sha256 for both architectures, because Atlassian publishes only a `latest` download URL.
+  To move to a newer one, download both binaries, read their `sha256sum`, replace the two values in the `acli-amd64` and `acli-arm64` stages, and rebuild.
+- **The live command.**
+  `AIATM_TRACKER_BACKEND=jira AIATM_JIRA_BASE_JQL='<your project clause>' AIATM_JIRA_SITE_URL=https://<site>.atlassian.net ./scripts/stack.sh live up`
+- **Known limits.**
+  The mapping of the `acli --json` output (a REST-shaped issue, the description as text or Atlassian Document Format) was written against the documented shape and the fake, and is checked against the real JIRA only by the live run.
+  A ticket has no agent status in JIRA, so every labelled ticket is listed as ready, whatever its JIRA status.
 
 ### Checks
 
@@ -378,7 +411,7 @@ export AIATM_N8N_URL=http://localhost:15678 AIATM_MOCK_ADMIN_DIRECT_URL=http://l
 Slice 4 changes the workflow input and the activities (a neutral ticket, an implement job, an `mr` result), so Temporal cannot replay a run that was open before it.
 There is no migration.
 Finish or terminate the open runs, then `stack.sh` recreates the Temporal volume when the profile or backend changes (or run `docker compose -f stacks/temporal/compose.yaml down -v`).
-The `int-jira-*` workflows moved to `workflows/backends/jira/` under neutral names, and `int-llm-implement` is gone.
+The `int-jira-*` workflows are gone (the JIRA tracker is now the `jira-tracker` service, see [The JIRA tracker](#the-jira-tracker-acli)), and so is `int-llm-implement`.
 
 ### Migrating from slice 4 to the real harness
 

@@ -6,7 +6,7 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|
-| Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice; it will go through `acli`, opt-in by label) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
+| Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (read-only, through `acli`, opt-in by label) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
 | Code host | `AIATM_CODEHOST_BACKEND` | `github`, `gitlab`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
 | Agent harness | `AIATM_HARNESS` (the default) | `fake`, `claude_code` (`local` is planned, not built yet) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
@@ -48,10 +48,10 @@ It is also the shortest model to copy for another backend that is not an n8n fol
 
 | Operation | Input | Answer |
 |---|---|---|
-| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria` |
+| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria`, and `read_only: true` on a tracker the agent never writes to |
 | `tracker-list-issues` | `status`, `limit` | TicketSummary rows: the same fields without `body` |
-| `tracker-comment` | `ticket_id`, `body`, `marker` | `comment_id`. A second call with the same `marker` updates that comment in place. |
-| `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. |
+| `tracker-comment` | `ticket_id`, `body`, `marker` | `comment_id`. A second call with the same `marker` updates that comment in place. A read-only tracker answers the read-only result instead. |
+| `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. A read-only tracker answers the read-only result instead. |
 | `codehost-get-digest` | `hint_paths` | `default_branch`, `files`, `readme`, `snippets`: the repo digest the plan call reads |
 | `codehost-open-mr` | `ticket_id`, `branch`, `title`, `body` | an Mr: `id`, `url`, `branch`, `base`, `title`, `state`, `head_sha`. The same branch twice returns the one MR. |
 | `codehost-get-mr` | `mr_id` | the Mr |
@@ -61,6 +61,14 @@ The status values are `ready`, `running`, `needs-input`, `in-review`, `done` and
 An unknown status is a non-retryable 400.
 The ids are strings, and the backend decides what they hold (a GitHub issue number, a JIRA key).
 Writes must be idempotent, because Temporal retries an activity after a timeout and the retry must not duplicate a comment or a pull request.
+
+### A read-only tracker
+
+A tracker may be read-only, like `jira`: a person moves the ticket and the agent never writes to it.
+It answers `tracker-comment` and `tracker-set-status` with HTTP 200 and `{"read_only": true, "applied": false, "message": "..."}`, and marks its tickets `read_only: true`.
+That is a defined answer, not a failure: it is not retried, and the workflow records the write as skipped (the Comment step is `skipped`, `skipped` on the run lists each write, and the run page and the Tracker and MR strip say read-only).
+`check-ports.sh` reads `read_only` from `tracker-get-issue` and asserts that shape instead of the write contract, and that the ticket is unchanged afterwards.
+It is the one place a service that is not an n8n folder holds the rule, so `python/jira_tracker/acli.py` is an allowlist of the two `acli` read commands and the tests prove every write is refused before a process starts.
 
 ### The error contract
 
@@ -92,6 +100,13 @@ A service that is not an n8n folder, like `local-backend`, clears the same bar a
 
 `check-ports.sh` speaks only the neutral operations, so it is the same command for every backend.
 It relabels the ticket it is given and puts it back as it found it.
+
+### The JIRA tracker (`jira`)
+
+`python/jira_tracker/` is the same service shape as `local_backend`: it reuses its app and answers the tracker operations at `http://jira-tracker:8300`.
+It reads through `acli jira workitem view` and `acli jira workitem search` and nothing else, only for tickets that carry the `aiatm-sandbox` label, scoped further by `AIATM_JIRA_BASE_JQL`.
+The setup, the mount of the owner's `acli` login and the settings are in [the JIRA tracker](../dev-env-setup.md#the-jira-tracker-acli).
+In the mock profile `python/jira_tracker/bin/fake-acli` answers the same two commands from the mock JIRA, so the service and the allowlist run unchanged.
 
 ### The local backends (`file` and `local`)
 

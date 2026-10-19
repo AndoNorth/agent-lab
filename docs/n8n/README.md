@@ -84,18 +84,17 @@ With the MCP servers connected (see [MCP setup](../dev-env-setup.md#mcp-setup)) 
 
 ---
 
-## JIRA / GitLab Credentials
+## GitLab Credentials
 
 Store credentials in n8n's built-in credential manager (**Credentials** in the left sidebar),
 not in environment variables or workflow nodes.
 
 | Service  | Credential type         | What you need                              |
 |----------|-------------------------|--------------------------------------------|
-| JIRA     | HTTP Header Auth        | `Authorization: Basic base64(email:token)` |
 | GitLab   | HTTP Header Auth        | `PRIVATE-TOKEN: <your-pat>`                |
 | Slack    | OAuth2 or Webhook URL   | Incoming webhook URL                       |
 
-JIRA API tokens: https://id.atlassian.com/manage-profile/security/api-tokens
+The ticket-to-MR agent reads JIRA through `acli` in its own service, with no n8n credential: see [the JIRA tracker](../dev-env-setup.md#the-jira-tracker-acli).
 GitLab PATs: Profile → Access Tokens → create with `api` scope
 
 ---
