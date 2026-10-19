@@ -3,7 +3,8 @@
 # against a tracker and a code host the caller names. The check only speaks the neutral operations, so the same command
 # is the bar for every backend: github and gitlab (mock fakes here), file, local, and the JIRA slice when it lands.
 # Usage: verify.sh [--ticket ID] [--branch NAME] [--tracker-url URL --codehost-url URL]
-#   with no URL, the URLs follow the backends the stack of this checkout runs (github: through n8n, file and local: local-backend)
+#   with no URL, the URLs follow the backends the stack of this checkout runs (github: through n8n, file and local: local-backend,
+#   jira: jira-tracker, which also runs jira-checks.sh: the opt-in label, no write, and the mock JIRA unchanged)
 #   --branch   an existing branch on the code host, for the pull request checks (the local code host gets a fresh one made for it)
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../verify-aiatm-shared/scripts/env.sh"
@@ -30,7 +31,11 @@ else
 	[ -n "$backends" ] || { echo "verify: no stack started by this skill, run launch.sh (or run.sh ports, which does)" >&2; exit 1; }
 	tracker="${backends%/*}" codehost="${backends#*/}"
 	local_url="http://localhost:$AIATM_LOCAL_BACKEND_PORT"
-	if [ "$tracker" = file ]; then tracker_url="$local_url"; else tracker_url="$AIATM_N8N_URL/webhook/int"; fi
+	case "$tracker" in
+		file) tracker_url="$local_url" ;;
+		jira) tracker_url="http://localhost:$AIATM_JIRA_TRACKER_PORT" ;;
+		*) tracker_url="$AIATM_N8N_URL/webhook/int" ;;
+	esac
 	if [ "$codehost" = local ]; then codehost_url="$local_url"; else codehost_url="$AIATM_N8N_URL/webhook/int"; fi
 	if [ "$tracker" = github ] && { [ "$codehost" = github ] || [ "$codehost" = gitlab ]; }; then
 		# Failure injection exists on the mock service only, and it turns on the rate-limit mapping and the pull request checks.
@@ -52,9 +57,20 @@ for u in "$tracker_url" "$codehost_url"; do
 	curl -s -o /dev/null -m 10 "$u" || { echo "verify: nothing answers at $u (curl exit $?): start that backend, or check the URL" >&2; exit 1; }
 done
 echo "verify: tracker $tracker_url, code host $codehost_url, ticket $ticket"
-"$AIATM_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}"
-# What the GitLab code host does beyond the neutral contract: ci from the pipeline, notes in place, the tree and raw endpoints, its errors.
-if [ -z "${codehost_url_given:-}" ] && [ "${codehost:-}" = gitlab ]; then
-	echo "== check-gitlab.sh"
-	"$AIATM_VERIFY_REPO_ROOT/scripts/check-gitlab.sh"
+if [ "${tracker:-}" != jira ]; then
+	"$AIATM_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}"
+	# What the GitLab code host does beyond the neutral contract: ci from the pipeline, notes in place, the tree and raw endpoints, its errors.
+	if [ -z "${codehost_url_given:-}" ] && [ "${codehost:-}" = gitlab ]; then
+		echo "== check-gitlab.sh"
+		"$AIATM_VERIFY_REPO_ROOT/scripts/check-gitlab.sh"
+	fi
+	exit
 fi
+# The JIRA tracker: the neutral check, then the rules of JIRA, with the mock JIRA compared before and after.
+before="$(mktemp)"
+trap 'rm -f "$before"' EXIT
+"$(dirname "${BASH_SOURCE[0]}")/jira-checks.sh" snapshot "$before"
+rc=0
+"$AIATM_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}" || rc=$?
+"$(dirname "${BASH_SOURCE[0]}")/jira-checks.sh" check "$tracker_url" "$before" || rc=$?
+exit "$rc"

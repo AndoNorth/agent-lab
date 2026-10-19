@@ -56,7 +56,7 @@ $S/cleanup.sh [--keep-stack] [--volumes]
 
 One checkout gets one isolated copy of the stacks, named from the checkout's path: a compose suffix such as `-v79e0a5`, a block of ten ports from `AIATM_VERIFY_PORT_BASE` (default derived from the path, between 20000 and 31990), and a state directory in the evidence directory.
 It is the `AIATM_STACK_SUFFIX` mechanism of `scripts/stack.sh`, so Traefik is left out and n8n answers on `AIATM_N8N_HOST_PORT`.
-The ports of the block are, in order: n8n, Temporal, Temporal UI, wrapper, mock service, local-backend, gateway, web app.
+The ports of the block are, in order: n8n, Temporal, Temporal UI, wrapper, mock service, local-backend, gateway, web app, jira-tracker.
 
 Rules that hold for every script here:
 

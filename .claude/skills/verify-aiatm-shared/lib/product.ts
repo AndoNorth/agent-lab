@@ -15,16 +15,20 @@ export interface RunView {
 	run_id: string;
 	state: string;
 	current_step: string | null;
-	ticket?: { key: string; title: string } | null;
+	ticket?: { key: string; title: string; read_only?: boolean } | null;
 	budget: { spent_tokens: number; total_tokens: number };
-	result?: { mr_url: string } | null;
+	result?: { mr_url: string; comment_id?: string | null } | null;
 	gate?: unknown;
 	steps: { step: string; iteration?: number; status?: string }[];
+	skipped?: { kind: string; message: string }[];
+	warnings?: unknown[];
 	error?: { step: string; message: string } | null;
 	mr?: { id: string; branch?: string } | null;
 	[key: string]: unknown;
 }
 
+/** The backends the stack runs, as `/webhook/profile` names them: a journey picks the tracker it can drive from this. */
+export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);
 export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webhook/run?id=${encodeURIComponent(id)}`);
 export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
 export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);

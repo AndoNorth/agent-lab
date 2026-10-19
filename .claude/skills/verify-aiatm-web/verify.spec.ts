@@ -28,7 +28,12 @@ async function noHorizontalScroll(page: Page): Promise<number> {
 	return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 }
 
+// The JIRA tracker is read-only and keys its tickets by JIRA key, so it has its own journey: the mock journeys below run
+// on the mock tracker, and the read-only one runs on `run.sh web both -- --tracker jira`.
+let readOnlyTracker = false;
+
 test.beforeAll(async () => {
+	readOnlyTracker = (await profile()).tracker === "jira";
 	await resetMock();
 	await cancelOpenRuns();
 });
@@ -38,6 +43,7 @@ test.afterAll(async () => {
 });
 
 test("Home, Start and the run page: a run from a ticket to a merge request, through both gates", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
 	test.setTimeout(240_000);
 	const ev = evidenceFor(test.info());
 	watch(page);
@@ -198,6 +204,7 @@ async function startFromHome(page: Page, ticketId: string, beforeStart?: () => P
 }
 
 test("A failed run waits for Restart or Cancel: Restart runs the failed step again, Cancel ends the run", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
 	test.setTimeout(420_000);
 	const ev = evidenceFor(test.info());
 	watch(page);
@@ -322,6 +329,80 @@ test("The Tracker and MR strip shows the GitLab merge request's state and its ch
 		await page.getByRole("button", { name: "Check now" }).click();
 		await expect(row).not.toContainText("checks");
 		ev.check("no ci on the API", (await runSync(runId)).mr?.ci, undefined);
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
+test("A read-only tracker: only labelled tickets are offered, the run completes, and the page shows the tracker writes as skipped", async ({ page }) => {
+	test.skip(!readOnlyTracker, "needs the JIRA tracker: run.sh web both -- --tracker jira");
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	let runId = "";
+
+	await ev.step("Home lists only the tickets that carry the sandbox label", async () => {
+		await page.goto("/");
+		await expect(page.getByRole("heading", { name: "Pick a ticket" })).toBeVisible();
+		const tickets = await ticketList();
+		await expect(page.locator("input[name=ticket]")).toHaveCount(tickets.length);
+		ev.check("tickets on the page equal the tickets the API lists", await page.locator("input[name=ticket]").count(), tickets.length);
+		ev.check("every listed ticket is read-only", tickets.every((t) => (t as { read_only?: boolean }).read_only === true), true);
+		ev.check("the ticket without the label is not offered", await page.locator("input[name=ticket][value=HOOK-101]").count(), 0);
+		ev.json("tickets", tickets);
+		await ev.shot(page, "jira-home");
+	});
+
+	await ev.step("A run reaches the plan gate with the ticket read from JIRA", async () => {
+		runId = await startFromHome(page, "HOOK-102");
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("the run's ticket is marked read-only", view.ticket?.read_only, true);
+		await ev.shot(page, "jira-plan-gate");
+	});
+
+	await ev.step("Both gates approved: the run completes with no failure", async () => {
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 120_000 });
+		await apiReaches(runId, "AWAITING_MR_REVIEW", 120);
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "COMPLETED");
+		ev.check("API state", view.state, "COMPLETED");
+		ev.check("the result links the merge request and holds no comment id", `${/^https?:\/\//.test(view.result?.mr_url ?? "")} ${view.result?.comment_id ?? null}`, "true null");
+		ev.check("the run has no warning", view.warnings, []);
+		ev.json("run-final", view);
+	});
+
+	await ev.step("The Tracker and MR strip says read-only and lists the skipped writes", async () => {
+		await expect(page.getByText("Tracker and MR", { exact: true })).toBeVisible();
+		await expect(page.getByText("The tracker is read-only: the agent does not write to the ticket")).toBeVisible();
+		await expect(page.getByText("read-only", { exact: true })).toBeVisible();
+		const view = await runView(runId);
+		const skips = page.getByRole("list", { name: "Skipped tracker writes" }).getByRole("listitem");
+		ev.check("skipped writes on the page equal the API", await skips.count(), view.skipped?.length);
+		expect(view.skipped?.length).toBeGreaterThan(0);
+		ev.check("no out-of-sync text on a read-only tracker", await page.getByText(/out of sync|expected/).count(), 0);
+		ev.check("no Reapply status button", await page.getByRole("button", { name: "Reapply status" }).count(), 0);
+		ev.check("warnings on the Tracker and MR strip", await page.getByRole("list", { name: "Warnings" }).count(), 0);
+		await ev.shot(page, "jira-completed", { fullPage: true });
+	});
+
+	await ev.step("The Comment step is shown as skipped, not failed", async () => {
+		const view = await runView(runId);
+		ev.check("API Comment step", view.steps.filter((r) => r.step === "comment").map((r) => r.status), ["skipped"]);
+		await expect(page.getByText(/Skipped: /).first()).toBeVisible();
+		await expect(page.getByText("Failed", { exact: true })).toHaveCount(0);
+	});
+
+	await ev.step("A narrow window keeps the run page inside the window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		for (const route of ["/", `/runs/${runId}`]) {
+			await page.goto(route);
+			await page.waitForLoadState("networkidle");
+			ev.check(`horizontal overflow at 390px on ${route}`, await noHorizontalScroll(page), 0);
+		}
+		await ev.shot(page, "jira-narrow-run-page", { fullPage: true });
 	});
 
 	ev.check("console errors, page errors and failed requests", problems, []);

@@ -24,17 +24,19 @@ $S/run.sh web both      # Playwright, then chrome-devtools-axi, about three minu
 $S/run.sh web playwright
 $S/run.sh web axi
 $S/run.sh web both -- --codehost gitlab   # also the merge request row of the strip on the mock GitLab
+$S/run.sh web both -- --tracker jira   # the read-only tracker journey, on the JIRA tracker with a fake acli
 ```
 
 `prepare.sh` starts the copy and the web app (`launch.sh --web`), then runs the doctor with `--web`.
 Both drivers run the same journey: they reset the mock tracker, cancel any open run of the copy (a failed run is open until it is restarted or cancelled), and start a fresh run on `HOOK-102` with a budget of 100k.
 A second journey then fails a run on ticket 7 and restarts it, which adds about two minutes.
 A third journey runs only when the copy's code host is GitLab (`--codehost gitlab`): it reaches the merge request gate, sets the mock GitLab pipeline's status, and reads the strip's merge request row after each Check now.
+On `-- --tracker jira` both drivers run one read-only journey instead: only labelled tickets, a run to Completed, the Tracker and MR strip saying read-only, and the Comment step skipped.
 The two drivers are independent: Playwright is scripted and fast, and chrome-devtools-axi is a separate real Chrome that shows what an agent sees when it drives the page by hand.
 
 ## What it covers
 
-The home page and its ticket list, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, a narrow window, a failed run that waits for Restart or Cancel, and a clean console.
+The home page and its ticket list, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, a narrow window, a failed run that waits for Restart or Cancel, the read-only tracker journey, and a clean console.
 The map is in [features/README.md](features/README.md).
 
 ## Evidence
