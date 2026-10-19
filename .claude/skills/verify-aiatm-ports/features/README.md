@@ -8,7 +8,8 @@ The map of what `verify-aiatm-ports` proves.
 - Code host operations: open a pull request, read it, comment on it, list its changed files.
 - Error mapping: a missing ticket is a not-found, and a rate-limited backend is a rate-limit error the workflow can retry.
 - Idempotence: a second run leaves the backend as the first found it.
-- Backend flavors: `github/github` (the mock service through n8n), `file` tracker, `local` code host, or URLs you name.
+- Merge request `ci`: a read of a merge request carries `ci` (passing, failing or pending) when the code host reports one, and no `ci` otherwise.
+- Backend flavors: `github/github` (the mock service through n8n), `github/gitlab` (the mock GitLab through n8n, with `check-gitlab.sh` after the contract), `file` tracker, `local` code host, or URLs you name.
 
 ## How to get to it (user POV)
 
@@ -28,7 +29,8 @@ $S/run.sh ports script -- --backends local
 ## Driving it with the script driver
 
 `verify.sh` reads the backends the copy runs from `stack/owned.env` and works out the URLs: n8n's `/webhook/int` for GitHub, the local backend's port for file and local.
-For the GitHub mock it adds `--mock-admin` and ticket 1.
+For the GitHub and GitLab mocks it adds `--mock-admin` and ticket 1.
+For GitLab it then runs `scripts/check-gitlab.sh` against the same stack.
 For the local code host it first makes a fresh branch in the container (`docker exec ... git branch check-ports-<epoch> main`), because the merge request record of an earlier check stays behind.
 There is no UI: the contract has no page, and the web skill covers what the web app shows.
 

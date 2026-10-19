@@ -61,7 +61,8 @@ if [ "$check_stack" = 1 ]; then
 		ok "the stack of $AIATM_STACK_SUFFIX was started by this skill ($(verify_stack_backends))"
 		own="$(verify_own_published_ports)"
 		wanted=(n8n temporal temporal-ui wrapper mock-apis gateway)
-		[ "$(verify_stack_backends)" != "github/github" ] && wanted+=(local-backend)
+		# local-backend serves the file tracker and the local code host only
+		case "$(verify_stack_backends)" in *file* | *local*) wanted+=(local-backend) ;; esac
 		while read -r name port; do
 			case " ${wanted[*]} " in *" $name "*) ;; *) continue ;; esac
 			if ! verify_port_busy "$port"; then
@@ -85,7 +86,7 @@ if [ "$check_stack" = 1 ]; then
 			"inference gateway:http://localhost:$AIATM_GATEWAY_PORT/healthz" "Temporal UI:http://localhost:$AIATM_TEMPORAL_UI_PORT/"; do
 			curl -fs -m 5 -o /dev/null "${pair#*:}" && ok "${pair%%:*} answers" || bad "${pair%%:*} does not answer at ${pair#*:}"
 		done
-		if [ "$(verify_stack_backends)" != "github/github" ]; then
+		if [[ "$(verify_stack_backends)" == *file* || "$(verify_stack_backends)" == *local* ]]; then
 			curl -fs -m 5 -o /dev/null "http://localhost:$AIATM_LOCAL_BACKEND_PORT/healthz" && ok "local-backend answers" || bad "local-backend does not answer on $AIATM_LOCAL_BACKEND_PORT"
 		fi
 		key_file="$AIATM_VERIFY_REPO_ROOT/stacks/.n8n-api-key$AIATM_STACK_SUFFIX"

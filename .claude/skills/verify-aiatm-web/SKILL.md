@@ -23,11 +23,13 @@ $S/setup.sh             # once: the pinned Playwright
 $S/run.sh web both      # Playwright, then chrome-devtools-axi, about three minutes
 $S/run.sh web playwright
 $S/run.sh web axi
+$S/run.sh web both -- --codehost gitlab   # also the merge request row of the strip on the mock GitLab
 ```
 
 `prepare.sh` starts the copy and the web app (`launch.sh --web`), then runs the doctor with `--web`.
 Both drivers run the same journey: they reset the mock tracker, cancel any open run of the copy (a failed run is open until it is restarted or cancelled), and start a fresh run on `HOOK-102` with a budget of 100k.
 A second journey then fails a run on ticket 7 and restarts it, which adds about two minutes.
+A third journey runs only when the copy's code host is GitLab (`--codehost gitlab`): it reaches the merge request gate, sets the mock GitLab pipeline's status, and reads the strip's merge request row after each Check now.
 The two drivers are independent: Playwright is scripted and fast, and chrome-devtools-axi is a separate real Chrome that shows what an agent sees when it drives the page by hand.
 
 ## What it covers

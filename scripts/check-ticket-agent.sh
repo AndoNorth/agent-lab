@@ -4,13 +4,18 @@
 # End-to-end check of the ticket-agent system through n8n, on the mock profile. It needs the three
 # stacks up (./scripts/stack.sh mock up) and covers the web-facing workflows, the plan call, and a run
 # through both human gates (plan approval, MR review) with a rejection and a change request, the tool-call trace of the implement step, and cancelling a run. The run
-# opens a pull request on the mock GitHub, pushes a branch to the bare repo with the canned `fake`
+# opens a pull request on the mock GitHub (or a merge request on the mock GitLab, see below), pushes a branch to the bare repo with the canned `fake`
 # edit, labels the ticket as it goes, and the Tracker and MR check (run-sync) agrees with it at the end.
 # It also covers the clarifying questions: the vague BUG-404 stops at AWAITING_ANSWER, survives a worker
 # restart, and plans with the answers, and a model that keeps asking is stopped by the round cap.
 # A failed run waits for restart or cancel: an outage on the pull request fails one at Open MR, and a restart carries it
 # to completion without repeating a done step.
 # The port operations themselves are checked by scripts/check-ports.sh.
+#
+# It expects the backends the stack runs, which it reads from AIATM_TRACKER_BACKEND and AIATM_CODEHOST_BACKEND (github
+# when unset), so bring the stack up with the same values: AIATM_CODEHOST_BACKEND=gitlab runs this check as a mixed run
+# (GitHub tracker, GitLab code host), and adds the checks of the merge request on GitLab: one merge request after a change
+# request, one rework note, and the pipeline status that the Tracker and MR check shows as ci.
 #
 # A run counts against the hourly run-start cap (AIATM_RATE_CAP_PER_HOUR, 5 by default), and this script starts more than
 # that, so bring the stack up with the cap raised: AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
@@ -35,6 +40,8 @@ AIATM_GATEWAY_DIRECT_URL="${AIATM_GATEWAY_DIRECT_URL:-http://localhost:8400}"
 curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $AIATM_MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
 # The seeded ticket the run works on: mock issue 2, "Sign webhook payloads", which has a canned patch.
 TICKET_ID=2
+WANT_TRACKER="${AIATM_TRACKER_BACKEND:-github}"
+WANT_CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
 
 FAILS=0
 STATUS=""
@@ -67,7 +74,7 @@ echo "ticket-agent check against $AIATM_N8N_URL"
 
 echo "web-facing workflows"
 req GET /webhook/profile
-check "profile reports the mock profile and its providers" 200 '.profile == "mock" and .tracker == "github" and .codehost == "github" and .harness == "fake" and .model_plan == "mock/fixed"'
+check "profile reports the mock profile and its providers" 200 '.profile == "mock" and .tracker == "'"$WANT_TRACKER"'" and .codehost == "'"$WANT_CODEHOST"'" and .harness == "fake" and .model_plan == "mock/fixed"'
 req GET /webhook/tickets
 check "GET /webhook/tickets lists the 16 ready issues as summaries" 200 'length == 16 and all(.[]; has("id") and has("key") and has("title") and (has("body") | not))'
 req POST /webhook/runs '{"ticket_id":"a/b","budget_preset":"200k"}'
@@ -161,6 +168,25 @@ wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW" and ([.steps[] | select(.step
 check "the change request re-implements and re-opens as new iterations" 200 '[.steps[] | select(.step == "implement") | [.iteration, .feedback]] == [[1, null], [2, "missing tests"]] and [.steps[] | select(.step == "open_mr") | .iteration] == [1, 2]'
 check "the same MR gets a second commit" 200 '.gate.commits == 2 and (.gate.summary | contains("missing tests"))'
 [ "$(jq -r '.gate.mr_url' <<<"$BODY")" = "$FIRST_MR" ] && pass "the MR url is unchanged, so there is no second MR" || fail "the MR url changed after the change request"
+if [ "$WANT_CODEHOST" = gitlab ]; then
+  # What GitLab holds, read straight from the mock, and what the strip shows of it. The merge request has had two
+  # commits and one change request, and the rework comment is a note found again by its marker.
+  MR_BRANCH="$(jq -r '.mr.branch' <<<"$BODY")"
+  GITLAB_API="${AIATM_MOCK_ADMIN_DIRECT_URL%/_admin}/gitlab/api/v4/projects/mock%2Fsandbox"
+  gitlab() { curl -s -H 'PRIVATE-TOKEN: mock-token-not-a-secret' "$GITLAB_API/$1"; }
+  GL_MRS="$(gitlab "merge_requests?source_branch=$MR_BRANCH&state=all")"
+  if [ "$(jq 'length' <<<"$GL_MRS")" = 1 ] && [ "$(jq -r '.[0].state' <<<"$GL_MRS")" = opened ]; then pass "GitLab holds the one open merge request for the branch"; else fail "GitLab holds ${GL_MRS:0:200}"; fi
+  GL_NOTES="$(gitlab "merge_requests/$(jq -r '.[0].iid' <<<"$GL_MRS")/notes")"
+  if [ "$(jq 'length' <<<"$GL_NOTES")" = 1 ] && jq -e '.[0].body | contains("Rework 1")' <<<"$GL_NOTES" >/dev/null; then pass "GitLab holds the one rework note, updated in place"; else fail "the notes on GitLab are ${GL_NOTES:0:200}"; fi
+  for pair in success:passing failed:failing running:pending; do
+    curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":\"${pair%%:*}\"}" >/dev/null
+    req GET "/webhook/run-sync?id=$RUN_ID"
+    check "a ${pair%%:*} pipeline shows as ci ${pair##*:} in the Tracker and MR check, with the merge request open and in sync" 200 '.in_sync == true and .mr.state == "open" and .mr.ci == "'"${pair##*:}"'"'
+  done
+  curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":null}" >/dev/null
+  req GET "/webhook/run-sync?id=$RUN_ID"
+  check "with no pipeline the Tracker and MR check has no ci" 200 '.in_sync == true and (.mr | has("ci") | not)'
+fi
 act approve_mr
 check "approve_mr is accepted" 202 '.state == "RUNNING"'
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true

@@ -85,6 +85,15 @@ jobs:
           ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
           ./scripts/check-ticket-agent.sh
 
+      - name: GitLab code host up
+        run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
+
+      - name: GitLab code host: port contract, its own checks and the mixed run
+        run: |
+          ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
+          ./scripts/check-gitlab.sh
+          AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
+
       - name: File tracker and local code host up
         run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 

@@ -123,6 +123,7 @@ if [ -n "$BRANCH" ]; then
   expect "opening the same branch twice returns the one MR" 200 ".id == \"$MR\""
   call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
   expect "codehost-get-mr reads it back" 200 ".id == \"$MR\" and .branch == \"$BRANCH\" and .state == \"open\""
+  expect "an Mr carries ci only as passing, failing or pending" 200 '(has("ci") | not) or (.ci | IN("passing", "failing", "pending"))'
   call "$CODEHOST" codehost-comment-mr "{\"mr_id\":\"$MR\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
   expect "codehost-comment-mr creates a comment" 200 '.comment_id | type == "string"'
   FIRST="$(jq -r '.comment_id' <<<"$BODY")"
