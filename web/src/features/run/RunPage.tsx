@@ -1,5 +1,5 @@
 import { RefreshCw } from 'lucide-react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { Meter } from '@/components/Meter'
 import { StateBadge } from '@/components/StateBadge'
 import { StepsAccordion, StepTimeline } from '@/components/StepTimeline'
@@ -23,6 +23,29 @@ function untitled(view: RunView): string {
   return `Ticket ${view.run_id.replace(/^run-/, '').replace(/-[^-]*$/, '')}`
 }
 
+/** Start > Runs > ticket: the way back to the home page and to the Runs list. */
+function Breadcrumb({ current }: { current: string }) {
+  return (
+    <nav aria-label="Breadcrumb" className="text-[11px] text-muted-foreground">
+      <ol className="flex flex-wrap items-center gap-1.5">
+        <li>
+          <Link to="/" className="underline hover:text-foreground">
+            Start
+          </Link>
+        </li>
+        <li aria-hidden="true">&gt;</li>
+        <li>
+          <Link to="/runs" className="underline hover:text-foreground">
+            Runs
+          </Link>
+        </li>
+        <li aria-hidden="true">&gt;</li>
+        <li aria-current="page">{current}</li>
+      </ol>
+    </nav>
+  )
+}
+
 export function RunPage() {
   const { id = '' } = useParams()
   const run = useRun(id)
@@ -33,11 +56,14 @@ export function RunPage() {
   if (run.isError && !run.data) {
     const notFound = run.error instanceof ApiError && run.error.status === 404
     return (
-      <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
-        {notFound
-          ? `Run ${id} was not found.`
-          : `Could not load the run: ${errorMessage(run.error)}`}
-      </p>
+      <div className="flex flex-col gap-4">
+        <Breadcrumb current={id} />
+        <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
+          {notFound
+            ? `Run ${id} was not found.`
+            : `Could not load the run: ${errorMessage(run.error)}`}
+        </p>
+      </div>
     )
   }
 
@@ -52,6 +78,7 @@ export function RunPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      <Breadcrumb current={view.ticket?.key ?? id} />
       {run.isError ? (
         <p
           role="status"

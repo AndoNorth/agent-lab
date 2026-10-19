@@ -1,8 +1,18 @@
 import type { RunState } from '@/lib/types'
 import { badgeFor } from '@/lib/badge'
 
-export function StateBadge({ state, retrying }: { state: RunState; retrying?: boolean }) {
-  const { label, token, icon: Icon } = badgeFor(state, retrying)
+export function StateBadge({
+  state,
+  retrying,
+  label: override,
+}: {
+  state: RunState
+  retrying?: boolean
+  /** The home page says "Waiting on you" where the run list says which approval. */
+  label?: string
+}) {
+  const { label: standard, token, icon: Icon } = badgeFor(state, retrying)
+  const label = override ?? standard
 
   return (
     <span

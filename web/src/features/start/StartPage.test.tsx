@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
-import type { TicketSummary } from '@/lib/types'
+import type { RunState, RunSummary, TicketSummary } from '@/lib/types'
 import { runView } from '@/test/fixtures'
 import { restoreDefaults } from '@/test/mockApi'
 import { renderAt } from '@/test/render'
@@ -37,6 +37,23 @@ const tickets: TicketSummary[] = [
     project: 'BILL',
   },
 ]
+
+function openRun(key: string, state: RunState, overrides: Partial<RunSummary> = {}): RunSummary {
+  return {
+    run_id: `run-${key}-cccccccc`,
+    ticket_id: key,
+    ticket_key: key,
+    title: `Title of ${key}`,
+    state,
+    current_step: null,
+    spent_tokens: 0,
+    total_tokens: 100_000,
+    cost_usd: 0,
+    started_at: '2026-10-16T12:00:00Z',
+    updated_at: '2026-10-16T12:05:00Z',
+    ...overrides,
+  }
+}
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -203,5 +220,95 @@ describe('StartPage', () => {
     renderAt('/')
 
     expect(await screen.findByText('Runs this hour: 1 of 5')).toBeInTheDocument()
+  })
+
+  describe('run state per ticket', () => {
+    it('shows Ready on a ready ticket and the state on a ticket with an open run', async () => {
+      vi.mocked(api.runs).mockResolvedValue([
+        openRun('RUN-1', 'RUNNING', { current_step: 'implement' }),
+        openRun('ASK-1', 'AWAITING_PLAN_APPROVAL', { current_step: 'approve_plan' }),
+        openRun('PAU-1', 'PAUSED'),
+        openRun('BUD-1', 'BUDGET_EXCEEDED'),
+        openRun('FAI-1', 'FAILED'),
+        openRun('OLD-1', 'COMPLETED'),
+      ])
+      renderAt('/')
+
+      const open = await screen.findByRole('group', { name: 'Open runs' })
+      const rows = within(open).getAllByRole('listitem')
+      expect(rows).toHaveLength(5)
+      expect(rows[0]).toHaveTextContent('RUN-1')
+      expect(rows[0]).toHaveTextContent('Implement, step 4 of 7')
+      expect(rows[0]).toHaveTextContent('Running')
+      expect(rows[1]).toHaveTextContent('Waiting on you')
+      expect(rows[1]).toHaveTextContent('Plan approval')
+      expect(rows[2]).toHaveTextContent('Paused')
+      expect(rows[3]).toHaveTextContent('Budget exceeded')
+      expect(rows[4]).toHaveTextContent('Failed')
+      expect(screen.getAllByText('Ready')).toHaveLength(2)
+      expect(screen.queryByText('OLD-1')).not.toBeInTheDocument()
+    })
+
+    it('cannot select a ticket with an open run, and links Open run to it', async () => {
+      vi.mocked(api.runs).mockResolvedValue([openRun('HOOK-102', 'RUNNING')])
+      renderAt('/')
+
+      const link = await screen.findByRole('link', { name: 'Open run' })
+      expect(link).toHaveAttribute('href', '/runs/run-HOOK-102-cccccccc')
+      expect(screen.queryByRole('radio', { name: /HOOK-102/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: /BILL-203/ })).toBeInTheDocument()
+    })
+
+    it('opens the run and returns home through the breadcrumb', async () => {
+      const user = userEvent.setup()
+      vi.mocked(api.runs).mockResolvedValue([openRun('HOOK-102', 'FAILED')])
+      vi.mocked(api.run).mockResolvedValue(runView({ run_id: 'run-HOOK-102-cccccccc' }))
+      renderAt('/')
+
+      await user.click(await screen.findByRole('link', { name: 'Open run' }))
+      const crumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+      expect(within(crumb).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs')
+
+      await user.click(within(crumb).getByRole('link', { name: 'Start' }))
+      expect(await screen.findByText('Pick a ticket')).toBeInTheDocument()
+    })
+
+    it('drops a selected ticket that got an open run', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+      await user.click(screen.getByRole('radio', { name: /200k/ }))
+      expect(screen.getByRole('button', { name: /start run/i })).toBeEnabled()
+
+      vi.mocked(api.runs).mockResolvedValue([openRun('HOOK-102', 'RUNNING')])
+      vi.mocked(api.startRun).mockRejectedValue(
+        new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-cccccccc' }),
+      )
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      expect(await screen.findByRole('link', { name: 'Open it' })).toBeInTheDocument()
+      await waitFor(() =>
+        expect(screen.queryByRole('radio', { name: /HOOK-102/ })).not.toBeInTheDocument(),
+      )
+      expect(screen.getByRole('button', { name: /start run/i })).toBeDisabled()
+    })
+  })
+
+  it('counts the open runs on the Runs tab', async () => {
+    vi.mocked(api.runs).mockResolvedValue([
+      openRun('A-1', 'RUNNING'),
+      openRun('A-2', 'FAILED'),
+      openRun('A-3', 'COMPLETED'),
+    ])
+    renderAt('/')
+
+    expect(await screen.findByLabelText('2 open')).toBeInTheDocument()
+  })
+
+  it('hides the count when no run is open', async () => {
+    renderAt('/')
+    await screen.findByText('Pick a ticket')
+
+    expect(screen.queryByLabelText(/open$/)).not.toBeInTheDocument()
   })
 })

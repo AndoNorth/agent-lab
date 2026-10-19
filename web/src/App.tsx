@@ -7,7 +7,8 @@ import { RunPage } from '@/features/run/RunPage'
 import { RunListPage } from '@/features/runs/RunListPage'
 import { StartPage } from '@/features/start/StartPage'
 import { formatClock, profileLabel } from '@/lib/format'
-import { useProfile, useRate } from '@/lib/queries'
+import { isOpenRun } from '@/lib/homeRows'
+import { useProfile, useRate, useRuns } from '@/lib/queries'
 
 function ProfilePill() {
   const { data } = useProfile()
@@ -50,6 +51,7 @@ function Banners() {
 
 function Layout() {
   const [dev, setDev] = useState(false)
+  const open = (useRuns().data ?? []).filter(isOpenRun).length
   return (
     <div className="min-h-screen">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-nav px-4 py-2.5 md:px-6">
@@ -64,6 +66,14 @@ function Layout() {
             }
           >
             Runs
+            {open > 0 ? (
+              <span
+                aria-label={`${open} open`}
+                className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
+              >
+                {open}
+              </span>
+            ) : null}
           </NavLink>
         </nav>
         <div className="flex items-center gap-3">

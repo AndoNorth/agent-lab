@@ -29,3 +29,8 @@ export function stepProgress(current: Step | null, finished: number): string {
   const index = PATH.indexOf(current === 'answer' ? 'plan' : current)
   return `Step ${index + 1} of ${PATH.length}: ${STEP_LABELS[current]}`
 }
+
+/** Where a run is on its path, for a row of the home page: `Implement, step 4 of 7`. */
+export function stepPosition(step: Step): string {
+  return `${STEP_LABELS[step]}, step ${PATH.indexOf(step === 'answer' ? 'plan' : step) + 1} of ${PATH.length}`
+}
