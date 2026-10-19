@@ -68,7 +68,18 @@ CLONE_AND_PUSH_S = 300
 IMPLEMENT_HEARTBEAT_TIMEOUT = timedelta(seconds=10)
 # The one tracker write a cancel makes: a single attempt, so a tracker that is down cannot hold the run open.
 CANCEL_SYNC_TIMEOUT = timedelta(seconds=10)
-_SUMMARY_KEYS = ("id", "key", "title", "url", "status", "labels", "type", "priority", "project")
+_SUMMARY_KEYS = (
+    "id",
+    "key",
+    "title",
+    "url",
+    "status",
+    "labels",
+    "type",
+    "priority",
+    "project",
+    "read_only",
+)
 
 
 class _StepFailed(Exception):
@@ -208,7 +219,7 @@ class TicketToMrWorkflow:
                 row.status = StepStatus.failed
                 row.last_error = "Cancelled"
         try:
-            await workflow.execute_activity(
+            result = await workflow.execute_activity(
                 "sync_tracker_status",
                 args=[ticket_id, "ready"],
                 result_type=dict,
@@ -217,6 +228,8 @@ class TicketToMrWorkflow:
             )
         except ActivityError as err:
             self._warn("tracker_sync", err, "could not put the ticket back to ready")
+        else:
+            self._note_read_only(result, "tracker_status", "status ready not written")
 
     async def _execute(self, inp: RunInput) -> RunView:
         view = self._view
@@ -317,7 +330,7 @@ class TicketToMrWorkflow:
         view.state = RunState.COMPLETED
         view.pause_requested = False
         view.current_step = None
-        view.result = {"mr_url": mr["url"], "comment_id": comment["comment_id"]}
+        view.result = {"mr_url": mr["url"], "comment_id": comment.get("comment_id")}
         return view
 
     async def _comment_mr(
@@ -435,12 +448,21 @@ class TicketToMrWorkflow:
         if status == self._synced:
             return
         try:
-            await self._call("sync_tracker_status", ticket_id, status)
+            result = await self._call("sync_tracker_status", ticket_id, status)
         except ActivityError as err:
             self._stop_if_cancelled(err)
             self._warn("tracker_sync", err, f"could not set the ticket to {status}")
         else:
             self._synced = status
+            self._note_read_only(result, "tracker_status", f"status {status} not written")
+
+    def _note_read_only(self, result: dict, kind: str, what: str) -> bool:
+        """A read-only tracker answers a write with the read-only result: not a failure, so the write is recorded as skipped."""
+        if result.get("read_only") is not True:
+            return False
+        # The reason is the same for every skip, so the page says it once and each entry names only the write.
+        self._view.skipped.append({"kind": kind, "message": what})
+        return True
 
     def _warn(self, kind: str, err: ActivityError, prefix: str = "") -> None:
         message = getattr(err.cause, "message", None) or str(err)
@@ -555,7 +577,14 @@ class TicketToMrWorkflow:
                     raise _StepFailed()
                 await self._wait_for_restart()
                 continue
-            row.status = StepStatus.done
+            # Only the comment step is a tracker write, and the ticket the fetch step reads carries `read_only` too.
+            if step == Step.comment and self._note_read_only(
+                result, "tracker_comment", "comment not written"
+            ):
+                row.status = StepStatus.skipped
+                row.detail = {"skipped": result.get("message")}
+            else:
+                row.status = StepStatus.done
             return result
 
     async def _wait_for_restart(self) -> None:

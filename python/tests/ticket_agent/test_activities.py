@@ -477,3 +477,16 @@ async def test_an_interrupted_rate_limit_result_carries_when_the_limit_lifts():
     )
 
     assert done["blocked_until"] == "2030-01-01T00:00:00+00:00"
+
+
+async def test_the_read_only_result_of_a_write_is_a_valid_answer():
+    result = {"read_only": True, "applied": False, "message": "read-only"}
+    acts = Activities(
+        FakeIntegrationClient(results={"tracker-set-status": result, "tracker-comment": result}),
+        FakeIntegrationClient(),
+        FakeIntegrationClient(),
+        FakeRunner({}),
+    )
+
+    assert await acts.sync_tracker_status("STX-1", "running") == result
+    assert await acts.comment_ticket("STX-1", "body", "marker") == result

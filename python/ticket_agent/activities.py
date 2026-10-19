@@ -81,8 +81,10 @@ class Activities:
             result = await port.call(name, payload, timeout_s)
         except IntegrationError as err:
             raise to_application_error(err) from err
+        # A read-only tracker answers a write with the read-only result, which carries none of the keys of a write.
+        read_only = isinstance(result, dict) and result.get("read_only") is True
         missing = [k for k in required if not isinstance(result, dict) or k not in result]
-        if missing:
+        if missing and not read_only:
             raise ApplicationError(
                 f"{name} payload is missing: {', '.join(missing)}",
                 type="InvalidIntegrationResponse",
