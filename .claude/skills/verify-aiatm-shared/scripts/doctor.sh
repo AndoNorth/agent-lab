@@ -24,6 +24,9 @@ ok() { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; failed=1; }
 info() { echo "info  $*"; }
 
+if [ -e "$(verify_n8n_key_file)" ] && docker info >/dev/null 2>&1 && ! verify_n8n_volume_exists; then
+	bad "stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $AIATM_STACK_SUFFIX. Delete it, or run launch.sh, which does"
+fi
 for tool in docker jq curl git openssl; do
 	command -v "$tool" >/dev/null && ok "$tool on PATH" || bad "$tool is not on PATH"
 done

@@ -79,6 +79,14 @@ AIATM_VERIFY_WEB_LOG="$AIATM_VERIFY_STACK_DIR/web-$AIATM_VERIFY_WEB_PORT.log"
 # The compose projects stack.sh names with the suffix.
 verify_projects() { echo "temporal$AIATM_STACK_SUFFIX n8n-compose$AIATM_STACK_SUFFIX ticket-agent$AIATM_STACK_SUFFIX"; }
 
+# The n8n API key file stack.sh keeps for this suffix. It is only valid for the n8n volume it was made against.
+verify_n8n_key_file() { echo "$AIATM_VERIFY_REPO_ROOT/stacks/.n8n-api-key$AIATM_STACK_SUFFIX"; }
+
+# True when the n8n compose project of this suffix has a volume (its database holds the API key's owner).
+verify_n8n_volume_exists() {
+	[ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=n8n-compose$AIATM_STACK_SUFFIX" 2>/dev/null)" ]
+}
+
 # Every port of the block, as "name port".
 verify_ports() {
 	printf '%s\n' "n8n $AIATM_N8N_HOST_PORT" "temporal $AIATM_TEMPORAL_PORT" "temporal-ui $AIATM_TEMPORAL_UI_PORT" \

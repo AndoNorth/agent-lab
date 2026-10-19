@@ -67,6 +67,12 @@ healthy() {
 if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && healthy; then
 	echo "launch: reusing the stack this skill already started (tracker $tracker, code host $codehost)"
 else
+	# A key file with no n8n volume belongs to a database that is gone (volumes removed by hand, or by an older
+	# cleanup.sh), and stack.sh would reuse it and fail on the new n8n. It is this suffix's own file, so it goes.
+	if [ -e "$(verify_n8n_key_file)" ] && ! verify_n8n_volume_exists; then
+		rm -f "$(verify_n8n_key_file)"
+		echo "launch: removed the stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $AIATM_STACK_SUFFIX, so stack.sh makes a new owner and key"
+	fi
 	# Recorded before the start, so a start that fails half way is still ours to stop.
 	printf 'id=%s\nrepo=%s\nprofile=mock\ntracker=%s\ncodehost=%s\nports=%s\nstarted=%s\n' "$AIATM_VERIFY_ID" "$AIATM_VERIFY_REPO_ROOT" \
 		"$tracker" "$codehost" "$AIATM_VERIFY_PORT_BASE" "$(date +%s)" >"$AIATM_VERIFY_OWNED_FILE"
