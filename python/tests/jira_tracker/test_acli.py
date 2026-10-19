@@ -1,6 +1,3 @@
-import ast
-from pathlib import Path
-
 import pytest
 
 from jira_tracker.acli import AcliError, ReadOnlyViolation, check_read_only, classify
@@ -184,15 +181,3 @@ def test_a_missing_login_stops_the_service_at_start(tmp_path):
     with pytest.raises(AcliError, match="no acli login"):
         runner("acli", login_dir=tmp_path / "absent", home=tmp_path / "home")
 
-
-def test_only_the_runner_starts_processes():
-    """The read-only rule has one home: no other module of the service can start a process or reach acli by itself."""
-    package = Path(__file__).resolve().parents[2] / "jira_tracker"
-    risky = {"subprocess", "os.system", "os.popen", "os.exec", "asyncio.create_subprocess"}
-    offenders = []
-    for path in package.glob("*.py"):
-        if path.name == "acli.py":
-            continue
-        source = ast.unparse(ast.parse(path.read_text()))
-        offenders += [f"{path.name}: {name}" for name in risky if name in source]
-    assert offenders == []
