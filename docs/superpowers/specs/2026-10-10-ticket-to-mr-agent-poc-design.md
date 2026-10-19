@@ -1267,7 +1267,7 @@ Dogfooding:
   Pushing the same commit is a no-op, and rework adds a commit on top.
 - Pull request: `GET /pulls?head=<owner>:<branch>&state=open` first, then `POST /pulls`.
   A `422` "pull request already exists" is treated as success and re-resolved with the same lookup.
-- Run start: a second run for an issue with a non-terminal run is refused with `409 ticket_busy`, on a best-effort basis (see Contract 4).
+- Run start: a second run for an issue with an open run is refused with `409 ticket_busy`, on a best-effort basis (see Contract 4).
 
 ### Rate limits and failures
 
@@ -1342,7 +1342,7 @@ The ledger sits on a volume so a restart keeps history, and the window rebuilds 
 - Stack: React, TypeScript, Vite, Tailwind, shadcn/ui, TanStack Query.
   Dev only: Vite proxies `/webhook` to `http://localhost`, so no CORS setup is needed.
   Production serving is out of scope.
-- Polling: `GET /webhook/run` every 2s while the state is non-terminal, with a manual Refresh button.
+- Polling: `GET /webhook/run` every 2s until the run ends (a `FAILED` run keeps polling), with a manual Refresh button.
   `run-sync` every 20s and on state change.
   List and rate poll at a slower interval.
 - Theme (locked): dark ops console.
@@ -1765,7 +1765,7 @@ New, in order:
   - The `claude_code` adapter, and `tool_loop` only if slice 3 says so.
   - Remove `int-llm-implement`, and tune the plan prompt and the model pull from the spike.
   - The `implement` activity with heartbeats and `TRY_CANCEL`, and the `cancel` action pulled forward from the guardrails slice, because a harness can run for many minutes.
-    It is valid in every non-terminal state.
+    It is valid in every state a run has not ended in.
   - The Claude switch by env (`AIATM_MODEL_IMPLEMENT=anthropic/claude-haiku-5-5`), `AIATM_HARNESS_TIMEOUT_S`, and preset sizes from the spike.
   - `scripts/check-live.sh`, and the live seeds adjusted to what the spike found passes.
 - Acceptance outline:
