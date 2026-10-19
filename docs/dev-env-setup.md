@@ -105,13 +105,20 @@ Give it a token that can act on that project only, and put it in `stacks/ticket-
 Either kind works:
 
 - A project access token on that project, with the `Maintainer` role and the `api` and `write_repository` scopes.
-- A fine-grained personal access token scoped to that project (checked live) with these permissions:
-  - `Project`: Read.
-  - `Protected Branch`: Read, Create and Delete (`Branch: Protect` and `Branch Rule` do not cover the protected-branches API, and the seed deletes a protection that lets someone push before it creates the right one).
-  - `Code`: Read and Push, for the first commit and for the runner's branch push.
-  - `Branch` and `Commit`: Read and Create.
-  - `Merge Request`: Create, Read, Update and Merge.
-  - `Work Item`: Create, Read and Update, for the comments the agent posts on the merge request (#13): GitLab treats a merge request comment as a work item note, and the `Note` permission does not cover it. The seed does not need it, but a token without it gets a 403 on a comment.
+- A fine-grained personal access token scoped to that one project.
+  GitLab refuses each call that lacks a permission with `insufficient_granular_scope`, which names it, so a missing one is easy to find.
+  The set below was checked against the real sandbox project, and nothing outside it is needed:
+
+  | Permission | Actions | Used for |
+  |---|---|---|
+  | `Project` | Read | the seed reads the project and its `empty_repo` flag |
+  | `Protected Branch` | Read, Create, Delete | the seed protects the default branch, and deletes a protection that lets someone push before it creates the right one (`Branch: Protect` and `Branch Rule` do not cover this API) |
+  | `Code` | Read, Push | the first commit, and the runner's branch push (#13) |
+  | `Branch` and `Commit` | Read, Create | branches and commits |
+  | `Merge Request` | Create, Read, Update, Merge | the agent's merge request (#13) |
+  | `Work Item` | Create, Read, Update | the agent's merge request comments (#13): GitLab treats them as work item notes, and `Note` does not cover them |
+
+  The seed itself needs only the first four rows. Delete was not exercised live, because the sandbox branch was never protected loosely.
 
 The deploy script will fill `GITLAB_TOKEN` from it once the GitLab backend (#13) lands.
 A global `url.<ssh url>.insteadOf` rewrite of `https://gitlab.com/` makes the first push go over SSH and not use the token, so a check of the token's push permission has to disable it (`GIT_CONFIG_GLOBAL=/dev/null`).
