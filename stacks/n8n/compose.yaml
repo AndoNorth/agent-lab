@@ -148,6 +148,9 @@ services:
       - AIATM_CODEHOST_BASE_URL=${AIATM_CODEHOST_BASE_URL:-http://localhost:5678/webhook/int}
       - GITHUB_API_URL=${GITHUB_API_URL:-https://api.github.com}
       - AIATM_GITHUB_REPO=${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}
+      # The GitLab code host: one project, as its group/name path, on this server. scripts/stack.sh sets them.
+      - GITLAB_URL=${GITLAB_URL:-https://gitlab.com}
+      - GITLAB_PROJECT=${GITLAB_PROJECT:-}
       # The plan call goes to the inference gateway, which routes by the provider prefix of AIATM_MODEL_PLAN.
       - AIATM_LLM_URL=${AIATM_LLM_URL:-http://inference-gateway:8400}
       - AIATM_GATEWAY_URL=${AIATM_GATEWAY_URL:-http://inference-gateway:8400}

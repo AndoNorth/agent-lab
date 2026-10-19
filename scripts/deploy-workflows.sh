@@ -17,14 +17,15 @@
 # Placeholders in the JSON are resolved at deploy time:
 #   __CRED_INTEGRATION_KEY__   id of the "Integration Key" Header Auth credential
 #   __CRED_GITHUB_TOKEN__      id of the "GitHub Token" Header Auth credential
+#   __CRED_GITLAB_TOKEN__      id of the "GitLab Token" Header Auth credential (PRIVATE-TOKEN)
 #   __WF:<name>__              id of the deployed workflow with that name
 #
 # The Integration Key credential is created once, from AIATM_INTEGRATION_KEY, and found again through
 # the workflows that reference it. To rotate the key, delete the credential AND the workflows that
 # reference it (or change the credential in the n8n editor), then run this script again.
-# The GitHub Token credential is rewritten on every run from GITHUB_TOKEN, which export_git_tool_token
-# (scripts/lib/env-names.sh) fills from AIATM_GIT_TOKEN, because the token differs per profile and a switch must
-# not leave a stale one behind.
+# The GitHub Token credential is rewritten on every run from GITHUB_TOKEN, and the GitLab Token one from GITLAB_TOKEN,
+# which export_git_tool_token (scripts/lib/env-names.sh) fills from AIATM_GIT_TOKEN, because the token differs per
+# profile and a switch must not leave a stale one behind. Each is written only when its backend is selected.
 #
 # Usage:
 #   ./scripts/deploy-workflows.sh
@@ -39,9 +40,12 @@ AIATM_TRACKER_BACKEND="${AIATM_TRACKER_BACKEND:-github}"
 AIATM_CODEHOST_BACKEND="${AIATM_CODEHOST_BACKEND:-github}"
 CRED_NAME="Integration Key"
 GITHUB_CRED_NAME="GitHub Token"
+GITLAB_CRED_NAME="GitLab Token"
 WORKFLOWS_DIR="$REPO_ROOT/workflows"
 USES_GITHUB=false
 [ "$AIATM_TRACKER_BACKEND" = github ] || [ "$AIATM_CODEHOST_BACKEND" = github ] && USES_GITHUB=true
+USES_GITLAB=false
+[ "$AIATM_CODEHOST_BACKEND" = gitlab ] && USES_GITLAB=true
 
 workflow_id_by_name() {
   api "$AIATM_N8N_URL/api/v1/workflows?limit=250" \
@@ -66,6 +70,7 @@ resolve_placeholders() {
   text="$(cat "$1")"
   text="${text//__CRED_INTEGRATION_KEY__/$CRED_ID}"
   text="${text//__CRED_GITHUB_TOKEN__/${GITHUB_CRED_ID:-}}"
+  text="${text//__CRED_GITLAB_TOKEN__/${GITLAB_CRED_ID:-}}"
   while [[ $text =~ __WF:([a-z0-9-]+)__ ]]; do
     wf="${BASH_REMATCH[1]}"
     wid="$(workflow_id_by_name "$wf")"
@@ -101,6 +106,7 @@ selected_files() {
   for f in "$WORKFLOWS_DIR"/lib-*.json; do
     case "$(basename "$f")" in
       lib-github-request.json) $USES_GITHUB && echo "$f" ;;
+      lib-gitlab-request.json) $USES_GITLAB && echo "$f" ;;
       *) echo "$f" ;;
     esac
   done
@@ -126,28 +132,31 @@ delete_unselected_int() {
   done < <(api "$AIATM_N8N_URL/api/v1/workflows?limit=250" | jq -r '.data[]? | select(.name | startswith("int-")) | [.id, .name] | @tsv')
 }
 
-ensure_github_credential() {
-  local token="${GITHUB_TOKEN:-}" id res
-  [ -n "$token" ] || { echo "AIATM_GIT_TOKEN is not set, and the github backend is selected" >&2; exit 1; }
+# ensure_token_credential NAME TOKEN HEADER VALUE_PREFIX: the credential is replaced on every run, with the id on stdout.
+ensure_token_credential() {
+  local cred="$1" token="$2" header="$3" prefix="$4" id res
+  [ -n "$token" ] || { echo "AIATM_GIT_TOKEN is not set, and the backend that needs the $cred credential is selected" >&2; exit 1; }
   id="$(api "$AIATM_N8N_URL/api/v1/workflows?limit=250" \
-    | jq -r --arg n "$GITHUB_CRED_NAME" '[.data[]?.nodes[]? | .credentials.httpHeaderAuth? | select(.name == $n) | .id][0] // empty')"
+    | jq -r --arg n "$cred" '[.data[]?.nodes[]? | .credentials.httpHeaderAuth? | select(.name == $n) | .id][0] // empty')"
   if [ -n "$id" ]; then
     # The public API cannot update a credential, so it is replaced. The workflows that used the old
     # one are redeployed below with the new id.
     api -X DELETE "$AIATM_N8N_URL/api/v1/credentials/$id" >/dev/null || true
   fi
-  res="$(api -X POST "$AIATM_N8N_URL/api/v1/credentials" -d "$(jq -n --arg n "$GITHUB_CRED_NAME" --arg v "Bearer $token" \
-    '{name: $n, type: "httpHeaderAuth", data: {name: "Authorization", value: $v}}')")"
+  res="$(api -X POST "$AIATM_N8N_URL/api/v1/credentials" -d "$(jq -n --arg n "$cred" --arg h "$header" --arg v "$prefix$token" \
+    '{name: $n, type: "httpHeaderAuth", data: {name: $h, value: $v}}')")"
   id="$(jq -r '.id // empty' <<<"$res")"
-  [ -n "$id" ] || { echo "could not create the $GITHUB_CRED_NAME credential" >&2; exit 1; }
-  echo "  wrote credential \"$GITHUB_CRED_NAME\" ($id)" >&2
+  [ -n "$id" ] || { echo "could not create the $cred credential" >&2; exit 1; }
+  echo "  wrote credential \"$cred\" ($id)" >&2
   echo "$id"
 }
 
 export_git_tool_token
 CRED_ID="$(ensure_credential)"
 GITHUB_CRED_ID=""
-$USES_GITHUB && GITHUB_CRED_ID="$(ensure_github_credential)"
+GITLAB_CRED_ID=""
+$USES_GITHUB && GITHUB_CRED_ID="$(ensure_token_credential "$GITHUB_CRED_NAME" "${GITHUB_TOKEN:-}" Authorization "Bearer ")"
+$USES_GITLAB && GITLAB_CRED_ID="$(ensure_token_credential "$GITLAB_CRED_NAME" "${GITLAB_TOKEN:-}" PRIVATE-TOKEN "")"
 echo "Deploying workflows to $AIATM_N8N_URL (tracker: $AIATM_TRACKER_BACKEND, codehost: $AIATM_CODEHOST_BACKEND)"
 FILES="$(selected_files)"
 delete_unselected_int "$(while IFS= read -r f; do jq -r '.name' "$f"; done <<<"$FILES" | grep '^int-' || true)"

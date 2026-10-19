@@ -127,12 +127,12 @@ STALE_ENV_NAMES=(
 
 # The one token a person sets is AIATM_GIT_TOKEN. The code host backend decides which tool variable it fills: GITHUB_TOKEN
 # for github, which the deploy script writes into n8n's "GitHub Token" credential (the tracker uses it too when it is
-# github). No other file sets a tool token variable.
+# github), and GITLAB_TOKEN for gitlab, which it writes into "GitLab Token". No other file sets a tool token variable.
 export_git_tool_token() {
-  case "${AIATM_CODEHOST_BACKEND:-github}:${AIATM_TRACKER_BACKEND:-github}" in
-    github:* | *:github) export GITHUB_TOKEN="${AIATM_GIT_TOKEN:-}" ;;
-  esac
-  # gitlab) export GITLAB_TOKEN="${AIATM_GIT_TOKEN:-}" ;;   # the GitLab backend (#13) adds its case here
+  if [ "${AIATM_CODEHOST_BACKEND:-github}" = github ] || [ "${AIATM_TRACKER_BACKEND:-github}" = github ]; then
+    export GITHUB_TOKEN="${AIATM_GIT_TOKEN:-}"
+  fi
+  if [ "${AIATM_CODEHOST_BACKEND:-github}" = gitlab ]; then export GITLAB_TOKEN="${AIATM_GIT_TOKEN:-}"; fi
 }
 
 new_env_name() {
