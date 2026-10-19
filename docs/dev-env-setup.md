@@ -111,7 +111,7 @@ Either kind works:
   - `Code`: Read and Push, for the first commit and for the runner's branch push.
   - `Branch` and `Commit`: Read and Create.
   - `Merge Request`: Create, Read, Update and Merge.
-  - `Note`: Create, Read and Update, for the comments the agent posts on the merge request (#13). The seed does not need it, but a token without it gets a 403 on a comment.
+  - `Work Item`: Create, Read and Update, for the comments the agent posts on the merge request (#13): GitLab treats a merge request comment as a work item note, and the `Note` permission does not cover it. The seed does not need it, but a token without it gets a 403 on a comment.
 
 The deploy script will fill `GITLAB_TOKEN` from it once the GitLab backend (#13) lands.
 A global `url.<ssh url>.insteadOf` rewrite of `https://gitlab.com/` makes the first push go over SSH and not use the token, so a check of the token's push permission has to disable it (`GIT_CONFIG_GLOBAL=/dev/null`).
