@@ -54,6 +54,8 @@ elif verify_stack_is_ours; then
 				docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
 			done
 			echo "cleanup: removed the volumes of $(verify_projects | tr ' ' ',')"
+			# The key belongs to the n8n volume just removed, and only this suffix's file goes.
+			rm -f "$(verify_n8n_key_file)" && echo "cleanup: removed the n8n API key file of $AIATM_STACK_SUFFIX"
 		fi
 	fi
 elif verify_projects_exist; then
