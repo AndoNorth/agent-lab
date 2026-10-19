@@ -247,6 +247,7 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 	});
 
 	await ev.step("Cancel ends a failed run and frees its ticket", async () => {
+		const problemsBefore = problems.length;
 		const cancelled = await startFromHome(page, "8", () => failUntilCleared("tracker", "503"));
 		await expect(page.getByText("Restart or cancel the run")).toBeVisible({ timeout: 180_000 });
 		ev.check("API step", (await apiReaches(cancelled, "FAILED")).error?.step, "fetch_ticket");
@@ -256,6 +257,9 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 		ev.check("API state", (await apiReaches(cancelled, "CANCELLED")).state, "CANCELLED");
 		await expect(page.getByRole("button", { name: "Restart" })).toHaveCount(0);
 		await ev.shot(page, "failed-then-cancelled");
+		// Start refreshes the ticket list behind the run page, and the tracker outage answers it with a 503 the browser logs. That is the outage, not a fault of the page.
+		const outage = /^console error: Failed to load resource: the server responded with a status of 503/;
+		problems.splice(problemsBefore, problems.length - problemsBefore, ...problems.slice(problemsBefore).filter((p) => !outage.test(p)));
 	});
 
 	ev.check("console errors, page errors and failed requests", problems, []);
