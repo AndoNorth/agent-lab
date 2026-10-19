@@ -21,7 +21,7 @@ jq . $AIATM_VERIFY_EVIDENCE_DIR/web/latest/summary.json
 ## Driving it with the harness
 
 `run.sh` does all of it.
-The secrets it knows are the ones named in `secrets.sh`: the integration key, the n8n and database secrets, the git tokens, the Anthropic keys and the JIRA token, read from the env files of the copy and from the environment.
+The secrets it knows are the ones named in `secrets.sh`: the integration key, the n8n and database secrets, the git tokens, the Anthropic keys and the JIRA token, read from the env files of the copy (on the live profile, the owner's own env files, see `verify-aiatm-sandbox`) and from the environment.
 To check the redaction by hand: `echo "$AIATM_INTEGRATION_KEY" | $S/secrets.sh` prints `<redacted:AIATM_INTEGRATION_KEY>`.
 To put a run in a PR, follow [../reporting-evidence.md](../reporting-evidence.md).
 
