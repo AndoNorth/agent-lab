@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { StateBadge } from '@/components/StateBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Link } from 'react-router-dom'
 import { busyRunId, errorMessage, startRefusal } from '@/lib/api'
-import { useRate, useStartRun, useTickets } from '@/lib/queries'
-import { PRESETS, type Preset, type TicketSummary } from '@/lib/types'
+import { buildHomeRows, waitingOn, type HomeRow } from '@/lib/homeRows'
+import { useRate, useRuns, useStartRun, useTickets } from '@/lib/queries'
+import { STEP_LABELS, stepPosition } from '@/lib/steps'
+import { PRESETS, type Preset, type RunSummary, type TicketSummary } from '@/lib/types'
 
 // A tracker with no projects (a GitHub repo, a todo list) gets one unlabelled group.
 function groupByProject(tickets: TicketSummary[]): [string | null, TicketSummary[]][] {
@@ -17,24 +19,87 @@ function groupByProject(tickets: TicketSummary[]): [string | null, TicketSummary
   return [...groups.entries()]
 }
 
+function ReadyBadge() {
+  return (
+    <span className="order-3 inline-flex h-[22px] items-center justify-self-end rounded-[3px] border border-primary/40 px-2 md:order-none text-[10.5px] font-bold uppercase tracking-[0.04em] text-primary">
+      Ready
+    </span>
+  )
+}
+
 function details(ticket: TicketSummary): string {
   return [ticket.type, ticket.priority].filter(Boolean).join(' · ')
 }
 
+// A marker (a radio for a ready ticket), the key and title, the state, and for an open run its step and Open run.
+// On a narrow screen the first line is the ticket and its state, and an open run's second line is its step and link.
+const ROW = 'grid items-center gap-x-2 rounded-md border border-transparent px-2 py-1.5'
+
+function Ticket({ ticketKey, title }: { ticketKey: string; title: string | undefined }) {
+  return (
+    <span className="order-2 min-w-0 truncate md:order-none">
+      <span className="mr-2 inline-block font-semibold md:mr-0 md:min-w-[88px]">{ticketKey}</span>
+      {title}
+    </span>
+  )
+}
+
+function RunRow({ run, ticket }: { run: RunSummary; ticket: TicketSummary | null }) {
+  const waiting = waitingOn(run.state)
+  const where = run.state === 'RUNNING' && run.current_step ? stepPosition(run.current_step) : null
+  const detail =
+    waiting ?? where ?? (run.current_step ? `At ${STEP_LABELS[run.current_step]}` : null)
+  return (
+    <li
+      className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto_auto]`}
+    >
+      <span aria-hidden="true" className="order-1 md:order-none" />
+      <Ticket ticketKey={run.ticket_key} title={run.title || ticket?.title} />
+      <span className="order-4 col-start-2 truncate text-[11px] text-muted-foreground md:order-none md:col-start-auto">
+        {detail}
+      </span>
+      <span className="order-3 justify-self-end md:order-none">
+        <StateBadge state={run.state} label={waiting ? 'Waiting on you' : undefined} />
+      </span>
+      <Link
+        to={`/runs/${run.run_id}`}
+        className="order-5 justify-self-end whitespace-nowrap underline md:order-none"
+      >
+        Open run
+      </Link>
+    </li>
+  )
+}
+
 export function StartPage() {
   const tickets = useTickets()
+  const runs = useRuns()
   const start = useStartRun()
   const rate = useRate().data
   const navigate = useNavigate()
   const [ticketId, setTicketId] = useState<string | null>(null)
   const [preset, setPreset] = useState<Preset | null>(null)
-  const groups = useMemo(() => groupByProject(tickets.data ?? []), [tickets.data])
-  const canStart = ticketId !== null && preset !== null && !start.isPending
+  const rows = useMemo(
+    () => buildHomeRows(tickets.data ?? [], runs.data ?? []),
+    [tickets.data, runs.data],
+  )
+  const ready = useMemo(
+    () => rows.filter((r): r is Extract<HomeRow, { kind: 'ready' }> => r.kind === 'ready'),
+    [rows],
+  )
+  const open = rows.filter((r): r is Extract<HomeRow, { kind: 'run' }> => r.kind === 'run')
+  const groups = useMemo(() => groupByProject(ready.map((r) => r.ticket)), [ready])
+  // A ticket that got an open run since it was picked is no longer something to start.
+  const selected = ready.some((r) => r.ticket.id === ticketId) ? ticketId : null
+  const canStart = selected !== null && preset !== null && !start.isPending
   const busyRun = busyRunId(start.error)
 
   function onStart() {
-    if (ticketId === null || preset === null) return
-    start.mutate({ ticketId, preset }, { onSuccess: ({ run_id }) => navigate(`/runs/${run_id}`) })
+    if (selected === null || preset === null) return
+    start.mutate(
+      { ticketId: selected, preset },
+      { onSuccess: ({ run_id }) => navigate(`/runs/${run_id}`) },
+    )
   }
 
   return (
@@ -50,7 +115,22 @@ export function StartPage() {
               Could not load tickets: {errorMessage(tickets.error)}
             </p>
           ) : null}
-          {tickets.isSuccess && groups.length === 0 ? (
+          {runs.isError ? (
+            <p role="alert" className="text-s-fail">
+              Could not load runs: {errorMessage(runs.error)}
+            </p>
+          ) : null}
+          {open.length > 0 ? (
+            <fieldset aria-label="Open runs" className="flex flex-col gap-1">
+              <legend className="label mb-1">Open runs</legend>
+              <ul className="flex flex-col gap-1">
+                {open.map(({ run, ticket }) => (
+                  <RunRow key={run.run_id} run={run} ticket={ticket} />
+                ))}
+              </ul>
+            </fieldset>
+          ) : null}
+          {tickets.isSuccess && open.length === 0 && groups.length === 0 ? (
             <p className="text-muted-foreground">No tickets available.</p>
           ) : null}
           {groups.map(([project, items]) => (
@@ -63,13 +143,13 @@ export function StartPage() {
               {items.map((ticket) => (
                 <label
                   key={ticket.id}
-                  className="grid cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-md border border-transparent px-2 py-1.5 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring md:grid-cols-[16px_88px_minmax(0,1fr)_auto]"
+                  className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto] cursor-pointer hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
                 >
                   <input
                     type="radio"
                     name="ticket"
                     value={ticket.id}
-                    checked={ticketId === ticket.id}
+                    checked={selected === ticket.id}
                     disabled={start.isPending}
                     onChange={() => {
                       setTicketId(ticket.id)
@@ -77,11 +157,11 @@ export function StartPage() {
                     }}
                     className="accent-primary"
                   />
-                  <span className="font-semibold">{ticket.key}</span>
-                  <span className="order-last col-span-3 pl-6 md:order-none md:col-span-1 md:truncate md:pl-0">
-                    {ticket.title}
+                  <Ticket ticketKey={ticket.key} title={ticket.title} />
+                  <span className="hidden text-[11px] text-muted-foreground md:block">
+                    {details(ticket)}
                   </span>
-                  <span className="text-[11px] text-muted-foreground">{details(ticket)}</span>
+                  <ReadyBadge />
                 </label>
               ))}
             </fieldset>

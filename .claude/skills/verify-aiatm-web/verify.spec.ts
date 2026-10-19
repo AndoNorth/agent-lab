@@ -82,6 +82,36 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		await ev.shot(page, "plan-gate");
 	});
 
+	await ev.step("Home shows the open run on its ticket, and the breadcrumb leads back", async () => {
+		await page.goto("/");
+		const open = page.getByRole("group", { name: "Open runs" });
+		await expect(open).toBeVisible();
+		const row = open.getByRole("listitem").filter({ hasText: "HOOK-102" });
+		await expect(row).toContainText("Waiting on you");
+		await expect(row).toContainText("Plan approval");
+		ev.check("a ticket with an open run cannot be selected", await page.getByRole("radio", { name: TICKET_TITLE }).count(), 0);
+		const openCount = (await runList()).filter((r) => !["COMPLETED", "CANCELLED"].includes(r.state)).length;
+		ev.check("Runs tab count equals the open runs of the API", await page.getByLabel(/ open$/).textContent(), String(openCount));
+		await ev.shot(page, "home-open-run");
+		const wide = page.viewportSize() as { width: number; height: number };
+		await page.setViewportSize({ width: 390, height: 800 });
+		await expect(row).toContainText("Waiting on you");
+		ev.check("narrow home keeps the open run row inside the window", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "narrow-home-open-run");
+		await page.setViewportSize(wide);
+		await row.getByRole("link", { name: "Open run" }).click();
+		await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
+		const crumb = page.getByRole("navigation", { name: "Breadcrumb" });
+		await expect(crumb).toContainText(/#\d+$/);
+		await crumb.getByRole("link", { name: "Runs" }).click();
+		await expect(page).toHaveURL(/\/runs$/);
+		await page.goBack();
+		await crumb.getByRole("link", { name: "Start" }).click();
+		await expect(page.getByRole("heading", { name: "Pick a ticket" })).toBeVisible();
+		await page.getByRole("link", { name: "Open run" }).click();
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible();
+	});
+
 	await ev.step("Reject asks for a reason, then the run plans again with it", async () => {
 		await page.getByRole("button", { name: "Reject" }).click();
 		const dialog = page.getByRole("dialog", { name: "Reject the plan" });

@@ -38,9 +38,16 @@ export function useProfile() {
 }
 
 export function useStartRun() {
+  const client = useQueryClient()
   return useMutation({
     mutationFn: ({ ticketId, preset }: { ticketId: string; preset: Preset }) =>
       api.startRun(ticketId, preset),
+    // A started or refused (busy) ticket now has an open run, so the home rows and the Runs count follow at once.
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['runs'] }),
+        client.invalidateQueries({ queryKey: ['tickets'] }),
+      ]),
   })
 }
 
@@ -105,7 +112,11 @@ export function useAct(runId: string) {
         return { ...view, state, gate: null, ...(action === 'resume' ? { pause: null } : {}) }
       })
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ['run', runId] }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['run', runId] }),
+        client.invalidateQueries({ queryKey: ['runs'] }),
+      ]),
   })
 }
 

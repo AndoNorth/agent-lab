@@ -55,7 +55,7 @@ export function apiMock() {
     profile: vi.fn().mockResolvedValue(liveProfile),
     tickets: vi.fn().mockResolvedValue([]),
     startRun: vi.fn(),
-    runs: vi.fn(),
+    runs: vi.fn().mockResolvedValue([]),
     run: vi.fn(),
     runSync: vi.fn().mockResolvedValue(inSync),
     runTrace: vi.fn().mockResolvedValue({ entries: [] }),
@@ -75,6 +75,7 @@ export function apiMock() {
 /** Puts the harmless answers back after a test called `vi.resetAllMocks()`. */
 export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.profile.mockResolvedValue(liveProfile)
+  api.runs.mockResolvedValue([])
   api.runSync.mockResolvedValue(inSync)
   api.runTrace.mockResolvedValue({ entries: [] })
   api.reapplyStatus.mockResolvedValue(inSync)
