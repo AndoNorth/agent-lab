@@ -9,6 +9,8 @@
 # It is idempotent: a label or an issue that exists is left alone, so a second run changes nothing, and
 # it never edits an issue, because the agent relabels those as it works.
 # Every write goes to the one repo named by AIATM_GITHUB_REPO and nowhere else.
+# With AIATM_CODEHOST_BACKEND=gitlab it seeds the GitLab sandbox project instead: the first commit and the protection
+# of the default branch, and no issues or labels, because the tickets live in the tracker (scripts/lib/seed-gitlab.sh).
 #
 # Usage:
 #   ./scripts/seed-sandbox.sh
@@ -19,6 +21,7 @@
 #                    The value is never printed.
 #   GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
 #                    (http://localhost:8000/github) runs the same labels and issues against the mock.
+#   AIATM_CODEHOST_BACKEND github (default) or gitlab. With gitlab, GITLAB_PROJECT and GITLAB_URL name the project.
 #   AIATM_GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$AIATM_GITHUB_REPO.git.
 #                    With a GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
 #
@@ -26,6 +29,16 @@
 # Contents (read and write) for the first commit. A refused write names the permission that is missing.
 
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/first-commit.sh"
+
+BACKEND="${AIATM_CODEHOST_BACKEND:-}"
+[ -n "$BACKEND" ] || BACKEND="$(env_file_value AIATM_CODEHOST_BACKEND)"
+case "${BACKEND:-github}" in
+  github) ;;
+  gitlab) source "$(dirname "${BASH_SOURCE[0]}")/lib/seed-gitlab.sh"; exit 0 ;;
+  *) echo "AIATM_CODEHOST_BACKEND=$BACKEND has nothing to seed: use github or gitlab" >&2; exit 1 ;;
+esac
 source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"
 
 SEEDS="$REPO_ROOT/seeds"
@@ -51,23 +64,12 @@ CLONE_URL="${AIATM_GIT_CLONE_URL:-}"
 
 gh GET "/commits?per_page=1"
 if [ "$STATUS" = 409 ] && [ -n "$CLONE_URL" ]; then
-  command -v git >/dev/null || { echo "git is required for the first commit" >&2; exit 1; }
-  work="$(mktemp -d)"
-  trap 'rm -rf "$work"' EXIT
-  cp -R "$SEEDS/sandbox-package/." "$work/"
-  git -C "$work" init -q -b main
-  git -C "$work" add -A
-  git -C "$work" -c user.name="ticket-agent seed" -c user.email="seed@example.invalid" commit -q -m "Initial commit: the acme sample package"
-  # The token reaches git through a credential helper that reads the environment, so it is not in
-  # the remote URL or in .git/config.
-  if SEED_TOKEN="$TOKEN" GIT_TERMINAL_PROMPT=0 git -C "$work" \
-      -c credential.helper= -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$SEED_TOKEN"; }; f' \
-      push -q "$CLONE_URL" main 2>"$work/push.log"; then
+  if seed_push_first_commit "$CLONE_URL" x-access-token; then
     echo "  created main from seeds/sandbox-package"
     CREATED=$((CREATED + 1))
   else
     echo "refused: the first commit could not be pushed. The token needs the 'Contents: read and write' permission on $REPO." >&2
-    sed "s/$TOKEN/***/g" "$work/push.log" | head -5 >&2
+    echo "$PUSH_ERROR" >&2
     exit 1
   fi
 elif [ "$STATUS" = 409 ]; then

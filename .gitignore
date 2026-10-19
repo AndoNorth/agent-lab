@@ -41,3 +41,6 @@ stacks/.n8n-api-key*
 # Nix dev shell: direnv cache, and the git-hooks.nix config symlinked into the checkout on shell entry
 .direnv/
 .pre-commit-config.yaml
+
+# mock API default SQLite file, created in the cwd
+python/mock.db
