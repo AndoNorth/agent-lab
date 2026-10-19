@@ -5,12 +5,33 @@ Every `verify-aiatm-<domain>` skill points here for how its evidence reaches the
 Write the report after the run, from the files the run kept under `$AIATM_VERIFY_EVIDENCE_DIR`.
 The PR title and body follow the `pr-format` skill, and the evidence goes in its `## Test plan` section.
 
+## Who owns the body
+
+`pr-format` has the same table.
+Read the delivery path first, because it decides who writes what.
+
+| | Plain PR (no pipeline) | Full no-mistakes pipeline |
+| --- | --- | --- |
+| Body | The worker writes it to `pr-format` | The pipeline writes it (Intent, What Changed, Risk Assessment, Testing, Pipeline) |
+| Screenshots | The worker publishes them with `publish-evidence.sh` | The pipeline uploads its own |
+| Title bracket `[#PR,#issue]` | The worker sets it once the PR number exists | The worker sets it once the PR number exists |
+
+- On the pipeline path, do not run `publish-evidence.sh` and do not hand-edit the generated sections.
+  Publishing too leaves each screenshot in the PR twice, and a Summary and Test plan stacked on the generated body leaves two bodies.
+  The rest of this file (Publish, Layout, Order of work) is for the plain PR path.
+- The one rule below holds on both paths.
+  A generated evidence table complies when each Evidence cell embeds an image or quotes the observed lines, as the pipeline's `user-attachments` image links do.
+  A cell that names a local file (`pw-run.log`, `screenshot 15-x.png`) or a local path (`~/.no-mistakes/evidence/...`) does not comply.
+  Do not edit the generated text: add a PR comment that pastes the log lines and embeds the images, and say in the report that the generated table named a local file.
+- The title bracket is never the pipeline's job: set it with `gh-axi pr edit <n> --title` as soon as the PR number exists.
+
 ## The one rule
 
 Nothing in the pull request may be a reference to something local.
 The reviewer may have no access to the machine, the worktree, the stack or the evidence directory that did the work.
 The PR carries the content itself, and every link in it points at something the reviewer can open.
 A local path may appear only as a label for a snippet that is also pasted, never as the evidence.
+A table cell in the Evidence column is evidence too: it embeds the image or pastes the lines, and never just names a file.
 
 | Evidence | Put this in the PR | Never this |
 | --- | --- | --- |
@@ -96,9 +117,13 @@ Do not leave a dead link and do not substitute a local path.
 
 ```bash
 $S/check-mr-body.sh <body-file>
+$S/check-mr-body.sh --title "<pr title>"
 ```
 
-It fails (exit 1, one `file:line: reason` per hit) when the draft contains a local absolute path, any reference to `.verify-evidence`, a GitHub `blob`, `tree` or `blame` link that uses a branch name instead of a 40-character commit SHA, an image that is not an `https` link, a URL with a query string (other than `?raw=true`), something that looks like a secret, or a body over 65,000 characters.
+`--title` fails (exit 1) when the title lacks the `[#PR,#issue]` bracket (or `[no-issue]`).
+The body check also fails when a table row names a local file such as `pw-run.log` or `03-plan-gate.png` outside a link or image.
+On a plain PR, run both after the PR number exists.
+It fails (exit 1, one `file:line: reason` per hit) when the draft contains a local absolute path, any reference to `.verify-evidence`, a GitHub `blob`, `tree` or `blame` link that uses a branch name instead of a 40-character commit SHA, an image that is not an `https` link, a table row that names a file as its evidence, a URL with a query string (other than `?raw=true`), something that looks like a secret, or a body over 65,000 characters.
 `check-mr-body.sh --self-test` proves the checker still catches each of those.
 Passing the check does not prove the report is good: it cannot see a missing snippet or a paraphrased error, so read the draft against the table above.
 

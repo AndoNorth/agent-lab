@@ -5,11 +5,14 @@
 #   - any reference to .verify-evidence
 #   - a GitHub blob, tree or blame link that uses a branch name instead of a 40-character commit SHA
 #   - an image that is not an https link
+#   - a table row that names a local file (a.png, run.log, ...) outside a link or image
 #   - a URL with a query string (anything other than ?raw=true), which can carry client ids or tokens
 #   - something that looks like a secret
 #   - a body over 65,000 characters (GitHub's limit), with a warning from 60,000
 # It cannot see a missing snippet or a paraphrased error, so still read the draft against the table in the playbook.
+# With --title, instead lints a PR title: it needs the [#PR,#issue] bracket (or [no-issue]) from pr-format.
 # Usage: check-mr-body.sh <body-file>
+#        check-mr-body.sh --title "<pr title>"
 #        check-mr-body.sh --self-test
 set -uo pipefail
 
@@ -33,6 +36,11 @@ check() { # <file>
 
 	hit "$f" '!\[[^]]*\]\((\.|/|[^h])' "image is not an https link; embed it through a published commit-pinned link" && bad=1
 
+	# a file name in a table row is a reference to something local; links and images are the proof
+	sed -E 's|!\[[^]]*\]\([^)]*\)||g; s|\]\([^)]*\)||g; s|https?://[^ )>]*||g' "$f" \
+		| awk -v f="$f" '/^[[:space:]]*\|/ && /[A-Za-z0-9_-]+\.(png|jpe?g|gif|webp|log|txt|json)([^A-Za-z0-9]|$)/ { printf "%s:%d: table row names a local file as evidence; embed the image or paste the lines\n", f, NR }' \
+		| grep . && bad=1
+
 	grep -noE 'https?://[^ )>"'"'"'`]*\?[^ )>"'"'"'`]*' "$f" | grep -v '?raw=true$' \
 		| sed "s|^\([0-9]*\):.*|$f:\1: URL with a query string; strip it before pasting|" | grep . && bad=1
 
@@ -47,6 +55,11 @@ check() { # <file>
 
 	[ "$bad" = 0 ] && echo "check-mr-body: $f is clean ($size characters)"
 	return "$bad"
+}
+
+title_check() { # <title>
+	printf '%s\n' "$1" | grep -qE '\[(#[0-9]+,#[0-9]+|no-issue)\]' && { echo "check-mr-body: title has its bracket"; return 0; }
+	echo "title: no [#PR,#issue] bracket (or [no-issue]), see pr-format"; return 1
 }
 
 self_test() {
@@ -73,11 +86,24 @@ self_test() {
 	expect "query string" fail "opened http://localhost:3100/auth?client_id=abc"
 	expect "secret" fail "AIATM_INTEGRATION_KEY=supersecretvalue123"
 	expect "oversize" fail "$(head -c 66000 /dev/zero | tr '\0' 'a')"
+	expect "table names a file" fail "| Scenario | Result | Evidence |
+| --- | --- | --- |
+| Cancel | pass | pw-run.log and screenshot 15-failed.png |"
+	expect "table embeds the proof" pass "| Scenario | Result | Evidence |
+| --- | --- | --- |
+| Cancel | pass | ![cancel](https://github.com/user-attachments/assets/b89f8d8a) observed \"1 open\" |"
+	for t in "feat(web): [#44,#42] fix" "docs(skills): [#46,#45] x" "fix(infra): [no-issue] y"; do
+		title_check "$t" >/dev/null && echo "ok   title $t" || { echo "FAIL title $t: expected pass"; ok=1; }
+	done
+	for t in "fix(web): show a run's new state" "feat(web): [#12] only the issue"; do
+		title_check "$t" >/dev/null && { echo "FAIL title $t: expected fail"; ok=1; } || echo "ok   title $t flagged"
+	done
 	return "$ok"
 }
 
 case "${1:-}" in
 	--self-test) self_test ;;
+	--title) title_check "${2:-}" ;;
 	"" | -h | --help) sed -n '2,/^set -uo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; [ -n "${1:-}" ] ;;
 	*) check "$1" ;;
 esac
