@@ -158,4 +158,24 @@ describe('StepTimeline', () => {
     rerender(<StepTimeline steps={steps} current="implement" />)
     expect(screen.getByText('Stopped: budget exhausted')).toHaveClass('text-s-fail')
   })
+
+  it('shows a skipped step as skipped, with the reason, and not as done or failed', () => {
+    render(
+      <StepTimeline
+        steps={[
+          stepRow({ step: 'review_mr' }),
+          stepRow({
+            step: 'comment',
+            status: 'skipped',
+            detail: { skipped: 'the JIRA tracker is read-only' },
+          }),
+        ]}
+        current={null}
+      />,
+    )
+
+    const row = screen.getAllByRole('listitem')[1]
+    expect(row).toHaveTextContent('Skipped: the JIRA tracker is read-only')
+    expect(row.querySelector('svg')).toHaveClass('text-muted-foreground')
+  })
 })

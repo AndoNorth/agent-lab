@@ -3,6 +3,7 @@ import {
   Circle,
   CircleCheck,
   CircleDollarSign,
+  CircleMinus,
   CircleX,
   Hourglass,
   Loader,
@@ -15,6 +16,8 @@ import { cn } from '@/lib/utils'
 function StatusIcon({ status, budgetStop }: { status: StepRow['status']; budgetStop: boolean }) {
   if (budgetStop) return <CircleDollarSign size={14} className="text-s-budget" aria-hidden="true" />
   if (status === 'done') return <CircleCheck size={14} className="text-s-done" aria-hidden="true" />
+  if (status === 'skipped')
+    return <CircleMinus size={14} className="text-muted-foreground" aria-hidden="true" />
   if (status === 'failed') return <CircleX size={14} className="text-s-fail" aria-hidden="true" />
   if (status === 'waiting')
     return <Hourglass size={14} className="text-s-wait" aria-hidden="true" />
@@ -27,6 +30,7 @@ function StatusIcon({ status, budgetStop }: { status: StepRow['status']; budgetS
 function facts(row: StepRow, retries: number): string[] {
   const detail = row.detail
   const parts: string[] = []
+  if (row.status === 'skipped') parts.push(`Skipped${detail?.skipped ? `: ${detail.skipped}` : ''}`)
   if (retries > 0) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`)
   if (detail?.model) parts.push(detail.model)
   if (row.tokens > 0) parts.push(`${row.tokens.toLocaleString()} tokens`)
@@ -103,7 +107,7 @@ export function StepTimeline({ steps, current, budgetStopped = false }: Timeline
 
 /** The narrow-screen timeline: one line that says where the run is, and the full list behind it. */
 export function StepsAccordion({ steps, current, budgetStopped }: TimelineProps) {
-  const finished = steps.filter((row) => row.status === 'done').length
+  const finished = steps.filter((row) => row.status === 'done' || row.status === 'skipped').length
   return (
     <details className="group rounded-lg border border-border bg-card">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 [&::-webkit-details-marker]:hidden">

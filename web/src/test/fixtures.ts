@@ -63,6 +63,7 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     result: { mr_url: 'https://github.com/acme/sandbox/pull/17', comment_id: '1001' },
     error: null,
     warnings: [],
+    skipped: [],
     rate: null,
     degraded: false,
     ...overrides,

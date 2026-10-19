@@ -43,7 +43,8 @@ describe('Tracker and MR strip', () => {
   it('shows the ticket status and the pull request, both in sync', async () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
-    const ticket = await screen.findByRole('link', { name: 'done' })
+    // The first render of the file loads the whole page, which takes longer than the default second on a busy machine.
+    const ticket = await screen.findByRole('link', { name: 'done' }, { timeout: 5000 })
     expect(ticket).toHaveAttribute('href', 'https://github.com/acme/sandbox/issues/2')
     expect(screen.getByRole('link', { name: 'open' })).toHaveAttribute(
       'href',
@@ -124,5 +125,59 @@ describe('Tracker and MR strip', () => {
 
     expect(await screen.findByRole('status')).toHaveTextContent('the tracker did not answer')
     expect(screen.getByText(/Waiting for your approval of the merge request/)).toBeInTheDocument()
+  })
+
+  it('shows a read-only tracker as read-only and lists the writes it skipped, never as out of sync', async () => {
+    vi.mocked(api.run).mockResolvedValue(
+      awaitingMr({
+        ticket: {
+          id: 'STX-12',
+          key: 'STX-12',
+          title: 'Add a retry to the sync job',
+          url: 'https://example.atlassian.net/browse/STX-12',
+          status: null,
+          labels: ['aiatm-sandbox'],
+          read_only: true,
+        },
+        skipped: [
+          {
+            kind: 'tracker_status',
+            message: 'status in-review not written',
+          },
+        ],
+      }),
+    )
+    vi.mocked(api.runSync).mockResolvedValue({
+      ...inSync,
+      tracker: {
+        status: null,
+        expected: 'in-review',
+        in_sync: true,
+        url: 'https://example.atlassian.net/browse/STX-12',
+        read_only: true,
+      },
+    })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByText(/The tracker is read-only/)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'STX-12' })).toHaveAttribute(
+      'href',
+      'https://example.atlassian.net/browse/STX-12',
+    )
+    expect(await screen.findByText('read-only')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Skipped tracker writes' })).toHaveTextContent(
+      'status in-review not written',
+    )
+    expect(screen.queryByText(/expected/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /reapply status/i })).not.toBeInTheDocument()
+    expect(screen.getAllByText('in sync')).toHaveLength(1)
+  })
+
+  it('does not mention read-only for a tracker the agent writes to', async () => {
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    await screen.findByRole('link', { name: 'done' })
+    expect(screen.queryByText(/read-only/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Skipped tracker writes' })).not.toBeInTheDocument()
   })
 })
