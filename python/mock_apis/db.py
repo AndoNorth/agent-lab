@@ -20,9 +20,18 @@ CREATE TABLE IF NOT EXISTS gh_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL, body TEXT NOT NULL,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS gh_labels (name TEXT PRIMARY KEY, color TEXT NOT NULL, description TEXT NOT NULL)
+CREATE TABLE IF NOT EXISTS gh_labels (name TEXT PRIMARY KEY, color TEXT NOT NULL, description TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS gl_mrs (
+    iid INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, description TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'opened', source_branch TEXT NOT NULL, target_branch TEXT NOT NULL,
+    pipeline TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS gl_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, iid INTEGER NOT NULL, body TEXT NOT NULL,
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+)
 """
-_TABLES = ("tickets", "gh_items", "gh_comments", "gh_labels")
+_TABLES = ("tickets", "gh_items", "gh_comments", "gh_labels", "gl_mrs", "gl_notes")
 
 
 class Database:

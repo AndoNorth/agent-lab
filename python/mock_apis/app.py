@@ -18,6 +18,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.include_router(jira.router)
     app.include_router(github.router)
     app.include_router(gitlab.router)
+    app.include_router(gitlab.admin_router)
     app.include_router(llm.router)
     app.include_router(admin.router)
     app.include_router(llm.admin_router)
