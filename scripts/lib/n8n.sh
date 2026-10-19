@@ -15,7 +15,17 @@ AIATM_N8N_URL="${AIATM_N8N_URL:-http://localhost}"
 command -v jq >/dev/null || { echo "jq is required"; exit 2; }
 
 find_file() {
-  local root
+  local root override
+  # stack.sh takes the env files from these two variables, so the scripts that read the same files must too.
+  case "$1" in
+    stacks/n8n/.env) override="${AIATM_N8N_ENV_FILE:-}" ;;
+    stacks/ticket-agent/.env) override="${AIATM_AGENT_ENV_FILE:-}" ;;
+    *) override="" ;;
+  esac
+  if [ -n "$override" ]; then
+    [ -f "$override" ] && echo "$override"
+    return 0
+  fi
   for root in "$REPO_ROOT" "$MAIN_ROOT"; do
     [ -f "$root/$1" ] && { echo "$root/$1"; return; }
   done
