@@ -11,7 +11,7 @@
 # Environment (the environment first, then a stack .env):
 #   GITLAB_PROJECT        group/name path of the project, required
 #   GITLAB_URL            default https://gitlab.com
-#   AIATM_GIT_TOKEN       a project access token, see docs/dev-env-setup.md#the-gitlab-sandbox-project
+#   AIATM_GIT_TOKEN       a project access token, see docs/dev-env-setup.md#the-gitlab-sandbox-project-live
 #   AIATM_GIT_CLONE_URL   where the first commit is pushed, default $GITLAB_URL/$GITLAB_PROJECT.git
 
 GL_PROJECT="${GITLAB_PROJECT:-}"
