@@ -7,6 +7,7 @@
   The header's "Cancel run" button is not shown, so there is one Cancel.
 - Restart runs the failed step again: the run leaves FAILED, the error line goes, and the run reaches its next gate or completes.
 - Cancel ends the run at once with no confirmation, and the page shows Cancelled with no Restart.
+- The Runs count badge in the main nav (aria-label like "1 open") follows the action at once: it still reads "1 open" right after Restart, and is gone right after Cancel, with no wait for the list's 5 second poll.
 - The page keeps polling a failed run, so a restart from another tab shows up.
 
 ## How to get to it (user POV)
@@ -17,8 +18,8 @@ The run page is `/runs/<id>`.
 ## Driving it with Playwright and chrome-devtools-axi
 
 Playwright: the test "A failed run waits for Restart or Cancel", with the steps for the failure, the ticket held, Restart and Cancel.
-It sets a codehost `503 until_cleared` rule through `/webhook/dev/failures` before approving the plan, waits up to three minutes for the panel, and reads `GET /webhook/run` to compare the failed step, the step rows and the final state.
-chrome-devtools-axi: the last part of `drive.sh`, with `failed-run` and `after-restart` screenshots.
+It sets a codehost `503 until_cleared` rule through `/webhook/dev/failures` before approving the plan, waits up to three minutes for the panel, reads the Runs count badge right after Restart and Cancel, and reads `GET /webhook/run` to compare the failed step, the step rows and the final state.
+chrome-devtools-axi: the last part of `drive.sh`, with `failed-run` and `after-restart` screenshots, and the Runs count read right after Restart.
 
 ## Gotchas
 

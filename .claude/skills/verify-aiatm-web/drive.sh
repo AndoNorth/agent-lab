@@ -99,7 +99,9 @@ axi_check "the page names the failed step" "$(axi_js "document.body.textContent.
 axi_check "buttons in the panel" "$(axi_js "[...document.querySelectorAll('button')].map((b) => b.textContent.trim()).filter((t) => t === 'Restart' || t === 'Cancel' || t === 'Cancel run').join(',')")" "Restart,Cancel"
 axi_shot failed-run
 dev_failures '{"clear":true}'
+axi_check "Runs count before Restart" "$(axi_js "document.querySelector('[aria-label\$=\" open\"]')?.getAttribute('aria-label') ?? 'none'")" "1 open"
 axi_click_text "Restart"
+axi_check "Runs count right after Restart, inside the 5 second poll" "$(axi_js "document.querySelector('[aria-label\$=\" open\"]')?.getAttribute('aria-label') ?? 'none'")" "1 open"
 axi_wait_for "document.body.textContent.includes('Waiting for your approval of the merge request')" 90
 axi_wait_run_state "$failed_id" AWAITING_MR_REVIEW 60
 axi_check "Open MR ran twice, plan and implement once" "$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$failed_id" | jq -r '[([.steps[] | select(.step == "open_mr") | .iteration] | join(",")), ([.steps[] | select(.step == "plan")] | length), ([.steps[] | select(.step == "implement")] | length)] | join(" ")')" "1,2 1 1"

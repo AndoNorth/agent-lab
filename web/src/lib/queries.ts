@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { api, ApiError } from './api'
-import type { FailureMode, FailureTarget, GateAction, Preset, RunState, RunView } from './types'
+import type {
+  FailureMode,
+  FailureTarget,
+  GateAction,
+  Preset,
+  RunState,
+  RunSummary,
+  RunView,
+} from './types'
 
 // FAILED waits for a restart, so it is polled like any other open run.
 const TERMINAL: RunState[] = ['CANCELLED', 'COMPLETED']
@@ -16,7 +24,11 @@ export function retryNetworkErrors(failureCount: number, error: unknown): boolea
 }
 
 export function useTickets() {
-  return useQuery({ queryKey: ['tickets'], queryFn: api.tickets, retry: retryNetworkErrors })
+  return useQuery({
+    queryKey: ['tickets'],
+    queryFn: api.tickets,
+    retry: retryNetworkErrors,
+  })
 }
 
 /** The run list: the 50 most recent runs and every run still open. A slow poll, because the list is a place to find a run. */
@@ -105,6 +117,10 @@ export function useAct(runId: string) {
               : { feedback },
       ),
     onSuccess: ({ state }, { action }) => {
+      // The list is read from an index that trails the run, so show the new state until the next poll agrees.
+      client.setQueryData<RunSummary[]>(['runs'], (runs) =>
+        runs?.map((r) => (r.run_id === runId ? { ...r, state } : r)),
+      )
       // Leave the waiting state at once, so a second click cannot send a conflicting action.
       client.setQueryData<RunView>(['run', runId], (view) => {
         if (!view) return view
@@ -207,7 +223,10 @@ export function useDevActions() {
         api.setLatency(target, ms),
       onSettled: refresh,
     }),
-    resetLatency: useMutation({ mutationFn: api.resetLatency, onSettled: refresh }),
+    resetLatency: useMutation({
+      mutationFn: api.resetLatency,
+      onSettled: refresh,
+    }),
     tokenWindow: useMutation({
       mutationFn: (tpm: number) => api.setTokenWindow(tpm),
       onSettled: refresh,
