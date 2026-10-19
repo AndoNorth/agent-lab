@@ -7,7 +7,7 @@ The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|
 | Tracker | `AIATM_TRACKER_BACKEND` | `github`, `file` (a json or yaml file, no account), `jira` (get and list only, until its slice; it will go through `acli`, opt-in by label) | Any HTTP service that implements the tracker operations, named by `AIATM_TRACKER_BASE_URL` |
-| Code host | `AIATM_CODEHOST_BACKEND` | `github`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
+| Code host | `AIATM_CODEHOST_BACKEND` | `github`, `gitlab`, `local` (a bare repo, no account) | Any HTTP service that implements the code host operations, named by `AIATM_CODEHOST_BASE_URL` |
 | Agent harness | `AIATM_HARNESS` (the default) | `fake`, `claude_code` (`local` is planned, not built yet) | A Python class that implements the adapter contract, named as `AIATM_HARNESS=module:factory` |
 | Model | `AIATM_MODEL_PLAN`, `AIATM_MODEL_IMPLEMENT`, each `provider/model` | `ollama/<tag>`, `mock/<name>` | A row in the provider table of `python/providers/model.py` |
 
@@ -36,6 +36,10 @@ workflows/backends/<backend>/int-codehost-comment-mr.json
 `./scripts/deploy-workflows.sh` deploys the folder named by `AIATM_TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `AIATM_CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
 A backend that is not an n8n folder runs as a service instead: set `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to its URL, and it answers the same operations.
 Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GITHUB_TOKEN`, which `export_git_tool_token` fills from `AIATM_GIT_TOKEN`; a new code host adds its case there).
+
+`gitlab` is the second n8n folder: it goes through `lib-gitlab-request` the way `github` goes through `lib-github-request`, maps GitLab's failures in `lib-integration-response`, and has its own fake in `python/mock_apis/gitlab.py` with `check-gitlab.sh` for what the neutral contract does not cover.
+A code host that reports CI returns it as `ci` on the Mr (`passing`, `failing` or `pending`, left out when there is no pipeline), which `check-ports.sh` checks for shape.
+GitLab's `head_pipeline.status` becomes `ci` in the `Shape` code of `int-codehost-get-mr`.
 
 `file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
 It is also the shortest model to copy for another backend that is not an n8n folder: [the local backends](#the-local-backends-file-and-local) below.

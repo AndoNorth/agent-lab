@@ -313,12 +313,28 @@ The tickets come from a file you can edit while the stack runs, and the merge re
 Details and the merge step are in [Local backends](dev-env-setup.md#local-backends-no-account).
 With a local Ollama, `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up` is the whole live demo on one machine, without GitHub.
 
-### 3.3 GitLab code host (not built yet)
+### 3.3 GitLab code host
 
-> Placeholder.
-> The GitLab code host is slice 10 ([#13](https://github.com/AndoNorth/ai-atm-n8n/issues/13)) and does not exist yet.
-> Add its steps here when it lands: bring-up command, the Start page, the run, and what GitLab shows.
-> Do not demo it before then, and do not write steps from the design alone.
+> Only the mock GitLab is verified so far.
+> The live steps against gitlab.com are the owner's, and are not written here until that run has been done.
+
+With no account, the merge request goes to the mock GitLab (`mock/sandbox`) and the tracker stays the mock GitHub:
+
+1. `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up`
+2. Open http://localhost, pick a ticket, a budget, and approve the plan.
+   The merge request gate links the merge request on the mock GitLab (`http://mock-gitlab.test/mock/sandbox/-/merge_requests/<n>`, a name that does not resolve outside the mock).
+3. The "Tracker and MR" card shows the ticket status and the merge request state, `open`, in sync.
+   The mock GitLab has no CI of its own, so to see the checks set a pipeline status on the run's branch, then press Check now:
+
+   ```bash
+   curl -X POST http://localhost:8000/_admin/gitlab/merge-request -H 'Content-Type: application/json' \
+     -d '{"branch": "agent/<id>-<suffix>", "pipeline": "success"}'
+   ```
+
+   The row reads `open · checks passing`.
+   `running` reads `checks pending` and `failed` reads `checks failing`.
+4. Ask for changes at the merge request gate: the agent pushes another commit to the same branch and updates its one note on the merge request, so GitLab holds one merge request and one note.
+5. `AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh` runs this end to end, and `./scripts/check-gitlab.sh` checks what GitLab holds.
 
 ### 3.4 JIRA tracker (not built yet)
 
