@@ -8,5 +8,6 @@ The `npm run` scripts for dev, test, lint and build still work and call `vp`.
 `vp check` also reports formatting differences, because the existing sources predate `vp fmt`.
 The app calls `GET /webhook/tickets` to list tickets.
 It calls `POST /webhook/runs` to start a run.
-The run list screen comes later, so today a run is reached from the Start page or by its URL.
+The Start page (Home) lists each ticket once: a ticket with an open run shows its state and an Open run link instead of being offered for a new run, and the `Runs` link in the header carries the open count.
+The Runs screen keeps the full history, and a run page has a Start > Runs > ticket breadcrumb.
 It calls `GET /webhook/run?id=<run_id>` to poll one run until it reaches a terminal state.
