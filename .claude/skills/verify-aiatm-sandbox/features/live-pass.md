@@ -1,0 +1,33 @@
+# The live pass
+
+## Sub-features
+
+- A clean start: `reset-sandbox.sh` leaves every ticket `agent:ready` with no agent comment and no `agent/*` branch.
+- The live stack: n8n, Temporal and the worker on the live profile, with a private Ollama unless `--host-ollama`.
+- Per ticket: the run starts through the product's own API, clarifying questions are answered only with `--answer`, both gates are approved, and each step is compared with GitHub.
+- The independent view: `verify-sandbox.sh` reads the ticket's state, labels, agent comments and pull requests straight from the GitHub API before and after.
+- A clean end: a reset again, unless `--keep` is passed to the script.
+- The cancel path with `--cancel`.
+
+## How to get to it (user POV)
+
+The owner runs `./scripts/live-pass.sh --ticket BUG-403`, or uses the web app against the live stack and answers the gates by hand.
+
+## Driving it with the harness
+
+```bash
+export AIATM_VERIFY_PROFILE=live
+$S/run.sh sandbox script -- --ticket BUG-403 [--ticket BUG-404 --answer] [--cancel]
+```
+
+`prepare.sh` runs the doctor and records ownership.
+`verify.sh` then calls `scripts/live-pass.sh` with the same flags and `--down`, so the live stacks stop at the end unless `--keep-stack` is passed.
+Afterwards compare with `gh-axi issue view <n>` and `gh-axi pr view <n>`.
+
+## Gotchas
+
+- It takes several minutes per ticket: run it in the background.
+- BUG-404 is the vague ticket and asks questions.
+  Without `--answer` the pass waits for a person on the run page.
+- A pass that is interrupted leaves the sandbox dirty and the live stack up: run `doctor.sh` (it names the leftovers), then `$S/cleanup.sh`, which stops the live stack this skill recorded.
+- Not run on a machine with no GPU or no sandbox token: report that, name the reason, and do not claim the mock rehearsal as a substitute.

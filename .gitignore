@@ -16,6 +16,11 @@ __pycache__/
 # n8n skills are restored from skills-lock.json by scripts/install-skills.sh; repo-owned skills are tracked
 .claude/skills/*
 !.claude/skills/pr-format/
+!.claude/skills/verify-aiatm-*/
+!.claude/skills/package.json
+!.claude/skills/package-lock.json
+# What the verify-aiatm-* skills keep: their evidence, and the stack they started
+.verify-evidence/
 .agents/
 stacks/ticket-agent/.env
 # The file tracker's working copy of its ticket file (scripts/stack.sh copies it from seeds/file-tracker)

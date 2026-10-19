@@ -1,0 +1,50 @@
+/**
+ * The product's own HTTP API through this copy's n8n, read as a second view beside the page: what a verifier saw on
+ * screen is only proof when the API agrees. Every call goes to AIATM_N8N_URL, the isolated stack, never to a default port.
+ */
+const base = (): string => process.env.AIATM_N8N_URL as string;
+const mockAdmin = (): string => process.env.AIATM_MOCK_ADMIN_DIRECT_URL as string;
+
+async function getJson<T>(url: string): Promise<T> {
+	const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+	if (!res.ok) throw new Error(`GET ${url} answered ${res.status}`);
+	return (await res.json()) as T;
+}
+
+export interface RunView {
+	run_id: string;
+	state: string;
+	current_step: string | null;
+	ticket?: { key: string; title: string } | null;
+	budget: { spent_tokens: number; total_tokens: number };
+	result?: { mr_url: string } | null;
+	gate?: unknown;
+	steps: { step: string; status?: string }[];
+	[key: string]: unknown;
+}
+
+export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webhook/run?id=${encodeURIComponent(id)}`);
+export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
+export const ticketList = (): Promise<{ id: string; key: string; title: string }[]> => getJson(`${base()}/webhook/tickets`);
+
+/** The mock service back at its seeds, so a journey starts from the same tickets every time. Only the mock has this. */
+export async function resetMock(): Promise<void> {
+	const res = await fetch(`${mockAdmin()}/reset`, { method: "POST", signal: AbortSignal.timeout(30_000) });
+	if (!res.ok) throw new Error(`the mock service did not reset: ${res.status}`);
+}
+
+/** Cancels every run that has not finished, so nothing this journey started holds a ticket afterwards. */
+export async function cancelOpenRuns(): Promise<void> {
+	for (let attempt = 0; attempt < 30; attempt++) {
+		const open = (await runList()).filter((r) => !["COMPLETED", "CANCELLED", "FAILED"].includes(r.state));
+		if (open.length === 0) return;
+		for (const run of open) {
+			await fetch(`${base()}/webhook/run-action`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ run_id: run.run_id, action: "cancel" }),
+			});
+		}
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+}
