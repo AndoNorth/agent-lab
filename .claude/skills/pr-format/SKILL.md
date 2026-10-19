@@ -15,6 +15,24 @@ gh pr list --state all --limit 5
 gh pr view <N> --json title,body
 ```
 
+## Who owns what
+
+Two delivery paths produce a PR, and each has one owner for the body and the screenshots.
+`.claude/skills/verify-aiatm-shared/reporting-evidence.md` states the same table.
+
+| | Plain PR (`gh-axi pr create`, no pipeline) | Full no-mistakes pipeline (`git push no-mistakes`) |
+| --- | --- | --- |
+| Body | The worker, to the shape below | The pipeline rewrites it (Intent, What Changed, Risk Assessment, Testing, Pipeline) |
+| Screenshots | The worker, with `publish-evidence.sh` | The pipeline uploads its own |
+| Title bracket `[#PR,#issue]` | The worker, once the PR number exists | The worker, once the PR number exists |
+
+- On the pipeline path, do not run `publish-evidence.sh` and do not hand-edit the generated sections.
+  A second copy of the screenshots, or a Summary and Test plan stacked on the generated body, leaves two bodies in one PR.
+- The generated body still follows the one-rule of `reporting-evidence.md`: an evidence cell holds an embedded image or pasted log lines, never a local file name or path.
+  If a generated table names a local file, leave the generated text alone and add a PR comment that pastes the content, so the reviewer can open it.
+- The title is always the worker's job: the pipeline does not add the bracket.
+  Run `gh-axi pr edit <N> --title "..."` as soon as the PR number is known, on both paths.
+
 ## Title
 
 ```
@@ -33,6 +51,7 @@ gh pr view <N> --json title,body
   fine), then `gh pr edit` to add the PR number once assigned. Or check
   the next PR number in advance with `gh pr list --state all --limit 1`
   (highest number + 1) if you want it right the first time.
+- Check a title with `.claude/skills/verify-aiatm-shared/scripts/check-mr-body.sh --title "<title>"`.
 - Self-assign the PR (`gh pr create --assignee @me` or
   `gh pr edit <N> --add-assignee @me` after creation).
 
@@ -58,9 +77,15 @@ Skip this section entirely if there's nothing non-obvious to record.
 
 ### `## Test plan`
 
+This section applies to a plain PR.
+On the pipeline path the generated Testing section takes its place.
+
 A checklist of what was actually verified, checked off (`- [x]`) because
 it already happened - not a TODO list for the reviewer to run. Each line
-names the concrete command or verification, not a vague claim:
+names the concrete command or verification, not a vague claim.
+Proof is embedded or pasted, never a local file or path: see
+`.claude/skills/verify-aiatm-shared/reporting-evidence.md`, and lint the body with
+`check-mr-body.sh <body-file>` before opening the PR:
 
 ```
 - [x] Python tests pass (`uv run pytest`, 4/4)
