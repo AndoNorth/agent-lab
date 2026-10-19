@@ -136,7 +136,7 @@ It does two things, each idempotent:
 
 To run the agent with GitLab as the code host, give `stack.sh live up` the project: `AIATM_CODEHOST_BACKEND=gitlab GITLAB_PROJECT=<group>/<name> ./scripts/stack.sh live up`.
 It clones and pushes over HTTPS as `oauth2` with the same `AIATM_GIT_TOKEN` (`AIATM_GIT_CLONE_URL` and `AIATM_GIT_USERNAME` are set for it).
-There is one token setting, so a live GitLab code host needs a tracker that does not use the GitHub token: add `AIATM_TRACKER_BACKEND=file`, because a GitHub tracker would be sent the GitLab token and refuse it.
+There is one token setting, so `stack.sh` refuses a live GitLab code host with a GitHub tracker, because the tracker would be sent the GitLab token: add `AIATM_TRACKER_BACKEND=file`.
 (A GitHub tracker with a GitLab code host works on the mock profile, which takes no token, and is what `check-ticket-agent.sh` runs as the mixed run.)
 Without an account, `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up` runs the same workflows against the mock GitLab (`python/mock_apis/gitlab.py`, project `mock/sandbox`), and `./scripts/check-gitlab.sh` checks it.
 
