@@ -180,4 +180,3 @@ def test_the_login_is_copied_privately_and_the_original_is_untouched(tmp_path):
 def test_a_missing_login_stops_the_service_at_start(tmp_path):
     with pytest.raises(AcliError, match="no acli login"):
         runner("acli", login_dir=tmp_path / "absent", home=tmp_path / "home")
-
