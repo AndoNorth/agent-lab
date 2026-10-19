@@ -20,6 +20,7 @@ Read [verify-aiatm-shared](../verify-aiatm-shared/SKILL.md) first for the stack,
 S=.claude/skills/verify-aiatm-shared/scripts
 $S/run.sh ports                                   # mock tracker and code host, through n8n
 $S/run.sh ports script -- --backends local        # file tracker and local code host
+$S/run.sh ports script -- --codehost gitlab       # GitHub tracker, GitLab code host (the mock GitLab), plus check-gitlab.sh
 $S/run.sh ports script -- --tracker-url <url> --codehost-url <url> --ticket <id> [--branch <name>]
 ```
 
@@ -31,6 +32,7 @@ The check relabels that ticket and puts it back, and leaves one comment with a f
 
 Every port operation, as `check-ports.sh` runs it: list and read tickets, relabel, comment (and update in place), the error mapping (not found, rate limit), and the pull request operations (open, read, comment, list files).
 The rate-limit mapping uses failure injection, so it runs on the mock service only.
+On the GitLab code host it also runs `scripts/check-gitlab.sh`: the pipeline status as `ci`, the merge request states, notes updated in place (including two simultaneous first writes), the tree and raw file endpoints, and GitLab's errors, read back from the mock GitLab directly.
 The map is in [features/README.md](features/README.md).
 
 ## Evidence

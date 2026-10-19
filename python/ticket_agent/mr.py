@@ -46,5 +46,5 @@ def rework_comment(round_no: int, feedback: str, summary: str, commits: int) -> 
 
 
 def result_comment(mr_url: str | None, branch: str, summary: str) -> str:
-    link = f"Pull request: {mr_url}" if mr_url else f"Branch: `{branch}`"
+    link = f"Merge request: {mr_url}" if mr_url else f"Branch: `{branch}`"
     return f"The ticket agent opened a merge request.\n\n{link}\n\n{summary.strip()}"

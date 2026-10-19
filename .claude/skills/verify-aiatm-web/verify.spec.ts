@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import { evidenceFor } from "../verify-aiatm-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, resetMock, runList, runView, startRun, ticketList } from "../verify-aiatm-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, profile, resetMock, runList, runSync, runView, setMockGitlabMr, startRun, ticketList } from "../verify-aiatm-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -266,6 +266,62 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 		// Start refreshes the ticket list behind the run page, and the tracker outage answers it with a 503 the browser logs. That is the outage, not a fault of the page.
 		const outage = /^console error: Failed to load resource: the server responded with a status of 503/;
 		problems.splice(problemsBefore, problems.length - problemsBefore, ...problems.slice(problemsBefore).filter((p) => !outage.test(p)));
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
+// Needs the GitLab code host: `run.sh web playwright -- --codehost gitlab`. The mock GitLab has no CI of its own, so the
+// pipeline status is set through its admin route, which is what a real project's pipeline does by itself.
+test("The Tracker and MR strip shows the GitLab merge request's state and its checks", async ({ page }) => {
+	test.setTimeout(240_000);
+	test.skip((await profile()).codehost !== "gitlab", "the stack's code host is not gitlab: run.sh web playwright -- --codehost gitlab");
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+	let branch = "";
+	// The row of the strip that names the merge request: its link, its checks and whether it is in sync.
+	const row = page.locator("div", { has: page.locator("span.label", { hasText: "Merge request" }) }).last();
+
+	await ev.step("A run reaches the merge request gate, and its merge request is on GitLab", async () => {
+		runId = await startFromHome(page, "2");
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 120_000 });
+		const view = await apiReaches(runId, "AWAITING_MR_REVIEW", 120);
+		branch = view.mr?.branch ?? "";
+		ev.check("the merge request link is the mock GitLab's", (view.gate as { mr_url: string }).mr_url.startsWith("http://mock-gitlab.test/mock/sandbox/-/merge_requests/"), true);
+		ev.json("run-at-mr-gate", view);
+	});
+
+	await ev.step("With no pipeline the strip shows the merge request open and in sync, and no checks", async () => {
+		await expect(page.getByText("Tracker and MR")).toBeVisible();
+		await expect(row).toContainText("in sync");
+		ev.check("the merge request state on the strip", (await row.locator("a").textContent())?.trim(), "open");
+		ev.check("no checks on the strip", (await row.textContent())?.includes("checks"), false);
+		ev.check("no ci on the API", (await runSync(runId)).mr?.ci, undefined);
+		await ev.shot(page, "gitlab-strip-no-checks");
+	});
+
+	// A GitLab pipeline status, and the word the strip shows for it.
+	for (const [pipeline, checks] of [["running", "pending"], ["success", "passing"], ["failed", "failing"]] as const) {
+		await ev.step(`A ${pipeline} pipeline shows as checks ${checks}`, async () => {
+			await setMockGitlabMr(branch, { pipeline });
+			await page.getByRole("button", { name: "Check now" }).click();
+			await expect(row).toContainText(`checks ${checks}`);
+			await expect(row).toContainText("in sync");
+			ev.check("ci on the API", (await runSync(runId)).mr?.ci, checks);
+			await ev.shot(page, `gitlab-strip-checks-${checks}`);
+		});
+	}
+
+	await ev.step("A project with no pipeline again shows no checks", async () => {
+		await setMockGitlabMr(branch, { pipeline: null });
+		await page.getByRole("button", { name: "Check now" }).click();
+		await expect(row).not.toContainText("checks");
+		ev.check("no ci on the API", (await runSync(runId)).mr?.ci, undefined);
 	});
 
 	ev.check("console errors, page errors and failed requests", problems, []);

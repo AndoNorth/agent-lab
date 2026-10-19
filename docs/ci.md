@@ -31,9 +31,16 @@ AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
 ./scripts/check-ticket-agent.sh
 
+AIATM_RATE_CAP_PER_HOUR=50 AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
+./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
+./scripts/check-gitlab.sh
+AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
+
 AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 ```
+
+The GitLab step is the mixed run, a GitHub tracker with the GitLab code host, against the mock GitLab in `python/mock_apis/gitlab.py`.
 
 The ticket-agent check starts more runs an hour than the default run-start cap of 5, so the stack is brought up with `AIATM_RATE_CAP_PER_HOUR=50`.
 `check-guardrails.sh` is not in CI: it takes about 4.5 minutes and stops the worker, so it is a local check to run before pushing a change to the workflow, gateway, budget or retry code ([dev-env-setup.md](dev-env-setup.md#guardrails-and-the-dev-drawer)).

@@ -107,20 +107,21 @@ Either kind works:
 - A project access token on that project, with the `Maintainer` role and the `api` and `write_repository` scopes.
 - A fine-grained personal access token scoped to that one project.
   GitLab refuses each call that lacks a permission with `insufficient_granular_scope`, which names it, so a missing one is easy to find.
-  The set below was checked against the real sandbox project, and nothing outside it is needed:
+  The set below was checked against the real sandbox project. The `Repository: Read` row was found by running the agent's digest step live, and the first token without it failed the run at Plan:
 
   | Permission | Actions | Used for |
   |---|---|---|
   | `Project` | Read | the seed reads the project and its `empty_repo` flag |
   | `Protected Branch` | Read, Create, Delete | the seed protects the default branch, and deletes a protection that lets someone push before it creates the right one (`Branch: Protect` and `Branch Rule` do not cover this API) |
-  | `Code` | Read, Push | the first commit, and the runner's branch push (#13) |
+  | `Code` | Read, Push | the first commit, and the runner's branch push |
+  | `Repository` | Read | the repo digest the plan reads: the file tree and raw files (`Code: Read` does not cover these endpoints, and GitLab answers `insufficient_granular_scope`) |
   | `Branch` and `Commit` | Read, Create | branches and commits |
-  | `Merge Request` | Create, Read, Update, Merge | the agent's merge request (#13) |
-  | `Work Item` | Create, Read, Update | the agent's merge request comments (#13): GitLab treats them as work item notes, and `Note` does not cover them |
+  | `Merge Request` | Create, Read, Update, Merge | the agent's merge request, and its read for the pipeline status |
+  | `Work Item` | Create, Read, Update | the agent's merge request comments: GitLab treats them as work item notes, and `Note` does not cover them |
 
   The seed itself needs only the first four rows. Delete was not exercised live, because the sandbox branch was never protected loosely.
 
-The deploy script will fill `GITLAB_TOKEN` from it once the GitLab backend (#13) lands.
+The deploy script fills `GITLAB_TOKEN` from it, as n8n's `GitLab Token` credential (header `PRIVATE-TOKEN`), when the code host is `gitlab`.
 A global `url.<ssh url>.insteadOf` rewrite of `https://gitlab.com/` makes the first push go over SSH and not use the token, so a check of the token's push permission has to disable it (`GIT_CONFIG_GLOBAL=/dev/null`).
 
 ```bash
@@ -132,6 +133,12 @@ It does two things, each idempotent:
 - When the project has no commits, it pushes the first commit, the same `seeds/sandbox-package/` as the GitHub sandbox.
 - It protects the default branch so that nobody pushes to it and only Maintainers merge a merge request, so a leaked token cannot rewrite it.
   A branch that is protected that way is left alone, and one that lets someone push is protected again.
+
+To run the agent with GitLab as the code host, give `stack.sh live up` the project: `AIATM_CODEHOST_BACKEND=gitlab GITLAB_PROJECT=<group>/<name> ./scripts/stack.sh live up`.
+It clones and pushes over HTTPS as `oauth2` with the same `AIATM_GIT_TOKEN` (`AIATM_GIT_CLONE_URL` and `AIATM_GIT_USERNAME` are set for it).
+There is one token setting, so `stack.sh` refuses a live GitLab code host with a GitHub tracker, because the tracker would be sent the GitLab token: add `AIATM_TRACKER_BACKEND=file`.
+(A GitHub tracker with a GitLab code host works on the mock profile, which takes no token, and is what `check-ticket-agent.sh` runs as the mixed run.)
+Without an account, `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up` runs the same workflows against the mock GitLab (`python/mock_apis/gitlab.py`, project `mock/sandbox`), and `./scripts/check-gitlab.sh` checks it.
 
 No issues and no labels are seeded, because tickets and their state labels live in the tracker (JIRA, #14).
 A refused write names the token scope or role that is missing.
@@ -518,7 +525,7 @@ docker compose -f stacks/temporal/compose.yaml down   # keeps data
 A name in a compose file, script or `.env` is either ours or an external tool's.
 This repository owns only the variables it introduced, each named `AIATM_<NAME>`.
 It never owns a name that a tool or platform defines, because the tool may change it.
-These keep their own name, because the tool reads them: `ANTHROPIC_*` and `CLAUDE_*` (the Anthropic API and Claude Code), `OLLAMA_*` (the Ollama server), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` (the postgres image), `POSTGRES_NON_ROOT_USER` and `POSTGRES_NON_ROOT_PASSWORD` (the n8n-hosting database setup that `stacks/n8n/init-data.sh` reads), `DOMAIN_NAME`, `SUBDOMAIN` and `SSL_EMAIL` (the n8n-hosting domain settings), `GITHUB_API_URL` (also set by GitHub Actions), `GITLAB_URL` and `GITLAB_PROJECT` (the GitLab seed reads them, and the GitLab backend will), `N8N_ENCRYPTION_KEY`, `N8N_API_KEY`, `N8N_MCP_TOKEN`, `GENERIC_TIMEZONE` and the other settings n8n reads, and `TEMPORAL_ADDRESS` (the Temporal SDK).
+These keep their own name, because the tool reads them: `ANTHROPIC_*` and `CLAUDE_*` (the Anthropic API and Claude Code), `OLLAMA_*` (the Ollama server), `POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` (the postgres image), `POSTGRES_NON_ROOT_USER` and `POSTGRES_NON_ROOT_PASSWORD` (the n8n-hosting database setup that `stacks/n8n/init-data.sh` reads), `DOMAIN_NAME`, `SUBDOMAIN` and `SSL_EMAIL` (the n8n-hosting domain settings), `GITHUB_API_URL` (also set by GitHub Actions), `GITLAB_URL` and `GITLAB_PROJECT` (the GitLab seed and the GitLab backend read them), `N8N_ENCRYPTION_KEY`, `N8N_API_KEY`, `N8N_MCP_TOKEN`, `GENERIC_TIMEZONE` and the other settings n8n reads, and `TEMPORAL_ADDRESS` (the Temporal SDK).
 Where our own setting feeds one of them, compose maps it: `AIATM_OLLAMA_CONTEXT_LENGTH` becomes `OLLAMA_CONTEXT_LENGTH` in the `ollama` service.
 
 One token setting feeds the code host: `AIATM_GIT_TOKEN`, in `stacks/ticket-agent/.env`.
@@ -527,7 +534,7 @@ One token setting feeds the code host: `AIATM_GIT_TOKEN`, in `stacks/ticket-agen
 | `AIATM_CODEHOST_BACKEND` | Tool variable filled from `AIATM_GIT_TOKEN` |
 |---|---|
 | `github` (default) | `GITHUB_TOKEN`, written into n8n's `GitHub Token` credential |
-| `gitlab` | `GITLAB_TOKEN`, added with the GitLab backend (#13) |
+| `gitlab` | `GITLAB_TOKEN`, written into n8n's `GitLab Token` credential |
 
 The runner reads `AIATM_GIT_TOKEN` directly.
 No other file sets `GITHUB_TOKEN` or `GITLAB_TOKEN`, and `check-env-names.sh` fails when one does.

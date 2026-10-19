@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The same journey as verify.spec.ts through chrome-devtools-axi in a private Chrome, with a screenshot at each step:
 # Home, Start, the plan gate with a rejection, the merge request gate, Completed, the run list, and then a failed run
-# that waits for Restart or Cancel.
+# that waits for Restart or Cancel, and, on a GitLab code host, the merge request row of the strip with the pipeline's checks.
 # Needs the stack and the web app from verify-aiatm-shared/scripts/launch.sh --web (run.sh does that through prepare.sh).
 # The Playwright spec asserts the page against the API at every step; this driver proves what a person sees and the
 # state the API reports at the end. Usage: drive.sh
@@ -109,4 +109,35 @@ axi_shot after-restart
 axi_click_text "Approve"
 axi_wait_run_state "$failed_id" COMPLETED 90
 axi_check "the restarted run completes" "$(axi_run_state "$failed_id")" "COMPLETED"
+# A GitLab code host (prepare.sh --codehost gitlab): the merge request row of the Tracker and MR strip follows the pipeline.
+# The mock GitLab has no CI of its own, so the pipeline status is set through its admin route.
+if [ "$(curl -fs "$AIATM_N8N_URL/webhook/profile" | jq -r .codehost)" = gitlab ]; then
+	strip_row() { axi_js "(() => { const l = [...document.querySelectorAll('span.label')].find((s) => s.textContent === 'Merge request'); return l ? [...l.parentElement.children].map((c) => c.textContent.trim()).join(' ') : '' })()"; }
+	curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
+	axi_open "$AIATM_VERIFY_WEB_URL/"
+	axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"
+	axi_click 'input[name=ticket][value="2"]'
+	axi_click 'input[name=preset][value="100k"]'
+	axi_click_text "Start run"
+	axi_wait_for "/^\/runs\/[^/]+$/.test(location.pathname)"
+	gl_id="$(axi_js 'location.pathname.split("/").pop()')"
+	AXI_RUNS+=("$gl_id")
+	axi_wait_for "document.body.textContent.includes('Waiting for your approval of the plan')" 90
+	axi_click_text "Approve"
+	axi_wait_for "document.body.textContent.includes('Waiting for your approval of the merge request')" 120
+	axi_wait_run_state "$gl_id" AWAITING_MR_REVIEW 60
+	gl_branch="$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$gl_id" | jq -r .mr.branch)"
+	axi_check_match "the merge request is on the mock GitLab" "$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$gl_id" | jq -r .gate.mr_url)" '^http://mock-gitlab\.test/mock/sandbox/-/merge_requests/[0-9]+$'
+	axi_wait_for "document.body.textContent.includes('Tracker and MR') && document.body.textContent.includes('Merge request')" 30
+	axi_check "the strip with no pipeline" "$(strip_row)" "Merge request open in sync"
+	axi_shot gitlab-strip-no-checks
+	for pair in running:pending success:passing failed:failing; do
+		curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$gl_branch\",\"pipeline\":\"${pair%%:*}\"}" >/dev/null
+		axi_click_text "Check now"
+		axi_wait_for "document.body.textContent.includes('checks ${pair##*:}')" 20
+		axi_check "the strip with a ${pair%%:*} pipeline" "$(strip_row)" "Merge request open · checks ${pair##*:} in sync"
+		axi_check "the API agrees" "$(curl -fs "$AIATM_N8N_URL/webhook/run-sync?id=$gl_id" | jq -r .mr.ci)" "${pair##*:}"
+		axi_shot "gitlab-strip-checks-${pair##*:}"
+	done
+fi
 axi_check "console errors on the pages visited" "$(chrome-devtools-axi console --type error | grep -c '^msgid=' || true)" "0"

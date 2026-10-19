@@ -9,5 +9,6 @@ The map of what `verify-aiatm-web` proves.
 | The run page and its two gates | [run-page.md](run-page.md) |
 | The run list | [run-list.md](run-list.md) |
 | A failed run: Restart and Cancel | [failed-run.md](failed-run.md) |
+| The Tracker and MR strip on a GitLab merge request | [tracker-strip-gitlab.md](tracker-strip-gitlab.md) |
 
 Cross-cutting checks in every journey: no console error, no failed request, no horizontal scroll at 390px.

@@ -119,7 +119,8 @@ The ticket-to-MR agent (`python/ticket_agent`, `web/`) follows this pattern:
 ```
 
 Temporal runs the workflow, and n8n holds one `int-*` workflow per tracker or code host operation.
-A JIRA tracker (#14) and a GitLab code host (#13) are planned and not built yet.
+The code host is GitHub or GitLab (`AIATM_CODEHOST_BACKEND`), and a mixed run (GitHub tracker, GitLab code host) works on the mock profile.
+A JIRA tracker (#14) is planned and not built yet.
 
 ---
 

@@ -4,15 +4,19 @@
 # Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n
 # workflows for the selected backends.
 #
-#   live  - real GitHub (the repo in AIATM_GITHUB_REPO) and a real Ollama
-#   mock  - GitHub-shaped fakes, a bare git remote and a canned LLM: no network, no GPU, no token
+#   live  - real GitHub (the repo in AIATM_GITHUB_REPO, or the GitLab project in GITLAB_PROJECT with
+#           AIATM_CODEHOST_BACKEND=gitlab) and a real Ollama
+#   mock  - GitHub- and GitLab-shaped fakes, a bare git remote and a canned LLM: no network, no GPU, no token
 #
 # Usage:
 #   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
 #
 # Environment (shell variables rank above the env files, so these choose the providers):
 #   AIATM_TRACKER_BACKEND, AIATM_CODEHOST_BACKEND
-#                                       which backend serves each port, default github. `file` (a json or
+#                                       which backend serves each port, default github. `gitlab` (the code host
+#                                       only) opens the merge request on the GitLab project named by GITLAB_PROJECT
+#                                       and GITLAB_URL (default https://gitlab.com), and the runner pushes to it
+#                                       over HTTPS with AIATM_GIT_TOKEN. `file` (a json or
 #                                       yaml ticket file) and `local` (a bare repo with an MR record per
 #                                       branch) need no account: local-backend serves them, and the
 #                                       file-tracker and local-git compose profiles are added for you
@@ -117,7 +121,7 @@ profile_model() {
 if [ "$PROFILE_NAME" = mock ]; then
   # The profile defines a dummy for each of these. Unsetting the real values first means a token in
   # the caller's shell cannot outrank them.
-  unset GITHUB_API_URL GITHUB_TOKEN GITLAB_TOKEN AIATM_GIT_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  unset GITHUB_API_URL GITLAB_URL GITLAB_PROJECT GITHUB_TOKEN GITLAB_TOKEN AIATM_GIT_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
 fi
 AIATM_MODEL_PLAN="$(profile_model AIATM_MODEL_PLAN)"
 AIATM_MODEL_IMPLEMENT="$(profile_model AIATM_MODEL_IMPLEMENT)"
@@ -151,11 +155,25 @@ refuse_subscription() {
   [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use AIATM_MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
 }
 
-# The runner's git settings follow the code host. GitHub is the only host with a folder so far.
+# The runner's git settings follow the code host.
 if [ "$AIATM_CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
   repo="${AIATM_GITHUB_REPO:-$(file_value AIATM_GITHUB_REPO "$AIATM_AGENT_ENV_FILE")}"
   repo="${repo:-AndoNorth/ai-atm-sandbox}"
   export AIATM_GITHUB_REPO="$repo"
+fi
+
+# A GitLab code host is one project on one server: n8n reads GITLAB_URL and GITLAB_PROJECT, and the runner clones and
+# pushes over HTTPS with the project access token, for which GitLab takes the username oauth2. The mock profile serves
+# the project itself (stacks/n8n/mock.env), and its runner pushes to the bare repo like every mock run.
+if [ "$AIATM_CODEHOST_BACKEND" = gitlab ] && [ "$PROFILE_NAME" = live ]; then
+  GITLAB_PROJECT="${GITLAB_PROJECT:-$(file_value GITLAB_PROJECT "$AIATM_AGENT_ENV_FILE")}"
+  GITLAB_URL="${GITLAB_URL:-$(file_value GITLAB_URL "$AIATM_AGENT_ENV_FILE")}"
+  GITLAB_URL="${GITLAB_URL:-https://gitlab.com}"
+  GITLAB_URL="${GITLAB_URL%/}"
+  [ -n "$GITLAB_PROJECT" ] || { echo "refusing: AIATM_CODEHOST_BACKEND=gitlab needs GITLAB_PROJECT, the group/name path of the sandbox project, in the environment or in $AIATM_AGENT_ENV_FILE" >&2; exit 1; }
+  [ "$AIATM_TRACKER_BACKEND" != github ] || { echo "refusing: AIATM_CODEHOST_BACKEND=gitlab on the live profile would send the one AIATM_GIT_TOKEN (the GitLab token) to GitHub through the GitHub tracker, so set AIATM_TRACKER_BACKEND=file" >&2; exit 1; }
+  export GITLAB_PROJECT GITLAB_URL
+  export AIATM_GIT_CLONE_URL="$GITLAB_URL/$GITLAB_PROJECT.git" AIATM_GIT_USERNAME=oauth2
 fi
 
 # The file tracker and the local code host are answered by one service, local-backend, on the ai-atm network.

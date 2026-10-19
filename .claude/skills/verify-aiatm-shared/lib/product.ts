@@ -21,18 +21,32 @@ export interface RunView {
 	gate?: unknown;
 	steps: { step: string; iteration?: number; status?: string }[];
 	error?: { step: string; message: string } | null;
-	mr?: { id: string } | null;
+	mr?: { id: string; branch?: string } | null;
 	[key: string]: unknown;
 }
 
 export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webhook/run?id=${encodeURIComponent(id)}`);
 export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
+export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);
+export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: string; ci?: string; in_sync: boolean } | null }> =>
+	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);
 export const ticketList = (): Promise<{ id: string; key: string; title: string }[]> => getJson(`${base()}/webhook/tickets`);
 
 /** The mock service back at its seeds, so a journey starts from the same tickets every time. Only the mock has this. */
 export async function resetMock(): Promise<void> {
 	const res = await fetch(`${mockAdmin()}/reset`, { method: "POST", signal: AbortSignal.timeout(30_000) });
 	if (!res.ok) throw new Error(`the mock service did not reset: ${res.status}`);
+}
+
+/** Sets the pipeline status (a GitLab status, or null for none) and the state of the mock GitLab's merge requests of a branch. Only the mock GitLab has this. */
+export async function setMockGitlabMr(branch: string, change: { pipeline?: string | null; state?: string }): Promise<void> {
+	const res = await fetch(`${mockAdmin()}/gitlab/merge-request`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ branch, ...change }),
+		signal: AbortSignal.timeout(30_000),
+	});
+	if (!res.ok) throw new Error(`the mock GitLab refused ${JSON.stringify(change)} for ${branch}: ${res.status}`);
 }
 
 /** Makes the mock tracker, code host or model fail every call until `clearFailures`. Only the mock has this. */

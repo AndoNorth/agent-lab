@@ -313,12 +313,39 @@ The tickets come from a file you can edit while the stack runs, and the merge re
 Details and the merge step are in [Local backends](dev-env-setup.md#local-backends-no-account).
 With a local Ollama, `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh live up` is the whole live demo on one machine, without GitHub.
 
-### 3.3 GitLab code host (not built yet)
+### 3.3 GitLab code host
 
-> Placeholder.
-> The GitLab code host is slice 10 ([#13](https://github.com/AndoNorth/ai-atm-n8n/issues/13)) and does not exist yet.
-> Add its steps here when it lands: bring-up command, the Start page, the run, and what GitLab shows.
-> Do not demo it before then, and do not write steps from the design alone.
+> Verified against the mock GitLab, and against the real sandbox project with a canned model and the fake harness.
+> A real model editing the repo on GitLab has not been run.
+
+With no account, the merge request goes to the mock GitLab (`mock/sandbox`) and the tracker stays the mock GitHub:
+
+1. `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up`
+2. Open http://localhost, pick a ticket, a budget, and approve the plan.
+   The merge request gate links the merge request on the mock GitLab (`http://mock-gitlab.test/mock/sandbox/-/merge_requests/<n>`, a name that does not resolve outside the mock).
+3. The "Tracker and MR" card shows the ticket status and the merge request state, `open`, in sync.
+   The mock GitLab has no CI of its own, so to see the checks set a pipeline status on the run's branch, then press Check now:
+
+   ```bash
+   curl -X POST http://localhost:8000/_admin/gitlab/merge-request -H 'Content-Type: application/json' \
+     -d '{"branch": "agent/<id>-<suffix>", "pipeline": "success"}'
+   ```
+
+   The row reads `open · checks passing`.
+   `running` reads `checks pending` and `failed` reads `checks failing`.
+4. Ask for changes at the merge request gate: the agent pushes another commit to the same branch and updates its one note on the merge request, so GitLab holds one merge request and one note.
+5. `AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh` runs this end to end, and `./scripts/check-gitlab.sh` checks what GitLab holds.
+
+Against the real sandbox project (the GitHub tracker cannot share the one token, so use the file tracker):
+
+1. Put a token with the permissions in [the GitLab sandbox project](dev-env-setup.md#the-gitlab-sandbox-project-live) in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`.
+2. `AIATM_CODEHOST_BACKEND=gitlab AIATM_TRACKER_BACKEND=file GITLAB_PROJECT=<group>/<name> ./scripts/stack.sh live up`
+3. Start a run on a ticket and approve the plan.
+   The merge request gate links the merge request on gitlab.com, and GitLab holds one open merge request for `agent/<id>-<suffix>`.
+4. Request changes: the branch gets a second commit and the merge request gets one note per round (`Rework 1`, then `Rework 2`), which a retry of the same round updates in place.
+5. Approve: the ticket is `done`, and its comment links the merge request.
+   The merge request stays open for a person to merge.
+   `Merge request open · checks passing` appears on the strip when the project has a pipeline that passed.
 
 ### 3.4 JIRA tracker (not built yet)
 

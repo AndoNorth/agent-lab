@@ -1,0 +1,200 @@
+{
+  "name": "int-codehost-get-mr",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "int-codehost-get-mr-hook",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "int/codehost-get-mr",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_INTEGRATION_KEY__",
+          "name": "Integration Key"
+        }
+      }
+    },
+    {
+      "id": "p0",
+      "name": "Step 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const MR_ID = /^[0-9]{1,10}$/;\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst CI = {\n  success: 'passing', 'success-with-warnings': 'passing',\n  failed: 'failing', canceled: 'failing', canceling: 'failing',\n  created: 'pending', waiting_for_resource: 'pending', preparing: 'pending', pending: 'pending', running: 'pending', scheduled: 'pending',\n};\n// skipped and manual map to no ci: nothing is running, and nothing waits on the agent.\nconst mapMr = (m) => {\n  const mr = {\n    id: String(m.iid), url: m.web_url || null, branch: m.source_branch, base: m.target_branch, title: m.title,\n    state: m.state === 'merged' ? 'merged' : m.state === 'closed' ? 'closed' : 'open', head_sha: m.sha,\n  };\n  const ci = m.head_pipeline && CI[m.head_pipeline.status];\n  if (ci) mr.ci = ci;\n  return mr;\n};\n\n\n  const id = String(ctx.input.mr_id ?? '');\n  if (!MR_ID.test(id)) ctx.fail = failure(400, 'mr_id must be a merge request iid');\n  else reqs = [{ method: 'GET', path: `/merge_requests/${id}` }];\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "c0",
+      "name": "Call GitLab 1",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-gitlab-request__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "p1",
+      "name": "Step 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const MR_ID = /^[0-9]{1,10}$/;\nconst body = (name) => $('Webhook').first().json.body || {};\nconst failure = (statusCode, message) => ({ statusCode, body: { message }, headers: {} });\nconst ok = (r) => r.statusCode >= 200 && r.statusCode < 300;\nconst firstBad = (rs) => rs.find((r) => !ok(r) && !(r.tolerate || []).includes(r.statusCode));\n\nconst input = $input.first().json;\nconst ctx = input.ctx || { input: body('Webhook') };\nconst rs = input.responses || [];\nconst bad = firstBad(rs);\nif (bad) ctx.fail = bad;\nlet reqs = [];\nif (!ctx.fail) {\n\nconst CI = {\n  success: 'passing', 'success-with-warnings': 'passing',\n  failed: 'failing', canceled: 'failing', canceling: 'failing',\n  created: 'pending', waiting_for_resource: 'pending', preparing: 'pending', pending: 'pending', running: 'pending', scheduled: 'pending',\n};\n// skipped and manual map to no ci: nothing is running, and nothing waits on the agent.\nconst mapMr = (m) => {\n  const mr = {\n    id: String(m.iid), url: m.web_url || null, branch: m.source_branch, base: m.target_branch, title: m.title,\n    state: m.state === 'merged' ? 'merged' : m.state === 'closed' ? 'closed' : 'open', head_sha: m.sha,\n  };\n  const ci = m.head_pipeline && CI[m.head_pipeline.status];\n  if (ci) mr.ci = ci;\n  return mr;\n};\n\n\n  ctx.result = mapMr(rs[0].body);\n\n}\nreturn [{ json: { ctx, reqs } }];\n"
+      }
+    },
+    {
+      "id": "fin",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// The last node of every operation: the first failing response, or the mapped result.\nconst ctx = $input.first().json.ctx;\nconst out = ctx.fail ? { ...ctx.fail, provider: 'gitlab' } : { statusCode: 200, mapped: ctx.result, provider: 'gitlab' };\nreturn [{ json: out }];\n"
+      }
+    },
+    {
+      "id": "n8",
+      "name": "Shape response",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "__WF:lib-integration-response__",
+          "mode": "id"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Step 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1": {
+      "main": [
+        [
+          {
+            "node": "Call GitLab 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call GitLab 1": {
+      "main": [
+        [
+          {
+            "node": "Step 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result": {
+      "main": [
+        [
+          {
+            "node": "Shape response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape response": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

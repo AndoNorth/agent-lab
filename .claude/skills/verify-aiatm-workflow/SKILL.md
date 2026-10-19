@@ -20,6 +20,7 @@ Read [verify-aiatm-shared](../verify-aiatm-shared/SKILL.md) first.
 S=.claude/skills/verify-aiatm-shared/scripts
 $S/run.sh workflow                          # both checks, about 2 to 3 minutes
 $S/run.sh workflow script -- --skip-local   # only the mock tracker and code host check
+$S/run.sh workflow script -- --codehost gitlab   # the mixed run: GitHub tracker, GitLab code host, no local check
 ```
 
 The second check switches the copy to the file tracker and local code host, which recreates its Temporal volume.
@@ -28,6 +29,7 @@ The second check switches the copy to the file tracker and local code host, whic
 ## What it covers
 
 - `check-ticket-agent.sh` on the mock tracker and code host: the web-facing workflows, the plan call, a run through both human gates with a rejection and a change request, clarifying questions (including a worker restart and the round cap), the tool-call trace of the implement step, cancelling, a flaky merge request step, a run that fails and restarts from its failed step, and a cancelled one.
+- The same check with `--codehost gitlab`: one merge request on the mock GitLab after a change request, one rework note updated in place, and the Tracker and MR check showing the pipeline's status as `ci`.
 - `check-local-backends.sh` on the file tracker and local code host: a ticket added to the file by hand appears on Start, and a run ends COMPLETED with the status written in the file, a comment in it and an MR record whose branch holds the commit.
 
 The map is in [features/README.md](features/README.md).
