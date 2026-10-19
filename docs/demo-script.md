@@ -315,8 +315,8 @@ With a local Ollama, `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./
 
 ### 3.3 GitLab code host
 
-> Only the mock GitLab is verified so far.
-> The live steps against gitlab.com are the owner's, and are not written here until that run has been done.
+> Verified against the mock GitLab, and against the real sandbox project with a canned model and the fake harness.
+> A real model editing the repo on GitLab has not been run.
 
 With no account, the merge request goes to the mock GitLab (`mock/sandbox`) and the tracker stays the mock GitHub:
 
@@ -335,6 +335,17 @@ With no account, the merge request goes to the mock GitLab (`mock/sandbox`) and 
    `running` reads `checks pending` and `failed` reads `checks failing`.
 4. Ask for changes at the merge request gate: the agent pushes another commit to the same branch and updates its one note on the merge request, so GitLab holds one merge request and one note.
 5. `AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh` runs this end to end, and `./scripts/check-gitlab.sh` checks what GitLab holds.
+
+Against the real sandbox project (the GitHub tracker cannot share the one token, so use the file tracker):
+
+1. Put a token with the permissions in [the GitLab sandbox project](dev-env-setup.md#the-gitlab-sandbox-project-live) in `stacks/ticket-agent/.env` as `AIATM_GIT_TOKEN`.
+2. `AIATM_CODEHOST_BACKEND=gitlab AIATM_TRACKER_BACKEND=file GITLAB_PROJECT=<group>/<name> ./scripts/stack.sh live up`
+3. Start a run on a ticket and approve the plan.
+   The merge request gate links the merge request on gitlab.com, and GitLab holds one open merge request for `agent/<id>-<suffix>`.
+4. Request changes: the branch gets a second commit and the merge request gets one note per round (`Rework 1`, then `Rework 2`), which a retry of the same round updates in place.
+5. Approve: the ticket is `done`, and its comment links the merge request.
+   The merge request stays open for a person to merge.
+   `Merge request open · checks passing` appears on the strip when the project has a pipeline that passed.
 
 ### 3.4 JIRA tracker (not built yet)
 
