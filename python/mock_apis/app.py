@@ -2,7 +2,7 @@ import os
 
 from fastapi import FastAPI
 
-from mock_apis import admin, github, jira, llm
+from mock_apis import admin, github, gitlab, jira, llm
 from mock_apis.chaos import Chaos
 from mock_apis.db import Database
 
@@ -14,8 +14,10 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.state.db = db
     app.state.llm = llm.LlmState()
     app.state.chaos = Chaos()
+    app.state.gitlab_protected = {}
     app.include_router(jira.router)
     app.include_router(github.router)
+    app.include_router(gitlab.router)
     app.include_router(llm.router)
     app.include_router(admin.router)
     app.include_router(llm.admin_router)
