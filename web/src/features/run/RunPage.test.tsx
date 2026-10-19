@@ -430,7 +430,7 @@ describe('the Runs count after a run action', () => {
     const user = userEvent.setup()
     vi.mocked(api.runs)
       .mockResolvedValueOnce([summary('RUNNING')])
-      .mockResolvedValue([summary('RUNNING')])
+      .mockResolvedValue([summary('CANCELLED')])
     vi.mocked(api.run)
       .mockResolvedValueOnce(
         awaitingPlan({
@@ -450,9 +450,11 @@ describe('the Runs count after a run action', () => {
     await waitFor(() => expect(screen.queryByLabelText('1 open')).not.toBeInTheDocument())
   })
 
-  it('stays at one after a restart of a failed run', async () => {
+  it('refreshes the list after a restart of a failed run', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.runs).mockResolvedValue([summary('FAILED')])
+    vi.mocked(api.runs)
+      .mockResolvedValueOnce([summary('FAILED')])
+      .mockResolvedValue([summary('RUNNING')])
     vi.mocked(api.run).mockResolvedValue(
       runView({
         state: 'FAILED',
@@ -464,10 +466,12 @@ describe('the Runs count after a run action', () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
     await screen.findByLabelText('1 open')
+    const before = vi.mocked(api.runs).mock.calls.length
     await user.click(await screen.findByRole('button', { name: 'Restart' }))
     await waitFor(() =>
       expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'restart', undefined),
     )
+    await waitFor(() => expect(vi.mocked(api.runs).mock.calls.length).toBeGreaterThan(before))
     expect(screen.getByLabelText('1 open')).toBeInTheDocument()
   })
 })

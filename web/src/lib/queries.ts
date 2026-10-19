@@ -135,7 +135,11 @@ export function useAct(runId: string) {
         }
       })
     },
-    onSettled: () => client.invalidateQueries({ queryKey: ['run', runId] }),
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['run', runId] }),
+        client.invalidateQueries({ queryKey: ['runs'] }),
+      ]),
   })
 }
 
