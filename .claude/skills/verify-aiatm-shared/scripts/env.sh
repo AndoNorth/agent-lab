@@ -47,6 +47,8 @@ if [ "$AIATM_VERIFY_PROFILE" = mock ]; then
 	export AIATM_N8N_ENV_FILE="${AIATM_N8N_ENV_FILE:-$AIATM_VERIFY_STACK_DIR/n8n.env}"
 	export AIATM_AGENT_ENV_FILE="${AIATM_AGENT_ENV_FILE:-$AIATM_VERIFY_STACK_DIR/agent.env}"
 fi
+# shellcheck source=../../verify-aiatm-sandbox/live-env.sh
+[ "$AIATM_VERIFY_PROFILE" != live ] || . "$AIATM_VERIFY_SKILLS_ROOT/verify-aiatm-sandbox/live-env.sh"
 # The file tracker's ticket file lives with the evidence, so the stack never edits the one under stacks/ticket-agent/data.
 export AIATM_TRACKER_FILE="${AIATM_TRACKER_FILE:-$AIATM_VERIFY_STACK_DIR/tickets/tickets.yaml}"
 
