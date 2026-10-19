@@ -96,10 +96,13 @@ def to_ticket(
         "status": None,
         "labels": [str(label) for label in fields.get("labels") or []],
         "type": (fields.get("issuetype") or {}).get("name") or "Task",
-        "priority": (fields.get("priority") or {}).get("name") or "Unknown",
         "project": (fields.get("project") or {}).get("key") or key.split("-")[0],
         "read_only": True,
     }
+    priority = (fields.get("priority") or {}).get("name")
+    # JIRA's "Not Set" is the absence of a priority, so the page hides it like any other absent optional field.
+    if priority and priority != "Not Set":
+        ticket["priority"] = priority
     if not summary_only:
         ticket["body"] = description
         ticket["acceptance_criteria"] = _criteria(fields, description, acceptance_field)

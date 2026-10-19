@@ -32,6 +32,15 @@ def test_get_issue_is_the_neutral_ticket(client):
     }
 
 
+@pytest.mark.parametrize("priority", [{"name": "Not Set"}, {}, None])
+def test_a_priority_that_is_not_set_is_left_out_of_the_ticket(priority):
+    stub = StubAcli({"STX-7": issue("STX-7", ["aiatm-sandbox"], priority=priority)})
+    tracker = JiraTracker(stub, base_jql=BASE_JQL)  # type: ignore[arg-type]
+
+    assert "priority" not in tracker.get_issue("STX-7")
+    assert "priority" not in tracker.list_issues("ready", 10)[0]
+
+
 def test_a_ticket_without_the_sandbox_label_is_out_of_play(client, acli):
     reply = post(client, "tracker-get-issue", ticket_id="STX-2")
 
