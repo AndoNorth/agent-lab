@@ -47,6 +47,25 @@ PR title and body format: `.claude/skills/pr-format/SKILL.md` (use it before any
 
 ---
 
+## Testing a change
+
+Prove a change works with the `verify-aiatm-*` skills before opening a PR.
+Start with `.claude/skills/verify-aiatm-shared/SKILL.md`: it starts an isolated copy of the mock stack on spare ports
+(never touching a stack it did not start), runs a domain verifier, and keeps redacted evidence.
+`.claude/skills/verify-aiatm-shared/scripts/list-domains.sh` lists the domains:
+
+| Domain | Proves |
+|--------|--------|
+| `verify-aiatm-ports` | tracker and code host operations against the port contract |
+| `verify-aiatm-workflow` | the ticket-to-MR run end to end, on the mock and the local backends |
+| `verify-aiatm-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
+| `verify-aiatm-guardrails` | env names, credentials, budget, retries, limits, worker offline |
+| `verify-aiatm-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
+
+Run one with `.claude/skills/verify-aiatm-shared/scripts/run.sh <domain>`.
+
+---
+
 ## Claude + n8n Integration
 
 ### n8n MCP Servers

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The same journey as verify.spec.ts through chrome-devtools-axi in a private Chrome, with a screenshot at each step:
+# Home, Start, the plan gate with a rejection, the merge request gate, Completed, the run list.
+# Needs the stack and the web app from verify-aiatm-shared/scripts/launch.sh --web (run.sh does that through prepare.sh).
+# The Playwright spec asserts the page against the API at every step; this driver proves what a person sees and the
+# state the API reports at the end. Usage: drive.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../verify-aiatm-shared/scripts/env.sh"
+source "$AIATM_VERIFY_SKILL_DIR/scripts/axi-lib.sh"
+axi_init web
+
+# Whatever is on the page with this exact text, clicked the way a person would. Plain CSS cannot match text.
+axi_click_text() {
+	axi_log "STEP click the button '$1'"
+	[ "$(axi_js "(() => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === $(axi_str "$1")); if (!b) return false; b.click(); return true })()")" = true ] \
+		|| { axi_log "FAIL no button '$1' on the page"; return 1; }
+}
+
+# A start from the seeded mock tickets, with nothing left open from an earlier run.
+curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { axi_log "FAIL the mock service did not reset"; exit 1; }
+for id in $(curl -s "$AIATM_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not) | .run_id'); do
+	curl -s -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
+done
+
+axi_open "$AIATM_VERIFY_WEB_URL/"
+axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"
+axi_check "tab title" "$(axi_js 'document.title')" "Ticket-to-MR agent"
+axi_check "profile pill" "$(axi_js "[...document.querySelectorAll('header span')].map((s) => s.textContent).find((t) => t === 'MOCK') ?? ''")" "MOCK"
+axi_check "tickets on the page equal the tickets the API lists" "$(axi_js "document.querySelectorAll('input[name=ticket]').length")" \
+	"$(curl -fs "$AIATM_N8N_URL/webhook/tickets" | jq length)"
+axi_check "Start with nothing chosen is disabled" "$(axi_js "[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start run').disabled")" "true"
+axi_shot home
+
+axi_click 'input[name=ticket][value="2"]'
+axi_click 'input[name=preset][value="100k"]'
+axi_check "Start with both chosen is enabled" "$(axi_js "[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Start run').disabled")" "false"
+axi_shot start-ready
+
+axi_click_text "Start run"
+axi_wait_for "/^\/runs\/[^/]+$/.test(location.pathname)"
+run_id="$(axi_js 'location.pathname.split("/").pop()')"
+AXI_RUNS+=("$run_id")
+axi_log "run $run_id"
+axi_wait_for "document.body.textContent.includes('Waiting for your approval of the plan')" 90
+axi_check "API state at the plan gate" "$(axi_run_state "$run_id")" "AWAITING_PLAN_APPROVAL"
+axi_shot plan-gate
+
+axi_click_text "Reject"
+axi_wait_for "document.querySelector('[role=dialog]')?.textContent.includes('Reject the plan')"
+axi_check "Send disabled before a reason" "$(axi_js "[...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Send and re-plan').disabled")" "true"
+axi_click_text "Too vague"
+axi_check "the chip fills the reason" "$(axi_js "document.querySelector('[role=dialog] textarea').value")" "Too vague"
+axi_shot reject-dialog
+axi_click_text "Send and re-plan"
+axi_wait_for "!document.querySelector('[role=dialog]') && document.querySelector('pre')?.textContent.includes('Too vague')" 90
+axi_wait_run_state "$run_id" AWAITING_PLAN_APPROVAL 90
+axi_shot plan-after-reject
+
+axi_click_text "Approve"
+axi_wait_for "document.body.textContent.includes('Waiting for your approval of the merge request')" 120
+axi_wait_run_state "$run_id" AWAITING_MR_REVIEW 60
+axi_check "files changed on the page equal the API" "$(axi_js "document.querySelectorAll('ul[aria-label=\"Files changed\"] li').length")" \
+	"$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$run_id" | jq '.gate.files_changed | length')"
+axi_shot mr-gate
+
+axi_click_text "Approve"
+axi_wait_for "document.body.textContent.includes('Open the merge request') && !document.body.textContent.includes('Waiting for your approval')" 90
+axi_wait_run_state "$run_id" COMPLETED 60
+curl -fs "$AIATM_N8N_URL/webhook/run?id=$run_id" >"$AXI_DIR/data/run-final.json"
+axi_check "API state" "$(jq -r .state "$AXI_DIR/data/run-final.json")" "COMPLETED"
+axi_check_match "the result links the merge request" "$(jq -r .result.mr_url "$AXI_DIR/data/run-final.json")" '^https?://'
+axi_shot completed
+
+axi_click 'nav[aria-label=Main] a[href="/runs"]'
+axi_wait_for "location.pathname === '/runs'"
+axi_wait_for "document.body.textContent.includes('$run_id')"
+axi_check "the run is listed as Completed" "$(axi_js "[...document.querySelectorAll('ul[aria-label=Runs] a')].find((a) => a.textContent.includes('$run_id')).textContent.includes('Completed')")" "true"
+axi_shot run-list
+axi_check "console errors on the pages visited" "$(chrome-devtools-axi console --type error | grep -c '^msgid=' || true)" "0"

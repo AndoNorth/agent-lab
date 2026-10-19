@@ -1,0 +1,155 @@
+import { type Page, expect, test } from "@playwright/test";
+import { evidenceFor } from "../verify-aiatm-shared/lib/evidence";
+import { cancelOpenRuns, resetMock, runList, runView, ticketList } from "../verify-aiatm-shared/lib/product";
+
+test.describe.configure({ mode: "serial" });
+
+// The seeded mock ticket the whole check works on, "Sign webhook payloads", which has a canned patch.
+const TICKET_TITLE = /HOOK-102: Sign webhook payloads/;
+
+const problems: string[] = [];
+function watch(page: Page): void {
+	page.on("console", (message) => {
+		if (message.type() === "error") problems.push(`console error: ${message.text()}`);
+	});
+	page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+	page.on("requestfailed", (request) => {
+		if (request.failure()?.errorText !== "net::ERR_ABORTED") problems.push(`request failed: ${request.url()}`);
+	});
+}
+
+// Polls the product's API, the second view beside the page, until the run is in the state.
+async function apiReaches(runId: string, state: string, seconds = 90) {
+	await expect.poll(async () => (await runView(runId)).state, { timeout: seconds * 1000, intervals: [1000] }).toBe(state);
+	return runView(runId);
+}
+
+async function noHorizontalScroll(page: Page): Promise<number> {
+	return page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+}
+
+test.beforeAll(async () => {
+	await resetMock();
+	await cancelOpenRuns();
+});
+test.afterAll(async () => {
+	await cancelOpenRuns();
+});
+
+test("Home, Start and the run page: a run from a ticket to a merge request, through both gates", async ({ page }) => {
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	let runId = "";
+
+	await ev.step("Home lists the tickets of the tracker and names the profile", async () => {
+		await page.goto("/");
+		ev.check("tab title", await page.title(), "Ticket-to-MR agent");
+		await expect(page.getByRole("navigation", { name: "Main" }).getByText("Ticket-to-MR")).toBeVisible();
+		ev.check("profile pill", await page.getByText("MOCK", { exact: true }).textContent(), "MOCK");
+		await expect(page.getByRole("heading", { name: "Pick a ticket" })).toBeVisible();
+		const tickets = await ticketList();
+		await expect(page.locator("input[name=ticket]")).toHaveCount(tickets.length);
+		ev.check("tickets on the page equal the tickets the API lists", await page.locator("input[name=ticket]").count(), tickets.length);
+		ev.json("tickets", tickets);
+		await ev.shot(page, "home");
+	});
+
+	await ev.step("Start stays disabled until a ticket and a budget are chosen", async () => {
+		const start = page.getByRole("button", { name: "Start run" });
+		ev.check("Start enabled with nothing chosen", await start.isEnabled(), false);
+		await expect(page.getByText("Choose a budget to enable Start.")).toBeVisible();
+		await page.getByRole("radio", { name: TICKET_TITLE }).check();
+		ev.check("Start enabled with a ticket only", await start.isEnabled(), false);
+		await page.getByRole("radio", { name: "100k tokens" }).check();
+		ev.check("budget split shown", (await page.locator("p").filter({ hasText: "Total 100,000" }).textContent())?.replace(/\s+/g, " ").trim(), "Total 100,000 · Plan 10,000 · Implement 90,000");
+		ev.check("Start enabled with both", await start.isEnabled(), true);
+		await ev.shot(page, "start-ready");
+	});
+
+	await ev.step("Start run opens the run page, which stops at the plan gate", async () => {
+		await page.getByRole("button", { name: "Start run" }).click();
+		await page.waitForURL(/\/runs\/[^/]+$/);
+		runId = new URL(page.url()).pathname.split("/").pop() as string;
+		ev.check("run page URL", new URL(page.url()).pathname, `/runs/${runId}`);
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("API state at the plan gate", view.state, "AWAITING_PLAN_APPROVAL");
+		ev.check("ticket on the API view", view.ticket?.title.match(TICKET_TITLE)?.[0] !== undefined, true);
+		await expect(page.getByText("Waiting for approval", { exact: true })).toBeVisible();
+		const plan = (await page.locator("pre").first().textContent()) ?? "";
+		ev.check("the plan on the page is the plan the API holds", plan.trim(), String((view.gate as { plan_md: string }).plan_md).trim());
+		await ev.shot(page, "plan-gate");
+	});
+
+	await ev.step("Reject asks for a reason, then the run plans again with it", async () => {
+		await page.getByRole("button", { name: "Reject" }).click();
+		const dialog = page.getByRole("dialog", { name: "Reject the plan" });
+		await expect(dialog).toBeVisible();
+		const send = dialog.getByRole("button", { name: "Send and re-plan" });
+		ev.check("Send enabled before a reason", await send.isEnabled(), false);
+		await dialog.getByRole("button", { name: "Too vague" }).click();
+		ev.check("the chip fills the reason", await dialog.getByLabel("Feedback").inputValue(), "Too vague");
+		await ev.shot(page, "reject-dialog");
+		await send.click();
+		await expect(dialog).toBeHidden();
+		await expect(page.locator("pre").first()).toContainText("Too vague", { timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("the new plan quotes the reason, on the API too", String((view.gate as { plan_md: string }).plan_md).includes("Too vague"), true);
+		await ev.shot(page, "plan-after-reject");
+	});
+
+	await ev.step("Approve moves the run to the merge request gate with the files it changed", async () => {
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 120_000 });
+		const view = await apiReaches(runId, "AWAITING_MR_REVIEW", 120);
+		const files = (view.gate as { files_changed: { path: string }[] }).files_changed;
+		ev.check("files changed on the page equal the API", await page.getByRole("list", { name: "Files changed" }).getByRole("listitem").count(), files.length);
+		expect(files.length).toBeGreaterThan(0);
+		await expect(page.getByRole("link", { name: "Open the merge request" })).toBeVisible();
+		await ev.shot(page, "mr-gate");
+	});
+
+	await ev.step("Approve the merge request completes the run", async () => {
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "COMPLETED");
+		ev.check("API state", view.state, "COMPLETED");
+		ev.check("the result links the merge request", /^https?:\/\//.test(view.result?.mr_url ?? ""), true);
+		await expect(page.getByRole("link", { name: "Open the merge request" })).toBeVisible();
+		await expect(page.getByText("Tracker and MR")).toBeVisible();
+		ev.check("warnings on the Tracker and MR strip", await page.getByRole("list", { name: "Warnings" }).count(), 0);
+		ev.json("run-final", view);
+		await ev.shot(page, "completed", { fullPage: true });
+	});
+
+	await ev.step("The run list shows the run, and its filter finds it", async () => {
+		await page.getByRole("link", { name: "Runs", exact: true }).click();
+		await expect(page).toHaveURL(/\/runs$/);
+		const row = page.getByRole("link").filter({ hasText: runId });
+		await expect(row).toBeVisible();
+		await expect(row.getByText("Completed")).toBeVisible();
+		const api = await runList();
+		ev.check("the API lists the run as COMPLETED", api.find((r) => r.run_id === runId)?.state, "COMPLETED");
+		await page.getByRole("button", { name: /^Completed/ }).click();
+		ev.check("Completed filter pressed", await page.getByRole("button", { name: /^Completed/ }).getAttribute("aria-pressed"), "true");
+		await expect(row).toBeVisible();
+		await page.getByRole("button", { name: /^Needs you/ }).click();
+		await expect(page.getByText("No runs in this state.")).toBeVisible();
+		await ev.shot(page, "run-list-filtered");
+		await page.getByRole("button", { name: /^All/ }).click();
+		await ev.shot(page, "run-list");
+	});
+
+	await ev.step("A narrow window keeps the pages inside the window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		for (const route of ["/", "/runs", `/runs/${runId}`]) {
+			await page.goto(route);
+			await page.waitForLoadState("networkidle");
+			ev.check(`horizontal overflow at 390px on ${route}`, await noHorizontalScroll(page), 0);
+		}
+		await ev.shot(page, "narrow-run-page");
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
