@@ -8,6 +8,7 @@ name: ticket-agent
 # and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
 #   file-tracker  - tickets in a json or yaml file (AIATM_TRACKER_BACKEND=file), served by local-backend
 #   local-git     - a bare repo and an MR record per branch (AIATM_CODEHOST_BACKEND=local), served by local-backend
+#   jira-tracker  - tickets from JIRA through acli, read-only (AIATM_TRACKER_BACKEND=jira), served by jira-tracker
 # Start it with scripts/stack.sh, which picks the profile and the env files for all three stacks.
 # Needs the shared network: docker network create ai-atm
 x-python: &python
@@ -286,6 +287,47 @@ services:
       local-git-init:
         condition: service_completed_successfully
         required: false
+
+  # ── profile jira-tracker ──────────────────────────────────────────────────────
+  # The JIRA tracker (AIATM_TRACKER_BACKEND=jira): the four tracker operations over acli, reading only. It holds the one
+  # copy of the owner's acli login, mounted read-only from AIATM_ACLI_CONFIG_DIR, and the only process that starts acli
+  # refuses every command that is not on its allowlist of reads (python/jira_tracker/acli.py). It is on ai-atm only, so
+  # the harness cannot reach it, and it has no token in its environment: the login is the credential. It runs as the host
+  # user, because the login files are that user's and private to it. In the mock profile the mount is an empty directory
+  # and AIATM_ACLI_BIN is the fake acli of the image, which reads the mock JIRA. Any other profile never starts it, and
+  # the default path only lets `down --profile "*"` read this file.
+  jira-tracker:
+    <<: *python
+    build:
+      context: ../../python
+      target: jira
+    profiles: [jira-tracker]
+    user: "${AIATM_LOCAL_UID:-10001}:${AIATM_LOCAL_GID:-10001}"
+    networks:
+      - ai-atm
+    volumes:
+      - ${AIATM_ACLI_CONFIG_DIR:-./data/acli-none}:/acli-login:ro
+    # acli works on a private copy of the login, made at start, so nothing it writes reaches the mount.
+    tmpfs:
+      - /acli-home:uid=${AIATM_LOCAL_UID:-10001},gid=${AIATM_LOCAL_GID:-10001},mode=0700
+    environment:
+      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
+      - AIATM_ACLI_BIN=${AIATM_ACLI_BIN:-acli}
+      - AIATM_ACLI_LOGIN_DIR=${AIATM_ACLI_LOGIN_DIR:-}
+      - AIATM_ACLI_HOME=/acli-home
+      - AIATM_ACLI_TIMEOUT_S=${AIATM_ACLI_TIMEOUT_S:-25}
+      - AIATM_JIRA_BASE_JQL=${AIATM_JIRA_BASE_JQL:-}
+      - AIATM_JIRA_SANDBOX_LABEL=${AIATM_JIRA_SANDBOX_LABEL:-aiatm-sandbox}
+      - AIATM_JIRA_SITE_URL=${AIATM_JIRA_SITE_URL:-}
+      - AIATM_JIRA_ACCEPTANCE_FIELD=${AIATM_JIRA_ACCEPTANCE_FIELD:-}
+      - AIATM_FAKE_ACLI_JIRA_URL=${AIATM_FAKE_ACLI_JIRA_URL:-http://mock-apis:8000/jira}
+    ports:
+      - "127.0.0.1:${AIATM_JIRA_TRACKER_PORT:-8310}:8300"   # direct access for check-ports.sh and debugging
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   # Creates the bare repo the local code host serves, from the package the sandbox repo is seeded with, so a
   # local run and a live run edit the same files. It gives the repo to the runner's user (10001), installs the
