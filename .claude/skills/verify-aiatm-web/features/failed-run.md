@@ -18,7 +18,7 @@ The run page is `/runs/<id>`.
 ## Driving it with Playwright and chrome-devtools-axi
 
 Playwright: the test "A failed run waits for Restart or Cancel", with the steps for the failure, the ticket held, Restart and Cancel.
-It sets a codehost `503 until_cleared` rule through `/webhook/dev/failures` before approving the plan, waits up to three minutes for the panel, and reads `GET /webhook/run` to read the Runs count badge right after Restart and Cancel, compare the failed step, the step rows and the final state.
+It sets a codehost `503 until_cleared` rule through `/webhook/dev/failures` before approving the plan, waits up to three minutes for the panel, reads the Runs count badge right after Restart and Cancel, and reads `GET /webhook/run` to compare the failed step, the step rows and the final state.
 chrome-devtools-axi: the last part of `drive.sh`, with `failed-run` and `after-restart` screenshots, and the Runs count read right after Restart.
 
 ## Gotchas
