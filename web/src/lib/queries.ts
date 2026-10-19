@@ -3,7 +3,8 @@ import { useEffect, useRef } from 'react'
 import { api, ApiError } from './api'
 import type { FailureMode, FailureTarget, GateAction, Preset, RunState, RunView } from './types'
 
-const TERMINAL: RunState[] = ['FAILED', 'CANCELLED', 'COMPLETED']
+// FAILED waits for a restart, so it is polled like any other open run.
+const TERMINAL: RunState[] = ['CANCELLED', 'COMPLETED']
 
 export function isTerminal(state: RunState): boolean {
   return TERMINAL.includes(state)
@@ -109,7 +110,13 @@ export function useAct(runId: string) {
         if (!view) return view
         // A pause is taken at the next step boundary, so the run keeps working and only says it is pausing.
         if (action === 'pause') return { ...view, pause_requested: true }
-        return { ...view, state, gate: null, ...(action === 'resume' ? { pause: null } : {}) }
+        return {
+          ...view,
+          state,
+          gate: null,
+          ...(action === 'resume' ? { pause: null } : {}),
+          ...(action === 'restart' ? { error: null } : {}),
+        }
       })
     },
     onSettled: () =>

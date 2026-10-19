@@ -3,7 +3,7 @@ import type { RunState, RunSummary, TicketSummary } from '@/lib/types'
 
 /** A run is open while it is going, waiting, paused or failed: only a completed or cancelled run is history. */
 export function isOpenRun(run: RunSummary): boolean {
-  return !isTerminal(run.state) || run.state === 'FAILED'
+  return !isTerminal(run.state)
 }
 
 export type HomeRow =

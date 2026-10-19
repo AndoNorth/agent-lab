@@ -17,20 +17,22 @@ describe('actionsFor', () => {
     ])
   })
 
-  it.each<RunState>([
-    'RUNNING',
-    'PAUSED',
-    'BUDGET_EXCEEDED',
-    'FAILED',
-    'CANCELLED',
-    'COMPLETED',
-    'UNKNOWN',
-  ])('offers nothing in %s', (state) => {
-    expect(actionsFor(state)).toEqual([])
+  it('offers Restart (the default) and Cancel for a failed run', () => {
+    expect(actionsFor('FAILED')).toEqual([
+      { action: 'restart', label: 'Restart', primary: true },
+      { action: 'cancel', label: 'Cancel' },
+    ])
   })
 
+  it.each<RunState>(['RUNNING', 'PAUSED', 'BUDGET_EXCEEDED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'])(
+    'offers nothing in %s',
+    (state) => {
+      expect(actionsFor(state)).toEqual([])
+    },
+  )
+
   it('has exactly one primary action per gate', () => {
-    for (const state of ['AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW'] as const) {
+    for (const state of ['AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW', 'FAILED'] as const) {
       expect(actionsFor(state).filter((a) => a.primary)).toHaveLength(1)
     }
   })

@@ -27,7 +27,7 @@ The second check switches the copy to the file tracker and local code host, whic
 
 ## What it covers
 
-- `check-ticket-agent.sh` on the mock tracker and code host: the web-facing workflows, the plan call, a run through both human gates with a rejection and a change request, clarifying questions (including a worker restart and the round cap), the tool-call trace of the implement step, cancelling, a flaky merge request step, and a run that fails.
+- `check-ticket-agent.sh` on the mock tracker and code host: the web-facing workflows, the plan call, a run through both human gates with a rejection and a change request, clarifying questions (including a worker restart and the round cap), the tool-call trace of the implement step, cancelling, a flaky merge request step, a run that fails and restarts from its failed step, and a cancelled one.
 - `check-local-backends.sh` on the file tracker and local code host: a ticket added to the file by hand appears on Start, and a run ends COMPLETED with the status written in the file, a comment in it and an MR record whose branch holds the commit.
 
 The map is in [features/README.md](features/README.md).

@@ -8,5 +8,6 @@ The map of what `verify-aiatm-web` proves.
 | Home run state and the breadcrumb | [home-run-state.md](home-run-state.md) |
 | The run page and its two gates | [run-page.md](run-page.md) |
 | The run list | [run-list.md](run-list.md) |
+| A failed run: Restart and Cancel | [failed-run.md](failed-run.md) |
 
 Cross-cutting checks in every journey: no console error, no failed request, no horizontal scroll at 390px.

@@ -247,15 +247,6 @@ describe('RunPage at a gate', () => {
   })
 
   it.each([
-    [
-      'a failed run',
-      runView({
-        state: 'FAILED',
-        result: null,
-        gate: null,
-        error: { step: 'implement', message: 'bad' },
-      }),
-    ],
     ['a completed run', runView()],
     ['a running run', runView({ state: 'RUNNING', result: null, gate: null })],
   ])('offers no actions for %s', async (_name, view) => {
@@ -269,10 +260,43 @@ describe('RunPage at a gate', () => {
   })
 })
 
+describe('restarting a failed run', () => {
+  const failed = () =>
+    runView({
+      state: 'FAILED',
+      result: null,
+      gate: null,
+      current_step: 'open_mr',
+      error: { step: 'open_mr', message: 'Validation Failed' },
+    })
+
+  it('offers Restart and Cancel beside the error, and Restart moves the run on', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.run)
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValue(runView({ state: 'RUNNING', result: null, error: null, gate: null }))
+    vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByText('The run failed at Open MR.')).toBeInTheDocument()
+    expect(screen.getByText('Validation Failed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    // Cancel is the panel's own, so the header does not offer a second one.
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Restart' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'restart', undefined)
+    expect(await screen.findByText('Running')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument()
+    expect(screen.queryByText('The run failed at Open MR.')).not.toBeInTheDocument()
+  })
+})
+
 describe('isTerminal', () => {
   it.each([
     ['COMPLETED', true],
-    ['FAILED', true],
+    ['FAILED', false],
     ['CANCELLED', true],
     ['RUNNING', false],
     ['AWAITING_PLAN_APPROVAL', false],

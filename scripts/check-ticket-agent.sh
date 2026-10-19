@@ -8,6 +8,8 @@
 # edit, labels the ticket as it goes, and the Tracker and MR check (run-sync) agrees with it at the end.
 # It also covers the clarifying questions: the vague BUG-404 stops at AWAITING_ANSWER, survives a worker
 # restart, and plans with the answers, and a model that keeps asking is stopped by the round cap.
+# A failed run waits for restart or cancel: an outage on the pull request fails one at Open MR, and a restart carries it
+# to completion without repeating a done step.
 # The port operations themselves are checked by scripts/check-ports.sh.
 #
 # A run counts against the hourly run-start cap (AIATM_RATE_CAP_PER_HOUR, 5 by default), and this script starts more than
@@ -300,6 +302,36 @@ act approve_mr
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "and that run completes" 200 '.state == "COMPLETED"'
 
+echo "restart from the failed step"
+# A pull request outage that outlasts the five attempts fails the run at Open MR. The run then waits, holds its ticket,
+# and takes only restart and cancel. Once the outage is cleared a restart runs Open MR again and nothing before it.
+req POST /webhook/runs '{"ticket_id":"7","budget_preset":"200k"}'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+req POST /webhook/dev/failures '{"target":"codehost","mode":"503","until_cleared":true}'
+act approve_plan
+echo "  (an outage that lasts every attempt takes about a minute)"
+wait_run "$RUN_ID" '.state == "FAILED"' 120 || true
+check "an outage on the pull request fails the run at Open MR and nothing is waiting on a gate" 200 '.state == "FAILED" and .error.step == "open_mr" and .gate == null and ([.steps[] | select(.step == "open_mr")][0].status == "failed")'
+req POST /webhook/runs '{"ticket_id":"7","budget_preset":"200k"}'
+check "a failed run still holds its ticket, so a second run is a 409 ticket_busy" 409 ".error == \"ticket_busy\" and .run_id == \"$RUN_ID\""
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "the ticket is failed and in sync while the run waits" 200 '.tracker.status == "failed" and .tracker.expected == "failed" and .in_sync == true'
+act approve_mr
+check "a gate action on a failed run is a 409 invalid_state naming FAILED" 409 '.error == "invalid_state" and .state == "FAILED"'
+req POST /webhook/dev/failures '{"clear":true}'
+act restart
+check "restart is accepted and the run is running again" 202 '.state == "RUNNING"'
+wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+check "the restart runs Open MR again as a second row, and plan and implement do not run again" 200 '.state == "AWAITING_MR_REVIEW" and .error == null and ([.steps[] | select(.step == "open_mr") | .iteration] == [1, 2]) and ([.steps[] | select(.step == "open_mr")][1].status == "done") and ([.steps[] | select(.step == "plan")] | length) == 1 and ([.steps[] | select(.step == "implement")] | length) == 1 and (.mr.id | length) > 0'
+act restart
+check "restart outside FAILED is a 409 invalid_state naming the state" 409 '.error == "invalid_state" and .state == "AWAITING_MR_REVIEW"'
+req GET "/webhook/run-sync?id=$RUN_ID"
+check "after the restart the ticket is in-review with the one open pull request, in sync" 200 '.in_sync == true and .tracker.status == "in-review" and .mr.state == "open" and .mr.in_sync == true'
+act approve_mr
+wait_run "$RUN_ID" '.state == "COMPLETED"' || true
+check "and the restarted run completes with its result" 200 '.state == "COMPLETED" and (.result.mr_url | length) > 0 and .result.comment_id != null'
+
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
@@ -310,6 +342,15 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 check "an unknown ticket ends FAILED with a readable error" 200 '.state == "FAILED" and .error.step == "fetch_ticket" and (.error.message | length) > 0'
+RUN_ID="$BAD_ID"
+act restart
+wait_run "$RUN_ID" '.state == "FAILED" and ([.steps[] | select(.step == "fetch_ticket")] | length) == 2' || true
+check "a restart with the cause still there runs the failed step again and fails again, with the error shown" 200 '.state == "FAILED" and ([.steps[] | select(.step == "fetch_ticket") | .iteration] == [1, 2]) and .error.step == "fetch_ticket"'
+act cancel
+check "a failed run can be cancelled" 202 '.state == "CANCELLED"'
+wait_run "$RUN_ID" '.state == "CANCELLED"' || true
+act restart
+check "a cancelled run cannot be restarted" 409 '.error == "invalid_state" and .state == "CANCELLED"'
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "All checks passed."; else echo "$FAILS check(s) failed."; exit 1; fi

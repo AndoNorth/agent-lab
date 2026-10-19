@@ -36,6 +36,7 @@ ACTIONS = (
     "extend_budget",
     "pause",
     "resume",
+    "restart",
     "cancel",
 )
 

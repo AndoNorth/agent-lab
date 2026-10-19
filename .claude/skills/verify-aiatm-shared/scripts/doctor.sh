@@ -92,7 +92,7 @@ if [ "$check_stack" = 1 ]; then
 		else
 			bad "no n8n API key file for this copy ($key_file)"
 		fi
-		open="$(curl -fs -m 10 "$AIATM_N8N_URL/webhook/runs" 2>/dev/null | jq -r '[.[]? | select(.state | IN("COMPLETED","CANCELLED","FAILED") | not)] | length' 2>/dev/null)"
+		open="$(curl -fs -m 10 "$AIATM_N8N_URL/webhook/runs" 2>/dev/null | jq -r '[.[]? | select(.state | IN("COMPLETED","CANCELLED") | not)] | length' 2>/dev/null)"
 		info "runs not finished on this copy: ${open:-unknown}"
 	fi
 fi

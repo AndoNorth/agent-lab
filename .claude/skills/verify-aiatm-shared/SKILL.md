@@ -19,7 +19,7 @@ Set `S=.claude/skills/verify-aiatm-shared/scripts` to keep the commands short.
 | --- | --- | --- |
 | a tracker or code host operation, a backend under `workflows/backends/`, the port contract | `$S/run.sh ports` | seconds |
 | the run workflow, the Temporal activities, the wrapper, an `api-*` or `int-llm-plan` workflow, the local backends | `$S/run.sh workflow` | about 3 minutes |
-| anything under `web/` | `$S/run.sh web both` | about 1 minute |
+| anything under `web/` | `$S/run.sh web both` | about 3 minutes |
 | the budget, the retries, the inference gateway, the run-start cap, the runner's environment, any env name | `$S/run.sh guardrails` | about 5 minutes |
 | the live profile, the sandbox scripts, the GitHub backend against a real repo | `$S/run.sh sandbox` (not on a machine without a GPU, see the sandbox skill) | several minutes per ticket |
 

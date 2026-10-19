@@ -201,19 +201,66 @@ async def test_act_in_the_wrong_state_raises_invalid_state_with_the_state(
         assert (await service.get(run_id)).state == RunState.AWAITING_PLAN_APPROVAL
 
 
-async def test_act_on_a_finished_run_is_invalid_state_not_not_found(local_env):
-    n8n = FakeIntegrationClient(error=IntegrationError(404, "Issue does not exist", False))
-    runner = FakeRunner()
-    async with worker(local_env, n8n, runner):
-        service = RunService(local_env.client, QUEUE, check_worker=False)
-        run_id = await service.start("HOOK-102", "200k")
-        await local_env.client.get_workflow_handle(run_id).result()
-        assert (await service.get(run_id)).state == RunState.FAILED
+async def test_a_failed_run_stays_open_so_it_is_active_and_busy_until_it_is_restarted(
+    local_env, n8n_results, job_result, eventually
+):
+    answer = n8n_results["tracker-get-issue"]
+    failures = ["Issue does not exist"]
 
+    def get_issue(payload):
+        if failures:
+            raise IntegrationError(404, failures.pop(), False)
+        return answer
+
+    n8n_results["tracker-get-issue"] = get_issue
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(local_env, n8n, FakeRunner(job_result)):
+        service = RunService(local_env.client, QUEUE, check_worker=False)
+        run_id = await waiting_run(service, eventually, RunState.FAILED)
+
+        async def counted():
+            return await service.active() == 1
+
+        await eventually(counted)
+
+        async def busy():
+            try:
+                await service.start("HOOK-102", "200k")
+            except TicketBusy as err:
+                return err.run_id
+            return None
+
+        assert await eventually(busy) == run_id
         with pytest.raises(InvalidState) as excinfo:
             await service.act(run_id, "approve_plan", None)
+        assert excinfo.value.state == "FAILED"
 
-    assert excinfo.value.state == "FAILED"
+        assert await service.act(run_id, "restart", None) == {"state": "RUNNING"}
+        await waiting_run_state(service, run_id, RunState.AWAITING_PLAN_APPROVAL, eventually)
+        with pytest.raises(InvalidState) as excinfo:
+            await service.act(run_id, "restart", None)
+        assert excinfo.value.state == "AWAITING_PLAN_APPROVAL"
+
+
+async def test_a_failed_run_that_is_cancelled_frees_the_ticket_and_answers_invalid_state(
+    local_env,
+    eventually,
+):
+    n8n = FakeIntegrationClient(error=IntegrationError(404, "Issue does not exist", False))
+    async with worker(local_env, n8n, FakeRunner()):
+        service = RunService(local_env.client, QUEUE, check_worker=False)
+        run_id = await waiting_run(service, eventually, RunState.FAILED)
+
+        assert await service.act(run_id, "cancel", None) == {"state": "CANCELLED"}
+        await local_env.client.get_workflow_handle(run_id).result()
+        assert (await service.get(run_id)).state == RunState.CANCELLED
+
+        # A finished run no longer takes updates, which is a state problem and not a missing run.
+        for action in ("restart", "cancel"):
+            with pytest.raises(InvalidState) as excinfo:
+                await service.act(run_id, action, None)
+            assert excinfo.value.state == "CANCELLED"
+        assert await service.active() == 0
 
 
 async def test_act_with_bad_feedback_is_an_invalid_request(

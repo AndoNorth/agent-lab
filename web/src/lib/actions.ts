@@ -10,7 +10,7 @@ export interface ActionSpec {
   feedback?: boolean
 }
 
-// Only the human gates are actionable in this slice. Every other state offers no actions.
+// The human gates and a failed run are actionable here. The other waiting states have their own panels.
 const BY_STATE: Partial<Record<RunState, ActionSpec[]>> = {
   AWAITING_PLAN_APPROVAL: [
     { action: 'approve_plan', label: 'Approve', primary: true },
@@ -20,9 +20,13 @@ const BY_STATE: Partial<Record<RunState, ActionSpec[]>> = {
     { action: 'approve_mr', label: 'Approve', primary: true },
     { action: 'request_changes', label: 'Request changes', feedback: true },
   ],
+  FAILED: [
+    { action: 'restart', label: 'Restart', primary: true },
+    { action: 'cancel', label: 'Cancel' },
+  ],
 }
 
-/** A run can be cancelled whatever it is doing, until it has finished. */
+/** A run can be cancelled whatever it is doing, until it has finished. A failed run has its own Cancel in the action panel. */
 export function canCancel(state: RunState): boolean {
   return !['FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'].includes(state)
 }

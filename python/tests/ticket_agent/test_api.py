@@ -377,6 +377,22 @@ def test_the_guardrail_actions_are_registered(client, waiting, action):
     assert client.post(f"/runs/{RUN}/actions/{action}", headers=HEADERS).status_code == 202
 
 
+def test_restart_is_a_registered_action_that_takes_no_payload(client, waiting):
+    response = client.post(f"/runs/{RUN}/actions/restart", headers=HEADERS)
+
+    assert response.status_code == 202
+    assert waiting.acted == [(RUN, "restart", None)]
+
+
+def test_a_restart_outside_failed_is_a_409_with_the_state(client, waiting):
+    waiting.state = "AWAITING_MR_REVIEW"
+
+    response = client.post(f"/runs/{RUN}/actions/restart", headers=HEADERS)
+
+    assert response.status_code == 409
+    assert response.json() == {"error": "invalid_state", "state": "AWAITING_MR_REVIEW"}
+
+
 def test_a_locked_resume_is_a_409_with_when_it_unlocks(client, waiting):
     waiting.locked = True
 
