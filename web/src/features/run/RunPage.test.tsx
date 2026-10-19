@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import { isTerminal, retryNetworkErrors } from '@/lib/queries'
+import type { RunSummary } from '@/lib/types'
 import { awaitingAnswer, awaitingMr, awaitingPlan, runView, stepRow } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
@@ -15,6 +16,7 @@ vi.mock('@/lib/api', async (importActual) => {
 beforeEach(() => {
   vi.mocked(api.run).mockReset()
   vi.mocked(api.act).mockReset()
+  vi.mocked(api.runs).mockReset().mockResolvedValue([])
 })
 
 describe('RunPage', () => {
@@ -136,7 +138,9 @@ describe('RunPage', () => {
 
   it('only links the merge request when it is an http(s) url', async () => {
     vi.mocked(api.run).mockResolvedValue(
-      runView({ result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' } }),
+      runView({
+        result: { mr_url: 'javascript:alert(1)', comment_id: 'stub-1' },
+      }),
     )
     renderAt('/runs/run-2-aaaaaaaa')
     await screen.findByText('Completed')
@@ -174,7 +178,13 @@ describe('RunPage at a gate', () => {
     const user = userEvent.setup()
     vi.mocked(api.run)
       .mockResolvedValueOnce(awaitingPlan())
-      .mockResolvedValue(awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }))
+      .mockResolvedValue(
+        awaitingPlan({
+          state: 'RUNNING',
+          gate: null,
+          current_step: 'implement',
+        }),
+      )
     vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
     renderAt('/runs/run-2-aaaaaaaa')
 
@@ -195,8 +205,16 @@ describe('RunPage at a gate', () => {
         awaitingPlan({
           steps: [
             stepRow({ step: 'answer' }),
-            stepRow({ step: 'plan', iteration: 2, answers: [{ question: 'q', answer: 'a' }] }),
-            stepRow({ step: 'approve_plan', status: 'waiting', duration_ms: null }),
+            stepRow({
+              step: 'plan',
+              iteration: 2,
+              answers: [{ question: 'q', answer: 'a' }],
+            }),
+            stepRow({
+              step: 'approve_plan',
+              status: 'waiting',
+              duration_ms: null,
+            }),
           ],
         }),
       )
@@ -204,7 +222,9 @@ describe('RunPage at a gate', () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
     expect(await screen.findByText('Waiting for your answer')).toBeInTheDocument()
-    for (const chip of screen.getAllByRole('button', { name: /Use your best judgement/ }))
+    for (const chip of screen.getAllByRole('button', {
+      name: /Use your best judgement/,
+    }))
       await user.click(chip)
     await user.click(screen.getByRole('button', { name: 'Send answers' }))
 
@@ -235,7 +255,12 @@ describe('RunPage at a gate', () => {
           stepRow({ step: 'plan' }),
           stepRow({ step: 'approve_plan' }),
           stepRow({ step: 'plan', iteration: 2, feedback: 'Too vague' }),
-          stepRow({ step: 'approve_plan', iteration: 2, status: 'waiting', duration_ms: null }),
+          stepRow({
+            step: 'approve_plan',
+            iteration: 2,
+            status: 'waiting',
+            duration_ms: null,
+          }),
         ],
       }),
     )
@@ -324,7 +349,11 @@ describe('cancelling a run', () => {
     const user = userEvent.setup()
     vi.mocked(api.run)
       .mockResolvedValueOnce(
-        awaitingPlan({ state: 'RUNNING', gate: null, current_step: 'implement' }),
+        awaitingPlan({
+          state: 'RUNNING',
+          gate: null,
+          current_step: 'implement',
+        }),
       )
       .mockResolvedValue(runView({ state: 'CANCELLED', result: null, current_step: null }))
     vi.mocked(api.act).mockResolvedValue({ state: 'CANCELLED' })
@@ -377,4 +406,68 @@ describe('cancelling a run', () => {
       expect(screen.queryByRole('button', { name: 'Cancel run' })).not.toBeInTheDocument()
     },
   )
+})
+
+function summary(state: RunSummary['state']): RunSummary {
+  return {
+    run_id: 'run-2-aaaaaaaa',
+    ticket_id: '2',
+    ticket_key: '#2',
+    title: 'Sign webhook payloads with HMAC-SHA256',
+    state,
+    current_step: null,
+    spent_tokens: 0,
+    total_tokens: 100000,
+    cost_usd: null,
+    started_at: '2026-10-10T12:00:00Z',
+    updated_at: '2026-10-10T12:00:00Z',
+  }
+}
+
+// The runs list polls every 5 seconds, so these tests only pass when a run action refreshes it itself.
+describe('the Runs count after a run action', () => {
+  it('drops after a cancel even while the list still reports the run open', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.runs)
+      .mockResolvedValueOnce([summary('RUNNING')])
+      .mockResolvedValue([summary('RUNNING')])
+    vi.mocked(api.run)
+      .mockResolvedValueOnce(
+        awaitingPlan({
+          state: 'RUNNING',
+          gate: null,
+          current_step: 'implement',
+        }),
+      )
+      .mockResolvedValue(runView({ state: 'CANCELLED', result: null, current_step: null }))
+    vi.mocked(api.act).mockResolvedValue({ state: 'CANCELLED' })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByLabelText('1 open')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
+    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+    await waitFor(() => expect(screen.queryByLabelText('1 open')).not.toBeInTheDocument())
+  })
+
+  it('stays at one after a restart of a failed run', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.runs).mockResolvedValue([summary('FAILED')])
+    vi.mocked(api.run).mockResolvedValue(
+      runView({
+        state: 'FAILED',
+        result: null,
+        error: { step: 'open_mr', message: 'boom' },
+      }),
+    )
+    vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    await screen.findByLabelText('1 open')
+    await user.click(await screen.findByRole('button', { name: 'Restart' }))
+    await waitFor(() =>
+      expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'restart', undefined),
+    )
+    expect(screen.getByLabelText('1 open')).toBeInTheDocument()
+  })
 })
