@@ -107,13 +107,14 @@ Either kind works:
 - A project access token on that project, with the `Maintainer` role and the `api` and `write_repository` scopes.
 - A fine-grained personal access token scoped to that one project.
   GitLab refuses each call that lacks a permission with `insufficient_granular_scope`, which names it, so a missing one is easy to find.
-  The set below was checked against the real sandbox project, and nothing outside it is needed:
+  The set below was checked against the real sandbox project. The `Repository: Read` row was found by running the agent's digest step live, and the first token without it failed the run at Plan:
 
   | Permission | Actions | Used for |
   |---|---|---|
   | `Project` | Read | the seed reads the project and its `empty_repo` flag |
   | `Protected Branch` | Read, Create, Delete | the seed protects the default branch, and deletes a protection that lets someone push before it creates the right one (`Branch: Protect` and `Branch Rule` do not cover this API) |
   | `Code` | Read, Push | the first commit, and the runner's branch push |
+  | `Repository` | Read | the repo digest the plan reads: the file tree and raw files (`Code: Read` does not cover these endpoints, and GitLab answers `insufficient_granular_scope`) |
   | `Branch` and `Commit` | Read, Create | branches and commits |
   | `Merge Request` | Create, Read, Update, Merge | the agent's merge request, and its read for the pipeline status |
   | `Work Item` | Create, Read, Update | the agent's merge request comments: GitLab treats them as work item notes, and `Note` does not cover them |
