@@ -231,7 +231,10 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 
 	await ev.step("Restart moves the run on from Open MR with the same plan and job", async () => {
 		await clearFailures();
+		ev.check("Runs count before Restart", await page.getByLabel(/ open$/).getAttribute("aria-label"), "1 open");
 		await page.getByRole("button", { name: "Restart" }).click();
+		// Well inside the 5 second poll of the list, so only the action's own refresh can explain it.
+		ev.check("Runs count right after Restart", await page.getByLabel(/ open$/).getAttribute("aria-label", { timeout: 2_000 }), "1 open");
 		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 90_000 });
 		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
 		const rows = (step: string) => view.steps.filter((r) => r.step === step);
@@ -252,7 +255,10 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 		await expect(page.getByText("Restart or cancel the run")).toBeVisible({ timeout: 180_000 });
 		ev.check("API step", (await apiReaches(cancelled, "FAILED")).error?.step, "fetch_ticket");
 		await clearFailures();
+		await expect(page.getByLabel(/ open$/)).toHaveAttribute("aria-label", "1 open");
 		await page.getByRole("button", { name: "Cancel", exact: true }).click();
+		// Well inside the 5 second poll of the list, so only the action's own refresh can explain it.
+		await expect(page.getByLabel(/ open$/)).toHaveCount(0, { timeout: 2_000 });
 		await expect(page.getByText("Cancelled", { exact: true })).toBeVisible({ timeout: 60_000 });
 		ev.check("API state", (await apiReaches(cancelled, "CANCELLED")).state, "CANCELLED");
 		await expect(page.getByRole("button", { name: "Restart" })).toHaveCount(0);
