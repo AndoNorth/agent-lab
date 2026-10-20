@@ -79,6 +79,8 @@ _SUMMARY_KEYS = (
     "priority",
     "project",
     "read_only",
+    "team",
+    "tracker_status",
 )
 
 
@@ -461,7 +463,11 @@ class TicketToMrWorkflow:
         if result.get("read_only") is not True:
             return False
         # The reason is the same for every skip, so the page says it once and each entry names only the write.
-        self._view.skipped.append({"kind": kind, "message": what})
+        entry = {"kind": kind, "message": what}
+        if result.get("wanted"):
+            # What a person should do in the tracker, when the tracker can name it.
+            entry["wanted"] = str(result["wanted"])
+        self._view.skipped.append(entry)
         return True
 
     def _warn(self, kind: str, err: ActivityError, prefix: str = "") -> None:

@@ -3,73 +3,119 @@ import re
 from typing import Any
 
 from jira_tracker.acli import KEY, AcliError, AcliRunner
+from jira_tracker.cache import ReadCache
 from jira_tracker.mapping import BASE_FIELDS, issues_of, to_ticket
+from jira_tracker.scope import Scope
 from local_backend.util import PortError
 
-LABEL = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 _ORDER_BY = re.compile(r"\border\s+by\b.*$", re.IGNORECASE | re.DOTALL)
 READ_ONLY_MESSAGE = (
     "the JIRA tracker is read-only: the agent does not write to JIRA, a person moves the ticket"
 )
+# A failure of JIRA itself, as opposed to a refusal: the last answer is better than none.
+_SERVE_STALE = {"unavailable", "timeout", "rate_limit"}
 
 
-def read_only_result() -> dict:
-    """The answer of a write on a read-only tracker: not a failure, so the caller records a skip and does not retry."""
-    return {"read_only": True, "applied": False, "message": READ_ONLY_MESSAGE}
+def read_only_result(wanted: str | None = None) -> dict:
+    """The answer of a write on a read-only tracker: not a failure, so the caller records a skip and does not retry.
+    `wanted` is the JIRA status a person should move the ticket to, when the neutral status maps to one."""
+    result = {"read_only": True, "applied": False, "message": READ_ONLY_MESSAGE}
+    if wanted:
+        result["wanted"] = wanted
+    return result
 
 
-def scoped_jql(base_jql: str, label: str) -> str:
-    """The configured scope, always combined with the sandbox label. A trailing ORDER BY of the base stays last."""
-    order = _ORDER_BY.search(base_jql)
-    scope = _ORDER_BY.sub("", base_jql).strip()
-    return f'({scope}) AND labels = "{label}" {order.group(0) if order else "ORDER BY key ASC"}'
+def _quoted(values: list[str] | tuple[str, ...]) -> str:
+    return ", ".join('"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"' for v in values)
+
+
+def scoped_jql(
+    base: str,
+    labels: tuple[str, ...] | str,
+    *,
+    clauses: tuple[str, ...] = (),
+    statuses: tuple[str, ...] = (),
+) -> str:
+    """The configured scope, always combined with the opt-in label. A trailing ORDER BY of the base stays last."""
+    labels = (labels,) if isinstance(labels, str) else labels
+    order = _ORDER_BY.search(base)
+    parts = [f"({_ORDER_BY.sub('', base).strip()})"]
+    if len(labels) == 1:
+        parts.append(f"labels = {_quoted(labels)}")
+    elif labels:
+        parts.append(f"labels in ({_quoted(labels)})")
+    parts += [f"({c})" for c in clauses]
+    if statuses:
+        parts.append(f"status in ({_quoted(statuses)})")
+    return f"{' AND '.join(parts)} {order.group(0) if order else 'ORDER BY key ASC'}"
 
 
 class JiraTracker:
     """The tracker port over JIRA, through acli, for reading only.
 
-    Only tickets that carry the sandbox label are in play: a listing holds no other, and a read of another one
-    answers as if it did not exist. `tracker-comment` and `tracker-set-status` call nothing and answer the
-    read-only result.
+    Only tickets that carry an opt-in label are in play: a listing holds no other, and a read of another one answers
+    as if it did not exist. `tracker-comment` and `tracker-set-status` call nothing and answer the read-only result.
     """
 
     def __init__(
-        self,
-        acli: AcliRunner,
-        *,
-        base_jql: str,
-        label: str = "aiatm-sandbox",
-        site_url: str | None = None,
-        acceptance_field: str | None = None,
+        self, acli: AcliRunner | None, scope: Scope, cache: ReadCache | None = None
     ) -> None:
-        if not base_jql.strip():
-            raise ValueError(
-                "AIATM_JIRA_BASE_JQL is required: it scopes every read to a team or project"
-            )
-        if not LABEL.fullmatch(label):
-            raise ValueError(f"AIATM_JIRA_SANDBOX_LABEL {label!r} is not a plain label")
+        scope.validate()
         self._acli = acli
-        self._jql = scoped_jql(base_jql, label)
-        self._label = label
-        self._site_url = site_url
-        self._fields = ",".join((*BASE_FIELDS, *([acceptance_field] if acceptance_field else [])))
-        self._acceptance_field = acceptance_field
+        self._scope = scope
+        self._cache = cache or ReadCache(scope.cache_ttl_s, scope.cache_file, scope.replay)
+        self._labels = set(scope.labels)
+        groups = [scope.groups[scope.group]] if scope.group else list(scope.groups.values())
+        self._clauses = tuple(
+            c
+            for c in (
+                f"{' OR '.join(f'({g})' for g in groups)}" if groups else "",
+                scope.sprints[scope.sprint] if scope.sprint else "",
+            )
+            if c
+        )
+        extra = [f for f in (scope.team_field, scope.acceptance_field) if f]
+        self._fields = ",".join((*BASE_FIELDS, *extra))
+        self._by_neutral: dict[str, list[str]] = {}
+        for jira_status, neutral in scope.status_map.items():
+            self._by_neutral.setdefault(neutral, []).append(jira_status)
 
     def _read(self, *argv: str) -> Any:
         try:
-            return json.loads(self._acli.run(*argv))
+            return json.loads(self._run(argv))
         except AcliError as err:
             raise _port_error(err) from err
         except ValueError as err:
             raise PortError(502, "acli answered with output that is not JSON") from err
 
+    def _run(self, argv: tuple[str, ...]) -> str:
+        cache = self._cache
+        if (hit := cache.fresh(argv)) is not None:
+            return hit
+        if cache.replay or self._acli is None:
+            raise AcliError("not_found", "not in the cached snapshot")
+        try:
+            out = self._acli.run(*argv)
+        except AcliError as err:
+            if err.kind in _SERVE_STALE and (old := cache.stale(argv)) is not None:
+                return old
+            raise
+        cache.put(argv, out)
+        return out
+
     def _ticket(self, item: dict, summary_only: bool) -> dict:
+        scope = self._scope
         return to_ticket(
             item,
-            site_url=self._site_url,
-            acceptance_field=self._acceptance_field,
+            site_url=scope.site_url,
+            acceptance_field=scope.acceptance_field,
             summary_only=summary_only,
+            status_map=scope.status_map,
+            team_field=scope.team_field,
         )
+
+    def _in_play(self, ticket: dict) -> bool:
+        return not self._labels or bool(self._labels & set(ticket["labels"]))
 
     def get_issue(self, ticket_id: str) -> dict:
         if not KEY.fullmatch(ticket_id):
@@ -81,28 +127,39 @@ class JiraTracker:
         if not isinstance(item, dict) or "key" not in item:
             raise PortError(502, "acli answered with a work item that has no key")
         ticket = self._ticket(item, summary_only=False)
-        if self._label not in ticket["labels"]:
+        if not self._in_play(ticket):
             # Out of play: the agent reads no ticket that a person has not opted in.
-            raise PortError(404, f"no ticket {ticket_id} carries the {self._label} label")
+            raise PortError(
+                404, f"no ticket {ticket_id} carries the {' or '.join(sorted(self._labels))} label"
+            )
         return ticket
 
     def list_issues(self, status: str, limit: int) -> list[dict]:
-        # JIRA holds no agent status, so every ticket in play is ready, and no ticket is in another status.
-        if status != "ready":
+        statuses: tuple[str, ...] = ()
+        if self._scope.status_map:
+            statuses = tuple(self._by_neutral.get(status, ()))
+            if not statuses:
+                return []
+        elif status != "ready":
+            # JIRA holds no agent status, so every ticket in play is ready, and no ticket is in another status.
             return []
+        jql = scoped_jql(
+            self._scope.base_jql, self._scope.labels, clauses=self._clauses, statuses=statuses
+        )
         payload = self._read(
-            "jira", "workitem", "search", "--jql", self._jql, "--json",
+            "jira", "workitem", "search", "--jql", jql, "--json",
             "--limit", str(limit), "--fields", f"key,{self._fields}",
         )  # fmt: skip
         tickets = [self._ticket(i, summary_only=True) for i in issues_of(payload) if "key" in i]
         # The label is in the query, and checked again here, so a query that is ever loosened still lists nothing else.
-        return [t for t in tickets if self._label in t["labels"]][:limit]
+        return [t for t in tickets if self._in_play(t)][:limit]
 
     def comment(self, ticket_id: str, body: str, marker: str | None) -> dict:
         return read_only_result()
 
     def set_status(self, ticket_id: str, status: str) -> dict:
-        return read_only_result()
+        names = self._by_neutral.get(status)
+        return read_only_result(names[0] if names else None)
 
 
 def _port_error(err: AcliError) -> PortError:

@@ -3,7 +3,7 @@
 import re
 
 # The fields every read asks acli for. The acceptance criteria field is site specific, so it is added by name.
-BASE_FIELDS = ("summary", "description", "labels", "issuetype", "priority", "project")
+BASE_FIELDS = ("summary", "description", "labels", "issuetype", "priority", "project", "status")
 _CRITERIA_HEADING = re.compile(r"^#*\s*\**acceptance criteria\**:?\s*$", re.IGNORECASE)
 _BULLET = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.*\S)\s*$")
 
@@ -81,24 +81,39 @@ def issues_of(payload: object) -> list[dict]:
 
 
 def to_ticket(
-    item: dict, *, site_url: str | None, acceptance_field: str | None, summary_only: bool
+    item: dict,
+    *,
+    site_url: str | None,
+    acceptance_field: str | None,
+    summary_only: bool,
+    status_map: dict[str, str] | None = None,
+    team_field: str | None = None,
 ) -> dict:
-    """The neutral Ticket (or TicketSummary). The JIRA key is both the id and the display key, and `status` is null
-    because the agent holds no state in JIRA: a person moves the ticket."""
+    """The neutral Ticket (or TicketSummary). The JIRA key is both the id and the display key. `status` is the JIRA
+    status read through `status_map` (null when it is not mapped, so no state is invented), and `tracker_status` is
+    JIRA's own word for it, which a person compares with the board."""
     fields = item.get("fields") or {}
     key = str(item["key"])
     description = adf_to_markdown(fields.get("description"))
+    status = fields.get("status")
+    jira_status = (status.get("name") if isinstance(status, dict) else status) or None
     ticket = {
         "id": key,
         "key": key,
         "title": str(fields.get("summary") or key),
         "url": f"{site_url.rstrip('/')}/browse/{key}" if site_url else None,
-        "status": None,
+        "status": (status_map or {}).get(jira_status) if jira_status else None,
         "labels": [str(label) for label in fields.get("labels") or []],
         "type": (fields.get("issuetype") or {}).get("name") or "Task",
         "project": (fields.get("project") or {}).get("key") or key.split("-")[0],
         "read_only": True,
     }
+    if jira_status:
+        ticket["tracker_status"] = str(jira_status)
+    team = fields.get(team_field) if team_field else None
+    team_name = team.get("name") or team.get("title") if isinstance(team, dict) else team
+    if team_name:
+        ticket["team"] = str(team_name)
     priority = (fields.get("priority") or {}).get("name")
     # JIRA's "Not Set" is the absence of a priority, so the page hides it like any other absent optional field.
     if priority and priority != "Not Set":

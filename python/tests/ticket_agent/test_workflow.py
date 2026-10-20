@@ -1129,7 +1129,7 @@ async def test_a_read_only_tracker_skips_the_writes_and_the_run_completes(
         results={
             **n8n_results,
             "tracker-get-issue": {**ticket, "status": None, "read_only": True},
-            "tracker-set-status": READ_ONLY,
+            "tracker-set-status": {**READ_ONLY, "wanted": "In Progress"},
             "tracker-comment": READ_ONLY,
         }
     )
@@ -1147,6 +1147,11 @@ async def test_a_read_only_tracker_skips_the_writes_and_the_run_completes(
     assert [s.status for s in view.steps].count(StepStatus.skipped) == 1
     assert {w["kind"] for w in view.skipped} == {"tracker_status", "tracker_comment"}
     assert any("status in-review not written" in w["message"] for w in view.skipped)
+    # What the tracker names for a person to do is kept on the skip, and a skip that names nothing has no such key.
+    assert {w.get("wanted") for w in view.skipped if w["kind"] == "tracker_status"} == {
+        "In Progress"
+    }
+    assert all("wanted" not in w for w in view.skipped if w["kind"] == "tracker_comment")
     assert view.result == {"mr_url": "https://example.test/pull/17", "comment_id": None}
     # Each distinct status is asked once and answered once: a skip is not retried.
     statuses = [p["status"] for p in calls(n8n, "tracker-set-status")]

@@ -6,11 +6,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jira_tracker.acli import AcliError, AcliRunner
+from jira_tracker.scope import Scope
 from jira_tracker.tracker import JiraTracker
 from local_backend.app import create_app
 
 KEY = {"X-Integration-Key": "test-key"}
 BASE_JQL = "project in (STX, DOC)"
+
+
+def scope(**kw) -> Scope:
+    return Scope(**{"base_jql": BASE_JQL, **kw})
 
 
 def adf(text: str) -> dict:
@@ -76,9 +81,7 @@ def acli() -> StubAcli:
 def tracker(acli) -> JiraTracker:
     return JiraTracker(
         acli,  # type: ignore[arg-type]
-        base_jql=BASE_JQL,
-        site_url="https://example.atlassian.net",
-        acceptance_field="customfield_10100",
+        scope(site_url="https://example.atlassian.net", acceptance_field="customfield_10100"),
     )
 
 

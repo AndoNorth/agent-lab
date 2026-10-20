@@ -6,7 +6,7 @@ from jira_tracker.mapping import adf_to_markdown, criteria_from_text
 from jira_tracker.tracker import JiraTracker, scoped_jql
 from local_backend.app import create_app
 
-from .conftest import BASE_JQL, KEY, StubAcli, adf, issue
+from .conftest import BASE_JQL, KEY, StubAcli, adf, issue, scope
 
 
 def post(client, name, **body):
@@ -35,7 +35,7 @@ def test_get_issue_is_the_neutral_ticket(client):
 @pytest.mark.parametrize("priority", [{"name": "Not Set"}, {}, None])
 def test_a_priority_that_is_not_set_is_left_out_of_the_ticket(priority):
     stub = StubAcli({"STX-7": issue("STX-7", ["aiatm-sandbox"], priority=priority)})
-    tracker = JiraTracker(stub, base_jql=BASE_JQL)  # type: ignore[arg-type]
+    tracker = JiraTracker(stub, scope())  # type: ignore[arg-type]
 
     assert "priority" not in tracker.get_issue("STX-7")
     assert "priority" not in tracker.list_issues("ready", 10)[0]
@@ -192,8 +192,8 @@ def test_the_acceptance_criteria_come_from_the_configured_field_or_the_descripti
             ),
         }
     )
-    field = JiraTracker(stub, base_jql=BASE_JQL, acceptance_field="customfield_10100")  # type: ignore[arg-type]
-    description = JiraTracker(stub, base_jql=BASE_JQL)  # type: ignore[arg-type]
+    field = JiraTracker(stub, scope(acceptance_field="customfield_10100"))  # type: ignore[arg-type]
+    description = JiraTracker(stub, scope())  # type: ignore[arg-type]
 
     assert field.get_issue("STX-5")["acceptance_criteria"] == ["one", "two"]
     assert description.get_issue("STX-6")["acceptance_criteria"] == ["It works", "It is tested"]
@@ -217,15 +217,21 @@ def test_the_acceptance_field_is_asked_for_when_it_is_configured(tracker, acli):
     ],
 )
 def test_scoped_jql(base, expected):
-    assert scoped_jql(base, "x") == expected
+    assert scoped_jql(base, ("x",)) == expected
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"base_jql": ""}, {"base_jql": "  "}, {"base_jql": "p = X", "label": 'a" OR 1=1 --'}]
+    "kwargs",
+    [
+        {"base_jql": ""},
+        {"base_jql": "  "},
+        {"labels": ('a" OR 1=1 --',)},
+        {"labels": ()},
+    ],
 )
 def test_a_tracker_without_a_scope_or_with_an_unsafe_label_does_not_start(kwargs):
     with pytest.raises(ValueError):
-        JiraTracker(StubAcli(), **kwargs)  # type: ignore[arg-type]
+        JiraTracker(StubAcli(), scope(**kwargs))  # type: ignore[arg-type]
 
 
 def test_adf_to_markdown_covers_the_blocks_a_ticket_uses():
