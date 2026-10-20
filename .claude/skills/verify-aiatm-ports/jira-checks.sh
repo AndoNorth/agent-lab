@@ -44,7 +44,7 @@ for key in $OUT_OF_PLAY; do
 	expect "$key exists in JIRA without the label, and reading it is a non-retryable 404" 404 '.error.retryable == false'
 done
 call tracker-list-issues '{"status":"running","limit":100}'
-expect "no ticket is listed under another status, because the agent holds none in JIRA" 200 'length == 0'
+expect "a listing under another status holds only labelled tickets in the JIRA status the scope maps to it, and none is a dispatch candidate" 200 "all(.[]; (.labels | index(\"$LABEL\")) and .tracker_status == \"In Progress\")"
 
 echo "jira tracker: no write"
 for key in $IN_PLAY; do
