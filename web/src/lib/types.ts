@@ -137,7 +137,7 @@ export interface RunView {
   error: { step: Step; message: string } | null
   warnings: { kind: string; message: string }[]
   /** The tracker writes a read-only tracker skipped. They are not faults. */
-  skipped: { kind: string; message: string }[]
+  skipped: { kind: string; message: string; wanted?: string }[]
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
 }
@@ -170,6 +170,10 @@ export interface Ticket {
   type?: string
   priority?: string
   project?: string
+  /** The team that owns the ticket, when the tracker has teams (JIRA): the Start page groups by it. */
+  team?: string
+  /** The tracker's own word for the ticket's state, such as JIRA's `To Do`, shown as it is so a person can compare it with the board. */
+  tracker_status?: string
   /** True when the tracker is read-only: the agent never writes to it, and a person moves the ticket. */
   read_only?: boolean
 }

@@ -54,6 +54,8 @@ export function TrackerStrip({ view }: { view: RunView }) {
   const data = sync.data
   const busy = sync.isFetching || reapply.isPending
   const readOnly = view.ticket?.read_only === true || data?.tracker.read_only === true
+  // The last status the agent would have set is where a person should leave the ticket.
+  const nextForPerson = [...view.skipped].reverse().find((skip) => skip.wanted)?.wanted ?? null
 
   return (
     <Card>
@@ -83,6 +85,13 @@ export function TrackerStrip({ view }: { view: RunView }) {
           <p className="text-muted-foreground">
             The tracker is read-only: the agent does not write to the ticket, and a person moves it.
             The merge request link reaches people through the merge request and this page.
+          </p>
+        ) : null}
+        {readOnly && nextForPerson ? (
+          <p aria-label="Next in the tracker">
+            Next in the tracker: move{' '}
+            {link(data?.tracker.url ?? null, view.ticket?.key ?? 'the ticket')} to{' '}
+            <strong>{nextForPerson}</strong>.
           </p>
         ) : null}
         {view.skipped.length > 0 ? (

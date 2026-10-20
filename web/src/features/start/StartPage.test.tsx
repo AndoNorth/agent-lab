@@ -70,6 +70,21 @@ describe('StartPage', () => {
     expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeInTheDocument()
   })
 
+  it('groups tickets by team and shows the tracker status on each', async () => {
+    vi.mocked(api.tickets).mockResolvedValue([
+      { ...tickets[0], team: 'Syntrix - Backend', tracker_status: 'To Do' },
+      { ...tickets[1], team: 'Syntrix - Infrastructure', tracker_status: 'To Do' },
+    ])
+    renderAt('/')
+
+    const backend = await screen.findByRole('group', { name: 'Syntrix - Backend' })
+    expect(within(backend).getByRole('radio', { name: /HOOK-102/ })).toBeInTheDocument()
+    expect(within(backend).getByText('To Do')).toBeInTheDocument()
+    const infra = screen.getByRole('group', { name: 'Syntrix - Infrastructure' })
+    expect(within(infra).getByRole('radio', { name: /BILL-203/ })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'HOOK' })).not.toBeInTheDocument()
+  })
+
   it('keeps Start disabled until a ticket and a preset are chosen', async () => {
     const user = userEvent.setup()
     renderAt('/')

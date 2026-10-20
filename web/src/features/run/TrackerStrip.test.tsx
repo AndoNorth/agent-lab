@@ -143,6 +143,7 @@ describe('Tracker and MR strip', () => {
           {
             kind: 'tracker_status',
             message: 'status in-review not written',
+            wanted: 'In Review',
           },
         ],
       }),
@@ -167,6 +168,9 @@ describe('Tracker and MR strip', () => {
     expect(await screen.findByText('read-only')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Skipped tracker writes' })).toHaveTextContent(
       'status in-review not written',
+    )
+    expect(screen.getByLabelText('Next in the tracker')).toHaveTextContent(
+      'Next in the tracker: move STX-12 to In Review.',
     )
     expect(screen.queryByText(/expected/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /reapply status/i })).not.toBeInTheDocument()
