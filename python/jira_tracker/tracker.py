@@ -135,13 +135,14 @@ class JiraTracker:
         return ticket
 
     def list_issues(self, status: str, limit: int) -> list[dict]:
-        statuses: tuple[str, ...] = ()
-        if self._scope.status_map:
-            statuses = tuple(self._by_neutral.get(status, ()))
-            if not statuses:
-                return []
-        elif status != "ready":
-            # JIRA holds no agent status, so every ticket in play is ready, and no ticket is in another status.
+        limit = max(limit, self._scope.list_limit)
+        # Dispatch only from the dispatch statuses: Done, Rejected and the rest never list as ready.
+        statuses = (
+            self._scope.dispatch_statuses
+            if status == "ready"
+            else tuple(self._by_neutral.get(status, ()))
+        )
+        if not statuses:
             return []
         jql = scoped_jql(
             self._scope.base_jql, self._scope.labels, clauses=self._clauses, statuses=statuses

@@ -139,14 +139,14 @@ def test_a_replay_serves_only_what_was_cached_and_never_calls_acli(tmp_path):
     key = ReadCache.key(
         (
             "jira", "workitem", "search", "--jql",
-            f'({BASE_JQL}) ORDER BY key ASC', "--json", "--limit", "5", "--fields",
+            f'({BASE_JQL}) AND status in ("To Do") ORDER BY key ASC', "--json", "--limit", "5", "--fields",
             "key,summary,description,labels,issuetype,priority,project,status",
         )
     )  # fmt: skip
     path.write_text(
         json.dumps({key: {"at": 0, "out": json.dumps([team_issue("STX-9", "T", "To Do")])}})
     )
-    replay = JiraTracker(None, scope(labels=(), replay=True, cache_file=path))
+    replay = JiraTracker(None, scope(labels=(), replay=True, demo_no_label=True, cache_file=path))
 
     assert [t["id"] for t in replay.list_issues("ready", 5)] == ["STX-9"]
     with pytest.raises(PortError) as err:
@@ -154,10 +154,48 @@ def test_a_replay_serves_only_what_was_cached_and_never_calls_acli(tmp_path):
     assert err.value.status == 404
 
 
-def test_only_a_replay_may_waive_the_opt_in_label():
+def test_only_the_demo_setting_waives_the_opt_in_label(monkeypatch):
+    monkeypatch.delenv("AIATM_PROFILE", raising=False)
     with pytest.raises(ValueError, match="opt-in label"):
         scope(labels=()).validate()
-    scope(labels=(), replay=True).validate()
+    with pytest.raises(ValueError, match="opt-in label"):
+        scope(labels=(), replay=True).validate()
+    scope(labels=(), demo_no_label=True).validate()
+
+
+def test_the_demo_setting_is_refused_in_the_live_profile(monkeypatch):
+    monkeypatch.setenv("AIATM_PROFILE", "live")
+
+    with pytest.raises(ValueError, match="live profile"):
+        scope(labels=(), demo_no_label=True).validate()
+    with pytest.raises(ValueError, match="live profile"):
+        scope_file.load(
+            {
+                "AIATM_JIRA_BASE_JQL": "project = STX",
+                "AIATM_JIRA_DEMO_NO_LABEL": "1",
+                "AIATM_JIRA_SANDBOX_LABEL": "",
+            }
+        ).validate()
+
+
+def test_the_dispatch_statuses_default_to_to_do_and_done_or_rejected_never_list():
+    acli = StubAcli({})
+    tracker = tracker_for(acli, status_map={**STATUS_MAP, "Rejected": "failed"})
+
+    tracker.list_issues("ready", 5)
+    tracker.list_issues("failed", 5)
+
+    ready, failed = acli.calls
+    assert 'status in ("To Do")' in ready[ready.index("--jql") + 1]
+    assert "Done" not in ready[ready.index("--jql") + 1]
+    assert 'status in ("Rejected")' in failed[failed.index("--jql") + 1]
+
+
+def test_a_scope_can_name_other_dispatch_statuses():
+    acli = StubAcli({})
+    tracker_for(acli, dispatch_statuses=("To Do", "Ready for Dev")).list_issues("ready", 5)
+
+    assert 'status in ("To Do", "Ready for Dev")' in acli.calls[0][acli.calls[0].index("--jql") + 1]
 
 
 def test_a_scope_file_is_read_and_checked(tmp_path):
@@ -204,3 +242,18 @@ def test_the_service_lists_the_teams_over_http():
     )
 
     assert rows[0]["team"] == "Syntrix - Backend" and rows[0]["tracker_status"] == "To Do"
+
+
+def test_a_list_limit_in_the_scope_widens_a_listing_the_caller_sized_small():
+    acli = StubAcli({})
+    tracker = tracker_for(acli, list_limit=200)
+
+    tracker.list_issues("ready", 50)
+
+    (call,) = acli.calls
+    assert call[call.index("--limit") + 1] == "200"
+
+
+def test_a_list_limit_out_of_range_does_not_start():
+    with pytest.raises(ValueError, match="list_limit"):
+        scope(list_limit=501).validate()

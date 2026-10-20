@@ -63,7 +63,7 @@ def test_listing_is_scoped_by_the_base_jql_and_always_by_the_label(client, acli)
     (call,) = acli.calls
     assert call[:3] == ("jira", "workitem", "search")
     assert call[call.index("--jql") + 1] == (
-        f'({BASE_JQL}) AND labels = "aiatm-sandbox" ORDER BY key ASC'
+        f'({BASE_JQL}) AND labels = "aiatm-sandbox" AND status in ("To Do") ORDER BY key ASC'
     )
     assert call[call.index("--limit") + 1] == "7"
 

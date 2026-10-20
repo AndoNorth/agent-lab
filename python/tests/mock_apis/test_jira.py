@@ -48,15 +48,15 @@ def test_ticket_without_acceptance_criteria(client):
 def test_search_returns_everything_without_a_project_clause(client):
     body = client.get("/jira/rest/api/3/search").json()
 
-    assert body["total"] == 16
-    assert len(body["issues"]) == 16
+    assert body["total"] == 19
+    assert len(body["issues"]) == 19
 
 
 def test_search_filters_by_project(client):
     body = client.get("/jira/rest/api/3/search", params={"jql": "project in (HOOK, BILL)"}).json()
 
     assert {i["fields"]["project"]["key"] for i in body["issues"]} == {"HOOK", "BILL"}
-    assert body["total"] == 8
+    assert body["total"] == 10
 
 
 @pytest.mark.parametrize(
@@ -76,13 +76,15 @@ def test_parse_projects(jql, expected):
 
 
 LIVE_KEYS = {"HOOK-102", "BILL-203", "AUTH-303", "BUG-401", "BUG-403", "BUG-404"}
+# Labelled tickets a person has already moved on: Done, Rejected and In Progress.
+MOVED_ON = {"HOOK-901", "BILL-901", "AUTH-901"}
 
 
 def test_the_tickets_of_the_live_seeds_carry_the_sandbox_label_and_the_others_do_not(client):
     body = client.get("/jira/rest/api/3/search").json()
 
     labelled = {i["key"] for i in body["issues"] if "aiatm-sandbox" in i["fields"]["labels"]}
-    assert labelled == LIVE_KEYS
+    assert labelled == LIVE_KEYS | MOVED_ON
     assert "webhooks" in client.get("/jira/rest/api/3/issue/HOOK-102").json()["fields"]["labels"]
 
 
@@ -91,7 +93,7 @@ def test_search_filters_by_label_and_project_together(client):
 
     body = client.get("/jira/rest/api/3/search", params={"jql": jql}).json()
 
-    assert {i["key"] for i in body["issues"]} == LIVE_KEYS
+    assert {i["key"] for i in body["issues"]} == LIVE_KEYS | MOVED_ON
     assert (
         client.get("/jira/rest/api/3/search", params={"jql": 'labels = "nope"'}).json()["issues"]
         == []
@@ -99,7 +101,7 @@ def test_search_filters_by_label_and_project_together(client):
     narrowed = client.get(
         "/jira/rest/api/3/search", params={"jql": 'project = HOOK AND labels = "aiatm-sandbox"'}
     )
-    assert [i["key"] for i in narrowed.json()["issues"]] == ["HOOK-102"]
+    assert [i["key"] for i in narrowed.json()["issues"]] == ["HOOK-102", "HOOK-901"]
 
 
 @pytest.mark.parametrize(
@@ -127,3 +129,41 @@ def test_reset_restores_the_seed(client):
 
 def test_health(client):
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+def issue_keys(client, jql):
+    return [
+        i["key"]
+        for i in client.get("/jira/rest/api/3/search", params={"jql": jql}).json()["issues"]
+    ]
+
+
+def test_a_ticket_has_a_team_a_status_and_the_moved_on_ones_are_not_to_do(client):
+    done = client.get("/jira/rest/api/3/issue/HOOK-901").json()["fields"]
+    seeded = client.get("/jira/rest/api/3/issue/AUTH-303").json()["fields"]
+
+    assert done["status"]["name"] == "Done"
+    assert seeded["status"]["name"] == "To Do"
+    assert seeded["customfield_10001"]["name"] == "Infrastructure"
+    assert done["customfield_10001"]["name"] == "Backend"
+
+
+def test_search_filters_by_team_status_and_sprint(client):
+    backend = 'cf[10001] = "mock-team-backend"'
+
+    assert set(issue_keys(client, f"project = HOOK AND ({backend})")) == {
+        "HOOK-101",
+        "HOOK-102",
+        "HOOK-103",
+        "HOOK-104",
+        "HOOK-901",
+    }
+    assert issue_keys(client, 'project = HOOK AND status in ("Done", "Rejected")') == ["HOOK-901"]
+    assert issue_keys(client, 'labels = "aiatm-sandbox" AND status in ("In Progress")') == [
+        "AUTH-901"
+    ]
+    assert issue_keys(client, "project = HOOK AND (sprint in openSprints())") == [
+        "HOOK-101",
+        "HOOK-102",
+    ]
+    assert "HOOK-102" not in issue_keys(client, "project = HOOK AND (sprint is EMPTY)")
