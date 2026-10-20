@@ -349,6 +349,10 @@ test("A read-only tracker: only labelled tickets are offered, the run completes,
 		ev.check("tickets on the page equal the tickets the API lists", await page.locator("input[name=ticket]").count(), tickets.length);
 		ev.check("every listed ticket is read-only", tickets.every((t) => (t as { read_only?: boolean }).read_only === true), true);
 		ev.check("the ticket without the label is not offered", await page.locator("input[name=ticket][value=HOOK-101]").count(), 0);
+		const teams = [...new Set(tickets.map((t) => (t as { team?: string }).team))].sort();
+		ev.check("the page has one section per team", await page.getByRole("group").filter({ has: page.locator("input[name=ticket]") }).evaluateAll((g) => g.map((e) => e.getAttribute("aria-label")).sort()), teams);
+		ev.check("every ticket shows its JIRA status, To Do", await page.getByText("To Do", { exact: true }).count(), tickets.length);
+		ev.check("a Done, a Rejected and an In Progress ticket that carry the label are not offered", await page.locator("input[name=ticket][value=HOOK-901], input[name=ticket][value=BILL-901], input[name=ticket][value=AUTH-901]").count(), 0);
 		ev.json("tickets", tickets);
 		await ev.shot(page, "jira-home");
 	});

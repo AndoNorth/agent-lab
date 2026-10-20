@@ -31,7 +31,6 @@ export interface RunView {
 export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);
 export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webhook/run?id=${encodeURIComponent(id)}`);
 export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
-export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);
 export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: string; ci?: string; in_sync: boolean } | null }> =>
 	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);
 export const ticketList = (): Promise<{ id: string; key: string; title: string }[]> => getJson(`${base()}/webhook/tickets`);
