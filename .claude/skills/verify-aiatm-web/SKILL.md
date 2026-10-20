@@ -48,7 +48,8 @@ The map is in [features/README.md](features/README.md).
 - `playwright-output/<test>/trace.zip` and the transcripts.
 
 Open the screenshots and look at them: a number printed in a transcript does not show a clipped button or a wrong colour.
-Pick the few that prove the claim for the PR, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
+In a PR the proof is a few embedded screenshots, each captioned with the claim it shows, and the `CHECK` lines of the API state, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
+Web is the one domain where screenshots are expected.
 
 ## When it fails
 
