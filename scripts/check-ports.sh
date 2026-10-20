@@ -20,8 +20,10 @@
 #   ./scripts/check-ports.sh http://localhost:5678/webhook/int http://localhost:5678/webhook/int \
 #       --ticket 1 --branch agent/1-ab12cd34
 #
-# The check relabels the ticket it is given and puts it back as it found it. It leaves one comment
-# carrying a fixed marker, which later runs update in place, so repeated runs do not add comments.
+# The check relabels the ticket it is given and puts it back as it found it. A tracker that is read-only (its tickets
+# carry `read_only: true`) is not relabelled: its writes must answer the read-only result, and the ticket must read the same.
+# Otherwise the check leaves one comment carrying a fixed marker, which later runs update in place, so repeated runs do
+# not add comments.
 # AIATM_INTEGRATION_KEY comes from the environment or stacks/n8n/.env.
 
 set -euo pipefail
@@ -84,6 +86,8 @@ call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
 expect "tracker-get-issue returns a Ticket" 200 \
   '(["id","key","title","body","url","status","labels","acceptance_criteria"] - keys) == [] and (.labels | type) == "array" and (.acceptance_criteria | type) == "array"'
 START_STATUS="$(jq -r '.status // empty' <<<"$BODY")"
+# A read-only tracker (JIRA) marks its tickets, and answers a write with the read-only result instead of applying it.
+READ_ONLY="$(jq -r '.read_only // false' <<<"$BODY")"
 
 call "$TRACKER" tracker-list-issues '{"status":"ready","limit":5}'
 expect "tracker-list-issues returns TicketSummary rows without a body" 200 \
@@ -92,21 +96,35 @@ expect "tracker-list-issues returns TicketSummary rows without a body" 200 \
 call "$TRACKER" tracker-get-issue '{"ticket_id":"99999999"}'
 expect "an unknown ticket is a non-retryable 404" 404 '.error.retryable == false and .error.status == 404'
 
-for status in running running in-review; do
-  call "$TRACKER" tracker-set-status "{\"ticket_id\":\"$TICKET\",\"status\":\"$status\"}"
-  expect "tracker-set-status $status answers the status" 200 ".status == \"$status\""
-done
-call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
-expect "set-status converges: the ticket reads in-review after running twice" 200 '.status == "in-review"'
+if [ "$READ_ONLY" = true ]; then
+  for status in running in-review; do
+    call "$TRACKER" tracker-set-status "{\"ticket_id\":\"$TICKET\",\"status\":\"$status\"}"
+    expect "tracker-set-status $status on a read-only tracker answers the read-only result (200, applied false)" 200 '.read_only == true and .applied == false'
+  done
+  call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
+  expect "the ticket is unchanged after the skipped writes" 200 ".status == $(jq -c '.status' <<<"$BODY")"
+else
+  for status in running running in-review; do
+    call "$TRACKER" tracker-set-status "{\"ticket_id\":\"$TICKET\",\"status\":\"$status\"}"
+    expect "tracker-set-status $status answers the status" 200 ".status == \"$status\""
+  done
+  call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
+  expect "set-status converges: the ticket reads in-review after running twice" 200 '.status == "in-review"'
+fi
 call "$TRACKER" tracker-set-status "{\"ticket_id\":\"$TICKET\",\"status\":\"nonsense\"}"
 expect "an unknown status is a non-retryable 400" 400 '.error.retryable == false'
 
 MARKER='<!-- ticket-agent run=check-ports kind=check -->'
-call "$TRACKER" tracker-comment "{\"ticket_id\":\"$TICKET\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
-expect "tracker-comment creates a comment" 200 '.comment_id | type == "string"'
-FIRST="$(jq -r '.comment_id' <<<"$BODY")"
-call "$TRACKER" tracker-comment "{\"ticket_id\":\"$TICKET\",\"body\":\"port check, second write\",\"marker\":\"$MARKER\"}"
-expect "a repeated marker updates the same comment" 200 ".comment_id == \"$FIRST\""
+if [ "$READ_ONLY" = true ]; then
+  call "$TRACKER" tracker-comment "{\"ticket_id\":\"$TICKET\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
+  expect "tracker-comment on a read-only tracker answers the read-only result (200, applied false)" 200 '.read_only == true and .applied == false and (has("comment_id") | not)'
+else
+  call "$TRACKER" tracker-comment "{\"ticket_id\":\"$TICKET\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
+  expect "tracker-comment creates a comment" 200 '.comment_id | type == "string"'
+  FIRST="$(jq -r '.comment_id' <<<"$BODY")"
+  call "$TRACKER" tracker-comment "{\"ticket_id\":\"$TICKET\",\"body\":\"port check, second write\",\"marker\":\"$MARKER\"}"
+  expect "a repeated marker updates the same comment" 200 ".comment_id == \"$FIRST\""
+fi
 
 echo "code host"
 call "$CODEHOST" codehost-get-digest '{"hint_paths":["README.md"]}'
@@ -157,8 +175,8 @@ else
   skip "rate-limit mapping needs failure injection, so it runs against the mock profile only (--mock-admin)"
 fi
 
-# Put the ticket back as it was found.
-if [ -n "$START_STATUS" ]; then
+# Put the ticket back as it was found. A read-only tracker was never changed.
+if [ -n "$START_STATUS" ] && [ "$READ_ONLY" != true ]; then
   call "$TRACKER" tracker-set-status "{\"ticket_id\":\"$TICKET\",\"status\":\"$START_STATUS\"}"
 fi
 

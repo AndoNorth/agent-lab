@@ -10,20 +10,22 @@ ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 class PortError(Exception):
     """A failure the port contract can say: the HTTP status, and whether a retry could help."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, retry_after_s: int | None = None) -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.retry_after_s = retry_after_s
 
     def body(self) -> dict:
-        # 5xx is retryable, the rest is not. This service has no rate limit to report.
-        return {
-            "error": {
-                "status": self.status,
-                "retryable": self.status >= 500,
-                "message": self.message,
-            }
+        # 5xx is retryable, the rest is not, and a rate limit (a 429 with a wait) is retryable too.
+        error = {
+            "status": self.status,
+            "retryable": self.status >= 500 or self.retry_after_s is not None,
+            "message": self.message,
         }
+        if self.retry_after_s is not None:
+            error["retry_after_s"] = self.retry_after_s
+        return {"error": error}
 
 
 def now() -> str:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The same journey as verify.spec.ts through chrome-devtools-axi in a private Chrome, with a screenshot at each step:
 # Home, Start, the plan gate with a rejection, the merge request gate, Completed, the run list, and then a failed run
-# that waits for Restart or Cancel, and, on a GitLab code host, the merge request row of the strip with the pipeline's checks.
+# that waits for Restart or Cancel, and, on a GitLab code host, the merge request row of the strip with the pipeline's checks. On the JIRA tracker it runs the read-only journey instead.
 # Needs the stack and the web app from verify-aiatm-shared/scripts/launch.sh --web (run.sh does that through prepare.sh).
 # The Playwright spec asserts the page against the API at every step; this driver proves what a person sees and the
 # state the API reports at the end. Usage: drive.sh
@@ -21,6 +21,40 @@ curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { axi_log "F
 for id in $(curl -s "$AIATM_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED") | not) | .run_id'); do
 	curl -s -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
 done
+
+# On the JIRA tracker (run.sh web axi -- --tracker jira) the journey is the read-only one, then the driver is done.
+if [ "$(curl -fs "$AIATM_N8N_URL/webhook/profile" | jq -r .tracker)" = jira ]; then
+	axi_open "$AIATM_VERIFY_WEB_URL/"
+	axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"
+	axi_check "tickets on the page equal the tickets the API lists" "$(axi_js "document.querySelectorAll('input[name=ticket]').length")" "$(curl -fs "$AIATM_N8N_URL/webhook/tickets" | jq length)"
+	axi_check "the ticket without the sandbox label is not offered" "$(axi_js "document.querySelectorAll('input[name=ticket][value=HOOK-101]').length")" "0"
+	axi_shot jira-home
+	axi_click 'input[name=ticket][value="HOOK-102"]'
+	axi_click 'input[name=preset][value="100k"]'
+	axi_click_text "Start run"
+	axi_wait_for "/^\/runs\/[^/]+$/.test(location.pathname)"
+	run_id="$(axi_js 'location.pathname.split("/").pop()')"
+	AXI_RUNS+=("$run_id")
+	axi_log "run $run_id"
+	axi_wait_for "document.body.textContent.includes('Waiting for your approval of the plan')" 90
+	axi_check "the run's ticket is read-only, on the API" "$(curl -fs "$AIATM_N8N_URL/webhook/run?id=$run_id" | jq -r .ticket.read_only)" "true"
+	axi_shot jira-plan-gate
+	axi_click_text "Approve"
+	axi_wait_for "document.body.textContent.includes('Waiting for your approval of the merge request')" 120
+	axi_click_text "Approve"
+	axi_wait_run_state "$run_id" COMPLETED 90
+	curl -fs "$AIATM_N8N_URL/webhook/run?id=$run_id" >"$AXI_DIR/data/run-final.json"
+	axi_wait_for "document.body.textContent.includes('The tracker is read-only')" 30
+	# The page polls the run, so it can trail the API by one poll.
+	axi_wait_for "document.querySelectorAll('ul[aria-label=\"Skipped tracker writes\"] li').length === $(jq '.skipped | length' "$AXI_DIR/data/run-final.json")" 30
+	axi_check "skipped writes on the page equal the API" "$(axi_js "document.querySelectorAll('ul[aria-label=\"Skipped tracker writes\"] li').length")" "$(jq '.skipped | length' "$AXI_DIR/data/run-final.json")"
+	axi_check "the Comment step is skipped on the API" "$(jq -r '[.steps[] | select(.step == "comment") | .status] | join(",")' "$AXI_DIR/data/run-final.json")" "skipped"
+	axi_check "the page shows the Comment step as skipped" "$(axi_js "document.body.textContent.includes('Skipped: ')")" "true"
+	axi_check "no out-of-sync text and no Reapply" "$(axi_js "/out of sync|Reapply status/.test(document.body.textContent)")" "false"
+	axi_shot jira-completed
+	axi_check "console errors on the pages visited" "$(chrome-devtools-axi console --type error | grep -c '^msgid=' || true)" "0"
+	exit 0
+fi
 
 axi_open "$AIATM_VERIFY_WEB_URL/"
 axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"

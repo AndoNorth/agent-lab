@@ -20,6 +20,10 @@
 #                                       yaml ticket file) and `local` (a bare repo with an MR record per
 #                                       branch) need no account: local-backend serves them, and the
 #                                       file-tracker and local-git compose profiles are added for you
+#                                       `jira` reads tickets from JIRA through acli, read-only: jira-tracker serves it, the
+#                                       jira-tracker compose profile is added for you, and AIATM_JIRA_BASE_JQL (or a scope file, AIATM_JIRA_CONFIG_FILE) is required.
+#                                       The live profile mounts the login at AIATM_ACLI_CONFIG_DIR (default ~/.config/acli)
+#                                       read-only. The mock profile uses a fake acli over the mock JIRA, and never the login
 #   AIATM_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
 #                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
 #                                       in seeds/file-tracker when missing). The extension picks the format,
@@ -37,8 +41,8 @@
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
 #                                       AIATM_N8N_HOST_PORT), and the ports must be set too (AIATM_N8N_HOST_PORT,
 #                                       AIATM_TEMPORAL_PORT, AIATM_TEMPORAL_UI_PORT, AIATM_WRAPPER_PORT,
-#                                       AIATM_MOCK_APIS_PORT, AIATM_GATEWAY_PORT, and AIATM_LOCAL_BACKEND_PORT
-#                                       with a local backend)
+#                                       AIATM_MOCK_APIS_PORT, AIATM_GATEWAY_PORT, AIATM_LOCAL_BACKEND_PORT
+#                                       with a local backend, and AIATM_JIRA_TRACKER_PORT with the jira tracker)
 #                                       An isolated copy has its own n8n: its owner and API key are created on the
 #                                       first `up` and kept in stacks/.n8n-api-key<suffix>, unless N8N_API_KEY is set
 #   AIATM_N8N_ENV_FILE, AIATM_AGENT_ENV_FILE
@@ -122,6 +126,8 @@ if [ "$PROFILE_NAME" = mock ]; then
   # The profile defines a dummy for each of these. Unsetting the real values first means a token in
   # the caller's shell cannot outrank them.
   unset GITHUB_API_URL GITLAB_URL GITLAB_PROJECT GITHUB_TOKEN GITLAB_TOKEN AIATM_GIT_TOKEN AIATM_JIRA_API_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  # The mock profile reads no JIRA login: it has a fake acli, and the mount is an empty directory.
+  unset AIATM_ACLI_BIN AIATM_ACLI_LOGIN_DIR AIATM_ACLI_CONFIG_DIR
 fi
 AIATM_MODEL_PLAN="$(profile_model AIATM_MODEL_PLAN)"
 AIATM_MODEL_IMPLEMENT="$(profile_model AIATM_MODEL_IMPLEMENT)"
@@ -184,6 +190,69 @@ PROFILES="$PROFILE_NAME"
 [ "$AIATM_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
 [ "$AIATM_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
 
+# One setting of the profile: the shell, then the profile's env file, then the agent .env.
+profile_setting() {
+  local value="${!1:-}"
+  [ -n "$value" ] || value="$(file_value "$1" "$ROOT/stacks/ticket-agent/$PROFILE_NAME.env")"
+  [ -n "$value" ] || value="$(file_value "$1" "$AIATM_AGENT_ENV_FILE")"
+  printf '%s' "$value"
+}
+
+# The JIRA tracker is served by jira-tracker on the ai-atm network, from acli, and only reads.
+JIRA_TRACKER_URL="http://jira-tracker:8300"
+AIATM_JIRA_TRACKER_PORT="${AIATM_JIRA_TRACKER_PORT:-8310}"
+[ "$AIATM_TRACKER_BACKEND" != jira ] || PROFILES="$PROFILES,jira-tracker"
+
+use_jira_tracker() {
+  [ "$AIATM_TRACKER_BACKEND" = jira ] || return 0
+  local config_name cache_name source
+  if [ "$PROFILE_NAME" = live ] && [ -n "$(profile_setting AIATM_JIRA_DEMO_NO_LABEL)" ]; then
+    echo "AIATM_JIRA_DEMO_NO_LABEL is refused in the live profile: it waives the opt-in label, and real runs always filter by label." >&2
+    exit 1
+  fi
+  config_name="$(profile_setting AIATM_JIRA_CONFIG_FILE)"
+  local config_dir
+  config_dir="$(profile_setting AIATM_JIRA_CONFIG_DIR)"
+  if [ "$PROFILE_NAME" = mock ] && [ -z "$config_name" ]; then
+    # The mock JIRA has teams, sprints and statuses, and its scope file is the one the mock profile reads.
+    config_name=jira-scope.yaml
+    config_dir="${config_dir:-$ROOT/seeds}"
+  fi
+  [ -n "$(profile_setting AIATM_JIRA_BASE_JQL)" ] || [ -n "$config_name" ] || {
+    echo "AIATM_TRACKER_BACKEND=jira needs AIATM_JIRA_BASE_JQL, the scope of every read (for example: project = STX AND \"Team\" = Backend), or a scope file named by AIATM_JIRA_CONFIG_FILE. Set it in stacks/ticket-agent/.env." >&2
+    exit 1
+  }
+  local dir
+  source="$(profile_setting AIATM_JIRA_SOURCE)"
+  # The mock profile has a fake acli, and a replay asks JIRA nothing, so neither reads the login.
+  if [ "$PROFILE_NAME" = mock ] || [ "$source" = cache ]; then
+    dir="$ROOT/stacks/ticket-agent/data/acli-none"
+    mkdir -p "$dir"
+  else
+    dir="${AIATM_ACLI_CONFIG_DIR:-$HOME/.config/acli}"
+    [ -f "$dir/jira_config.yaml" ] || {
+      echo "no acli login at $dir. Log in once on this machine with: acli jira auth login (docs/dev-env-setup.md#the-jira-tracker-acli)." >&2
+      exit 1
+    }
+  fi
+  # The scope file and the snapshot are named as a file in AIATM_JIRA_CONFIG_DIR, and the service sees them as /jira-config.
+  config_dir="${config_dir:-$ROOT/stacks/ticket-agent/data/jira-none}"
+  mkdir -p "$config_dir"
+  [ -z "$config_name" ] || export AIATM_JIRA_CONFIG_FILE="/jira-config/$config_name"
+  cache_name="$(profile_setting AIATM_JIRA_CACHE_FILE)"
+  # A replay reads its snapshot from the read-only config directory. Otherwise the cache is written to a scratch directory.
+  if [ -n "$cache_name" ]; then
+    if [ "$source" = cache ]; then export AIATM_JIRA_CACHE_FILE="/jira-config/$cache_name"; else export AIATM_JIRA_CACHE_FILE="/jira-cache/$cache_name"; fi
+  fi
+  export AIATM_JIRA_CONFIG_DIR="$config_dir" AIATM_JIRA_SOURCE="$source"
+  for name in AIATM_JIRA_DEMO_NO_LABEL AIATM_JIRA_SANDBOX_LABEL AIATM_JIRA_GROUP AIATM_JIRA_SPRINT AIATM_JIRA_CACHE_TTL_S AIATM_JIRA_LIST_LIMIT; do
+    export "$name=$(profile_setting "$name")"
+  done
+  # The service runs as this user, because the login files are this user's and private to it.
+  export AIATM_TRACKER_BASE_URL="$JIRA_TRACKER_URL" AIATM_ACLI_CONFIG_DIR="$dir" AIATM_JIRA_TRACKER_PORT AIATM_LOCAL_UID AIATM_LOCAL_GID
+  AIATM_LOCAL_UID="$(id -u)" AIATM_LOCAL_GID="$(id -g)"
+}
+
 use_local_backends() {
   if [ "$AIATM_TRACKER_BACKEND" = file ]; then
     local file="${AIATM_TRACKER_FILE:-$ROOT/stacks/ticket-agent/data/tickets/tickets.yaml}" sample
@@ -212,7 +281,8 @@ agent_services() {
   if [ "$PROFILE_NAME" = live ] && [ "${AIATM_OLLAMA:-local}" = host ]; then
     # Naming the services turns on the host-ollama profile and leaves the compose ollama out.
     if [ "${AIATM_OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
-    [ "$PROFILES" = "$PROFILE_NAME" ] || echo local-backend
+    if [ "$AIATM_TRACKER_BACKEND" = file ] || [ "$AIATM_CODEHOST_BACKEND" = local ]; then echo local-backend; fi
+    if [ "$AIATM_TRACKER_BACKEND" = jira ]; then echo jira-tracker; fi
   fi
 }
 
@@ -245,6 +315,7 @@ case "$ACTION" in
   up)
     refuse_subscription
     use_local_backends
+    use_jira_tracker
     docker network inspect "$AIATM_NETWORK" >/dev/null 2>&1 || docker network create "$AIATM_NETWORK" >/dev/null
     want="profile=$PROFILE_NAME
 tracker=$AIATM_TRACKER_BACKEND
@@ -268,8 +339,11 @@ codehost=$AIATM_CODEHOST_BACKEND"
     # shellcheck disable=SC2046
     COMPOSE_PROFILES="$PROFILES" compose ticket-agent "$AGENT_PROJECT" up -d --build $(agent_services)
     remember
-    if [ "$PROFILES" != "$PROFILE_NAME" ]; then
+    if [ "$AIATM_TRACKER_BACKEND" = file ] || [ "$AIATM_CODEHOST_BACKEND" = local ]; then
       for _ in $(seq 1 90); do curl -fs -m 2 "http://localhost:$AIATM_LOCAL_BACKEND_PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
+    fi
+    if [ "$AIATM_TRACKER_BACKEND" = jira ]; then
+      for _ in $(seq 1 90); do curl -fs -m 2 "http://localhost:$AIATM_JIRA_TRACKER_PORT/healthz" >/dev/null 2>&1 && break; sleep 1; done
     fi
 
     # What the deploy script sees. Mock gets the profile's dummies, so a real token never reaches its

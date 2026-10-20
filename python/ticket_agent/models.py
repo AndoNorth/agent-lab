@@ -48,6 +48,7 @@ class StepStatus(StrEnum):
     waiting = "waiting"
     done = "done"
     failed = "failed"
+    skipped = "skipped"
 
 
 # The id every later call uses: a GitHub issue number, a JIRA key, or a todo item id.
@@ -115,6 +116,8 @@ class RunView:
     result: dict | None = None
     error: dict | None = None
     warnings: list[dict] = field(default_factory=list)  # {kind: "tracker_sync", message}
+    # Tracker writes a read-only tracker answered with the read-only result: {kind: "tracker_status" | "tracker_comment", message}
+    skipped: list[dict] = field(default_factory=list)
     rate: dict | None = None
     degraded: bool = False
 

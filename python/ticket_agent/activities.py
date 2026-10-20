@@ -39,6 +39,9 @@ def hint_paths(ticket: dict, limit: int = 5) -> list[str]:
     return list(found)[:limit]
 
 
+_TRACKER_WRITES = ("tracker-comment", "tracker-set-status")
+
+
 class Activities:
     """One method per workflow step, each with its final name and result shape.
 
@@ -81,8 +84,12 @@ class Activities:
             result = await port.call(name, payload, timeout_s)
         except IntegrationError as err:
             raise to_application_error(err) from err
+        # A read-only tracker answers a write with the read-only result, which carries none of the keys of a write.
+        read_only = (
+            name in _TRACKER_WRITES and isinstance(result, dict) and result.get("read_only") is True
+        )
         missing = [k for k in required if not isinstance(result, dict) or k not in result]
-        if missing:
+        if missing and not read_only:
             raise ApplicationError(
                 f"{name} payload is missing: {', '.join(missing)}",
                 type="InvalidIntegrationResponse",

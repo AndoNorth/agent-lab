@@ -9,20 +9,22 @@ import { useRate, useRuns, useStartRun, useTickets } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
 import { PRESETS, type Preset, type RunSummary, type TicketSummary } from '@/lib/types'
 
-// A tracker with no projects (a GitHub repo, a todo list) gets one unlabelled group.
+// Tickets are grouped by team when the tracker has teams, else by project. A tracker with neither (a GitHub repo, a
+// todo list) gets one unlabelled group.
 function groupByProject(tickets: TicketSummary[]): [string | null, TicketSummary[]][] {
   const groups = new Map<string | null, TicketSummary[]>()
   for (const ticket of tickets) {
-    const project = ticket.project ?? null
+    const project = ticket.team ?? ticket.project ?? null
     groups.set(project, [...(groups.get(project) ?? []), ticket])
   }
   return [...groups.entries()]
 }
 
-function ReadyBadge() {
+// The tracker's own word when it has one (JIRA's To Do), so the page can be read against the board; else Ready.
+function ReadyBadge({ label }: { label?: string }) {
   return (
     <span className="order-3 inline-flex h-[22px] items-center justify-self-end rounded-[3px] border border-primary/40 px-2 md:order-none text-[10.5px] font-bold uppercase tracking-[0.04em] text-primary">
-      Ready
+      {label ?? 'Ready'}
     </span>
   )
 }
@@ -161,7 +163,7 @@ export function StartPage() {
                   <span className="hidden text-[11px] text-muted-foreground md:block">
                     {details(ticket)}
                   </span>
-                  <ReadyBadge />
+                  <ReadyBadge label={ticket.tracker_status} />
                 </label>
               ))}
             </fieldset>

@@ -16,7 +16,7 @@ AIATM_VERIFY_STACK_DIR="$AIATM_VERIFY_EVIDENCE_DIR/stack"
 _verify_hash="$(printf %s "$AIATM_VERIFY_REPO_ROOT" | sha1sum | cut -c1-8)"
 # The compose suffix: project names, networks and the stack-state file carry it (see the header of scripts/stack.sh).
 AIATM_VERIFY_ID="${AIATM_VERIFY_ID:-v${_verify_hash:0:6}}"
-# Ten ports from the base: n8n, temporal, temporal ui, wrapper, mock-apis, local-backend, gateway, web app.
+# Ten ports from the base: n8n, temporal, temporal ui, wrapper, mock-apis, local-backend, gateway, web app, jira-tracker.
 # 20000-31990 stays below the range the kernel hands out to outgoing connections.
 AIATM_VERIFY_PORT_BASE="${AIATM_VERIFY_PORT_BASE:-$((20000 + 16#$_verify_hash % 1200 * 10))}"
 unset _verify_hash
@@ -33,6 +33,7 @@ export AIATM_MOCK_APIS_PORT=$((AIATM_VERIFY_PORT_BASE + 4))
 export AIATM_LOCAL_BACKEND_PORT=$((AIATM_VERIFY_PORT_BASE + 5))
 export AIATM_GATEWAY_PORT=$((AIATM_VERIFY_PORT_BASE + 6))
 AIATM_VERIFY_WEB_PORT=$((AIATM_VERIFY_PORT_BASE + 7))
+export AIATM_JIRA_TRACKER_PORT=$((AIATM_VERIFY_PORT_BASE + 8))
 export AIATM_N8N_URL="http://localhost:$AIATM_N8N_HOST_PORT"
 export AIATM_MOCK_ADMIN_DIRECT_URL="http://localhost:$AIATM_MOCK_APIS_PORT/_admin"
 export AIATM_GATEWAY_DIRECT_URL="http://localhost:$AIATM_GATEWAY_PORT"
@@ -91,7 +92,7 @@ verify_n8n_volume_exists() {
 verify_ports() {
 	printf '%s\n' "n8n $AIATM_N8N_HOST_PORT" "temporal $AIATM_TEMPORAL_PORT" "temporal-ui $AIATM_TEMPORAL_UI_PORT" \
 		"wrapper $AIATM_WRAPPER_PORT" "mock-apis $AIATM_MOCK_APIS_PORT" "local-backend $AIATM_LOCAL_BACKEND_PORT" \
-		"gateway $AIATM_GATEWAY_PORT" "web $AIATM_VERIFY_WEB_PORT"
+		"gateway $AIATM_GATEWAY_PORT" "web $AIATM_VERIFY_WEB_PORT" "jira-tracker $AIATM_JIRA_TRACKER_PORT"
 }
 
 # Prints the pid listening on a port, or nothing.
@@ -130,3 +131,13 @@ verify_stack_backends() {
 	verify_stack_is_ours || return 0
 	echo "$(_verify_env_value "$AIATM_VERIFY_OWNED_FILE" tracker)/$(_verify_env_value "$AIATM_VERIFY_OWNED_FILE" codehost)"
 }
+
+# True when the recorded stack runs the service that answers the file tracker or the local code host.
+verify_uses_local_backend() {
+	local backends
+	backends="$(verify_stack_backends)"
+	[ "${backends%/*}" = file ] || [ "${backends#*/}" = local ]
+}
+
+# True when the recorded stack reads tickets from JIRA through acli (the fake acli, in the mock profile).
+verify_uses_jira() { [ "$(verify_stack_backends | cut -d/ -f1)" = jira ]; }

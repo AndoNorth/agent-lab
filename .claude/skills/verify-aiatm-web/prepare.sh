@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Brings the isolated mock stack up with the web app's dev server, proxied to it, and runs the doctor on it.
+# Arguments go to launch.sh, so `run.sh web both -- --tracker jira` runs the read-only tracker journey instead.
 # --codehost <backend> and --tracker <backend> are launch.sh's: `--codehost gitlab` is the mixed stack (GitHub tracker,
 # GitLab code host), where the journey also checks the merge request row of the Tracker and MR strip.
 set -euo pipefail

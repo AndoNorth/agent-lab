@@ -1,0 +1,19 @@
+# The scope of the mock JIRA, read by the jira-tracker service in the mock profile (docs/dev-env-setup.md#the-jira-tracker-acli).
+# Only To Do tickets are offered, the Start page groups them by team, and a ticket shows its JIRA status.
+base_jql: project in (HOOK, BILL, AUTH, BUG)
+opt_in_labels: [aiatm-sandbox]
+fields:
+  team: customfield_10001
+  acceptance: customfield_10100
+dispatch_statuses: [To Do]
+status_map:
+  To Do: ready
+  In Progress: running
+  Done: done
+  Rejected: failed
+groups:
+  backend: cf[10001] = "mock-team-backend"
+  infra: cf[10001] = "mock-team-infra"
+sprints:
+  active: sprint in openSprints()
+  backlog: sprint is EMPTY

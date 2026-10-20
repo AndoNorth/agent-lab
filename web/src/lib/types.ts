@@ -20,7 +20,14 @@ export type Step =
   | 'review_mr'
   | 'comment'
 
-export type StepStatus = 'pending' | 'running' | 'retrying' | 'waiting' | 'done' | 'failed'
+export type StepStatus =
+  | 'pending'
+  | 'running'
+  | 'retrying'
+  | 'waiting'
+  | 'done'
+  | 'failed'
+  | 'skipped'
 
 /** What the run page shows about a step beyond its status: the model, its tokens, and for a harness job its id and counts. */
 export interface StepDetail {
@@ -30,6 +37,8 @@ export interface StepDetail {
   job_id?: string
   turns?: number
   tool_calls?: number
+  /** Why a step was skipped: a tracker that is read-only answers a write with a skip, not a failure. */
+  skipped?: string | null
 }
 
 export interface StepRow {
@@ -123,9 +132,12 @@ export interface RunView {
     next_retry_at: string | null
   } | null
   mr: { id: string; url: string | null; branch: string; commits: number } | null
-  result: { mr_url: string; comment_id: string } | null
+  /** `comment_id` is null when the tracker is read-only and the comment was skipped. */
+  result: { mr_url: string; comment_id: string | null } | null
   error: { step: Step; message: string } | null
   warnings: { kind: string; message: string }[]
+  /** The tracker writes a read-only tracker skipped. They are not faults. */
+  skipped: { kind: string; message: string; wanted?: string }[]
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
 }
@@ -158,6 +170,12 @@ export interface Ticket {
   type?: string
   priority?: string
   project?: string
+  /** The team that owns the ticket, when the tracker has teams (JIRA): the Start page groups by it. */
+  team?: string
+  /** The tracker's own word for the ticket's state, such as JIRA's `To Do`, shown as it is so a person can compare it with the board. */
+  tracker_status?: string
+  /** True when the tracker is read-only: the agent never writes to it, and a person moves the ticket. */
+  read_only?: boolean
 }
 
 export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>
@@ -171,6 +189,7 @@ export interface RunSync {
     expected: TicketStatus | null
     in_sync: boolean
     url: string | null
+    read_only?: boolean
   }
   mr: {
     state: MrState

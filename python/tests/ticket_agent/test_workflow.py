@@ -1117,3 +1117,43 @@ async def test_an_implement_job_that_needs_input_without_a_question_fails_the_ru
 
     assert view.state == RunState.FAILED
     assert view.error["message"] == "the agent asked for input without a question"
+
+
+READ_ONLY = {"read_only": True, "applied": False, "message": "the JIRA tracker is read-only"}
+
+
+async def test_a_read_only_tracker_skips_the_writes_and_the_run_completes(
+    skip_env, n8n_results, job_result, ticket
+):
+    n8n = FakeIntegrationClient(
+        results={
+            **n8n_results,
+            "tracker-get-issue": {**ticket, "status": None, "read_only": True},
+            "tracker-set-status": {**READ_ONLY, "wanted": "In Progress"},
+            "tracker-comment": READ_ONLY,
+        }
+    )
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    assert view.state == RunState.COMPLETED
+    assert view.warnings == [] and view.error is None
+    assert view.ticket["read_only"] is True
+    by_step = {s.step: s for s in view.steps}
+    assert by_step[Step.comment].status == StepStatus.skipped
+    assert by_step[Step.comment].detail == {"skipped": READ_ONLY["message"]}
+    assert by_step[Step.fetch_ticket].status == StepStatus.done
+    assert [s.status for s in view.steps].count(StepStatus.skipped) == 1
+    assert {w["kind"] for w in view.skipped} == {"tracker_status", "tracker_comment"}
+    assert any("status in-review not written" in w["message"] for w in view.skipped)
+    # What the tracker names for a person to do is kept on the skip, and a skip that names nothing has no such key.
+    assert {w.get("wanted") for w in view.skipped if w["kind"] == "tracker_status"} == {
+        "In Progress"
+    }
+    assert all("wanted" not in w for w in view.skipped if w["kind"] == "tracker_comment")
+    assert view.result == {"mr_url": "https://example.test/pull/17", "comment_id": None}
+    # Each distinct status is asked once and answered once: a skip is not retried.
+    statuses = [p["status"] for p in calls(n8n, "tracker-set-status")]
+    assert statuses == ["running", "needs-input", "running", "in-review", "done"]
+    assert len(calls(n8n, "tracker-comment")) == 1

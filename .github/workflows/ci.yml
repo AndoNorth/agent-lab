@@ -100,6 +100,14 @@ jobs:
       - name: Local backends check
         run: ./scripts/check-local-backends.sh
 
+      - name: JIRA tracker (a fake acli over the mock JIRA) up
+        run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+
+      - name: JIRA tracker check
+        run: |
+          ./scripts/check-ports.sh http://localhost:8310 http://localhost/webhook/int --ticket HOOK-102
+          ./scripts/check-jira-tracker.sh
+
       - name: Stack logs on failure
         if: failure()
         run: |

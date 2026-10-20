@@ -1,5 +1,5 @@
-# Stages: base (dependencies), runner (the agent runner, with git and a non-root user), app (the default,
-# for the wrapper, worker and mock apis). Build the runner with `--target runner`.
+# Stages: base (dependencies), runner (the agent runner, with git and a non-root user), jira (the JIRA tracker, with acli),
+# app (the default, for the wrapper, worker and mock apis). Build the runner with `--target runner`.
 # Every base image is pinned by digest, so a rebuild never picks up a new Python, uv or Node on its own. To move one,
 # read the new digest with `docker buildx imagetools inspect <image:tag>`, then rebuild and run the checks.
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS base
@@ -37,5 +37,24 @@ COPY --from=claude-code /usr/local/lib/node_modules/@anthropic-ai/claude-code/bi
 USER runner
 ENV AIATM_JOBS_DIR=/jobs
 CMD ["uvicorn", "agent_runner.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8200"]
+
+# acli, the JIRA command line, is one static binary. Atlassian publishes no versioned download, only `latest`, so the
+# checksum pins the build to the release that was read: a newer release fails the build until the pin is moved on
+# purpose. To move it, download both files, read the release notes, and replace the two checksums:
+#   curl -sO https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli && sha256sum acli   (and acli_linux_arm64)
+# The pin below holds acli 1.3.39-stable (see docs/dev-env-setup.md#the-jira-tracker-acli).
+FROM scratch AS acli-amd64
+ADD --chmod=755 --checksum=sha256:789895695202e8901c0dfd3725672135d44809e0a0673abc2a20ae87417df652 https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli /acli
+FROM scratch AS acli-arm64
+ADD --chmod=755 --checksum=sha256:f6f08c462ae00f59ef52356a7bcb4e351dfd00dd180af1cfde8f808fa67ef8ac https://acli.atlassian.com/linux/latest/acli_linux_arm64/acli /acli
+ARG TARGETARCH
+FROM acli-${TARGETARCH} AS acli
+
+# The JIRA tracker service: the python app and acli, with nothing else of the runner. In the mock profile acli is the
+# fake of jira_tracker/bin/fake-acli, which the same image carries. Compose starts it as the host user, because the
+# login it mounts read-only belongs to that user.
+FROM base AS jira
+COPY --from=acli /acli /usr/local/bin/acli
+CMD ["uvicorn", "jira_tracker.app:from_env", "--factory", "--host", "0.0.0.0", "--port", "8300"]
 
 FROM base AS app
