@@ -40,6 +40,7 @@ The map is in [features/README.md](features/README.md).
 
 `$AIATM_VERIFY_EVIDENCE_DIR/workflow/<run-id>/transcript.log` holds the output of both checks, redacted.
 On a failure `logs/` holds the last 80 lines of every container of the copy, which is where the worker's and the wrapper's errors are.
+In a PR the proof is the `PASS` lines of the sections the change touched and the `run: workflow PASS` line, pasted from the transcript, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
 
 ## When it fails
 

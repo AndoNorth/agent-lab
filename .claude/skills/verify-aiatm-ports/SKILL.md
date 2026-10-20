@@ -39,7 +39,7 @@ The map is in [features/README.md](features/README.md).
 
 `$AIATM_VERIFY_EVIDENCE_DIR/ports/<run-id>/transcript.log` holds each `ok` and `FAIL` line of the check.
 The last line of the check says how many checks ran.
-For a PR, paste the verdict line and the count, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
+In a PR the proof is the pasted `run: ports PASS` line with its check count, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
 
 ## When it fails
 

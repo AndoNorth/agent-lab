@@ -39,6 +39,7 @@ The map is in [features/README.md](features/README.md).
 
 `$AIATM_VERIFY_EVIDENCE_DIR/guardrails/<run-id>/transcript.log` holds the output of each layer, redacted, including every `PASS` and `FAIL` line of `check-guardrails.sh`.
 On a failure `logs/` holds the container logs.
+In a PR the proof is the `PASS` line of each guardrail the change touched and the `run: guardrails PASS` line, pasted from the transcript, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).
 
 ## When it fails
 

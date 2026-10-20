@@ -52,3 +52,4 @@ The map is in [features/README.md](features/README.md).
 
 `$AIATM_VERIFY_EVIDENCE_DIR/sandbox/<run-id>/transcript.log`, redacted: the before and after state of each ticket as GitHub holds it, and every comparison.
 Use `gh-axi issue view <n>` and `gh-axi pr view <n>` as an independent second view of the same facts.
+In a PR the proof is the before and after state of each ticket as GitHub holds it, pasted from the transcript, or a statement that no live pass ran and why, see [reporting-evidence.md](../verify-aiatm-shared/reporting-evidence.md).

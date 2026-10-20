@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Lints a PR body (or PR comment) draft against the rules in ../reporting-evidence.md.
+# Lints a PR body (or the `## Validation` section of one) draft against the rules in ../reporting-evidence.md.
 # Fails with one `file:line: reason` per hit when the draft points at something a reviewer cannot open or should not see:
 #   - a local absolute path (/home/, /tmp/, /Users/, /root/, ~/, file://)
 #   - any reference to .verify-evidence
+#   - a no-mistakes pipeline attestation marker: a PR body holds exactly one, the pipeline's own, so a section a worker adds never carries one
 #   - a GitHub blob, tree or blame link that uses a branch name instead of a 40-character commit SHA
 #   - an image that is not an https link
 #   - a table row that names a local file (a.png, run.log, ...) outside a link or image
@@ -29,6 +30,8 @@ check() { # <file>
 	hit "$f" "${ws}(/home/|/tmp/|/Users/|/root/|~/)|file://" "local absolute path; paste the content instead, a reviewer cannot open it" && bad=1
 	hit "$f" '\.verify-evidence' "reference to the local evidence directory; publish the file and paste or link it" && bad=1
 
+	hit "$f" 'no-mistakes-pipeline-attestation' "pipeline attestation marker; the body holds one, the pipeline's own, so do not paste a generated body" && bad=1
+
 	# blob/tree/blame links must carry a full commit SHA, never a branch name
 	grep -noE 'github\.com/[^/ )]+/[^/ )]+/(blob|tree|blame)/[^/ )?#]+' "$f" \
 		| awk -v f="$f" -F'[:/]' '{ seg=$NF; if (seg !~ /^[0-9a-f]{40}$/) printf "%s:%s: link pinned to \"%s\", use the full commit SHA of a pushed commit\n", f, $1, seg }' \
@@ -48,7 +51,7 @@ check() { # <file>
 
 	size="$(wc -m < "$f")"
 	if [ "$size" -gt 65000 ]; then
-		echo "$f: $size characters, over GitHub's 65,000 limit; trim with omission markers and move the largest blocks to a PR comment"; bad=1
+		echo "$f: $size characters, over GitHub's 65,000 limit; trim the largest blocks with omission markers, the proof stays in the body"; bad=1
 	elif [ "$size" -gt 60000 ]; then
 		echo "$f: warning: $size characters, close to GitHub's 65,000 limit" >&2
 	fi
@@ -80,6 +83,8 @@ self_test() {
 	expect "tmp path" fail "log in \`/tmp/x.log\`"
 	expect "tilde path" fail "see ~/work/log.txt"
 	expect "verify-evidence dir" fail "evidence in .verify-evidence/auth"
+	expect "pasted attestation marker" fail "## Validation
+<!-- no-mistakes-pipeline-attestation:v1 {\"head_sha\":\"$sha\"} -->"
 	expect "branch-pinned blob link" fail "[code](https://github.com/o/r/blob/main/apps/web/a.ts#L1)"
 	expect "short sha blob link" fail "[code](https://github.com/o/r/blob/0123456/apps/web/a.ts#L1)"
 	expect "relative image" fail "![shot](screenshots/a.png)"

@@ -18,18 +18,24 @@ gh pr view <N> --json title,body
 ## Who owns what
 
 Two delivery paths produce a PR, and each has one owner for the body and the screenshots.
-`.claude/skills/verify-aiatm-shared/reporting-evidence.md` states the same table.
+`.claude/skills/verify-aiatm-shared/reporting-evidence.md` states the same table, the owner of the body at each point, and the finalization pass below.
 
 | | Plain PR (`gh-axi pr create`, no pipeline) | Full no-mistakes pipeline (`git push no-mistakes`) |
 | --- | --- | --- |
-| Body | The worker, to the shape below | The pipeline rewrites it (Intent, What Changed, Risk Assessment, Testing, Pipeline) |
-| Screenshots | The worker, with `publish-evidence.sh` | The pipeline uploads its own |
+| Body | The worker, to the shape below | The pipeline rewrites it (Intent, What Changed, Risk Assessment, Testing, Pipeline), then the worker adds one `## Validation` section after checks pass |
+| Evidence | `## Test plan` | `## Validation`, the authoritative record |
+| Screenshots | The worker, with `publish-evidence.sh` | The pipeline uploads its own; the worker reuses those links |
 | Title bracket `[#PR,#issue]` | The worker, once the PR number exists | The worker, once the PR number exists |
 
-- On the pipeline path, do not run `publish-evidence.sh` and do not hand-edit the generated sections.
-  A second copy of the screenshots, or a Summary and Test plan stacked on the generated body, leaves two bodies in one PR.
-- The generated body still follows the one-rule of `reporting-evidence.md`: an evidence cell holds an embedded image or pasted log lines, never a local file name or path.
-  If a generated table names a local file, leave the generated text alone and add a PR comment that pastes the content, so the reviewer can open it.
+- On the pipeline path, do not hand-edit the generated sections while a run is active, and never reflow them afterwards.
+  A Summary and Test plan stacked on the generated body leaves two bodies in one PR: the evidence goes in `## Validation`.
+- The finalization pass: after `checks-passed`, one edit appends `## Validation` below the generated sections, with the commit SHA checked, the checklist of what ran and the proof.
+  Nobody pushes after it, because a later push hands the body back to the pipeline and the section must be added again.
+  Before you report done and before the merge step, read the live body and confirm the section is still there.
+  The steps are in `reporting-evidence.md`.
+- Evidence goes in the body, never in a comment: a squash merge takes the PR title and body, so a comment is lost from history and can disagree with the body.
+- The generated body still follows the one rule of `reporting-evidence.md`: nothing in the PR is a local file or path.
+  If a generated table names a local file, leave the generated text alone and paste the content in `## Validation`.
 - The title is always the worker's job: the pipeline does not add the bracket.
   Run `gh-axi pr edit <N> --title "..."` as soon as the PR number is known, on both paths.
 
@@ -57,6 +63,8 @@ Two delivery paths produce a PR, and each has one owner for the body and the scr
 
 ## Body
 
+This is the shape of a plain PR.
+On the pipeline path the generated body replaces it, and `## Validation` carries the proof.
 Three sections, in this order. Omit a section only if it's genuinely
 empty (e.g. no notable decisions worth recording) - don't pad with filler
 to keep the section present.
@@ -78,7 +86,7 @@ Skip this section entirely if there's nothing non-obvious to record.
 ### `## Test plan`
 
 This section applies to a plain PR.
-On the pipeline path the generated Testing section takes its place.
+On the pipeline path the generated Testing section takes its place, and the worker's proof goes in `## Validation` (see above).
 
 A checklist of what was actually verified, checked off (`- [x]`) because
 it already happened - not a TODO list for the reviewer to run. Each line
