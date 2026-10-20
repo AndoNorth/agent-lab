@@ -3,7 +3,7 @@
 #
 # End-to-end check of the JIRA tracker (read-only, through acli) with the GitHub code host, through n8n and the whole
 # worker path, on the mock profile where acli is a fake over the mock JIRA:
-#   1. the Start page lists only the tickets that carry the sandbox label
+#   1. the Start page lists only the To Do tickets that carry the sandbox label, each with its team
 #   2. a run through both gates ends COMPLETED, its tracker writes are recorded as skipped (the comment step is skipped,
 #      no warning, no failure), the run view and the Tracker and MR check say the tracker is read-only, and the pull
 #      request is open
@@ -60,6 +60,9 @@ TICKETS="$(api "$AIATM_N8N_URL/webhook/tickets")"
 check "the ticket is listed" "$(jq -r --arg id "$TICKET_ID" 'any(.[]; .id == $id and .read_only == true)' <<<"$TICKETS")"
 check "only tickets with the sandbox label are listed" "$(jq -r 'length > 0 and all(.[]; .labels | index("aiatm-sandbox"))' <<<"$TICKETS")"
 check "a ticket without the label is not listed" "$(jq -r --arg id "$UNLABELLED" 'any(.[]; .id == $id) | not' <<<"$TICKETS")"
+# The mock JIRA holds a Done, a Rejected and an In Progress ticket that carry the label: only To Do is dispatched.
+check "every listed ticket is To Do, and a Done, Rejected or In Progress one is not offered" "$(jq -r 'all(.[]; .tracker_status == "To Do") and (map(.id) | index("HOOK-901") == null and index("BILL-901") == null and index("AUTH-901") == null)' <<<"$TICKETS")"
+check "every listed ticket names its team" "$(jq -r 'all(.[]; .team == "Backend" or .team == "Infrastructure") and (map(.team) | unique | length == 2)' <<<"$TICKETS")"
 
 echo "a run through both gates"
 RUN_ID="$(start "$TICKET_ID")"

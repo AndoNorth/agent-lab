@@ -307,9 +307,13 @@ services:
       - ai-atm
     volumes:
       - ${AIATM_ACLI_CONFIG_DIR:-./data/acli-none}:/acli-login:ro
+      # The scope file and a snapshot to replay (AIATM_JIRA_CONFIG_FILE, AIATM_JIRA_CACHE_FILE), read-only.
+      - ${AIATM_JIRA_CONFIG_DIR:-./data/jira-none}:/jira-config:ro
     # acli works on a private copy of the login, made at start, so nothing it writes reaches the mount.
     tmpfs:
       - /acli-home:uid=${AIATM_LOCAL_UID:-10001},gid=${AIATM_LOCAL_GID:-10001},mode=0700
+      # Where the read cache is written when AIATM_JIRA_CACHE_FILE names a file in it.
+      - /jira-cache:uid=${AIATM_LOCAL_UID:-10001},gid=${AIATM_LOCAL_GID:-10001},mode=0700
     environment:
       - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
       - AIATM_ACLI_BIN=${AIATM_ACLI_BIN:-acli}
@@ -317,7 +321,16 @@ services:
       - AIATM_ACLI_HOME=/acli-home
       - AIATM_ACLI_TIMEOUT_S=${AIATM_ACLI_TIMEOUT_S:-25}
       - AIATM_JIRA_BASE_JQL=${AIATM_JIRA_BASE_JQL:-}
-      - AIATM_JIRA_SANDBOX_LABEL=${AIATM_JIRA_SANDBOX_LABEL:-aiatm-sandbox}
+      - AIATM_JIRA_SANDBOX_LABEL=${AIATM_JIRA_SANDBOX_LABEL:-}
+      - AIATM_PROFILE=${AIATM_PROFILE:-}
+      - AIATM_JIRA_DEMO_NO_LABEL=${AIATM_JIRA_DEMO_NO_LABEL:-}
+      - AIATM_JIRA_CONFIG_FILE=${AIATM_JIRA_CONFIG_FILE:-}
+      - AIATM_JIRA_SOURCE=${AIATM_JIRA_SOURCE:-}
+      - AIATM_JIRA_GROUP=${AIATM_JIRA_GROUP:-}
+      - AIATM_JIRA_SPRINT=${AIATM_JIRA_SPRINT:-}
+      - AIATM_JIRA_CACHE_TTL_S=${AIATM_JIRA_CACHE_TTL_S:-}
+      - AIATM_JIRA_LIST_LIMIT=${AIATM_JIRA_LIST_LIMIT:-}
+      - AIATM_JIRA_CACHE_FILE=${AIATM_JIRA_CACHE_FILE:-}
       - AIATM_JIRA_SITE_URL=${AIATM_JIRA_SITE_URL:-}
       - AIATM_JIRA_ACCEPTANCE_FIELD=${AIATM_JIRA_ACCEPTANCE_FIELD:-}
       - AIATM_FAKE_ACLI_JIRA_URL=${AIATM_FAKE_ACLI_JIRA_URL:-http://mock-apis:8000/jira}

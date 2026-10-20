@@ -21,7 +21,7 @@
 #                                       branch) need no account: local-backend serves them, and the
 #                                       file-tracker and local-git compose profiles are added for you
 #                                       `jira` reads tickets from JIRA through acli, read-only: jira-tracker serves it, the
-#                                       jira-tracker compose profile is added for you, and AIATM_JIRA_BASE_JQL is required.
+#                                       jira-tracker compose profile is added for you, and AIATM_JIRA_BASE_JQL (or a scope file, AIATM_JIRA_CONFIG_FILE) is required.
 #                                       The live profile mounts the login at AIATM_ACLI_CONFIG_DIR (default ~/.config/acli)
 #                                       read-only. The mock profile uses a fake acli over the mock JIRA, and never the login
 #   AIATM_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
@@ -205,12 +205,27 @@ AIATM_JIRA_TRACKER_PORT="${AIATM_JIRA_TRACKER_PORT:-8310}"
 
 use_jira_tracker() {
   [ "$AIATM_TRACKER_BACKEND" = jira ] || return 0
-  [ -n "$(profile_setting AIATM_JIRA_BASE_JQL)" ] || {
-    echo "AIATM_TRACKER_BACKEND=jira needs AIATM_JIRA_BASE_JQL, the scope of every read (for example: project = STX AND \"Team\" = Backend). Set it in stacks/ticket-agent/.env." >&2
+  local config_name cache_name source
+  if [ "$PROFILE_NAME" = live ] && [ -n "$(profile_setting AIATM_JIRA_DEMO_NO_LABEL)" ]; then
+    echo "AIATM_JIRA_DEMO_NO_LABEL is refused in the live profile: it waives the opt-in label, and real runs always filter by label." >&2
+    exit 1
+  fi
+  config_name="$(profile_setting AIATM_JIRA_CONFIG_FILE)"
+  local config_dir
+  config_dir="$(profile_setting AIATM_JIRA_CONFIG_DIR)"
+  if [ "$PROFILE_NAME" = mock ] && [ -z "$config_name" ]; then
+    # The mock JIRA has teams, sprints and statuses, and its scope file is the one the mock profile reads.
+    config_name=jira-scope.yaml
+    config_dir="${config_dir:-$ROOT/seeds}"
+  fi
+  [ -n "$(profile_setting AIATM_JIRA_BASE_JQL)" ] || [ -n "$config_name" ] || {
+    echo "AIATM_TRACKER_BACKEND=jira needs AIATM_JIRA_BASE_JQL, the scope of every read (for example: project = STX AND \"Team\" = Backend), or a scope file named by AIATM_JIRA_CONFIG_FILE. Set it in stacks/ticket-agent/.env." >&2
     exit 1
   }
   local dir
-  if [ "$PROFILE_NAME" = mock ]; then
+  source="$(profile_setting AIATM_JIRA_SOURCE)"
+  # The mock profile has a fake acli, and a replay asks JIRA nothing, so neither reads the login.
+  if [ "$PROFILE_NAME" = mock ] || [ "$source" = cache ]; then
     dir="$ROOT/stacks/ticket-agent/data/acli-none"
     mkdir -p "$dir"
   else
@@ -220,6 +235,19 @@ use_jira_tracker() {
       exit 1
     }
   fi
+  # The scope file and the snapshot are named as a file in AIATM_JIRA_CONFIG_DIR, and the service sees them as /jira-config.
+  config_dir="${config_dir:-$ROOT/stacks/ticket-agent/data/jira-none}"
+  mkdir -p "$config_dir"
+  [ -z "$config_name" ] || export AIATM_JIRA_CONFIG_FILE="/jira-config/$config_name"
+  cache_name="$(profile_setting AIATM_JIRA_CACHE_FILE)"
+  # A replay reads its snapshot from the read-only config directory. Otherwise the cache is written to a scratch directory.
+  if [ -n "$cache_name" ]; then
+    if [ "$source" = cache ]; then export AIATM_JIRA_CACHE_FILE="/jira-config/$cache_name"; else export AIATM_JIRA_CACHE_FILE="/jira-cache/$cache_name"; fi
+  fi
+  export AIATM_JIRA_CONFIG_DIR="$config_dir" AIATM_JIRA_SOURCE="$source"
+  for name in AIATM_JIRA_DEMO_NO_LABEL AIATM_JIRA_SANDBOX_LABEL AIATM_JIRA_GROUP AIATM_JIRA_SPRINT AIATM_JIRA_CACHE_TTL_S AIATM_JIRA_LIST_LIMIT; do
+    export "$name=$(profile_setting "$name")"
+  done
   # The service runs as this user, because the login files are this user's and private to it.
   export AIATM_TRACKER_BASE_URL="$JIRA_TRACKER_URL" AIATM_ACLI_CONFIG_DIR="$dir" AIATM_JIRA_TRACKER_PORT AIATM_LOCAL_UID AIATM_LOCAL_GID
   AIATM_LOCAL_UID="$(id -u)" AIATM_LOCAL_GID="$(id -g)"
