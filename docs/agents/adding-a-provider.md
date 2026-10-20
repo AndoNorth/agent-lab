@@ -107,6 +107,7 @@ It relabels the ticket it is given and puts it back as it found it.
 It reads through `acli jira workitem view` and `acli jira workitem search` and nothing else, only for tickets that carry the `aiatm-sandbox` label, scoped further by `AIATM_JIRA_BASE_JQL`.
 The setup, the mount of the owner's `acli` login and the settings are in [the JIRA tracker](../dev-env-setup.md#the-jira-tracker-acli).
 An `acli` login carries write scopes, so read-only rests on that allowlist and not on JIRA, and a dedicated Browse-only account is the recommended login once the organisation approves `acli` ([details](../dev-env-setup.md#the-jira-tracker-acli)).
+To point it at another JIRA workspace, with other project keys, teams and workflow states, follow [applying the JIRA backend to your own workspace](../dev-env-setup.md#applying-the-jira-backend-to-your-own-workspace).
 In the mock profile `python/jira_tracker/bin/fake-acli` answers the same two commands from the mock JIRA, so the service and the allowlist run unchanged.
 
 ### The local backends (`file` and `local`)
