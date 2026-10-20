@@ -1898,7 +1898,7 @@ This is the first point at which the PoC meets the revised goal.
 - Acceptance outline:
   - `scripts/check-ports.sh` passes against the mock JIRA in CI, with its read-only branch.
   - A run with the JIRA tracker and the GitHub code host completes with the tracker writes recorded as skipped, and the mock JIRA is unchanged afterwards (`scripts/check-jira-tracker.sh`).
-  - A run on the real Campbell Scientific JIRA is the owner's step, with their `acli` login; the `acli --json` output shape is verified only then.
+  - A run on a real JIRA workspace is the owner's step, with their `acli` login; the `acli --json` output shape is verified only then.
 - Depends on: slice 4, which moves and renames the get and list workflows.
   The live half needs O9.
 - Absorbs from old #3 and #4: nothing.

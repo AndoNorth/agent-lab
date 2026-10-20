@@ -24,4 +24,4 @@ The web side of the same run is in the web skill: [../../verify-aiatm-web/featur
 ## Gotchas
 
 - Switching backends recreates the Temporal volume, and `stack.sh` refuses while a run is open: the check cancels the run for the unlabelled ticket, and none other.
-- Never point this at the real Campbell Scientific JIRA: the live run is the owner's step and needs the owner's `acli` login.
+- Never point this at a real JIRA: the live run is the owner's step and needs the owner's `acli` login (a snapshot replay, `source: cache`, shows a real board with no login).
