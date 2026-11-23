@@ -7,6 +7,8 @@
 # runner's job state and traces on its volume, and the merge request body on the mock code host.
 #
 # Needs the stack up: ./scripts/stack.sh mock up. The mock profile only: the MR body check reads the mock GitHub or GitLab.
+# The leak search covers the token and its base64 forms. The cancel at the end comes after the search, so a leak that only
+# the cancel path causes is not covered.
 # Exit 0: absent everywhere. Exit 1: found, naming each place with a count (the token and its surroundings are never
 # printed). Exit 2: setup error, or a place that could not be checked ("NOT CHECKED: <reason>").
 #
@@ -36,7 +38,13 @@ UNCHECKED=()
 # The token goes to files and stdin only, never to argv.
 LEAK_TOKEN="sk-ant-oat01-LEAKCHECK$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)"
 export LEAK_TOKEN
-printf '%s' "$LEAK_TOKEN" >"$WORK/token"
+# Search patterns: the token and its base64 forms at the three byte alignments (a payload may carry it encoded).
+{
+  printf '%s\n' "$LEAK_TOKEN"
+  printf 'x%s' "$LEAK_TOKEN" | base64 -w0 | cut -c3- | head -c -2; echo
+  printf 'xx%s' "$LEAK_TOKEN" | base64 -w0 | cut -c4- | head -c -2; echo
+  printf '%s' "$LEAK_TOKEN" | base64 -w0 | head -c -2; echo
+} >"$WORK/token"
 unset LEAK_TOKEN
 
 # curl with the key on stdin as a config, so it is not in argv. Extra curl args follow, a body comes from $WORK/body.
@@ -50,26 +58,37 @@ cancel_run() {
 cleanup() { cancel_run; rm -rf "$WORK"; }
 trap cleanup EXIT
 
-# place NAME CMD...  runs CMD, counts lines holding the token. A failing CMD is NOT CHECKED, never a pass.
+# place NAME CONTROL CMD...  runs CMD and counts lines holding the token. A failing CMD, or output without the fixed
+# string CONTROL (a known value that must be there; "" means any non-empty output, "-" no requirement), is NOT CHECKED, never a pass.
 place() {
-  local name="$1" n
-  shift
+  local name="$1" control="$2" n
+  shift 2
   if ! "$@" >"$WORK/out" 2>"$WORK/err"; then
     UNCHECKED+=("$name ($(head -c 120 "$WORK/err" | tr '\n' ' '))")
+    return 0
+  fi
+  if [ -z "$control" ] && [ ! -s "$WORK/out" ]; then
+    UNCHECKED+=("$name (empty output)")
+    return 0
+  fi
+  if [ -n "$control" ] && [ "$control" != "-" ] && ! grep -q -F -- "$control" "$WORK/out"; then
+    UNCHECKED+=("$name (output lacks the expected $control, so it is not the place it should be)")
     return 0
   fi
   n="$(grep -c -F -f "$WORK/token" "$WORK/out" || true)"
   [ "$n" -eq 0 ] || LEAKS+=("$name: $n match(es)")
 }
 
-# Pipes in the token-free rendering of a request body for POST /secrets, from the token file via jq's env.
-secret_body() { LEAK_TOKEN="$(cat "$WORK/token")" jq -n '{value: env.LEAK_TOKEN, uses: 1, ttl_s: 600}'; }
+# The body of POST /secrets. Plan and implement each redeem the handle, so it needs more than one use.
+secret_body() { LEAK_TOKEN="$(head -n1 "$WORK/token")" jq -n '{value: env.LEAK_TOKEN, uses: 20, ttl_s: 3600}'; }
 
 wait_state() {  # wait_state STATE [TRIES]
-  local i view
+  local i view state
   for i in $(seq 1 "${2:-90}"); do
     view="$(wcurl "$WRAPPER/runs/$RUN_ID" 2>/dev/null || true)"
-    [ "$(jq -r '.state // empty' <<<"$view" 2>/dev/null)" = "$1" ] && return 0
+    state="$(jq -r '.state // empty' <<<"$view" 2>/dev/null)"
+    [ "$state" = "$1" ] && return 0
+    case "$state" in FAILED | CANCELLED | BUDGET_EXCEEDED | COMPLETED) echo "setup error: run $RUN_ID ended in $state while waiting for $1" >&2; exit 2 ;; esac
     sleep 1
   done
   return 1
@@ -105,31 +124,54 @@ wcurl -X POST "$WRAPPER/runs/$RUN_ID/actions/approve_plan" -H 'Content-Type: app
   || { echo "setup error: approve_plan failed" >&2; exit 2; }
 wait_state AWAITING_MR_REVIEW 180 || { echo "setup error: run $RUN_ID never reached the MR gate" >&2; exit 2; }
 
-# Temporal: the run's history, plus the workflow list.
-place "temporal history for run $RUN_ID" docker exec "$TEMPORAL" temporal workflow show --workflow-id "$RUN_ID" --output json
-place "temporal workflow list" docker exec "$TEMPORAL" temporal workflow list --output json
+# Proof the run used the token: its implement step exists and the runner holds an implement job for it (both redeem the handle).
+wcurl "$WRAPPER/runs/$RUN_ID" | jq -e '[.steps[]? | select(.step == "implement")] | length > 0' >/dev/null \
+  || { echo "setup error: run $RUN_ID has no implement step, so the token was never used" >&2; exit 2; }
 
-# n8n executions with their data (the newest 250 hold this run).
-place "n8n executions" bash -c 'printf "header = \"X-N8N-API-KEY: %s\"\n" "$1" | curl -fsS -m 60 -K - "$2/api/v1/executions?includeData=true&limit=250"' _ "$N8N_API_KEY" "$AIATM_N8N_URL"
+n8n_executions() {  # newest executions with data, following nextCursor up to 5 pages
+  local cursor="" url page i
+  for i in 1 2 3 4 5; do
+    url="$AIATM_N8N_URL/api/v1/executions?includeData=true&limit=100${cursor:+&cursor=$cursor}"
+    page="$(printf 'header = "X-N8N-API-KEY: %s"\n' "$N8N_API_KEY" | curl -fsS -m 60 -K - "$url")" || return 1
+    printf '%s\n' "$page"
+    cursor="$(jq -r '.nextCursor // empty' <<<"$page")"
+    [ -n "$cursor" ] || return 0
+  done
+}
 
-# Wrapper views of the run.
-place "wrapper run view" wcurl "$WRAPPER/runs/$RUN_ID"
-place "wrapper run trace" wcurl "$WRAPPER/runs/$RUN_ID/trace?step=implement&iteration=1"
+mr_pages() {  # mr_pages URL_BASE [HEADER...]: every page of 100, until an empty one (10 pages at most)
+  local base="$1" page i
+  shift
+  for i in $(seq 1 10); do
+    page="$(curl -fsS -m 30 "$@" "$base&per_page=100&page=$i")" || return 1
+    printf '%s\n' "$page"
+    [ "$(jq 'length' <<<"$page")" -gt 0 ] || return 0
+  done
+}
 
-# Runner job state (/jobs/<id>) and traces are files on its volume.
-place "runner jobs volume (state and traces)" docker exec "$RUNNER" sh -c 'find /jobs -type f -exec cat {} +'
+BRANCH="agent/$TICKET_ID-${RUN_ID: -8}"
 
-# Logs and inspect of every stack container.
+# Temporal: the run's history. The run id is a plain workflowId in the output whatever the payload encoding.
+place "temporal history for run $RUN_ID" "$RUN_ID" docker exec "$TEMPORAL" temporal workflow show --workflow-id "$RUN_ID" --output json
+place "n8n executions" "$RUN_ID" n8n_executions
+place "wrapper run view" "$RUN_ID" wcurl "$WRAPPER/runs/$RUN_ID"
+place "wrapper run trace" '"entries"' wcurl "$WRAPPER/runs/$RUN_ID/trace?step=implement&iteration=1"
+# Runner job state (/jobs/<id>) and traces are files on its volume: the listing proves the implement job is there.
+place "runner jobs volume (state and traces)" "$RUN_ID-implement-" docker exec "$RUNNER" sh -c 'find /jobs -type f; find /jobs -type f -exec cat {} +'
+
+# Logs and inspect of every stack container. The runner and wrapper logs of a run are never empty.
 while read -r c; do
   [ -n "$c" ] || continue
-  place "docker logs $c" bash -c 'docker logs "$1" 2>&1' _ "$c"
-  place "docker inspect $c" docker inspect "$c"
+  want="-"
+  case "$c" in *-agent-runner-[0-9]* | *-wrapper-[0-9]*) want="" ;; esac
+  place "docker logs $c" "$want" bash -c 'docker logs "$1" 2>&1' _ "$c"
+  place "docker inspect $c" "$c" docker inspect "$c"
 done <<<"$containers"
 
-# The merge request body on the mock code host.
+# The merge request body on the mock code host: the run's own branch must be listed.
 case "$CODEHOST" in
-  github) place "merge request body (mock github)" bash -c 'curl -fsS -m 30 -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" "$1/github/repos/mock/sandbox/pulls?state=all"' _ "$MOCK" ;;
-  gitlab) place "merge request body (mock gitlab)" bash -c 'curl -fsS -m 30 -H "PRIVATE-TOKEN: mock-token-not-a-secret" "$1/gitlab/api/v4/projects/mock%2Fsandbox/merge_requests?state=all"' _ "$MOCK" ;;
+  github) place "merge request body (mock github)" "$BRANCH" mr_pages "$MOCK/github/repos/mock/sandbox/pulls?state=all" -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" ;;
+  gitlab) place "merge request body (mock gitlab)" "$BRANCH" mr_pages "$MOCK/gitlab/api/v4/projects/mock%2Fsandbox/merge_requests?state=all" -H "PRIVATE-TOKEN: mock-token-not-a-secret" ;;
   *) UNCHECKED+=("merge request body (code host backend $CODEHOST is not a mock one)") ;;
 esac
 

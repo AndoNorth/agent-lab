@@ -13,9 +13,10 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin"
 
-# Shims. LEAK_IN names a place that echoes the token back, FAIL_IN a command that fails.
+# Shims. LEAK_IN=<key> makes one place echo the token back, FAIL_IN=<substring> makes one command fail.
 cat >"$T/bin/curl" <<'SH'
 #!/usr/bin/env bash
+echo "$*" >>"$STUB/../argv-all"
 case " $* " in *" -K "*) cat >/dev/null ;; esac
 url="" body=""
 while [ $# -gt 0 ]; do
@@ -26,17 +27,27 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
-leak() { case "$url" in *"${LEAK_IN:-NOMATCH}"*) cat "$STUB/token" ;; esac; }
+leak() { [ "${LEAK_IN:-}" = "$1" ] && cat "$STUB/token" || true; }
 case "$url" in
   */secrets) jq -r .value "$body" >"$STUB/token"; echo '{"handle":"h1"}' ;;
   */runs/active) echo '[]' ;;
   */actions/approve_plan) : >"$STUB/approved"; echo '{}' ;;
   */actions/*) echo '{}' ;;
   */runs) echo '{"run_id":"run-2-aaaaaaaa"}' ;;
-  */trace*) echo '{"entries":[]}'; leak ;;
-  */runs/*) if [ -e "$STUB/approved" ]; then echo '{"state":"AWAITING_MR_REVIEW"}'; else echo '{"state":"AWAITING_PLAN_APPROVAL"}'; fi ;;
-  */executions*) echo '{"data":[]}'; leak ;;
-  */pulls*|*merge_requests*) echo '[]'; leak ;;
+  */trace*) echo '{"entries":[]}'; leak trace ;;
+  */runs/*)
+    if [ -n "${RUN_FAILS:-}" ]; then echo '{"run_id":"run-2-aaaaaaaa","state":"FAILED","steps":[]}'
+    elif [ -e "$STUB/approved" ]; then
+      steps='[{"step":"implement"}]'; [ -n "${NO_IMPLEMENT:-}" ] && steps='[]'
+      echo "{\"run_id\":\"run-2-aaaaaaaa\",\"state\":\"AWAITING_MR_REVIEW\",\"steps\":$steps,\"note\":\"$(leak runview)\"}"
+    else echo '{"run_id":"run-2-aaaaaaaa","state":"AWAITING_PLAN_APPROVAL","steps":[]}'; fi ;;
+  *executions*)
+    if [ -n "${PAGED:-}" ] && [[ "$url" != *cursor=* ]]; then echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa"}],"nextCursor":"c2"}'
+    elif [ -n "${PAGED:-}" ]; then echo '{"data":[{"id":"2"}]}'; leak executions2
+    elif [ -n "${NO_EXECUTIONS:-}" ]; then echo '{"data":[]}'
+    else echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa"}]}'; leak executions; fi ;;
+  *pulls*|*merge_requests*)
+    if [[ "$url" == *"page=1" && -z "${NO_MR:-}" ]]; then echo '[{"head":{"ref":"agent/2-aaaaaaaa"},"source_branch":"agent/2-aaaaaaaa"}]'; leak pulls; else echo '[]'; fi ;;
   *) echo "unexpected curl $url" >&2; exit 99 ;;
 esac
 SH
@@ -47,15 +58,24 @@ case "$1" in
         *project=ticket-agent\ --format*) printf 'ticket-agent-wrapper-1\nticket-agent-agent-runner-1\n' ;;
         *project=temporal\ --format*) echo 'temporal-temporal-1' ;;
       esac ;;
-  logs) [ "$2" = "${LEAK_IN:-NOMATCH}" ] && cat "$STUB/token"; echo log line ;;
-  inspect) [ "inspect:$2" = "${LEAK_IN:-NOMATCH}" ] && cat "$STUB/token"; echo '[{}]' ;;
-  exec) [ "$2:${FAIL_IN:-NOMATCH}" = "temporal-temporal-1:temporal" ] && { echo boom >&2; exit 1; }
-        [ "$2" = "${LEAK_IN:-NOMATCH}" ] && cat "$STUB/token"; echo '{}' ;;
+  logs) [ "${LEAK_IN:-}" = "logs:$2" ] && cat "$STUB/token"
+        [ -n "${EMPTY_LOGS:-}" ] || echo log line ;;
+  inspect) [ "${LEAK_IN:-}" = "inspect:$2" ] && cat "$STUB/token"; echo "[{\"Name\":\"/$2\"}]" ;;
+  exec) case "$2" in
+          temporal-temporal-1)
+            [ "${FAIL_IN:-}" = temporal ] && { echo boom >&2; exit 1; }
+            echo '{"workflowId":"run-2-aaaaaaaa"}'; [ "${LEAK_IN:-}" = temporal ] && cat "$STUB/token"
+            [ "${LEAK_IN:-}" = temporal64 ] && printf 'xx%s' "$(cat "$STUB/token")" | base64 -w0 | cut -c4- ;;
+          *) echo /jobs/run-2-aaaaaaaa-implement-1/state.json; [ "${LEAK_IN:-}" = jobs ] && cat "$STUB/token"
+             true ;;
+        esac ;;
 esac
+exit 0
 SH
 chmod +x "$T/bin/curl" "$T/bin/docker"
 
 FAILS=0
+: >"$T/argv-all"
 # run_case NAME EXPECTED_EXIT [PATTERN_IN_OUTPUT] [VAR=value ...]
 run_case() {
   local name="$1" want="$2" pat="$3" rc=0 out
@@ -70,14 +90,30 @@ run_case() {
 }
 
 run_case "clean stack exits 0" 0 "^OK"
-run_case "leak in a container log exits 1 naming it" 1 "LEAK: docker logs ticket-agent-agent-runner-1: 1" LEAK_IN=ticket-agent-agent-runner-1
+run_case "leak in a runner log exits 1 naming it" 1 "LEAK: docker logs ticket-agent-agent-runner-1: 1" LEAK_IN=logs:ticket-agent-agent-runner-1
+run_case "leak in a non-runner container log exits 1" 1 "LEAK: docker logs ticket-agent-wrapper-1" LEAK_IN=logs:ticket-agent-wrapper-1
 run_case "leak in docker inspect exits 1 naming it" 1 "LEAK: docker inspect ticket-agent-wrapper-1" LEAK_IN=inspect:ticket-agent-wrapper-1
 run_case "leak in n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions
-run_case "leak in the MR body exits 1" 1 "LEAK: merge request body" LEAK_IN=pulls
+run_case "leak on the second page of n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions2 PAGED=1
+run_case "leak in the MR body exits 1" 1 "LEAK: merge request body (mock github)" LEAK_IN=pulls
+run_case "leak in the gitlab MR body exits 1" 1 "LEAK: merge request body (mock gitlab)" LEAK_IN=pulls AIATM_CODEHOST_BACKEND=gitlab
 run_case "leak in the run trace exits 1" 1 "LEAK: wrapper run trace" LEAK_IN=trace
+run_case "leak in the wrapper run view exits 1" 1 "LEAK: wrapper run view" LEAK_IN=runview
+run_case "leak in temporal history exits 1" 1 "LEAK: temporal history for run run-2-aaaaaaaa" LEAK_IN=temporal
+run_case "a base64 token in temporal history exits 1" 1 "LEAK: temporal history" LEAK_IN=temporal64
+run_case "leak in the runner jobs volume exits 1" 1 "LEAK: runner jobs volume" LEAK_IN=jobs
 run_case "a failing temporal command exits 2, not 0" 2 "NOT CHECKED: temporal history" FAIL_IN=temporal
 run_case "a failing n8n request exits 2, not 0" 2 "NOT CHECKED: n8n executions" FAIL_IN=executions
+run_case "a leak plus an unchecked place exits 2 and still names the leak" 2 "LEAK: n8n executions" LEAK_IN=executions FAIL_IN=temporal
+run_case "no executions for the run exits 2" 2 "NOT CHECKED: n8n executions" NO_EXECUTIONS=1
+run_case "empty runner log exits 2" 2 "NOT CHECKED: docker logs ticket-agent-agent-runner-1 (empty" EMPTY_LOGS=1
+run_case "no MR for the run exits 2" 2 "NOT CHECKED: merge request body" NO_MR=1
+run_case "a run without an implement step exits 2" 2 "no implement step" NO_IMPLEMENT=1
+run_case "a run that fails exits 2 at once" 2 "ended in FAILED" RUN_FAILS=1
 run_case "no stack containers exits 2" 2 "no stack containers" AIATM_STACK_SUFFIX=-none
+
+# The token must never be in curl's argv.
+if grep -q LEAKCHECK "$T/argv-all"; then echo "FAIL curl argv held the token"; FAILS=$((FAILS + 1)); else echo "PASS curl argv never held the token"; fi
 
 mkdir "$T/nodocker"
 ln -s "$(command -v jq)" "$T/nodocker/jq"
