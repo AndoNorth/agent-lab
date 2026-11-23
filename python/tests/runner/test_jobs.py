@@ -719,3 +719,86 @@ async def test_with_a_gateway_the_harness_is_pointed_at_it_under_the_run_and_tol
     assert seen["via"] is True
     assert seen["base_url"] == "http://inference-gateway:8400/run/run-2-aaaaaaaa"
     assert seen["env"]["ANTHROPIC_CUSTOM_HEADERS"] == "X-Job-Id: run-2-aaaaaaaa-implement-1"
+
+
+class FakeSecrets:
+    def __init__(self, value: str | None = "sk-ant-oat01-test") -> None:
+        self.value, self.redeemed = value, []
+
+    async def redeem(self, handle: str) -> str | None:
+        self.redeemed.append(handle)
+        return self.value
+
+
+def request_with_handle(**over):
+    return request().model_copy(update={"secret_handle": "h-1", "claude_model": "opus", **over})
+
+
+async def test_run_token_reaches_the_harness_input_but_not_its_env(settings):
+    harness = ScriptedHarness()
+    secrets = FakeSecrets()
+    manager = JobManager(settings, harness, secrets=secrets)
+    await manager.start(request_with_handle())
+
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    (inp,) = harness.inputs
+    assert inp.run_token == "sk-ant-oat01-test" and inp.claude_model == "opus"
+    assert "sk-ant-oat01-test" not in inp.env.values()
+    assert secrets.redeemed == ["h-1"]
+
+
+async def test_a_job_without_a_handle_redeems_nothing(settings):
+    harness = ScriptedHarness()
+    secrets = FakeSecrets()
+    manager = JobManager(settings, harness, secrets=secrets)
+    await manager.start(request())
+
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert harness.inputs[0].run_token is None and secrets.redeemed == []
+
+
+async def test_spent_handle_fails_the_job_with_harness_error(settings):
+    harness = ScriptedHarness()
+    manager = JobManager(settings, harness, secrets=FakeSecrets(None))
+    await manager.start(request_with_handle())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and result.failure.reason == "harness_error"
+    assert result.failure.message == "the run token handle was spent or expired"
+    assert harness.inputs == []
+
+
+async def test_run_token_is_redacted_from_the_trace(settings):
+    async def script(inp):
+        inp.trace(
+            TraceEntry(kind="tool_result", tool="Bash", result=f"got {inp.run_token}", ok=True)
+        )
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(script), secrets=FakeSecrets())
+    await manager.start(request_with_handle())
+
+    await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    trace = (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "trace.jsonl").read_text()
+    assert "sk-ant-oat01-test" not in trace and "got ***" in trace
+
+
+def test_harness_env_forwards_neither_the_integration_key_nor_the_wrapper_url(tmp_path):
+    from agent_runner.env import harness_env
+    from providers.model import resolve_model
+
+    environ = {
+        "PATH": "/usr/bin",
+        "AIATM_INTEGRATION_KEY": "integration-key-value",
+        "AIATM_WRAPPER_URL": "http://wrapper:8100",
+    }
+    for inference_url in ("", "http://gateway:8400"):
+        env = harness_env(
+            resolve_model("mock/fixed"), tmp_path / "ws", environ, inference_url=inference_url
+        )
+        assert not any("integration-key-value" in v or "wrapper" in v for v in env.values())
+        assert not any(k.startswith("AIATM_") for k in env)

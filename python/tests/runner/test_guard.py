@@ -45,3 +45,10 @@ def test_an_auth_token_is_still_refused_with_an_anthropic_model():
     assert refusal(
         {"ANTHROPIC_AUTH_TOKEN": "sk-ant-api03-realrealreal"}, "anthropic/claude-haiku-5-5"
     )
+
+
+def test_an_ambient_oauth_token_is_still_refused_when_a_run_token_exists():
+    # A token redeemed for one job lives only in AdapterInput.run_token, never in the environment the guard reads.
+    why = refusal({"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-ambient"}, "mock/fixed")
+
+    assert why and "CLAUDE_CODE_OAUTH_TOKEN" in why

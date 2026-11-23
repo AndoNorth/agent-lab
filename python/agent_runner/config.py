@@ -19,6 +19,9 @@ class Settings:
     # (and so the git token). None keeps the runner's user, which is for tests and the `fake` harness.
     # The inference gateway's URL. Empty sends the harness straight to its model server, which is for tests.
     inference_url: str = ""
+    # The wrapper that holds per-run secret handles, and the key its redeem route needs. Empty disables redeeming.
+    wrapper_url: str = ""
+    integration_key: str = ""
     harness_uid: int | None = None
     harness_gid: int | None = None
 
@@ -40,6 +43,8 @@ class Settings:
             # How long a lost job or a failed push keeps its directory, so a person can recover the edits.
             retention_s=float(os.environ.get("AIATM_JOB_RETENTION_S", str(24 * 3600))),
             inference_url=os.environ.get("AIATM_INFERENCE_URL", ""),
+            wrapper_url=os.environ.get("AIATM_WRAPPER_URL", ""),
+            integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
             harness_uid=int(os.environ["AIATM_HARNESS_UID"])
             if os.environ.get("AIATM_HARNESS_UID")
             else None,

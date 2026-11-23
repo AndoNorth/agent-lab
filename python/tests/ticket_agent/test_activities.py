@@ -502,3 +502,19 @@ async def test_a_read_only_ticket_missing_its_fields_is_still_invalid():
 
     with pytest.raises(ApplicationError, match="missing"):
         await acts.fetch_ticket("STX-1")
+
+
+async def test_implement_passes_the_secret_handle_and_model_to_the_runner_job(job_result):
+    runner = FakeRunner(job_result)
+
+    await run(
+        acts(FakeIntegrationClient(), runner).implement,
+        *job_args(),
+        None,
+        False,
+        "h-1",
+        "opus",
+    )
+
+    (job,) = runner.started
+    assert job["secret_handle"] == "h-1" and job["claude_model"] == "opus"

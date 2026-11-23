@@ -14,6 +14,7 @@ from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
 from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
 from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState
+from agent_runner.secrets_client import SecretsClient
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
 
@@ -40,6 +41,7 @@ class JobManager:
         harness: Harness,
         clock: Callable[[], float] = time.time,
         environ: Mapping[str, str] | None = None,
+        secrets: SecretsClient | None = None,
     ) -> None:
         self._s = settings
         self._harness = harness
@@ -48,11 +50,14 @@ class JobManager:
         # Why no job may start, or None. The runner stays up so it can say so, instead of restarting in a loop.
         self.refusal = guard.refusal(environ, settings.model_implement)
         # Whatever a tool prints is run through this before it is stored in a trace.
-        self._redact = Redactor(
-            [
-                settings.git_token,
-                *(v for k, v in environ.items() if any(w in k.upper() for w in _SECRET_NAME)),
-            ]
+        self._secret_values = [
+            settings.git_token,
+            *(v for k, v in environ.items() if any(w in k.upper() for w in _SECRET_NAME)),
+        ]
+        self._secrets = secrets or (
+            SecretsClient(settings.wrapper_url, settings.integration_key)
+            if settings.wrapper_url
+            else None
         )
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_poll: dict[str, float] = {}
@@ -256,7 +261,28 @@ class JobManager:
         """Runs the harness under the job's wall clock. Returns its output and how many tool calls it made."""
         trace_path = self._dir(req.job_id) / "trace.jsonl"
         trace_path.unlink(missing_ok=True)
-        sink = TraceSink(trace_path, self._redact, self._clock)
+        run_token = None
+        if req.secret_handle:
+            try:
+                run_token = await self._secrets.redeem(req.secret_handle) if self._secrets else None
+            except Exception as err:
+                # The message names the failure class only: nothing about the handle or the token.
+                log.warning("redeeming the run token failed: %s", type(err).__name__)
+                return AdapterOutput(
+                    "failed",
+                    failure=Failure(
+                        reason="harness_error", message="the run token could not be redeemed"
+                    ),
+                ), 0
+            if run_token is None:
+                return AdapterOutput(
+                    "failed",
+                    failure=Failure(
+                        reason="harness_error", message="the run token handle was spent or expired"
+                    ),
+                ), 0
+        # Redacts this job's token too, so a tool that echoes it leaves only `***` in the trace.
+        sink = TraceSink(trace_path, Redactor([*self._secret_values, run_token or ""]), self._clock)
         run_as = None
         if self._s.harness_uid is not None:
             run_as = (self._s.harness_uid, self._s.harness_gid or self._s.harness_uid)
@@ -291,6 +317,8 @@ class JobManager:
             env=env,
             trace=sink,
             run_as=run_as,
+            run_token=run_token,
+            claude_model=req.claude_model,
         )
         try:
             if run_as is not None:

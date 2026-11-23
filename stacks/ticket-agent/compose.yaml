@@ -21,7 +21,7 @@ services:
     <<: *python
     command: uvicorn ticket_agent.api:create_app --factory --host 0.0.0.0 --port 8100
     # It reads the tool-call trace and the guard's verdict from the runner, so it is on agent-net too. Every route
-    # needs the integration key, which the runner does not hold, so the harness still cannot use it.
+    # needs the integration key, which the runner process holds but the harness (another uid) cannot read.
     networks:
       - ai-atm
       - agent-net
@@ -70,7 +70,7 @@ services:
   # agent-net, and it reaches Ollama (ai-atm only), the mock LLM or the Anthropic API. The ledger, the job allowances
   # and the limits live in its SQLite file, so they survive a restart. The provider keys are in its environment and
   # nowhere else, so neither the runner nor the harness can read one. Its model route needs no key and the admin routes
-  # need the integration key, which the runner does not hold.
+  # need the integration key, which the runner process now holds for redeeming a per-run token.
   inference-gateway:
     <<: *python
     command: uvicorn inference_gateway.app:create_app --factory --host 0.0.0.0 --port 8400
@@ -102,8 +102,8 @@ services:
     ports:
       - "127.0.0.1:${AIATM_GATEWAY_PORT:-8400}:8400"   # direct access for debugging
 
-  # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks, Temporal or the
-  # wrapper, and it holds no AIATM_INTEGRATION_KEY. It keeps the git token for the push and nothing else.
+  # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks or Temporal. Its own process
+  # holds the git token and the integration key (to redeem a per-run token at the wrapper), the harness holds neither.
   # It starts as root with only the capabilities it needs to hand the harness process to uid 10002 (AIATM_HARNESS_UID),
   # so the harness cannot read the runner's environment, which holds the git token.
   agent-runner:
@@ -131,6 +131,9 @@ services:
       - AIATM_HARNESS=${AIATM_HARNESS:-fake}
       - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - AIATM_HARNESS_UID=10002
+      # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.
+      - AIATM_WRAPPER_URL=http://wrapper:8100
+      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
       - AIATM_HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
       # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.

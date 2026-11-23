@@ -279,6 +279,8 @@ class TicketToMrWorkflow:
                         self._remaining("implement"),
                         answers,
                         allow,
+                        inp.secret_handle,
+                        inp.claude_model,
                         kind="implement",
                     ),
                     feedback=feedback,

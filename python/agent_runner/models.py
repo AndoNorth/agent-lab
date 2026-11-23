@@ -48,6 +48,9 @@ class JobRequest(BaseModel):
     answers: list[dict] | None = None
     allow_questions: bool = False
     limits: Limits
+    # A handle to a per-run Claude token held by the wrapper, redeemed once by the runner. Never the token itself.
+    secret_handle: str | None = None
+    claude_model: str | None = None
 
     @field_validator("job_id")
     @classmethod
