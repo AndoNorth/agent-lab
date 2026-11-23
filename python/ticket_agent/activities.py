@@ -25,6 +25,20 @@ _PATH = re.compile(
 _CONFIDENCE = {"high": 0.9, "medium": 0.6, "low": 0.3}
 
 
+def _project(target: dict | None) -> dict:
+    """The code host project for a call, when the run's target names one. Without it the n8n default project applies."""
+    return {"project": target["project"]} if target and target.get("project") else {}
+
+
+def _repo(base: str, branch: str, target: dict | None) -> dict:
+    """The job's repo: the target id and working directory travel, and the runner resolves the rest from its registry."""
+    repo = {"base": base, "branch": branch}
+    if target:
+        repo["target"] = target["id"]
+        repo["workdir"] = target.get("workdir", "")
+    return repo
+
+
 def confidence_score(value) -> float:
     """The gate and the web page show confidence as a number between 0 and 1, so a session's word for it is mapped."""
     if isinstance(value, bool):
@@ -169,9 +183,12 @@ class Activities:
         )
 
     @activity.defn
-    async def get_digest(self, ticket: dict) -> dict:
+    async def get_digest(self, ticket: dict, target: dict | None = None) -> dict:
         return await self._call(
-            self._codehost, "codehost-get-digest", {"hint_paths": hint_paths(ticket)}, _DIGEST_KEYS
+            self._codehost,
+            "codehost-get-digest",
+            {"hint_paths": hint_paths(ticket), **_project(target)},
+            _DIGEST_KEYS,
         )
 
     @activity.defn
@@ -264,12 +281,13 @@ class Activities:
         allow_questions: bool = False,
         secret_handle: str | None = None,
         claude_model: str | None = None,
+        target: dict | None = None,
     ) -> dict:
         """Starts the runner job and polls it. Every job outcome is a result, only infrastructure faults raise."""
         job = {
             "job_id": job_id,
             "run_id": run_id,
-            "repo": {"base": base, "branch": branch},
+            "repo": _repo(base, branch, target),
             "ticket": ticket,
             "plan_md": plan_md,
             "feedback": feedback,
@@ -316,6 +334,7 @@ class Activities:
         max_tokens: int,
         secret_handle: str,
         claude_model: str | None = None,
+        target: dict | None = None,
     ) -> dict:
         """The `llm_plan` result, from a read-only Claude Code session on the repository instead of an n8n call."""
         base = digest["default_branch"]
@@ -324,7 +343,7 @@ class Activities:
             "run_id": run_id,
             "kind": "plan",
             # A plan job never pushes, so this branch only has to be a valid name.
-            "repo": {"base": base, "branch": f"agent/{job_id}"[:100]},
+            "repo": _repo(base, f"agent/{job_id}"[:100], target),
             "ticket": ticket,
             "plan_md": "",
             "digest": digest,
@@ -384,16 +403,26 @@ class Activities:
         return result
 
     @activity.defn
-    async def open_mr(self, ticket_id: str, branch: str, title: str, body: str) -> dict:
-        payload = {"ticket_id": ticket_id, "branch": branch, "title": title, "body": body}
+    async def open_mr(
+        self, ticket_id: str, branch: str, title: str, body: str, target: dict | None = None
+    ) -> dict:
+        payload = {
+            "ticket_id": ticket_id,
+            "branch": branch,
+            "title": title,
+            "body": body,
+            **_project(target),
+        }
         return await self._call(self._codehost, "codehost-open-mr", payload, _MR_KEYS)
 
     @activity.defn
-    async def comment_mr(self, mr_id: str, body: str, marker: str) -> dict:
+    async def comment_mr(
+        self, mr_id: str, body: str, marker: str, target: dict | None = None
+    ) -> dict:
         return await self._call(
             self._codehost,
             "codehost-comment-mr",
-            {"mr_id": mr_id, "body": body, "marker": marker},
+            {"mr_id": mr_id, "body": body, "marker": marker, **_project(target)},
             ("comment_id",),
         )
 

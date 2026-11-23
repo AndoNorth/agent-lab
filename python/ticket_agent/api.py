@@ -33,6 +33,8 @@ class StartRequest(BaseModel):
     budget_preset: str
     secret_handle: str | None = None
     claude_model: str | None = None
+    target: str | None = None
+    workdir: str | None = None
 
 
 class SecretBody(BaseModel):
@@ -140,10 +142,19 @@ def create_app() -> FastAPI:
             "model_implement": s.model_implement,
         }
 
+    @app.get("/targets", dependencies=[Depends(require_key)])
+    async def get_targets(request: Request):
+        return request.app.state.service.targets()
+
     @app.post("/runs", status_code=202, dependencies=[Depends(require_key)])
     async def start_run(body: StartRequest, request: Request):
         run_id = await request.app.state.service.start(
-            body.ticket_id, body.budget_preset, body.secret_handle, body.claude_model
+            body.ticket_id,
+            body.budget_preset,
+            body.secret_handle,
+            body.claude_model,
+            body.target,
+            body.workdir,
         )
         return {"run_id": run_id}
 

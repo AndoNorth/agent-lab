@@ -1,0 +1,72 @@
+# The repos a run may work on. A run names one of these by id, and everything else here comes from this file, never from
+# the client. Edit through a reviewed merge request, because a wrong entry sends runs to the wrong repo.
+#
+#   kind        sandbox (the regression repo) or real. A real target always needs plan approval.
+#   project     code host project path. Empty means the stack's own default project (AIATM_GITLAB_PROJECT / GITLAB_PROJECT).
+#   mirror      bare mirror name under /opt/agent-lab/repos/syntrix, kept current by syntrix-mirror-sync.sh.
+#               Empty means clone from the stack's AIATM_GIT_CLONE_URL.
+#   workdirs    suggestions for the Start page, relative to the repo root. A run may name any existing directory.
+#   write       false means plan only: the run cannot push or open a merge request.
+default: sandbox
+targets:
+  - id: sandbox
+    name: Sandbox repo
+    kind: sandbox
+    base: main
+    workdirs: ["."]
+    context: ["README.md"]
+    write: true
+
+  - id: syntrix-code
+    name: syntrix-code
+    kind: real
+    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-code
+    mirror: syntrix-code
+    base: main
+    # Go services and their entrypoints, the Angular UI, and the entity profiles.
+    workdirs: [".", "cmd", "internal", "ui", "platform", "api", "docs"]
+    context: ["AGENTS.md", "README.md"]
+    read_repos: [syntrix-deploy, syntrix-charts, syntrix-infrastructure, syntrix-asset-dependencies]
+    write: true
+
+  - id: syntrix-deploy
+    name: syntrix-deploy
+    kind: real
+    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-deploy
+    mirror: syntrix-deploy
+    base: main
+    workdirs: ["."]
+    context: ["AGENTS.md", "README.md"]
+    read_repos: [syntrix-code, syntrix-charts]
+    write: false
+
+  - id: syntrix-charts
+    name: syntrix-charts
+    kind: real
+    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-charts
+    mirror: syntrix-charts
+    base: main
+    workdirs: ["."]
+    context: ["README.md"]
+    read_repos: [syntrix-code, syntrix-deploy]
+    write: false
+
+  - id: syntrix-infrastructure
+    name: syntrix-infrastructure
+    kind: real
+    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-infrastructure
+    mirror: syntrix-infrastructure
+    base: main
+    workdirs: ["."]
+    context: ["README.md"]
+    write: false
+
+  - id: syntrix-asset-dependencies
+    name: syntrix-asset-dependencies
+    kind: real
+    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-asset-dependencies
+    mirror: syntrix-asset-dependencies
+    base: main
+    workdirs: ["."]
+    context: ["README.md"]
+    write: false

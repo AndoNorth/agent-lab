@@ -105,6 +105,7 @@ class TicketToMrWorkflow:
         self._flow: asyncio.Future | None = None
         self._cancelled = False
         self._ticket_id = inp.ticket_id
+        self._target = inp.target
         # Marks the runs that started with the guardrails, so a history recorded before them still replays.
         self._guardrails = workflow.patched("guardrails")
         self._restartable = workflow.patched("restart")
@@ -282,6 +283,7 @@ class TicketToMrWorkflow:
                         allow,
                         inp.secret_handle,
                         inp.claude_model,
+                        self._target,
                         kind="implement",
                     ),
                     feedback=feedback,
@@ -295,6 +297,7 @@ class TicketToMrWorkflow:
                         branch,
                         mr_text.mr_title(ticket),
                         mr_text.mr_body(ticket, plan["plan_md"], impl["summary"], impl["usage"]),
+                        self._target,
                     ),
                 )
                 if round_no:
@@ -347,7 +350,7 @@ class TicketToMrWorkflow:
         )
         marker = mr_text.marker(self._view.run_id, f"rework-{round_no}")
         try:
-            await self._call("comment_mr", mr_id, body, marker)
+            await self._call("comment_mr", mr_id, body, marker, self._target)
         except ActivityError as err:
             self._stop_if_cancelled(err)
             self._warn("mr_comment", err)
@@ -362,7 +365,7 @@ class TicketToMrWorkflow:
     ) -> dict:
         """The repo digest is read once per run, and every re-plan reuses it."""
         if self._digest is None:
-            self._digest = await self._call("get_digest", ticket)
+            self._digest = await self._call("get_digest", ticket, self._target)
         if inp.secret_handle:
             # With a run token the plan is a read-only Claude Code session, which the runner polls like implement.
             return await self._call(
@@ -377,6 +380,7 @@ class TicketToMrWorkflow:
                 self._remaining("plan"),
                 inp.secret_handle,
                 inp.claude_model,
+                self._target,
                 kind="implement",
             )
         return await self._call(

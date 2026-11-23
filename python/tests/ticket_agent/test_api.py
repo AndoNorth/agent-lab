@@ -29,10 +29,18 @@ class FakeService:
         self.state: str | None = None
         self.locked = False
         self.acted: list[tuple[str, str, dict | None]] = []
+        self.targeting: tuple | None = None
 
     async def start(
-        self, ticket_id: str, preset: str, secret_handle=None, claude_model=None
+        self,
+        ticket_id: str,
+        preset: str,
+        secret_handle=None,
+        claude_model=None,
+        target=None,
+        workdir=None,
     ) -> str:
+        self.targeting = (target, workdir)
         if secret_handle is not None and self.secrets.expires_in(secret_handle) is None:
             raise InvalidRequest("invalid secret_handle")
         if ticket_id == "bad":
@@ -157,6 +165,31 @@ def test_start_returns_202_and_the_run_id(client, service):
     assert response.status_code == 202
     assert response.json() == {"run_id": "run-HOOK-102-aaaaaaaa"}
     assert service.started == [("HOOK-102", "200k", None, None)]
+
+
+def test_start_passes_the_target_and_workdir_to_the_service(client, service):
+    response = client.post(
+        "/runs",
+        json={
+            "ticket_id": "HOOK-102",
+            "budget_preset": "200k",
+            "target": "syntrix-code",
+            "workdir": "ui",
+        },
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 202
+    assert service.targeting == ("syntrix-code", "ui")
+
+
+def test_targets_lists_what_the_start_page_offers(client, service):
+    service.targets = lambda: {"default": "sandbox", "targets": [{"id": "sandbox"}]}
+
+    response = client.get("/targets", headers=HEADERS)
+
+    assert response.status_code == 200
+    assert response.json() == {"default": "sandbox", "targets": [{"id": "sandbox"}]}
 
 
 def test_start_validation_returns_400(client):

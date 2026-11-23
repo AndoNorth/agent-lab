@@ -15,6 +15,7 @@ from temporalio.client import (
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
+import targets
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
@@ -119,8 +120,10 @@ class RunService:
         min_llm_tokens: int = 500,
         check_worker: bool = True,
         secrets: SecretStore | None = None,
+        registry: targets.Registry | None = None,
     ) -> None:
         self._secrets = secrets
+        self._registry = registry
         self._client = client
         self._runner = runner
         self._gateway = gateway
@@ -139,11 +142,14 @@ class RunService:
         preset: str,
         secret_handle: str | None = None,
         claude_model: str | None = None,
+        target: str | None = None,
+        workdir: str | None = None,
     ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
+        resolved = self._resolve_target(target, workdir)
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
@@ -191,6 +197,7 @@ class RunService:
                     self._min_llm_tokens,
                     secret_handle,
                     claude_model,
+                    resolved,
                 ),
                 id=run_id,
                 task_queue=self._task_queue,
@@ -201,6 +208,25 @@ class RunService:
                 raise WorkerUnavailable() from err
             raise
         return run_id
+
+    def targets(self) -> dict:
+        """The targets the Start page offers, without project paths or mirror names."""
+        reg = self._registry or targets.load()
+        return {"default": reg.default, "targets": [t.public() for t in reg.targets]}
+
+    def _resolve_target(self, target: str | None, workdir: str | None) -> dict | None:
+        """The run's target as plain values for workflow input. Nothing is looked up from the client beyond an id."""
+        if target is None and workdir is None:
+            return None
+        reg = self._registry or targets.load()
+        try:
+            tgt = reg.get(target)
+            rel = targets.check_workdir(workdir)
+        except targets.TargetError as err:
+            raise InvalidRequest(str(err)) from err
+        if not tgt.write:
+            raise InvalidRequest(f"target {tgt.id} is read only: a run cannot change it yet")
+        return {"id": tgt.id, "project": tgt.project, "workdir": rel}
 
     async def _running_run(self, ticket_id: str) -> str | None:
         """The id of a run of this ticket that has not finished. The prefix also matches `HOOK-1-x`, so the suffix is checked."""

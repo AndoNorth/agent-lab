@@ -66,6 +66,8 @@ class RunInput:
     # A handle to a per-run Claude token held in the wrapper, never the token itself.
     secret_handle: str | None = None
     claude_model: str | None = None
+    # The resolved run target: {id, project, workdir}. None means the stack's default repo, as before targets existed.
+    target: dict | None = None
 
 
 @dataclass

@@ -1,0 +1,95 @@
+import pytest
+
+import targets
+from targets import TargetError
+
+TEXT = """
+default: a
+targets:
+  - {id: a, name: A, kind: sandbox, base: main}
+  - {id: b, name: B, project: g/p, mirror: b-mirror, workdirs: [".", "ui/app"], read_repos: [a], write: false}
+"""
+
+
+def test_shipped_registry_parses_and_defaults_to_the_sandbox():
+    reg = targets.load()
+
+    assert reg.default == "sandbox"
+    assert reg.get(None).id == "sandbox"
+    assert reg.get("syntrix-code").write is True
+    assert reg.get("syntrix-deploy").write is False
+    assert reg.get("syntrix-code").kind == "real"
+
+
+def test_get_unknown_target_is_refused():
+    with pytest.raises(TargetError, match="unknown target"):
+        targets.parse(TEXT).get("nope")
+
+
+def test_public_view_hides_project_and_mirror():
+    pub = targets.parse(TEXT).get("b").public()
+
+    assert pub == {
+        "id": "b",
+        "name": "B",
+        "kind": "real",
+        "workdirs": [".", "ui/app"],
+        "write": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "targets: []",
+        "targets: [{id: 'Bad Id'}]",
+        "targets: [{id: a, kind: weird}]",
+        "targets: [{id: a, project: '../x'}]",
+        "targets: [{id: a, mirror: 'a/b'}]",
+        "targets: [{id: a}, {id: a}]",
+        "default: z\ntargets: [{id: a}]",
+        "targets: [{id: a, read_repos: [z]}]",
+    ],
+)
+def test_invalid_registry_is_refused(bad):
+    with pytest.raises(TargetError):
+        targets.parse(bad)
+
+
+@pytest.mark.parametrize(
+    "ok,expected",
+    [(None, ""), ("", ""), (".", ""), ("ui/app", "ui/app"), ("ui//app/", "ui/app")],
+)
+def test_workdir_is_normalised(ok, expected):
+    assert targets.check_workdir(ok) == expected
+
+
+@pytest.mark.parametrize(
+    "bad", ["/etc", "~/x", "../x", "a/../b", "a\\b", "a b", "x" * 300, "-rf;ls"]
+)
+def test_workdir_rejects_escapes_and_odd_characters(bad):
+    with pytest.raises(TargetError):
+        targets.check_workdir(bad)
+
+
+def test_resolve_workdir_requires_an_existing_directory_inside_the_checkout(tmp_path):
+    (tmp_path / "ui").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+
+    assert targets.resolve_workdir(tmp_path, "ui") == (tmp_path / "ui").resolve()
+    assert targets.resolve_workdir(tmp_path, None) == tmp_path.resolve()
+    with pytest.raises(TargetError, match="does not exist"):
+        targets.resolve_workdir(tmp_path, "missing")
+    with pytest.raises(TargetError, match="does not exist"):
+        targets.resolve_workdir(tmp_path, "file.txt")
+
+
+def test_resolve_workdir_refuses_a_symlink_out_of_the_checkout(tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "link").symlink_to(outside)
+
+    with pytest.raises(TargetError, match="leaves the repository"):
+        targets.resolve_workdir(repo, "link")
