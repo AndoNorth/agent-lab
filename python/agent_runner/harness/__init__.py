@@ -43,7 +43,7 @@ class AdapterInput:
     # sent whole. A model server reached directly only knows the bare id.
     via_gateway: bool = False
     # A Claude token redeemed for this job alone. It is kept out of `env` so the ambient-token guard stays unchanged.
-    run_token: str | None = None
+    run_token: str | None = field(default=None, repr=False)
     claude_model: str | None = None
 
 

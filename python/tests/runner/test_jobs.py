@@ -802,3 +802,65 @@ def test_harness_env_forwards_neither_the_integration_key_nor_the_wrapper_url(tm
         )
         assert not any("integration-key-value" in v or "wrapper" in v for v in env.values())
         assert not any(k.startswith("AIATM_") for k in env)
+
+
+async def test_run_token_is_redacted_from_the_job_result(settings):
+    token = "sk-ant-oat01-test"
+
+    async def script(inp):
+        return AdapterOutput(
+            "needs_input",
+            f"summary {token}",
+            questions=[{"id": "q1", "text": f"is {token} ok?"}],
+            failure=Failure(reason="harness_error", message=f"bad {token}"),
+            log_tail=f"log {token}",
+        )
+
+    manager = JobManager(settings, ScriptedHarness(script), secrets=FakeSecrets(token))
+    await manager.start(request_with_handle())
+
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert token not in state.model_dump_json()
+    assert state.result.questions == [{"id": "q1", "text": "is *** ok?"}]
+
+
+async def test_a_handle_without_a_secrets_client_fails_clearly(settings):
+    manager = JobManager(settings, ScriptedHarness())
+    await manager.start(request_with_handle())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.failure.message == "redeeming is not configured"
+
+
+async def test_a_redeem_error_fails_the_job_and_logs_neither_handle_nor_token(settings, caplog):
+    class Broken:
+        async def redeem(self, handle):
+            raise RuntimeError(f"boom {handle} sk-ant-oat01-test")
+
+    manager = JobManager(settings, ScriptedHarness(), secrets=Broken())
+    await manager.start(request_with_handle(secret_handle="handle-xyz"))
+
+    with caplog.at_level("DEBUG"):
+        result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.failure.message == "the run token could not be redeemed"
+    assert "handle-xyz" not in caplog.text and "sk-ant-oat01-test" not in caplog.text
+    assert "handle-xyz" not in result.model_dump_json()
+
+
+def test_adapter_input_repr_hides_the_run_token(tmp_path):
+    from agent_runner.harness import AdapterInput, Limits, Task
+
+    inp = AdapterInput(
+        tmp_path,
+        Task({}, "", None, None, False, 0),
+        Limits(1, 1),
+        "m",
+        "u",
+        print,
+        run_token="sk-ant-oat-x",
+    )
+
+    assert "sk-ant-oat-x" not in repr(inp)

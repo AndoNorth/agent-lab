@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import os
 import shutil
@@ -263,8 +264,13 @@ class JobManager:
         trace_path.unlink(missing_ok=True)
         run_token = None
         if req.secret_handle:
+            if self._secrets is None:
+                return AdapterOutput(
+                    "failed",
+                    failure=Failure(reason="harness_error", message="redeeming is not configured"),
+                ), 0
             try:
-                run_token = await self._secrets.redeem(req.secret_handle) if self._secrets else None
+                run_token = await self._secrets.redeem(req.secret_handle)
             except Exception as err:
                 # The message names the failure class only: nothing about the handle or the token.
                 log.warning("redeeming the run token failed: %s", type(err).__name__)
@@ -282,7 +288,8 @@ class JobManager:
                     ),
                 ), 0
         # Redacts this job's token too, so a tool that echoes it leaves only `***` in the trace.
-        sink = TraceSink(trace_path, Redactor([*self._secret_values, run_token or ""]), self._clock)
+        redact = Redactor([*self._secret_values, run_token or ""])
+        sink = TraceSink(trace_path, redact, self._clock)
         run_as = None
         if self._s.harness_uid is not None:
             run_as = (self._s.harness_uid, self._s.harness_gid or self._s.harness_uid)
@@ -338,7 +345,7 @@ class JobManager:
                 "failed",
                 failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"),
             )
-        return out, sink.tool_calls
+        return _scrubbed(out, redact), sink.tool_calls
 
     @staticmethod
     def _message(req: JobRequest) -> str:
@@ -402,3 +409,25 @@ async def reaper(manager: JobManager, interval_s: float = 5.0) -> None:
         await asyncio.sleep(interval_s)
         with contextlib.suppress(Exception):
             await manager.reap()
+
+
+def _scrub_value(value, redact: Callable[[str], str]):
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [_scrub_value(v, redact) for v in value]
+    if isinstance(value, dict):
+        return {k: _scrub_value(v, redact) for k, v in value.items()}
+    return value
+
+
+def _scrubbed(out: AdapterOutput, redact: Callable[[str], str]) -> AdapterOutput:
+    """Whatever a harness reports leaves through the job result, so it is redacted like the trace is."""
+    return dataclasses.replace(
+        out,
+        summary=redact(out.summary),
+        questions=_scrub_value(out.questions, redact),
+        failure=out.failure
+        and out.failure.model_copy(update={"message": redact(out.failure.message)}),
+        log_tail=redact(out.log_tail),
+    )
