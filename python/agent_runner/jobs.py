@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import dataclasses
 import logging
 import os
 import shutil
@@ -60,6 +59,8 @@ class JobManager:
             if settings.wrapper_url
             else None
         )
+        # The token redeemed for each running job, so its result can be scrubbed whatever path built it.
+        self._job_tokens: dict[str, str] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_poll: dict[str, float] = {}
         self._stop_reason: dict[str, str] = {}
@@ -196,6 +197,7 @@ class JobManager:
                         self._failed(req, "harness_error", f"the runner failed: {err}"),
                         False,
                     )
+                result = self._scrubbed(result, self._job_tokens.pop(job_id, None))
                 self._save(job_id, JobState(state="done", result=result))
                 if not keep:
                     self._wipe(job_id)
@@ -206,6 +208,11 @@ class JobManager:
             self._save(job_id, state)
             if reason == "cancelled":
                 self._wipe(job_id)
+
+    def _scrubbed(self, result: JobResult, run_token: str | None) -> JobResult:
+        """Everything a job result carries, agent-chosen paths and error texts included, is redacted once here."""
+        redact = Redactor([*self._secret_values, run_token or ""])
+        return JobResult.model_validate(_scrub_value(result.model_dump(), redact))
 
     @staticmethod
     def _failed(req: JobRequest, reason: str, message: str, **extra) -> JobResult:
@@ -287,6 +294,8 @@ class JobManager:
                         reason="harness_error", message="the run token handle was spent or expired"
                     ),
                 ), 0
+        if run_token:
+            self._job_tokens[req.job_id] = run_token
         # Redacts this job's token too, so a tool that echoes it leaves only `***` in the trace.
         redact = Redactor([*self._secret_values, run_token or ""])
         sink = TraceSink(trace_path, redact, self._clock)
@@ -345,7 +354,7 @@ class JobManager:
                 "failed",
                 failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"),
             )
-        return _scrubbed(out, redact), sink.tool_calls
+        return out, sink.tool_calls
 
     @staticmethod
     def _message(req: JobRequest) -> str:
@@ -417,17 +426,5 @@ def _scrub_value(value, redact: Callable[[str], str]):
     if isinstance(value, list):
         return [_scrub_value(v, redact) for v in value]
     if isinstance(value, dict):
-        return {k: _scrub_value(v, redact) for k, v in value.items()}
+        return {redact(k): _scrub_value(v, redact) for k, v in value.items()}
     return value
-
-
-def _scrubbed(out: AdapterOutput, redact: Callable[[str], str]) -> AdapterOutput:
-    """Whatever a harness reports leaves through the job result, so it is redacted like the trace is."""
-    return dataclasses.replace(
-        out,
-        summary=redact(out.summary),
-        questions=_scrub_value(out.questions, redact),
-        failure=out.failure
-        and out.failure.model_copy(update={"message": redact(out.failure.message)}),
-        log_tail=redact(out.log_tail),
-    )

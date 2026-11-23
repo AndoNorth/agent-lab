@@ -864,3 +864,36 @@ def test_adapter_input_repr_hides_the_run_token(tmp_path):
     )
 
     assert "sk-ant-oat-x" not in repr(inp)
+
+
+async def test_run_token_is_scrubbed_from_every_field_of_a_saved_result(settings):
+    # A shape the global sk-ant- pattern does not match, so only the per-job redactor can catch it.
+    token = "tok-9f3a-not-a-known-shape-123456"
+
+    async def script(inp):
+        (inp.workspace / f"leak-{token}.txt").write_text("x")
+        return AdapterOutput("done", "ok")
+
+    manager = JobManager(settings, ScriptedHarness(script), secrets=FakeSecrets(token))
+    await manager.start(request_with_handle())
+
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert state.result.files_changed and token not in state.model_dump_json()
+    assert token not in (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "job.json").read_text()
+
+
+async def test_run_token_is_scrubbed_from_the_runner_crash_message(settings, monkeypatch):
+    token = "tok-9f3a-not-a-known-shape-123456"
+
+    def boom(*args, **kwargs):
+        raise RuntimeError(f"mirror failed on {token}")
+
+    monkeypatch.setattr(ws, "mirror", boom)
+    manager = JobManager(settings, ScriptedHarness(), secrets=FakeSecrets(token))
+    await manager.start(request_with_handle())
+
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert state.result.failure.message.startswith("the runner failed:")
+    assert token not in state.model_dump_json()
