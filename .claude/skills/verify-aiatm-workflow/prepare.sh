@@ -8,7 +8,7 @@ launch=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--codehost) launch+=("$1" "$2"); shift 2 ;;
-		--skip-local) shift ;; # verify.sh's
+		--skip-local | --skip-jira) shift ;; # verify.sh's
 		*) echo "prepare: unknown flag $1" >&2; exit 2 ;;
 	esac
 done

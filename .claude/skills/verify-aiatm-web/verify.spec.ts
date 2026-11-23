@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import { evidenceFor } from "../verify-aiatm-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, profile, resetMock, runList, runSync, runView, setMockGitlabMr, startRun, ticketList } from "../verify-aiatm-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, profile, resetMock, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-aiatm-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -202,6 +202,83 @@ async function startFromHome(page: Page, ticketId: string, beforeStart?: () => P
 	await page.waitForURL(/\/runs\/[^/]+$/);
 	return new URL(page.url()).pathname.split("/").pop() as string;
 }
+
+test("Run targets: Start offers the repo and working directory, refuses a read only repo, and the run carries both", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(180_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	const api = await targetList();
+	test.skip(api.targets.length < 2, "the stack has only the sandbox target, so the page offers no choice");
+	const writable = api.targets.find((t) => t.write && t.id !== api.default && t.workdirs.length > 2);
+	const readOnly = api.targets.find((t) => !t.write);
+	if (!writable || !readOnly) throw new Error("the mock registry needs a writable target with several working directories and a read only one");
+	let runId = "";
+
+	await ev.step("The Repo select offers what the targets route lists, with the default chosen", async () => {
+		await page.goto("/");
+		const repo = page.getByLabel("Repo");
+		await expect(repo).toBeVisible();
+		ev.json("targets", api);
+		ev.check("Repo options equal the API targets", await repo.locator("option").allTextContents(), api.targets.map((t) => (t.write ? t.name : `${t.name} (read only)`)));
+		ev.check("the default target is chosen", await repo.inputValue(), api.default);
+		await ev.shot(page, "targets-default");
+	});
+
+	await ev.step("The working directory select follows the repo, and goes back to the whole repo when the repo changes", async () => {
+		await page.getByLabel("Repo").selectOption(writable.id);
+		const dir = page.getByLabel("Working directory");
+		ev.check("working directory options equal the API", await dir.locator("option").evaluateAll((o) => o.map((x) => (x as HTMLOptionElement).value)), writable.workdirs);
+		ev.check("working directory is enabled when there is a choice", await dir.isEnabled(), true);
+		await dir.selectOption("src");
+		await page.getByLabel("Repo").selectOption(api.default);
+		ev.check("the working directory is back to the whole repo", await dir.inputValue(), ".");
+		ev.check("a target with one directory leaves the select disabled", await dir.isEnabled(), false);
+	});
+
+	await ev.step("A read only repo cannot be started", async () => {
+		await page.getByRole("radio", { name: TICKET_TITLE }).check();
+		await page.getByRole("radio", { name: "100k tokens" }).check();
+		const start = page.getByRole("button", { name: "Start run" });
+		ev.check("Start is enabled on the default repo", await start.isEnabled(), true);
+		await page.getByLabel("Repo").selectOption(readOnly.id);
+		await expect(page.getByText("A run cannot change this repo yet.")).toBeVisible();
+		ev.check("Start is disabled on a read only repo", await start.isEnabled(), false);
+		await ev.shot(page, "targets-read-only");
+	});
+
+	await ev.step("Start sends the repo and working directory, and the run reaches the plan gate", async () => {
+		await page.getByLabel("Repo").selectOption(writable.id);
+		await page.getByLabel("Working directory").selectOption(".");
+		await ev.shot(page, "targets-ready");
+		const sent = page.waitForRequest((r) => r.method() === "POST" && /\/webhook\/runs$/.test(r.url()));
+		await page.getByRole("button", { name: "Start run" }).click();
+		const body = (await sent).postDataJSON() as { target?: string; workdir?: string };
+		ev.check("the start request names the repo", body.target, writable.id);
+		ev.check("the start request names the working directory", body.workdir, ".");
+		await page.waitForURL(/\/runs\/[^/]+$/);
+		runId = new URL(page.url()).pathname.split("/").pop() as string;
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("API state at the plan gate", view.state, "AWAITING_PLAN_APPROVAL");
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		ev.check("no horizontal scroll", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "targets-plan-gate");
+	});
+
+	await ev.step("The Start page stays inside a narrow window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto("/");
+		await expect(page.locator("input[name=ticket]").first()).toBeVisible();
+		await page.getByLabel("Repo").selectOption(writable.id);
+		ev.check("narrow Start page has no horizontal scroll", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "targets-narrow");
+	});
+
+	await cancelOpenRuns();
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
 
 test("A failed run waits for Restart or Cancel: Restart runs the failed step again, Cancel ends the run", async ({ page }) => {
 	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");

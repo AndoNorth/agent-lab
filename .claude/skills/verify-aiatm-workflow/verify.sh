@@ -2,6 +2,7 @@
 # The ticket-to-MR system end to end on the isolated mock stack, through n8n and the whole worker path:
 #   1. scripts/check-ticket-agent.sh on the mock tracker and code host: a run through both gates with a rejection and a
 #      change request, clarifying questions, a flaky merge request step, the trace, cancel, and a run that fails
+#      then scripts/check-targets.sh: the targets route, what a run start refuses, and a targeted run to the MR gate
 #   2. scripts/check-local-backends.sh on the file tracker and the local code host: a ticket added to the file by hand,
 #      and a run through both gates that ends with the status in the file and an MR record holding the commit
 #   3. scripts/check-jira-tracker.sh on the JIRA tracker (a fake acli over the mock JIRA) and the GitHub code host: only
@@ -32,6 +33,8 @@ case "$backends" in
 esac
 echo "== check-ticket-agent.sh (mock $backends)"
 AIATM_TRACKER_BACKEND="${backends%/*}" AIATM_CODEHOST_BACKEND="${backends#*/}" "$AIATM_VERIFY_REPO_ROOT/scripts/check-ticket-agent.sh"
+echo "== check-targets.sh (mock $backends, the mock run targets)"
+AIATM_TRACKER_BACKEND="${backends%/*}" AIATM_CODEHOST_BACKEND="${backends#*/}" "$AIATM_VERIFY_REPO_ROOT/scripts/check-targets.sh"
 
 if [ "$skip_local" = 0 ]; then
 	echo "== launch.sh --backends local"

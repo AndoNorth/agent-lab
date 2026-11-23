@@ -36,6 +36,10 @@ services:
       - AIATM_RATE_CAP_PER_HOUR=${AIATM_RATE_CAP_PER_HOUR:-5}
       - AIATM_MIN_LLM_TOKENS=${AIATM_MIN_LLM_TOKENS:-500}
       - AIATM_INFERENCE_URL=http://inference-gateway:8400
+      # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml.
+      - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}
+    volumes:
+      - ../../seeds:/seeds:ro
     depends_on:
       inference-gateway:
         condition: service_healthy
@@ -136,6 +140,7 @@ services:
       - AIATM_GIT_CLONE_URL=${AIATM_GIT_CLONE_URL:-https://github.com/${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
       - AIATM_GIT_USERNAME=${AIATM_GIT_USERNAME:-x-access-token}
       - AIATM_MIRROR_ROOT=/mirrors
+      - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}
       - AIATM_GIT_HOST_URL=${AIATM_GIT_HOST_URL:-${GITLAB_URL:-https://gitlab.com}}
       # AIATM_RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
       - AIATM_GIT_TOKEN=${AIATM_RUNNER_GIT_TOKEN-${AIATM_GIT_TOKEN:-}}

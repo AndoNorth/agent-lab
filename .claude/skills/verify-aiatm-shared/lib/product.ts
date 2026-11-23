@@ -33,6 +33,12 @@ export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webh
 export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
 export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: string; ci?: string; in_sync: boolean } | null }> =>
 	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);
+export interface TargetList {
+	default: string;
+	targets: { id: string; name: string; kind: string; workdirs: string[]; write: boolean }[];
+}
+/** The repos a run can work in, as the Start page reads them. */
+export const targetList = (): Promise<TargetList> => getJson(`${base()}/webhook/targets`);
 export const ticketList = (): Promise<{ id: string; key: string; title: string }[]> => getJson(`${base()}/webhook/tickets`);
 
 /** The mock service back at its seeds, so a journey starts from the same tickets every time. Only the mock has this. */
