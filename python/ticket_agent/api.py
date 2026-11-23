@@ -163,6 +163,15 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return {"value": value}
 
+    @app.get("/secrets/{handle}", dependencies=[Depends(require_key)])
+    async def secret_status(handle: str, request: Request):
+        """What is left of a handle, never its value: lets a check see that a runner redeemed it."""
+        store: SecretStore = request.app.state.secrets
+        uses_left = store.uses_left(handle)
+        if uses_left is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"uses_left": uses_left, "expires_in_s": int(store.expires_in(handle) or 0)}
+
     @app.get("/rate", dependencies=[Depends(require_key)])
     async def rate(request: Request):
         return await request.app.state.service.rate(fresh=True)

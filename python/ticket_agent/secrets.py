@@ -50,6 +50,11 @@ class SecretStore:
             del self._items[handle]
         return item[0]
 
+    def uses_left(self, handle: str) -> int | None:
+        self._sweep()
+        item = self._items.get(handle)
+        return item[2] if item else None
+
     def expires_in(self, handle: str) -> float | None:
         self._sweep()
         item = self._items.get(handle)

@@ -7,7 +7,8 @@
 # runner's job state and traces on its volume, and the merge request body on the mock code host.
 #
 # Needs the stack up: ./scripts/stack.sh mock up. The mock profile only: the MR body check reads the mock GitHub or GitLab.
-# The leak search covers the token and its base64 forms. The cancel at the end comes after the search, so a leak that only
+# The run starts through the n8n webhooks when n8n answers. The leak search covers the token and its base64 forms,
+# whatever bytes surround them. The cancel at the end comes after the search, so a leak that only
 # the cancel path causes is not covered.
 # Exit 0: absent everywhere. Exit 1: found, naming each place with a count (the token and its surroundings are never
 # printed). Exit 2: setup error, or a place that could not be checked ("NOT CHECKED: <reason>").
@@ -39,12 +40,8 @@ UNCHECKED=()
 LEAK_TOKEN="sk-ant-oat01-LEAKCHECK$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)"
 export LEAK_TOKEN
 # Search patterns: the token and its base64 forms at the three byte alignments (a payload may carry it encoded).
-{
-  printf '%s\n' "$LEAK_TOKEN"
-  printf 'x%s' "$LEAK_TOKEN" | base64 -w0 | cut -c3- | head -c -2; echo
-  printf 'xx%s' "$LEAK_TOKEN" | base64 -w0 | cut -c4- | head -c -2; echo
-  printf '%s' "$LEAK_TOKEN" | base64 -w0 | head -c -2; echo
-} >"$WORK/token"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/leak-patterns.sh"
+token_patterns "$LEAK_TOKEN" >"$WORK/token"
 unset LEAK_TOKEN
 
 # curl with the key on stdin as a config, so it is not in argv. Extra curl args follow, a body comes from $WORK/body.
@@ -108,14 +105,28 @@ TEMPORAL="$(grep -E -- '^temporal.*-temporal-[0-9]+$' <<<"$containers" | head -n
 
 wcurl "$WRAPPER/runs/active" >/dev/null 2>&1 || { echo "setup error: wrapper not reachable at $WRAPPER" >&2; exit 2; }
 
+# Start through the n8n webhooks (the web app's own path, no integration key) when n8n answers, else straight at the wrapper.
+if curl -fsS -m 10 "$AIATM_N8N_URL/webhook/profile" >/dev/null 2>&1; then
+  VIA_N8N=true
+  start_curl() { curl -fsS -m 30 "$@"; }
+  SECRETS_URL="$AIATM_N8N_URL/webhook/secrets"
+  RUNS_URL="$AIATM_N8N_URL/webhook/runs"
+else
+  VIA_N8N=false
+  start_curl() { wcurl "$@"; }
+  SECRETS_URL="$WRAPPER/secrets"
+  RUNS_URL="$WRAPPER/runs"
+  UNCHECKED+=("n8n executions (n8n is not reachable at $AIATM_N8N_URL, so the run was started at the wrapper)")
+fi
+
 secret_body >"$WORK/body"
-HANDLE="$(wcurl -X POST "$WRAPPER/secrets" -H 'Content-Type: application/json' --data-binary @"$WORK/body" | jq -r '.handle // empty')" \
-  || { echo "setup error: POST /secrets failed" >&2; exit 2; }
+HANDLE="$(start_curl -X POST "$SECRETS_URL" -H 'Content-Type: application/json' --data-binary @"$WORK/body" | jq -r '.handle // empty')" \
+  || { echo "setup error: POST $SECRETS_URL failed" >&2; exit 2; }
 [ -n "$HANDLE" ] || { echo "setup error: POST /secrets returned no handle" >&2; exit 2; }
 
 jq -n --arg t "$TICKET_ID" --arg h "$HANDLE" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "claude-sonnet-4-5"}' >"$WORK/body"
-RUN_ID="$(wcurl -X POST "$WRAPPER/runs" -H 'Content-Type: application/json' --data-binary @"$WORK/body" | jq -r '.run_id // empty')" \
-  || { echo "setup error: POST /runs failed (ticket $TICKET_ID busy, or the rate cap?)" >&2; exit 2; }
+RUN_ID="$(start_curl -X POST "$RUNS_URL" -H 'Content-Type: application/json' --data-binary @"$WORK/body" | jq -r '.run_id // empty')" \
+  || { echo "setup error: POST $RUNS_URL failed (ticket $TICKET_ID busy, or the rate cap?)" >&2; exit 2; }
 [ -n "$RUN_ID" ] || { echo "setup error: POST /runs returned no run id" >&2; exit 2; }
 
 wait_state AWAITING_PLAN_APPROVAL || { echo "setup error: run $RUN_ID never reached the plan gate" >&2; exit 2; }
@@ -124,7 +135,11 @@ wcurl -X POST "$WRAPPER/runs/$RUN_ID/actions/approve_plan" -H 'Content-Type: app
   || { echo "setup error: approve_plan failed" >&2; exit 2; }
 wait_state AWAITING_MR_REVIEW 180 || { echo "setup error: run $RUN_ID never reached the MR gate" >&2; exit 2; }
 
-# Proof the run used the token: its implement step exists and the runner holds an implement job for it (both redeem the handle).
+# Proof the run used the token: its implement step exists, and the wrapper's non-secret view of the handle shows uses were
+# spent (the runner redeems it at the start of every plan and implement job, whatever the harness is).
+USES_LEFT="$(wcurl "$WRAPPER/secrets/$HANDLE" | jq -r '.uses_left // empty')" \
+  || { echo "setup error: the handle is gone or unreadable at $WRAPPER/secrets/<handle>" >&2; exit 2; }
+[ -n "$USES_LEFT" ] && [ "$USES_LEFT" -lt 20 ] || { echo "setup error: the handle still has all its uses, so the runner never redeemed it" >&2; exit 2; }
 wcurl "$WRAPPER/runs/$RUN_ID" | jq -e '[.steps[]? | select(.step == "implement")] | length > 0' >/dev/null \
   || { echo "setup error: run $RUN_ID has no implement step, so the token was never used" >&2; exit 2; }
 
@@ -153,9 +168,11 @@ BRANCH="agent/$TICKET_ID-${RUN_ID: -8}"
 
 # Temporal: the run's history. The run id is a plain workflowId in the output whatever the payload encoding.
 place "temporal history for run $RUN_ID" "$RUN_ID" docker exec "$TEMPORAL" temporal workflow show --workflow-id "$RUN_ID" --output json
-place "n8n executions" "$RUN_ID" n8n_executions
+$VIA_N8N && place "n8n executions" "$RUN_ID" n8n_executions
 place "wrapper run view" "$RUN_ID" wcurl "$WRAPPER/runs/$RUN_ID"
-place "wrapper run trace" '"entries"' wcurl "$WRAPPER/runs/$RUN_ID/trace?step=implement&iteration=1"
+# A trace the implement step really wrote: entries must be non-empty.
+trace() { wcurl "$WRAPPER/runs/$RUN_ID/trace?step=implement&iteration=1" | tee "$WORK/trace.json"; jq -e '.entries | length > 0' "$WORK/trace.json" >/dev/null; }
+place "wrapper run trace" "" trace
 # Runner job state (/jobs/<id>) and traces are files on its volume: the listing proves the implement job is there.
 place "runner jobs volume (state and traces)" "$RUN_ID-implement-" docker exec "$RUNNER" sh -c 'find /jobs -type f; find /jobs -type f -exec cat {} +'
 
@@ -163,7 +180,7 @@ place "runner jobs volume (state and traces)" "$RUN_ID-implement-" docker exec "
 while read -r c; do
   [ -n "$c" ] || continue
   want="-"
-  case "$c" in *-agent-runner-[0-9]* | *-wrapper-[0-9]*) want="" ;; esac
+  case "$c" in *-agent-runner-[0-9]*) want="$RUN_ID-" ;; *-wrapper-[0-9]*) want="" ;; esac
   place "docker logs $c" "$want" bash -c 'docker logs "$1" 2>&1' _ "$c"
   place "docker inspect $c" "$c" docker inspect "$c"
 done <<<"$containers"

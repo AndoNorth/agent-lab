@@ -29,12 +29,14 @@ done
 case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
 leak() { [ "${LEAK_IN:-}" = "$1" ] && cat "$STUB/token" || true; }
 case "$url" in
+  */webhook/profile) echo '{}' ;;
+  */secrets/*) if [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'; else echo '{"uses_left":18,"expires_in_s":3000}'; fi ;;
   */secrets) jq -r .value "$body" >"$STUB/token"; echo '{"handle":"h1"}' ;;
   */runs/active) echo '[]' ;;
   */actions/approve_plan) : >"$STUB/approved"; echo '{}' ;;
   */actions/*) echo '{}' ;;
   */runs) echo '{"run_id":"run-2-aaaaaaaa"}' ;;
-  */trace*) echo '{"entries":[]}'; leak trace ;;
+  */trace*) if [ -n "${EMPTY_TRACE:-}" ]; then echo '{"entries":[]}'; else echo "{\"entries\":[{\"t\":1,\"note\":\"$(leak trace)\"}]}"; fi ;;
   */runs/*)
     if [ -n "${RUN_FAILS:-}" ]; then echo '{"run_id":"run-2-aaaaaaaa","state":"FAILED","steps":[]}'
     elif [ -e "$STUB/approved" ]; then
@@ -59,13 +61,15 @@ case "$1" in
         *project=temporal\ --format*) echo 'temporal-temporal-1' ;;
       esac ;;
   logs) [ "${LEAK_IN:-}" = "logs:$2" ] && cat "$STUB/token"
-        [ -n "${EMPTY_LOGS:-}" ] || echo log line ;;
+        [ -n "${EMPTY_LOGS:-}" ] || { [ -n "${LOG_NO_JOB:-}" ] && echo log line || echo "GET /jobs/run-2-aaaaaaaa-implement-1 200"; } ;;
   inspect) [ "${LEAK_IN:-}" = "inspect:$2" ] && cat "$STUB/token"; echo "[{\"Name\":\"/$2\"}]" ;;
   exec) case "$2" in
           temporal-temporal-1)
             [ "${FAIL_IN:-}" = temporal ] && { echo boom >&2; exit 1; }
             echo '{"workflowId":"run-2-aaaaaaaa"}'; [ "${LEAK_IN:-}" = temporal ] && cat "$STUB/token"
-            [ "${LEAK_IN:-}" = temporal64 ] && printf 'xx%s' "$(cat "$STUB/token")" | base64 -w0 | cut -c4- ;;
+            case "${LEAK_IN:-}" in temporal64:*)
+              k="${LEAK_IN#temporal64:}"; pre="$(head -c "$k" <<<"abcdef")"
+              printf '{"payload":"%s"}\n' "$(printf '%s%s%s' "$pre" "$(cat "$STUB/token")" "tail-bytes-$k" | base64 -w0)" ;; esac ;;
           *) echo /jobs/run-2-aaaaaaaa-implement-1/state.json; [ "${LEAK_IN:-}" = jobs ] && cat "$STUB/token"
              true ;;
         esac ;;
@@ -100,17 +104,39 @@ run_case "leak in the gitlab MR body exits 1" 1 "LEAK: merge request body (mock 
 run_case "leak in the run trace exits 1" 1 "LEAK: wrapper run trace" LEAK_IN=trace
 run_case "leak in the wrapper run view exits 1" 1 "LEAK: wrapper run view" LEAK_IN=runview
 run_case "leak in temporal history exits 1" 1 "LEAK: temporal history for run run-2-aaaaaaaa" LEAK_IN=temporal
-run_case "a base64 token in temporal history exits 1" 1 "LEAK: temporal history" LEAK_IN=temporal64
+for k in 0 1 2; do
+  run_case "a base64 token with bytes on both sides, alignment $k, exits 1" 1 "LEAK: temporal history" LEAK_IN=temporal64:$k
+done
+run_case "a handle that was never redeemed exits 2" 2 "never redeemed" NOT_REDEEMED=1
+run_case "an empty run trace exits 2" 2 "NOT CHECKED: wrapper run trace" EMPTY_TRACE=1
+run_case "a runner log without this run's job id exits 2" 2 "NOT CHECKED: docker logs ticket-agent-agent-runner-1" LOG_NO_JOB=1
+run_case "n8n unreachable falls back to the wrapper and reports n8n as NOT CHECKED, exit 2" 2 "NOT CHECKED: n8n executions (n8n is not reachable" FAIL_IN=webhook/profile
 run_case "leak in the runner jobs volume exits 1" 1 "LEAK: runner jobs volume" LEAK_IN=jobs
 run_case "a failing temporal command exits 2, not 0" 2 "NOT CHECKED: temporal history" FAIL_IN=temporal
 run_case "a failing n8n request exits 2, not 0" 2 "NOT CHECKED: n8n executions" FAIL_IN=executions
 run_case "a leak plus an unchecked place exits 2 and still names the leak" 2 "LEAK: n8n executions" LEAK_IN=executions FAIL_IN=temporal
 run_case "no executions for the run exits 2" 2 "NOT CHECKED: n8n executions" NO_EXECUTIONS=1
-run_case "empty runner log exits 2" 2 "NOT CHECKED: docker logs ticket-agent-agent-runner-1 (empty" EMPTY_LOGS=1
+run_case "empty runner log exits 2" 2 "NOT CHECKED: docker logs ticket-agent-agent-runner-1 (output lacks" EMPTY_LOGS=1
 run_case "no MR for the run exits 2" 2 "NOT CHECKED: merge request body" NO_MR=1
 run_case "a run without an implement step exits 2" 2 "no implement step" NO_IMPLEMENT=1
 run_case "a run that fails exits 2 at once" 2 "ended in FAILED" RUN_FAILS=1
 run_case "no stack containers exits 2" 2 "no stack containers" AIATM_STACK_SUFFIX=-none
+
+# Base64 patterns match whatever bytes surround the token, at every alignment.
+source "$HERE/lib/leak-patterns.sh"
+tok="sk-ant-oat01-LEAKCHECKAbCdEf0123456789xyzQ"
+token_patterns "$tok" >"$T/patterns"
+n=0 bad=0
+for p in 0 1 2 3 4 5 6 7; do
+  for sfx in 0 1 2 3 4 5 6 7; do
+    pre="$(head -c "$p" <<<"{\"key\":\"value\",\"x\":")"
+    post="$(head -c "$sfx" <<<"}]},tail-of-json")"
+    enc="$(printf '%s%s%s' "$pre" "$tok" "$post" | base64 -w0)"
+    n=$((n + 1))
+    printf '%s' "$enc" | grep -q -F -f "$T/patterns" || { echo "FAIL base64 embedding prefix $p suffix $sfx not matched"; bad=$((bad + 1)); }
+  done
+done
+[ "$bad" -eq 0 ] && echo "PASS base64 patterns matched all $n embeddings" || FAILS=$((FAILS + bad))
 
 # The token must never be in curl's argv.
 if grep -q LEAKCHECK "$T/argv-all"; then echo "FAIL curl argv held the token"; FAILS=$((FAILS + 1)); else echo "PASS curl argv never held the token"; fi

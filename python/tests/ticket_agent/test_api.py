@@ -451,6 +451,20 @@ def test_redeem_endpoint_is_single_use(client):
     assert second.json() == {"error": "not_found"}
 
 
+def test_secret_status_shows_uses_left_and_never_the_value(client):
+    handle = client.post("/secrets", json={"value": SECRET, "uses": 3}, headers=HEADERS).json()[
+        "handle"
+    ]
+    assert client.get(f"/secrets/{handle}").status_code == 403
+    client.post(f"/secrets/{handle}/redeem", headers=HEADERS)
+    status = client.get(f"/secrets/{handle}", headers=HEADERS)
+    assert status.status_code == 200
+    assert set(status.json()) == {"uses_left", "expires_in_s"}
+    assert status.json()["uses_left"] == 2
+    assert SECRET not in status.text
+    assert client.get("/secrets/nope", headers=HEADERS).status_code == 404
+
+
 def test_start_run_with_a_spent_handle_is_rejected_400(client):
     handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
     client.post(f"/secrets/{handle}/redeem", headers=HEADERS)
