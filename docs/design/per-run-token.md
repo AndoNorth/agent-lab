@@ -64,6 +64,10 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 6. Wait with a `timeout` wrapper and a `kill -0` liveness probe on a pid file.
 7. Tar the result back, skipping symlinks, and remove the worktree and any staged file.
 
+`claude` writes `--output-format stream-json --verbose` events to a file on the core.
+The harness reads that file after the session and replays it into the run trace, so the run view shows each tool call and the tool count.
+The trace is redacted and truncated by the runner, and no transcript stays on the core.
+
 `claude` runs with `--tools` limited to the step's list, `--permission-mode acceptEdits`, `--setting-sources project,local`, `--strict-mcp-config` and `--no-session-persistence`.
 The user's own Claude settings are ignored.
 The token is never in argv, logs, exceptions, results or Temporal history, and a per-job redactor scrubs the whole job result.

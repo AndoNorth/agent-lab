@@ -245,6 +245,10 @@ class _Stream:
         self._result: dict | None = None
         self._retries = 0
 
+    @property
+    def result(self) -> dict | None:
+        return self._result
+
     def feed(self, raw: bytes) -> None:
         try:
             event = json.loads(raw)

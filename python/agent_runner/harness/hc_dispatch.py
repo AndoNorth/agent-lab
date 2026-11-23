@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Protocol
 
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
-from agent_runner.harness.claude_code import READ_ONLY_TOOLS, build_prompt
+from agent_runner.harness.claude_code import READ_ONLY_TOOLS, _Stream, build_prompt
 from agent_runner.models import Failure, Usage
 from agent_runner.workspace import chown_tree
 
@@ -283,7 +283,7 @@ class HcDispatchHarness:
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
             "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
-            '--no-session-persistence --output-format json < "$P" > result.json 2> stderr; '
+            '--no-session-persistence --output-format stream-json --verbose < "$P" > events.jsonl 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(
@@ -314,8 +314,8 @@ class HcDispatchHarness:
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
         if code == str(NO_TOKEN_EXIT):
             return _failed("harness_error", "the run token was not staged on the lab host")
-        raw = await self._rx(f"cat {d}/result.json 2>/dev/null || true", step="read the result")
-        result = _parse(raw)
+        raw = await self._rx(f"cat {d}/events.jsonl 2>/dev/null || true", step="read the result")
+        result = _replay(raw, inp)
         if code != "0" or result is None or result.get("is_error"):
             if result is None:
                 tail = await self._rx(
@@ -414,17 +414,27 @@ def _prompt(inp: AdapterInput) -> str:
     body = build_prompt(inp, can_run_tests=False).replace(
         "in the current directory", "in ./work/project"
     )
-    return "Read and edit files under ./work/project only.\n\n" + body
+    scope = ""
+    if inp.workdir:
+        scope = (
+            f"The task is scoped to ./work/project/{inp.workdir}. Only that directory, the files at the repo root and "
+            "the files directly in the directories above it are present, so make changes inside it.\n"
+        )
+    if inp.context:
+        listed = ", ".join(f"./work/project/{c}" for c in inp.context)
+        scope += (
+            f"Read these first when they exist, they hold the repo's own conventions: {listed}.\n"
+        )
+    return "Read and edit files under ./work/project only.\n" + scope + "\n" + body
 
 
-def _parse(raw: bytes) -> dict | None:
-    import json
-
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+def _replay(raw: bytes, inp: AdapterInput) -> dict | None:
+    """Feeds the session's event stream to the trace and returns its final result event, if there was one."""
+    stream = _Stream(inp)
+    for line in raw.splitlines():
+        if line.strip():
+            stream.feed(line)
+    return stream.result
 
 
 def _escapes(member: tarfile.TarInfo) -> bool:
