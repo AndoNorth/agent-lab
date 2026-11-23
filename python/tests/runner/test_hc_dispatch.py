@@ -550,3 +550,14 @@ async def test_other_add_errors_still_fail(monkeypatch):
 
     with pytest.raises(_StepFailed, match="hc machine add failed"):
         await hc._ensure_machine()
+
+
+async def test_bash_is_available_but_never_pre_approved_for_a_writing_session(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    await h.run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "--tools Read,Glob,Grep,Edit,Write,Bash " in script
+    assert "--allowedTools Read,Glob,Grep,Edit,Write " in script

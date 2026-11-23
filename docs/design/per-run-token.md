@@ -1,0 +1,155 @@
+---
+status: implemented
+date: 2026-11-23
+updated: 2026-11-23
+issues: [53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65]
+scope: [secrets, runner, web, hc-dispatch]
+---
+
+# Per-run Claude token and the `hc` dispatch harness
+
+## Problem
+
+A ticket run needs to use the dispatching user's own Claude subscription token, entered in the UI.
+The runner guard refused subscription tokens, Temporal history is durable and readable, and the agent step ran inside the shared `agent-runner` container instead of in a sandbox on the user's own machine.
+Without this, a shared lab cannot attribute usage to the person who started a run, and cannot keep one member's token away from another.
+
+## Goals
+
+- The user pastes a token on the Start page and the run uses it for the plan and implement steps.
+- The token never appears in Temporal history, n8n execution data after a call ends, logs, `docker inspect`, the run view, the trace, the runner volume or the merge request text.
+- The agent step runs as a Claude Code session on the dispatching user's own herdr core, in a per-run worktree.
+- `scripts/check-token-leak.sh` fails when the token appears in any of those places.
+
+## Non-Goals
+
+- Sharing a run with a second user (spike phase 5, see `rollout.md` in the lab docs).
+- Moving the token route off n8n (issue 61).
+- A service account for the code host or the tracker.
+- Real usage accounting for per-user token runs (issue 65).
+
+## Design
+
+### Run chain
+
+Web UI, then n8n webhooks (`api-secrets`, `api-runs-start`), then the wrapper, then the Temporal workflow `TicketToMrWorkflow`, then the `agent-runner` container, then `hc` over SSH to the user's core, then `claude -p` in a per-run worktree.
+The runner, not the agent, commits the result, pushes the branch and opens the merge request.
+n8n is the UI API layer and the tracker and code host adapter, and it does not hold run state.
+
+### The token handle
+
+- The wrapper keeps a `SecretStore` in memory (`python/ticket_agent/secrets.py`).
+- `POST /secrets` stores the token and returns a handle.
+- `POST /secrets/{handle}/redeem` returns the token and uses up one use.
+- `GET /secrets/{handle}` reports whether the handle is still live, and never the value.
+- A handle has `uses` from 1 to 20 and a `ttl_s` up to 3600 seconds.
+- The Start page asks for 8 uses and 3600 seconds, because plan, implement, retries and feedback rounds each redeem it.
+- The handle is not a secret.
+  It is what travels in workflow inputs, so Temporal history never holds the token.
+- The `api-secrets` n8n workflow has execution saving switched off.
+  The token is in n8n's execution data only while the call is in flight.
+- A wrapper restart drops every handle.
+  A run restarted after that fails with "the run token handle was spent or expired", and the user starts a fresh run.
+
+### Redeem and stage
+
+`agent_runner/jobs.py` redeems the handle in the runner and gives the token to the harness as `AdapterInput.run_token` (`repr=False`).
+`agent_runner/harness/hc_dispatch.py` then does the following:
+
+1. Pair the `hc` machine once, with `hc machine add --via "ssh ..."` using the dedicated key.
+2. Take a flock on the workspace, snapshot it into git and add a worktree at `~/.lab/worktrees/j<hex>`.
+3. Tar the working files into the worktree, skipping symlinks.
+4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.
+5. Start `claude -p` through `hc run --bg`, which reads the file into the child environment and deletes it first.
+6. Wait with a `timeout` wrapper and a `kill -0` liveness probe on a pid file.
+7. Tar the result back, skipping symlinks, and remove the worktree and any staged file.
+
+`claude` runs with `--tools` limited to the step's list, `--permission-mode acceptEdits`, `--setting-sources project,local`, `--strict-mcp-config` and `--no-session-persistence`.
+The user's own Claude settings are ignored.
+The token is never in argv, logs, exceptions, results or Temporal history, and a per-job redactor scrubs the whole job result.
+
+### Configuration
+
+| Variable | Meaning | Default |
+| -------- | ------- | ------- |
+| `AIATM_HARNESS` | Harness factory, `agent_runner.harness.hc_dispatch:factory` for per-user token runs | the model gateway harness |
+| `AIATM_HC_MACHINE` | Name of the paired `hc` machine, required | none |
+| `AIATM_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
+| `AIATM_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
+| `AIATM_HC_WORKSPACE` | Template workspace the worktree is cut from | `/opt/agent-lab/workspace` |
+
+`factory()` raises `HarnessUnavailable` when `AIATM_HC_MACHINE` is empty.
+The guard still refuses an ambient OAuth token, and allows only one redeemed from a handle for that run.
+
+### Start page flow
+
+`web/src/features/start/StartPage.tsx` posts the token through `web/src/lib/api.ts` to `api-secrets`, gets the handle, then starts the run with the handle, a budget and the model.
+The field is a password input and is cleared after the post.
+
+### Leak check
+
+`scripts/check-token-leak.sh` starts one mock profile run with a fake token, lets it reach the merge request gate, then searches for the token and its base64 forms in these places:
+
+- Temporal history of the run
+- n8n executions
+- logs and `docker inspect` of every stack container
+- the wrapper run view and trace
+- the runner job state and traces
+- the merge request body on the mock code host
+
+Exit 0 means absent everywhere, exit 1 names each place with a count, and exit 2 is a setup error or an unchecked place.
+`scripts/test-check-token-leak.sh` proves it can fail.
+It covers the mock harness only, because a fake token cannot authenticate a real Claude session.
+
+## Validation
+
+- Unit tests for the secret store (use counts, ttl, ranges), the `hc_dispatch` harness with an injected `HcRunner`, and the redactor.
+- A workflow test for `api-secrets` that checks execution saving is off.
+- The leak check on an isolated mock copy (`AIATM_STACK_SUFFIX=-leak`), run in both directions.
+- A live smoke test: `E2E / Manual QA` below.
+
+## Open Questions
+
+- Do Anthropic's terms allow a subscription token to drive an automated runner on a shared server?
+  This needs a decision before the lab is opened to others.
+- Can the real `hc` path get a leak check, for example with a staged real token on a throwaway account?
+
+## Out of Scope
+
+- Handle revoke at run end and refusal of handle and harness mismatches at start (issue 62).
+- A redeem only runner key (issue 63).
+- `hc` hardening: pairing that survives container re-creates, exit 124 mapping, `XDG_RUNTIME_DIR` in the `hc` environment (issue 64).
+- Usage, cache tokens, turn limits and the shared inference limit (issue 65).
+
+## Rulings
+
+| Ruling | Cost if wrong |
+| ------ | ------------- |
+| A handle is reusable up to 20 times within one hour | The token sits in wrapper memory for up to an hour and any holder of the integration key can redeem it |
+| The token passes through n8n in transit with execution saving off | A crash during the call can leave it in n8n's database |
+| The runner process holds the integration key and the harness does not | A compromised runner reaches the wrapper and gateway admin routes |
+| Handles are not revoked at run end | A longer exposure window |
+| The sandbox is a working directory with a tool list, not a jail | A prompt injected ticket can act as the user within the allowed tools |
+
+## E2E / Manual QA
+
+Observed on 2026-11-23, through the UI with Ando's own token and the haiku model, against the `ASCII-1` ticket in the file tracker and the GitLab sandbox project.
+
+| Step | Result |
+| ---- | ------ |
+| Plan session | 25 s, 1,836 tokens, confidence shown as 90 percent |
+| Plan approval | Waited 187.6 s for a human |
+| Implement session | 27.1 s, 2,175 tokens, 6 turns, added `scripts/tree.sh` |
+| Merge request | `!9` on the sandbox project, one file, prints a 3 row and a 5 row tree |
+| Leftovers on the core | No worktree, staged file or session transcript |
+| Leak check | Exit 0 clean, exit 1 with an injected log line |
+
+Bugs found by the live run and fixed: the runner could not resolve the lab host (`extra_hosts` in `compose.yaml`), and `hc machine ls` prints JSON, which the harness read as words.
+
+## References
+
+- `python/ticket_agent/secrets.py`, `python/ticket_agent/api.py`, `python/ticket_agent/workflows.py`
+- `python/agent_runner/jobs.py`, `python/agent_runner/harness/hc_dispatch.py`
+- `workflows/api-secrets.json`, `web/src/features/start/StartPage.tsx`, `web/src/lib/api.ts`
+- `scripts/check-token-leak.sh`, `scripts/test-check-token-leak.sh`
+- Lab docs: `cs-agent-lab/docs/factory-spike.md`, `rollout.md`, `runbook.md`

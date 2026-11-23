@@ -30,6 +30,9 @@ from agent_runner.workspace import chown_tree
 log = logging.getLogger("agent_runner.hc_dispatch")
 
 TOOLS = "Read,Glob,Grep,Edit,Write"
+# Bash is made available to the session but never pre-approved: which commands may run comes only from the
+# workspace's own `.claude/settings.json` allow list, and an unlisted command is refused in a headless session.
+BASH_TOOL = "Bash"
 STEP_TIMEOUT_S = 60.0
 CLEANUP_STEP_TIMEOUT_S = 30.0
 POLL_S = 1.0
@@ -166,8 +169,10 @@ class HcDispatchHarness:
         runner: HcRunner,
         machine: str,
         template: str = "/opt/agent-lab/workspace",
+        bash: bool = False,
     ) -> None:
         self._hc, self._machine, self._template = runner, machine, template
+        self._bash = bash
         self.poll_s = POLL_S
 
     # -- hc plumbing
@@ -252,6 +257,7 @@ class HcDispatchHarness:
             inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
         )
         tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
+        available = f"{tools},{BASH_TOOL}" if self._bash and not inp.task.read_only else tools
         # The lab user's own ~/.claude settings, MCP servers and login must not shape or pay for the session: only
         # project and local settings load, the token is required (never a fallback to the user's login), and the
         # lab-side `timeout` ends a session the runner can no longer reach.
@@ -260,7 +266,7 @@ class HcDispatchHarness:
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
-            f"timeout {max(int(deadline), 1)}s claude -p {model}--tools {tools} --allowedTools {tools} "
+            f"timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
             "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
             '--no-session-persistence --output-format json < "$P" > result.json 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
@@ -457,4 +463,5 @@ def factory() -> HcDispatchHarness:
         ),
         machine,
         os.environ.get("AIATM_HC_WORKSPACE", "/opt/agent-lab/workspace"),
+        bash=os.environ.get("AIATM_HC_BASH", "1") != "0",
     )
