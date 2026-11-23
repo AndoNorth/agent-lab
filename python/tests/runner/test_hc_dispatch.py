@@ -7,8 +7,16 @@ import subprocess
 import tarfile
 from pathlib import Path
 
+import pytest
+
 from agent_runner.harness import AdapterInput, Limits, Task
-from agent_runner.harness.hc_dispatch import HcDispatchHarness, SubprocessHc, _probe, factory
+from agent_runner.harness.hc_dispatch import (
+    HcDispatchHarness,
+    SubprocessHc,
+    _probe,
+    _StepFailed,
+    factory,
+)
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
@@ -465,3 +473,80 @@ async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeyp
 
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
     assert "AIATM_HC_SSH_TARGET is not set" in out.failure.message
+
+
+LS_PAIRED = json.dumps(
+    {"machines": [{"host": "ozzy2", "id": "m1", "name": "ozzy2", "state": "connecting"}]}
+).encode()
+NAME_TAKEN = json.dumps(
+    {
+        "error": {
+            "hint": "pick another with --name",
+            "kind": "name_taken",
+            "message": '"ozzy2" is already a machine here',
+        }
+    }
+).encode()
+
+
+def scripted_hc(monkeypatch, ls, add_result=(0, b"")):
+    hc = SubprocessHc("ozzy2", ssh_target="lab@host")
+    calls = []
+
+    async def run(args, stdin=None):
+        calls.append(args)
+        return ls if args[:2] == ["machine", "ls"] else add_result
+
+    monkeypatch.setattr(hc, "_run", run)
+    return hc, calls
+
+
+def added(calls):
+    return [c for c in calls if c[:2] == ["machine", "add"]]
+
+
+async def test_a_machine_listed_in_json_is_not_added_again(monkeypatch):
+    hc, calls = scripted_hc(monkeypatch, (0, LS_PAIRED))
+
+    await hc._ensure_machine()
+
+    assert not added(calls)
+
+
+async def test_an_unlisted_machine_is_added(monkeypatch):
+    hc, calls = scripted_hc(monkeypatch, (0, b'{"machines":[{"name":"other"}]}'))
+
+    await hc._ensure_machine()
+
+    assert len(added(calls)) == 1 and added(calls)[0][-2:] == ["--name", "ozzy2"]
+
+
+async def test_non_json_ls_output_falls_back_to_adding(monkeypatch):
+    hc, calls = scripted_hc(monkeypatch, (0, b"ozzy2\n"))
+
+    await hc._ensure_machine()
+
+    assert len(added(calls)) == 1
+
+
+async def test_json_after_extra_lines_is_still_read(monkeypatch):
+    hc, calls = scripted_hc(monkeypatch, (0, b"warning\n" + LS_PAIRED + b"\n"))
+
+    await hc._ensure_machine()
+
+    assert not added(calls)
+
+
+async def test_name_taken_on_add_counts_as_paired(monkeypatch):
+    hc, calls = scripted_hc(monkeypatch, (0, b""), (1, NAME_TAKEN))
+
+    await hc._ensure_machine()
+
+    assert len(added(calls)) == 1 and hc._paired is True
+
+
+async def test_other_add_errors_still_fail(monkeypatch):
+    hc, _ = scripted_hc(monkeypatch, (0, b""), (1, b'{"error":{"kind":"ssh_failed"}}'))
+
+    with pytest.raises(_StepFailed, match="hc machine add failed"):
+        await hc._ensure_machine()

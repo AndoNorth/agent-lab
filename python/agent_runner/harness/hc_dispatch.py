@@ -11,6 +11,7 @@ user, so it can read that user's environment and files (the sandbox is a directo
 
 import asyncio
 import io
+import json
 import logging
 import os
 import posixpath
@@ -69,6 +70,30 @@ def _hc_env() -> dict[str, str]:
     return env
 
 
+def _json_line(out: bytes) -> dict:
+    """The first line of `hc` output that is a JSON object, or {} when there is none."""
+    for line in out.decode(errors="replace").splitlines():
+        if line.startswith("{"):
+            try:
+                parsed = json.loads(line)
+            except ValueError:
+                return {}
+            return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _has_machine(out: bytes, name: str) -> bool:
+    machines = _json_line(out).get("machines")
+    return isinstance(machines, list) and any(
+        isinstance(m, dict) and m.get("name") == name for m in machines
+    )
+
+
+def _is_name_taken(out: bytes) -> bool:
+    err = _json_line(out).get("error")
+    return isinstance(err, dict) and err.get("kind") == "name_taken"
+
+
 class _StepFailed(Exception):
     """A dispatch step failed. The message never holds the token, which only ever travels over stdin."""
 
@@ -85,7 +110,7 @@ class SubprocessHc:
             return
         async with self._paired:  # type: ignore[union-attr]
             code, out = await self._run(["machine", "ls"])
-            if code == 0 and self._machine in out.decode(errors="replace").split():
+            if code == 0 and _has_machine(out, self._machine):
                 self._paired = True
                 return
             if not self._target:
@@ -99,7 +124,8 @@ class SubprocessHc:
             code, out = await self._run(
                 ["machine", "add", "--via", shlex.join(via), "--name", self._machine]
             )
-            if code != 0:
+            # name_taken means a concurrent job paired it first.
+            if code != 0 and not _is_name_taken(out):
                 raise _StepFailed(
                     f"hc machine add failed: {out.decode(errors='replace')[-ERROR_TAIL:]}"
                 )
