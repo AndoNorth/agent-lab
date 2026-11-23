@@ -29,6 +29,7 @@ from ticket_agent.models import (
     Step,
     StepStatus,
 )
+from ticket_agent.secrets import SecretStore
 from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 
 _TICKET_ID = re.compile(TICKET_ID)
@@ -116,7 +117,9 @@ class RunService:
         rate_cap: int = 5,
         min_llm_tokens: int = 500,
         check_worker: bool = True,
+        secrets: SecretStore | None = None,
     ) -> None:
+        self._secrets = secrets
         self._client = client
         self._runner = runner
         self._gateway = gateway
@@ -129,11 +132,22 @@ class RunService:
         self._check_worker = check_worker
         self._rate_cache: tuple[float, dict] | None = None
 
-    async def start(self, ticket_id: str, preset: str) -> str:
+    async def start(
+        self,
+        ticket_id: str,
+        preset: str,
+        secret_handle: str | None = None,
+        claude_model: str | None = None,
+    ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
+        # Only checks the handle exists; the runner redeems it when the harness job starts.
+        if secret_handle is not None and (
+            self._secrets is None or self._secrets.expires_in(secret_handle) is None
+        ):
+            raise InvalidRequest("invalid secret_handle")
         # start_workflow succeeds with no worker, and the run would then sit unseen, so a start waits for a worker.
         # That is also the more useful answer than a busy ticket, which cannot be acted on while no worker runs.
         if self._check_worker and not await self._worker_online():
@@ -169,7 +183,14 @@ class RunService:
         try:
             await self._client.start_workflow(
                 TicketToMrWorkflow.run,
-                RunInput(ticket_id, preset, self._harness_timeout_s, self._min_llm_tokens),
+                RunInput(
+                    ticket_id,
+                    preset,
+                    self._harness_timeout_s,
+                    self._min_llm_tokens,
+                    secret_handle,
+                    claude_model,
+                ),
                 id=run_id,
                 task_queue=self._task_queue,
                 memo={"preset": preset},

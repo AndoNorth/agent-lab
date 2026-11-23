@@ -11,6 +11,7 @@ from temporalio.client import Client
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent.config import Settings
+from ticket_agent.secrets import SecretStore
 from ticket_agent.service import (
     HarnessRefused,
     InvalidRequest,
@@ -30,6 +31,12 @@ MAX_PAYLOAD_CHARS = 20_000
 class StartRequest(BaseModel):
     ticket_id: str
     budget_preset: str
+    secret_handle: str | None = None
+    claude_model: str | None = None
+
+
+class SecretBody(BaseModel):
+    value: str
 
 
 def require_key(request: Request, x_integration_key: str | None = Header(default=None)) -> None:
@@ -57,12 +64,14 @@ def create_app() -> FastAPI:
             gateway=GatewayClient(settings.inference_url, settings.integration_key),
             rate_cap=settings.rate_cap_per_hour,
             min_llm_tokens=settings.min_llm_tokens,
+            secrets=app.state.secrets,
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
         yield
 
     app = FastAPI(title="ticket-agent wrapper", lifespan=lifespan)
+    app.state.secrets = SecretStore()
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
@@ -131,8 +140,26 @@ def create_app() -> FastAPI:
 
     @app.post("/runs", status_code=202, dependencies=[Depends(require_key)])
     async def start_run(body: StartRequest, request: Request):
-        run_id = await request.app.state.service.start(body.ticket_id, body.budget_preset)
+        run_id = await request.app.state.service.start(
+            body.ticket_id, body.budget_preset, body.secret_handle, body.claude_model
+        )
         return {"run_id": run_id}
+
+    @app.post("/secrets", status_code=201, dependencies=[Depends(require_key)])
+    async def put_secret(body: SecretBody, request: Request):
+        store: SecretStore = request.app.state.secrets
+        try:
+            handle = store.put(body.value)
+        except OverflowError:
+            return JSONResponse(status_code=503, content={"error": "secret_store_full"})
+        return {"handle": handle, "expires_in_s": int(store.ttl_s)}
+
+    @app.post("/secrets/{handle}/redeem", dependencies=[Depends(require_key)])
+    async def redeem_secret(handle: str, request: Request):
+        value = request.app.state.secrets.redeem(handle)
+        if value is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"value": value}
 
     @app.get("/rate", dependencies=[Depends(require_key)])
     async def rate(request: Request):

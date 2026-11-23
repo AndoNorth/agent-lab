@@ -63,6 +63,9 @@ class RunInput:
     harness_timeout_s: int = 900
     # Below this many tokens left in a phase the run stops at Budget exceeded instead of making a call.
     min_llm_tokens: int = 500
+    # A handle to a per-run Claude token held in the wrapper, never the token itself.
+    secret_handle: str | None = None
+    claude_model: str | None = None
 
 
 @dataclass

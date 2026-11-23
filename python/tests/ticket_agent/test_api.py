@@ -22,14 +22,19 @@ HEADERS = {"X-Integration-Key": KEY}
 
 class FakeService:
     def __init__(self) -> None:
-        self.started: list[tuple[str, str]] = []
+        self.started: list[tuple] = []
+        self.secrets = None
         self.views: dict[str, RunView] = {}
         self.unavailable = False
         self.state: str | None = None
         self.locked = False
         self.acted: list[tuple[str, str, dict | None]] = []
 
-    async def start(self, ticket_id: str, preset: str) -> str:
+    async def start(
+        self, ticket_id: str, preset: str, secret_handle=None, claude_model=None
+    ) -> str:
+        if secret_handle is not None and self.secrets.expires_in(secret_handle) is None:
+            raise InvalidRequest("invalid secret_handle")
         if ticket_id == "bad":
             raise InvalidRequest("invalid ticket_id")
         if ticket_id == "busy":
@@ -53,7 +58,7 @@ class FakeService:
             raise WorkerUnavailable()
         if ticket_id == "refused":
             raise HarnessRefused("CLAUDE_CODE_OAUTH_TOKEN is set")
-        self.started.append((ticket_id, preset))
+        self.started.append((ticket_id, preset, secret_handle, claude_model))
         return "run-HOOK-102-aaaaaaaa"
 
     async def get(self, run_id: str):
@@ -123,6 +128,7 @@ def service() -> FakeService:
 def client(service) -> TestClient:
     app = create_app()
     app.state.service = service
+    service.secrets = app.state.secrets
     app.state.key = KEY
     app.state.settings = Settings.from_env()
     return TestClient(app)
@@ -150,7 +156,7 @@ def test_start_returns_202_and_the_run_id(client, service):
 
     assert response.status_code == 202
     assert response.json() == {"run_id": "run-HOOK-102-aaaaaaaa"}
-    assert service.started == [("HOOK-102", "200k")]
+    assert service.started == [("HOOK-102", "200k", None, None)]
 
 
 def test_start_validation_returns_400(client):
@@ -421,3 +427,56 @@ def test_rate_and_active_runs_are_served_and_need_the_key(client):
     assert client.get("/runs/active", headers=HEADERS).json() == {"active": 3}
     assert client.get("/rate").status_code == 403
     assert client.get("/runs/active").status_code == 403
+
+
+SECRET = "sk-ant-oat01-test"
+
+
+def test_post_secrets_requires_the_integration_key(client):
+    assert client.post("/secrets", json={"value": SECRET}).status_code == 403
+    assert client.post("/secrets/x/redeem").status_code == 403
+    created = client.post("/secrets", json={"value": SECRET}, headers=HEADERS)
+    assert created.status_code == 201
+    assert set(created.json()) == {"handle", "expires_in_s"}
+    assert SECRET not in created.text
+
+
+def test_redeem_endpoint_is_single_use(client):
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+    first = client.post(f"/secrets/{handle}/redeem", headers=HEADERS)
+    assert first.status_code == 200
+    assert first.json() == {"value": SECRET}
+    second = client.post(f"/secrets/{handle}/redeem", headers=HEADERS)
+    assert second.status_code == 404
+    assert second.json() == {"error": "not_found"}
+
+
+def test_start_run_with_a_spent_handle_is_rejected_400(client):
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+    client.post(f"/secrets/{handle}/redeem", headers=HEADERS)
+    response = client.post(
+        "/runs",
+        json={"ticket_id": "HOOK-102", "budget_preset": "200k", "secret_handle": handle},
+        headers=HEADERS,
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid secret_handle"}
+
+
+def test_secret_value_is_absent_from_the_start_response_and_logs(client, service, caplog):
+    caplog.set_level("DEBUG")
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+    response = client.post(
+        "/runs",
+        json={
+            "ticket_id": "HOOK-102",
+            "budget_preset": "200k",
+            "secret_handle": handle,
+            "claude_model": "opus",
+        },
+        headers=HEADERS,
+    )
+    assert response.status_code == 202
+    assert service.started[-1] == ("HOOK-102", "200k", handle, "opus")
+    assert SECRET not in response.text
+    assert SECRET not in caplog.text
