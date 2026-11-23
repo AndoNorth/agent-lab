@@ -897,3 +897,28 @@ async def test_run_token_is_scrubbed_from_the_runner_crash_message(settings, mon
 
     assert state.result.failure.message.startswith("the runner failed:")
     assert token not in state.model_dump_json()
+
+
+async def test_a_cancelled_job_leaves_no_run_token_in_memory(settings):
+    started = asyncio.Event()
+
+    async def script(inp):
+        started.set()
+        await asyncio.sleep(60)
+
+    manager = JobManager(settings, ScriptedHarness(script), secrets=FakeSecrets())
+    await manager.start(request_with_handle())
+    await asyncio.wait_for(started.wait(), 10)
+    assert manager._job_tokens == {"run-2-aaaaaaaa-implement-1": "sk-ant-oat01-test"}
+
+    await manager.cancel("run-2-aaaaaaaa-implement-1")
+
+    assert manager._job_tokens == {}
+
+
+def test_scrub_redacts_dict_keys():
+    from agent_runner.jobs import _scrub_value
+
+    assert _scrub_value(
+        {"tok-secret-12345": ["tok-secret-12345"]}, lambda s: s.replace("tok-secret-12345", "***")
+    ) == {"***": ["***"]}

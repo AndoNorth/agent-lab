@@ -197,7 +197,7 @@ class JobManager:
                         self._failed(req, "harness_error", f"the runner failed: {err}"),
                         False,
                     )
-                result = self._scrubbed(result, self._job_tokens.pop(job_id, None))
+                result = self._scrubbed(result, self._job_tokens.get(job_id))
                 self._save(job_id, JobState(state="done", result=result))
                 if not keep:
                     self._wipe(job_id)
@@ -208,6 +208,9 @@ class JobManager:
             self._save(job_id, state)
             if reason == "cancelled":
                 self._wipe(job_id)
+        finally:
+            # Cancel, reap and shutdown also end here, so the token never outlives the job in memory.
+            self._job_tokens.pop(job_id, None)
 
     def _scrubbed(self, result: JobResult, run_token: str | None) -> JobResult:
         """Everything a job result carries, agent-chosen paths and error texts included, is redacted once here."""
