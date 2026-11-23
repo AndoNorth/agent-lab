@@ -77,6 +77,7 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 | `AIATM_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
 | `AIATM_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
 | `AIATM_HC_WORKSPACE` | Template workspace the worktree is cut from | `/opt/agent-lab/workspace` |
+| `AIATM_HC_BASH` | `0` turns off Bash for writing sessions. Otherwise Bash is available but never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | on |
 
 `factory()` raises `HarnessUnavailable` when `AIATM_HC_MACHINE` is empty.
 The guard still refuses an ambient OAuth token, and allows only one redeemed from a handle for that run.
