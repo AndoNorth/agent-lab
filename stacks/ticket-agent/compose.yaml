@@ -320,6 +320,8 @@ services:
     build:
       context: ../../python
       target: jira
+      additional_contexts:
+        acli-vendor: ../../vendor/acli
     profiles: [jira-tracker]
     user: "${AIATM_LOCAL_UID:-10001}:${AIATM_LOCAL_GID:-10001}"
     networks:

@@ -213,8 +213,9 @@ The service can only run the two read commands `acli jira workitem view` and `ac
   The sandbox label is always added to it.
   `AIATM_JIRA_SANDBOX_LABEL` (default `aiatm-sandbox`), `AIATM_JIRA_SITE_URL` (the base of the ticket links) and `AIATM_JIRA_ACCEPTANCE_FIELD` (a custom field id such as `customfield_10100`, otherwise an "Acceptance criteria" list in the description) are optional.
 - **The `acli` version.**
-  `python/Dockerfile` pins `acli` 1.3.39-stable by sha256 for both architectures, because Atlassian publishes only a `latest` download URL.
-  To move to a newer one, download both binaries, read their `sha256sum`, replace the two values in the `acli-amd64` and `acli-arm64` stages, and rebuild.
+  The `acli` binaries (1.3.41-stable, amd64 and arm64) are vendored in `vendor/acli`, because Atlassian publishes only a `latest` URL and this repository is private.
+  The image build checks them against `vendor/acli/SHA256SUMS`.
+  To move to a newer one, follow `vendor/acli/README.md`.
 - **The live command.**
   `AIATM_TRACKER_BACKEND=jira AIATM_JIRA_BASE_JQL='<your project clause>' AIATM_JIRA_SITE_URL=https://<site>.atlassian.net ./scripts/stack.sh live up`
 - **What read-only rests on.**

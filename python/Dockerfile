@@ -53,17 +53,13 @@ USER runner
 ENV AIATM_JOBS_DIR=/jobs
 CMD ["uvicorn", "agent_runner.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8200"]
 
-# acli, the JIRA command line, is one static binary. Atlassian publishes no versioned download, only `latest`, so the
-# checksum pins the build to the release that was read: a newer release fails the build until the pin is moved on
-# purpose. To move it, download both files, read the release notes, and replace the two checksums:
-#   curl -sO https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli && sha256sum acli   (and acli_linux_arm64)
-# The pin below holds acli 1.3.39-stable (see docs/dev-env-setup.md#the-jira-tracker-acli).
-FROM scratch AS acli-amd64
-ADD --chmod=755 --checksum=sha256:789895695202e8901c0dfd3725672135d44809e0a0673abc2a20ae87417df652 https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli /acli
-FROM scratch AS acli-arm64
-ADD --chmod=755 --checksum=sha256:f6f08c462ae00f59ef52356a7bcb4e351dfd00dd180af1cfde8f808fa67ef8ac https://acli.atlassian.com/linux/latest/acli_linux_arm64/acli /acli
+# acli, the JIRA command line, is one static binary. Atlassian publishes no versioned download, so the binaries are
+# vendored in vendor/acli (see its README) and passed in as the `acli-vendor` build context, which stacks/ticket-agent/compose.yaml
+# sets for the jira service. The build checks them against vendor/acli/SHA256SUMS. Only the jira target uses this stage.
+FROM base AS acli
 ARG TARGETARCH
-FROM acli-${TARGETARCH} AS acli
+COPY --from=acli-vendor / /tmp/acli/
+RUN cd /tmp/acli && grep " acli-linux-${TARGETARCH}$" SHA256SUMS | sha256sum -c - && install -m 0755 "acli-linux-${TARGETARCH}" /acli
 
 # The JIRA tracker service: the python app and acli, with nothing else of the runner. In the mock profile acli is the
 # fake of jira_tracker/bin/fake-acli, which the same image carries. Compose starts it as the host user, because the
