@@ -122,6 +122,9 @@ export function RunPage() {
             {view.ticket?.title}
           </p>
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
+          {view.own_claude_token ? (
+            <p className="text-[11px] text-muted-foreground">running on your Claude token</p>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {narrow ? null : controls}

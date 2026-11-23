@@ -3,11 +3,21 @@ import { Link, useNavigate } from 'react-router-dom'
 import { StateBadge } from '@/components/StateBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { busyRunId, errorMessage, startRefusal } from '@/lib/api'
+import { api, busyRunId, errorMessage, startRefusal } from '@/lib/api'
 import { buildHomeRows, waitingOn, type HomeRow } from '@/lib/homeRows'
 import { useRate, useRuns, useStartRun, useTickets } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
-import { PRESETS, type Preset, type RunSummary, type TicketSummary } from '@/lib/types'
+import {
+  CLAUDE_MODELS,
+  PRESETS,
+  type ClaudeModel,
+  type Preset,
+  type RunSummary,
+  type TicketSummary,
+} from '@/lib/types'
+
+const TOKEN_PREFIX = 'sk-ant-oat'
+const FIELD = 'h-7 rounded-md border border-border bg-background px-2'
 
 // Tickets are grouped by team when the tracker has teams, else by project. A tracker with neither (a GitHub repo, a
 // todo list) gets one unlabelled group.
@@ -81,6 +91,11 @@ export function StartPage() {
   const navigate = useNavigate()
   const [ticketId, setTicketId] = useState<string | null>(null)
   const [preset, setPreset] = useState<Preset | null>(null)
+  // The token lives only in this field's state until it is handed to /secrets, then it is dropped.
+  const [token, setToken] = useState('')
+  const [model, setModel] = useState<ClaudeModel>('haiku')
+  const [tokenError, setTokenError] = useState<string | null>(null)
+  const [storing, setStoring] = useState(false)
   const rows = useMemo(
     () => buildHomeRows(tickets.data ?? [], runs.data ?? []),
     [tickets.data, runs.data],
@@ -93,15 +108,32 @@ export function StartPage() {
   const groups = useMemo(() => groupByProject(ready.map((r) => r.ticket)), [ready])
   // A ticket that got an open run since it was picked is no longer something to start.
   const selected = ready.some((r) => r.ticket.id === ticketId) ? ticketId : null
-  const canStart = selected !== null && preset !== null && !start.isPending
+  const canStart = selected !== null && preset !== null && !start.isPending && !storing
   const busyRun = busyRunId(start.error)
 
-  function onStart() {
+  async function onStart() {
     if (selected === null || preset === null) return
-    start.mutate(
-      { ticketId: selected, preset },
-      { onSuccess: ({ run_id }) => navigate(`/runs/${run_id}`) },
-    )
+    const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
+    const value = token.trim()
+    if (!value) return start.mutate({ ticketId: selected, preset }, options)
+    if (!value.startsWith(TOKEN_PREFIX)) {
+      setTokenError(`A Claude token starts with ${TOKEN_PREFIX}.`)
+      return
+    }
+    setTokenError(null)
+    setStoring(true)
+    let handle: string
+    try {
+      handle = (await api.postSecret(value)).handle
+    } catch {
+      // The error is not shown as it came, so nothing the server echoed back can reach the page.
+      setTokenError('Could not store the Claude token, so nothing was started.')
+      return
+    } finally {
+      setToken('')
+      setStoring(false)
+    }
+    start.mutate({ ticketId: selected, preset, secretHandle: handle, claudeModel: model }, options)
   }
 
   return (
@@ -217,6 +249,47 @@ export function StartPage() {
           ) : (
             <p className="text-[11px] text-muted-foreground">Choose a budget to enable Start.</p>
           )}
+          <div className="flex flex-col gap-1.5">
+            <label className="label" htmlFor="claude-token">
+              Claude token (optional)
+            </label>
+            <input
+              id="claude-token"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="sk-ant-oat..."
+              value={token}
+              disabled={start.isPending || storing}
+              onChange={(e) => {
+                setToken(e.target.value)
+                setTokenError(null)
+              }}
+              className={`${FIELD} w-full min-w-0`}
+            />
+            <label className="label" htmlFor="claude-model">
+              Model
+            </label>
+            <select
+              id="claude-model"
+              value={model}
+              disabled={start.isPending || storing}
+              onChange={(e) => setModel(e.target.value as ClaudeModel)}
+              className={FIELD}
+            >
+              {CLAUDE_MODELS.map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-muted-foreground">
+              With a token the run uses your Claude account. Without one it uses the shared model.
+            </p>
+            {tokenError ? (
+              <p role="alert" className="text-s-fail">
+                {tokenError}
+              </p>
+            ) : null}
+          </div>
           {busyRun ? (
             <p role="alert" className="text-s-fail">
               This ticket already has a run in progress.{' '}

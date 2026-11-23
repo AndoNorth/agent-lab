@@ -39,13 +39,31 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+const SECRET_USES = 8
+const SECRET_TTL_S = 3600
+
 export const api = {
   profile: () => request<Profile>('/webhook/profile'),
   tickets: () => request<TicketSummary[]>('/webhook/tickets'),
-  startRun: (ticketId: string, preset: Preset) =>
+  /** Holds a per-run Claude token in the wrapper for the plan session, the implement step and the feedback rounds. */
+  postSecret: (value: string) =>
+    request<{ handle: string; expires_in_s: number }>('/webhook/secrets', {
+      method: 'POST',
+      body: JSON.stringify({ value, uses: SECRET_USES, ttl_s: SECRET_TTL_S }),
+    }),
+  startRun: (
+    ticketId: string,
+    preset: Preset,
+    opts?: { secretHandle?: string; claudeModel?: string },
+  ) =>
     request<{ run_id: string }>('/webhook/runs', {
       method: 'POST',
-      body: JSON.stringify({ ticket_id: ticketId, budget_preset: preset }),
+      body: JSON.stringify({
+        ticket_id: ticketId,
+        budget_preset: preset,
+        secret_handle: opts?.secretHandle,
+        claude_model: opts?.claudeModel,
+      }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
   run: (id: string) => request<RunView>(`/webhook/run?id=${encodeURIComponent(id)}`),

@@ -1179,6 +1179,7 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
         handle = await start(skip_env)
         view = await at_state(handle, PLAN_GATE)
         assert view.gate["plan_md"] == "## Plan\n1. Do it"
+        assert view.own_claude_token is False
         await handle.cancel()
     assert len(calls(n8n, "llm-plan")) == 1 and runner.started == []
 
@@ -1194,6 +1195,7 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
         )
         view = await at_state(handle, PLAN_GATE)
         assert view.gate["plan_md"] == "## Session plan"
+        assert view.own_claude_token is True
         await handle.cancel()
     assert calls(n8n, "llm-plan") == []
     (job,) = runner.started

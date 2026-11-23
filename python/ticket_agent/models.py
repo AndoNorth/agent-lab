@@ -123,6 +123,8 @@ class RunView:
     skipped: list[dict] = field(default_factory=list)
     rate: dict | None = None
     degraded: bool = False
+    # True when the run was started with a per-run Claude token. The token itself is never kept on the view.
+    own_claude_token: bool = False
 
 
 @dataclass

@@ -48,6 +48,34 @@ describe('api', () => {
     })
   })
 
+  it('posts the token to /webhook/secrets for several uses and returns only the handle', async () => {
+    const spy = respond(201, '{"handle":"h-1","expires_in_s":3600}')
+
+    const result = await api.postSecret('sk-ant-oat01-abc')
+
+    expect(result.handle).toBe('h-1')
+    const [url, init] = spy.mock.calls[0]
+    expect(url).toBe('/webhook/secrets')
+    expect(JSON.parse(init?.body as string)).toEqual({
+      value: 'sk-ant-oat01-abc',
+      uses: 8,
+      ttl_s: 3600,
+    })
+  })
+
+  it('sends the secret handle and model with the run request and never a token', async () => {
+    const spy = respond(202, '{"run_id":"run-2-aaaaaaaa"}')
+
+    await api.startRun('HOOK-102', '200k', { secretHandle: 'h-1', claudeModel: 'opus' })
+
+    expect(JSON.parse(spy.mock.calls[0][1]?.body as string)).toEqual({
+      ticket_id: 'HOOK-102',
+      budget_preset: '200k',
+      secret_handle: 'h-1',
+      claude_model: 'opus',
+    })
+  })
+
   it('encodes the run id in the query', async () => {
     const spy = respond(200, '{}')
 

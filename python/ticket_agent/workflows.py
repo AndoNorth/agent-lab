@@ -96,6 +96,7 @@ class TicketToMrWorkflow:
             run_id=workflow.info().workflow_id,
             state=RunState.RUNNING,
             budget=new_budget(inp.preset),
+            own_claude_token=bool(inp.secret_handle),
         )
         self._decision: tuple[str, dict] | None = None
         self._digest: dict | None = None

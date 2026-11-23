@@ -53,8 +53,21 @@ export function useProfile() {
 export function useStartRun() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ ticketId, preset }: { ticketId: string; preset: Preset }) =>
-      api.startRun(ticketId, preset),
+    // The variables stay in the mutation cache, so they carry a secret handle and never the token itself.
+    mutationFn: ({
+      ticketId,
+      preset,
+      secretHandle,
+      claudeModel,
+    }: {
+      ticketId: string
+      preset: Preset
+      secretHandle?: string
+      claudeModel?: string
+    }) =>
+      secretHandle === undefined
+        ? api.startRun(ticketId, preset)
+        : api.startRun(ticketId, preset, { secretHandle, claudeModel }),
     // A started or refused (busy) ticket now has an open run, so the home rows and the Runs count follow at once.
     onSettled: () =>
       Promise.all([

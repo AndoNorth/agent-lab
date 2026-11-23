@@ -55,6 +55,7 @@ export function apiMock() {
     profile: vi.fn().mockResolvedValue(liveProfile),
     tickets: vi.fn().mockResolvedValue([]),
     startRun: vi.fn(),
+    postSecret: vi.fn(),
     runs: vi.fn().mockResolvedValue([]),
     run: vi.fn(),
     runSync: vi.fn().mockResolvedValue(inSync),

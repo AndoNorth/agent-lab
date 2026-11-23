@@ -326,4 +326,118 @@ describe('StartPage', () => {
 
     expect(screen.queryByLabelText(/open$/)).not.toBeInTheDocument()
   })
+
+  describe('per-run Claude token', () => {
+    const TOKEN = 'sk-ant-oat01-secret-value'
+
+    async function pickTicketAndBudget(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+      await user.click(screen.getByRole('radio', { name: /200k/ }))
+    }
+
+    beforeEach(() => {
+      vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
+      vi.mocked(api.run).mockResolvedValue(runView())
+      vi.mocked(api.postSecret).mockResolvedValue({ handle: 'h-1', expires_in_s: 3600 })
+      localStorage.clear()
+      sessionStorage.clear()
+    })
+
+    it('posts the token to /secrets and starts the run with only the handle', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), `  ${TOKEN}  `)
+      await user.selectOptions(screen.getByLabelText(/model/i), 'opus')
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      await waitFor(() =>
+        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+          secretHandle: 'h-1',
+          claudeModel: 'opus',
+        }),
+      )
+      expect(api.postSecret).toHaveBeenCalledWith(TOKEN)
+      expect(JSON.stringify(vi.mocked(api.startRun).mock.calls)).not.toContain(TOKEN)
+    })
+
+    it('uses a password field that does not autocomplete', async () => {
+      renderAt('/')
+      const input = await screen.findByLabelText(/claude token/i)
+      expect(input).toHaveAttribute('type', 'password')
+      expect(input).toHaveAttribute('autocomplete', 'off')
+    })
+
+    it('offers haiku, sonnet and opus with haiku first', async () => {
+      renderAt('/')
+      const select = await screen.findByLabelText(/model/i)
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['haiku', 'sonnet', 'opus'])
+      expect(select).toHaveValue('haiku')
+    })
+
+    it('clears the token field after submit, also when storing it failed', async () => {
+      const user = userEvent.setup()
+      vi.mocked(api.postSecret).mockRejectedValue(new ApiError(502, { error: 'upstream' }))
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      const input = screen.getByLabelText(/claude token/i)
+      await user.type(input, TOKEN)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect(input).toHaveValue('')
+      expect(api.startRun).not.toHaveBeenCalled()
+      expect(document.body.innerHTML).not.toContain(TOKEN)
+    })
+
+    it('does not store the token in localStorage, sessionStorage or the query cache', async () => {
+      const user = userEvent.setup()
+      const { queryClient } = renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), TOKEN)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+      await waitFor(() => expect(api.startRun).toHaveBeenCalled())
+
+      expect(JSON.stringify(Object.entries(localStorage))).not.toContain(TOKEN)
+      expect(JSON.stringify(Object.entries(sessionStorage))).not.toContain(TOKEN)
+      const cached = JSON.stringify([
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state),
+        queryClient
+          .getMutationCache()
+          .getAll()
+          .map((m) => [m.state.variables, m.state.error]),
+      ])
+      expect(cached).not.toContain(TOKEN)
+    })
+
+    it('rejects a value that does not start with sk-ant-oat before any request', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), 'sk-ant-api03-nope')
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/sk-ant-oat/)
+      expect(screen.getByRole('alert')).not.toHaveTextContent('nope')
+      expect(api.postSecret).not.toHaveBeenCalled()
+      expect(api.startRun).not.toHaveBeenCalled()
+    })
+
+    it('starts without a token exactly as before', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k'))
+      expect(api.postSecret).not.toHaveBeenCalled()
+    })
+  })
 })

@@ -140,6 +140,8 @@ export interface RunView {
   skipped: { kind: string; message: string; wanted?: string }[]
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
+  /** True when the run was started with the person's own Claude token. The token is never in the view. */
+  own_claude_token?: boolean
 }
 
 export interface RunSummary {
@@ -210,6 +212,9 @@ export interface Profile {
   model_plan: string | null
   model_implement: string | null
 }
+
+export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'] as const
+export type ClaudeModel = (typeof CLAUDE_MODELS)[number]
 
 export type Preset = '100k' | '200k' | '400k'
 
