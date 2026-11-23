@@ -41,12 +41,36 @@ _MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 # A session that is gone and wrote no exit code for this many checks in a row is dead, not slow.
 DEAD_CHECKS = 2
 LOCK_WAIT_S = 120
+NO_TOKEN_EXIT = 97
 
 
 class HcRunner(Protocol):
     async def exec(self, args: list[str], stdin: bytes | None = None) -> tuple[int, bytes]:
         """Runs `hc <args>` and returns its exit code and output. Output holds stderr too on a non-zero exit."""
         ...
+
+
+# `hc` gets only what it needs for its config directory and the SSH hop. The runner's own environment holds the git
+# token and the integration key, which `hc` has no use for.
+_HC_ENV_KEEP = (
+    "PATH",
+    "HOME",
+    "SSH_AUTH_SOCK",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+)
+
+
+def _hc_env() -> dict[str, str]:
+    env = {k: os.environ[k] for k in _HC_ENV_KEEP if k in os.environ}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("HC_")})
+    env["LANG"] = "C.UTF-8"
+    return env
+
+
+class _StepFailed(Exception):
+    """A dispatch step failed. The message never holds the token, which only ever travels over stdin."""
 
 
 class SubprocessHc:
@@ -57,13 +81,17 @@ class SubprocessHc:
         self._paired: asyncio.Lock | bool = asyncio.Lock()
 
     async def _ensure_machine(self) -> None:
-        if self._paired is True or not self._target:
+        if self._paired is True:
             return
         async with self._paired:  # type: ignore[union-attr]
             code, out = await self._run(["machine", "ls"])
             if code == 0 and self._machine in out.decode(errors="replace").split():
                 self._paired = True
                 return
+            if not self._target:
+                raise _StepFailed(
+                    f"hc is not paired with {self._machine!r} and AIATM_HC_SSH_TARGET is not set"
+                )
             via = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
             if self._key:
                 via += ["-o", "IdentitiesOnly=yes", "-i", self._key]
@@ -72,7 +100,7 @@ class SubprocessHc:
                 ["machine", "add", "--via", shlex.join(via), "--name", self._machine]
             )
             if code != 0:
-                raise RuntimeError(
+                raise _StepFailed(
                     f"hc machine add failed: {out.decode(errors='replace')[-ERROR_TAIL:]}"
                 )
             self._paired = True
@@ -86,6 +114,7 @@ class SubprocessHc:
         proc = await asyncio.create_subprocess_exec(
             "hc",
             *args,
+            env=_hc_env(),
             stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -99,10 +128,6 @@ class SubprocessHc:
             raise
         code = proc.returncode or 0
         return code, out if code == 0 else out + err
-
-
-class _StepFailed(Exception):
-    """A dispatch step failed. The message never holds the token, which only ever travels over stdin."""
 
 
 def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
@@ -197,10 +222,21 @@ class HcDispatchHarness:
         )
 
         model = f"--model {shlex.quote(inp.claude_model)} " if inp.claude_model else ""
+        deadline = max(
+            inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
+        )
+        tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
+        # The lab user's own ~/.claude settings, MCP servers and login must not shape or pay for the session: only
+        # project and local settings load, the token is required (never a fallback to the user's login), and the
+        # lab-side `timeout` ends a session the runner can no longer reach.
         session = (
-            f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; '
-            'echo $$ > pid; CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
-            f'claude -p {model}--allowedTools {READ_ONLY_TOOLS if inp.task.read_only else TOOLS} --output-format json < "$P" > result.json 2> stderr; '
+            f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; echo $$ > pid; '
+            f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
+            'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
+            "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
+            f"timeout {max(int(deadline), 1)}s claude -p {model}--tools {tools} --allowedTools {tools} "
+            "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
+            '--no-session-persistence --output-format json < "$P" > result.json 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(
@@ -209,9 +245,6 @@ class HcDispatchHarness:
         )  # fmt: skip
         sb.started = True
 
-        deadline = max(
-            inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
-        )
         remaining = max(deadline - (asyncio.get_running_loop().time() - started), 0.1)
         try:
             died = await asyncio.wait_for(self._wait_done(n, d), remaining)
@@ -232,6 +265,8 @@ class HcDispatchHarness:
                 log_tail=message,
             )
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
+        if code == str(NO_TOKEN_EXIT):
+            return _failed("harness_error", "the run token was not staged on the lab host")
         raw = await self._rx(f"cat {d}/result.json 2>/dev/null || true", step="read the result")
         result = _parse(raw)
         if code != "0" or result is None or result.get("is_error"):
@@ -279,8 +314,10 @@ class HcDispatchHarness:
             code, out = await self._hc.exec(self._rx_args(f"cat {d}/exitcode 2>/dev/null"))
             if code == 0 and out.strip():
                 return False
-            alive, _ = await self._hc.exec(self._rx_args(f'kill -0 "$(cat {d}/pid)" 2>/dev/null'))
-            gone = gone + 1 if alive != 0 else 0
+            probe, out = await self._hc.exec(self._rx_args(_probe(d)))
+            # Only an explicit `dead` from the probe counts: a transport failure or a session not started yet is unknown.
+            dead = probe == 0 and out.decode(errors="replace").strip() == "dead"
+            gone = gone + 1 if dead else 0
             if gone >= DEAD_CHECKS:
                 return True
             await asyncio.sleep(self.poll_s)
@@ -319,11 +356,18 @@ class _Sandbox:
         self.started = False
 
 
+def _probe(d: str) -> str:
+    """Prints `dead` only when the session's pid file exists and its process is gone, else `alive`."""
+    pid = f"{d}/pid"
+    return f'[ -f {pid} ] || {{ echo alive; exit 0; }}; if kill -0 "$(cat {pid})" 2>/dev/null; then echo alive; else echo dead; fi'
+
+
 def _prompt(inp: AdapterInput) -> str:
-    return (
-        "The repository to change is in ./work/project. Read and edit files there only.\n\n"
-        + build_prompt(inp, can_run_tests=False)
+    # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
+    body = build_prompt(inp, can_run_tests=False).replace(
+        "in the current directory", "in ./work/project"
     )
+    return "Read and edit files under ./work/project only.\n\n" + body
 
 
 def _parse(raw: bytes) -> dict | None:

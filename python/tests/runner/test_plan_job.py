@@ -53,8 +53,11 @@ def test_prompt_names_the_ticket_feedback_answers_and_the_question_rule():
         "acceptance_criteria": ["c1"],
     }
     digest = {"files": ["a.py"], "readme": "# r", "snippets": [{"path": "a.py", "text": "x=1"}]}
-    ask = build_plan_prompt(ticket, digest, "tighter", [{"id": "q1", "text": "sha"}], True)
-    assert "HOOK-102" in ask and "tighter" in ask and "sha" in ask and "a.py" in ask
+    ask = build_plan_prompt(
+        ticket, digest, "tighter", [{"question": "Which hash?", "answer": "sha"}], True
+    )
+    assert "HOOK-102" in ask and "tighter" in ask and "- Which hash?: sha" in ask and "a.py" in ask
+    assert "None" not in ask
     assert "questions" in ask
     assert "must not ask" in build_plan_prompt(ticket, digest, None, None, False)
 

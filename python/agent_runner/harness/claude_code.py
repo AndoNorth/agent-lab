@@ -8,6 +8,7 @@ import signal
 from agent_runner.env import harness_home
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
 from agent_runner.models import Failure, Usage
+from agent_runner.plan_prompt import format_answers
 from agent_runner.trace import TraceEntry
 from providers.model import resolve_model
 
@@ -68,7 +69,7 @@ def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
     if task.feedback:
         parts.append(f"A reviewer asked for changes, address this:\n{task.feedback}")
     if task.answers:
-        answered = "\n".join(f"- {a.get('id')}: {a.get('text')}" for a in task.answers)
+        answered = format_answers(task.answers)
         parts.append(f"Answers to your earlier questions:\n{answered}")
     if can_run_tests:
         parts.append(

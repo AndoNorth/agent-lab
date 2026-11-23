@@ -446,3 +446,15 @@ async def test_a_stalled_upstream_the_gateway_cut_is_a_failure_with_a_plain_mess
         and out.failure.reason == "harness_error"
         and "stopped answering" in out.failure.message
     )
+
+
+def test_answers_render_from_the_stored_question_and_answer_shape():
+    from agent_runner.harness.claude_code import build_prompt
+
+    task = Task({"id": "1", "key": "#1", "title": "t", "body": "b"}, "## Plan")
+    task.answers = [{"question": "Which hash?", "answer": "sha256"}, {"answer": "only this"}]
+    inp = AdapterInput(Path("."), task, Limits(1, 1), "m", "http://x", lambda p: None)
+
+    prompt = build_prompt(inp)
+
+    assert "- Which hash?: sha256" in prompt and "- only this" in prompt and "None" not in prompt

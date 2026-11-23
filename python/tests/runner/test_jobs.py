@@ -899,6 +899,21 @@ async def test_run_token_is_scrubbed_from_the_runner_crash_message(settings, mon
     assert token not in state.model_dump_json()
 
 
+async def test_a_scrub_failure_ends_the_job_failed_and_drops_the_token(settings, monkeypatch):
+    def boom(self, result, run_token):
+        raise RuntimeError("scrub broke")
+
+    monkeypatch.setattr(JobManager, "_scrubbed", boom)
+    manager = JobManager(settings, ScriptedHarness(), secrets=FakeSecrets("tok-9f3a-123456789"))
+    await manager.start(request_with_handle())
+
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert state.state == "done" and state.result.outcome == "failed"
+    assert "scrub" in state.result.failure.message and "scrub broke" not in state.model_dump_json()
+    assert not manager._job_tokens
+
+
 async def test_a_cancelled_job_leaves_no_run_token_in_memory(settings):
     started = asyncio.Event()
 

@@ -112,6 +112,8 @@ services:
       context: ../../python
       target: runner
     user: root
+    # A dispatched hc session is interrupted and its sandbox removed on shutdown, which can take a few steps.
+    stop_grace_period: 120s
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE, FOWNER, KILL]
     security_opt:
@@ -136,6 +138,9 @@ services:
       - AIATM_HARNESS_UID=10002
       # The hc dispatch harness: the paired machine name, the SSH target `hc machine add` uses when it is not paired
       # yet, and the template workspace the per-run sandbox is a worktree of. None of them is a secret.
+      # AIATM_HC_SSH_TARGET (user@host of the lab host) has no default: with no pairing and no target the harness
+      # fails with "AIATM_HC_SSH_TARGET is not set". Pairing lives in the runner user's hc config under $HOME, which is
+      # lost on a container re-create, so the first run after a re-create pairs again from this target.
       - AIATM_HC_MACHINE=${AIATM_HC_MACHINE:-ozzy2}
       - AIATM_HC_SSH_TARGET=${AIATM_HC_SSH_TARGET:-}
       - AIATM_HC_SSH_KEY=/run/hc/id

@@ -198,7 +198,14 @@ class JobManager:
                         self._failed(req, "harness_error", f"the runner failed: {err}"),
                         False,
                     )
-                result = self._scrubbed(result, self._job_tokens.get(job_id))
+                try:
+                    result = self._scrubbed(result, self._job_tokens.get(job_id))
+                except Exception as err:  # never log or store the unscrubbed result
+                    log.error("job %s result could not be scrubbed: %s", job_id, type(err).__name__)
+                    result = self._failed(
+                        req, "harness_error", "the runner could not scrub the job result"
+                    )
+                    keep = False
                 self._save(job_id, JobState(state="done", result=result))
                 if not keep:
                     self._wipe(job_id)

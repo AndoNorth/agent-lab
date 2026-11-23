@@ -11,6 +11,15 @@ _ASK = (
 _NO_ASK = " You must not ask questions: state your assumptions in the plan."
 
 
+def format_answers(answers: list[dict]) -> str:
+    """One line per answered question, from the stored `{question, answer}` shape."""
+    lines = []
+    for a in answers:
+        q, ans = a.get("question"), a.get("answer")
+        lines.append(f"- {q}: {ans}" if q and ans else f"- {q or ans}")
+    return "\n".join(lines)
+
+
 def build_plan_prompt(
     ticket: dict,
     digest: dict,
@@ -35,10 +44,7 @@ def build_plan_prompt(
     if feedback:
         parts.append(f"The reviewer rejected the earlier plan, address this:\n{feedback}")
     if answers:
-        parts.append(
-            "Answers to your earlier questions:\n"
-            + "\n".join(f"- {a.get('id')}: {a.get('text')}" for a in answers)
-        )
+        parts.append("Answers to your earlier questions:\n" + format_answers(answers))
     parts.append(_FORMAT + (_ASK if allow_questions else _NO_ASK))
     return "\n\n".join(parts)
 

@@ -1,12 +1,14 @@
 import asyncio
 import io
 import json
+import os
 import re
+import subprocess
 import tarfile
 from pathlib import Path
 
 from agent_runner.harness import AdapterInput, Limits, Task
-from agent_runner.harness.hc_dispatch import HcDispatchHarness, factory
+from agent_runner.harness.hc_dispatch import HcDispatchHarness, SubprocessHc, _probe, factory
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
@@ -79,7 +81,9 @@ class FakeHc:
                 self.files.clear()
             return 0, b""
         if "kill -0" in script:
-            return (0 if self.alive else 1), b""
+            if self.alive == "blip":
+                return 255, b"ssh: connection reset"
+            return 0, (b"alive" if self.alive else b"dead")
         if "echo $HOME" in script:
             return 0, (self.base or BASE).encode() + b"\n"
         if "worktree add" in script:
@@ -347,3 +351,117 @@ async def test_a_symlink_coming_back_is_skipped_and_never_written(tmp_path):
     assert out.outcome == "done"
     assert not (work / "evil").is_symlink() and not (work / "evil").exists()
     assert (work / "good.txt").read_text() == "ok"
+
+
+async def test_a_transport_failure_in_the_liveness_probe_is_not_a_dead_session(tmp_path):
+    fake = FakeHc(exit_code=None, alive="blip")
+
+    out = await harness(fake).run(adapter_input(tmp_path, timeout_s=0.5))
+
+    assert out.outcome == "failed" and out.failure.reason == "timeout"
+
+
+def run_probe(d):
+    return subprocess.run(
+        ["sh", "-c", _probe(str(d))], capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_the_probe_reports_alive_for_a_missing_pid_file_and_dead_only_for_a_gone_process(tmp_path):
+    assert run_probe(tmp_path) == "alive"
+    (tmp_path / "pid").write_text(str(os.getpid()))
+    assert run_probe(tmp_path) == "alive"
+    done = subprocess.Popen(["true"])
+    done.wait()
+    (tmp_path / "pid").write_text(str(done.pid))
+    assert run_probe(tmp_path) == "dead"
+
+
+async def test_the_session_script_requires_the_staged_token_and_drops_other_credentials(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert '[ -s "$T" ] ||' in script and "echo 97 > exitcode; exit 97" in script
+    assert script.index('[ -s "$T" ]') < script.index("CLAUDE_CODE_OAUTH_TOKEN=$(cat")
+    assert script.index("unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN") < script.index("claude -p")
+
+
+async def test_a_missing_staged_token_is_a_clear_harness_error(tmp_path):
+    out = await harness(FakeHc(exit_code="97", result=None)).run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "token was not staged" in out.failure.message
+
+
+async def test_the_session_ignores_the_lab_users_claude_settings(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    for flag in (
+        "--tools Read,Glob,Grep,Edit,Write",
+        "--permission-mode acceptEdits",
+        "--setting-sources project,local",
+        "--strict-mcp-config",
+        "--no-session-persistence",
+    ):
+        assert flag in script
+
+
+async def test_the_session_is_bounded_by_a_lab_side_timeout(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path, timeout_s=600))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "timeout 590s claude -p" in script
+
+
+async def test_every_instruction_points_at_the_project_directory(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path))
+
+    staged = next(s for a, s in fake.calls if s and b"Ticket" in s).decode()
+    assert "in ./work/project" in staged and "current directory" not in staged
+
+
+async def test_hc_gets_a_minimal_environment(monkeypatch):
+    monkeypatch.setenv("AIATM_GIT_TOKEN", "g")
+    monkeypatch.setenv("AIATM_INTEGRATION_KEY", "k")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
+    seen = {}
+
+    class Boom(Exception):
+        pass
+
+    async def fake_exec(*args, **kw):
+        seen.update(kw)
+        raise Boom
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec)
+    try:
+        await SubprocessHc._run(["ls"])
+    except Boom:
+        pass
+
+    assert seen["env"]["LANG"] == "C.UTF-8" and "PATH" in seen["env"]
+    assert not any(k.startswith("AIATM_") or "TOKEN" in k or "KEY" in k for k in seen["env"])
+
+
+async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeypatch, tmp_path):
+    hc = SubprocessHc("lab")
+
+    async def no_machines(args, stdin=None):
+        return 0, b""
+
+    monkeypatch.setattr(hc, "_run", no_machines)
+    h = HcDispatchHarness(hc, machine="lab")
+
+    out = await h.run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "AIATM_HC_SSH_TARGET is not set" in out.failure.message
