@@ -480,3 +480,27 @@ def test_secret_value_is_absent_from_the_start_response_and_logs(client, service
     assert service.started[-1] == ("HOOK-102", "200k", handle, "opus")
     assert SECRET not in response.text
     assert SECRET not in caplog.text
+
+
+def test_post_secrets_accepts_uses_and_ttl(client):
+    created = client.post(
+        "/secrets", json={"value": SECRET, "uses": 3, "ttl_s": 900}, headers=HEADERS
+    )
+    assert created.status_code == 201
+    assert created.json()["expires_in_s"] == 900
+    handle = created.json()["handle"]
+    codes = [
+        client.post(f"/secrets/{handle}/redeem", headers=HEADERS).status_code for _ in range(4)
+    ]
+    assert codes == [200, 200, 200, 404]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"uses": 21}, {"uses": 0}, {"ttl_s": 3601}, {"ttl_s": 0}, {"uses": "3"}, {"uses": True}],
+)
+def test_post_secrets_rejects_out_of_range_uses_or_ttl(client, extra):
+    response = client.post("/secrets", json={"value": SECRET, **extra}, headers=HEADERS)
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid request body"}
+    assert SECRET not in response.text

@@ -54,3 +54,28 @@ def test_store_frees_expired_items_before_refusing():
 
 def test_handle_does_not_contain_the_value():
     assert "sk-ant-oat01-test" not in SecretStore().put("sk-ant-oat01-test")
+
+
+def test_multi_use_handle_redeems_n_times_then_none():
+    store = SecretStore()
+    handle = store.put("v", uses=3)
+    assert [store.redeem(handle) for _ in range(4)] == ["v", "v", "v", None]
+
+
+def test_per_item_ttl_overrides_the_default():
+    clock = Clock()
+    store = SecretStore(ttl_s=60, clock=clock)
+    handle = store.put("v", ttl_s=300)
+    assert store.expires_in(handle) == 300
+    clock.now += 301
+    assert store.redeem(handle) is None
+
+
+def test_caps_are_enforced():
+    import pytest
+
+    store = SecretStore()
+    for kwargs in ({"uses": 21}, {"uses": 0}, {"ttl_s": 3601}, {"ttl_s": 0}):
+        with pytest.raises(ValueError):
+            store.put("v", **kwargs)
+    store.put("v", uses=20, ttl_s=3600)

@@ -60,3 +60,11 @@ async def test_valid_handle_passes_the_check_and_is_not_redeemed():
     with pytest.raises(Reached):
         await service(store).start("HOOK-102", "200k", secret_handle=handle)
     assert store.redeem(handle) == "v"
+
+
+async def test_partly_used_multi_use_handle_still_passes_the_check():
+    store = SecretStore()
+    handle = store.put("v", uses=2)
+    store.redeem(handle)
+    with pytest.raises(Reached):
+        await service(store).start("HOOK-102", "200k", secret_handle=handle)

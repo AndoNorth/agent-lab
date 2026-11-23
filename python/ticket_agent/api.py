@@ -5,13 +5,13 @@ from contextlib import asynccontextmanager
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StrictInt
 from temporalio.client import Client
 
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent.config import Settings
-from ticket_agent.secrets import SecretStore
+from ticket_agent.secrets import MAX_TTL_S, MAX_USES, SecretStore
 from ticket_agent.service import (
     HarnessRefused,
     InvalidRequest,
@@ -37,6 +37,8 @@ class StartRequest(BaseModel):
 
 class SecretBody(BaseModel):
     value: str
+    uses: StrictInt = Field(default=1, ge=1, le=MAX_USES)
+    ttl_s: StrictInt | None = Field(default=None, ge=1, le=MAX_TTL_S)
 
 
 def require_key(request: Request, x_integration_key: str | None = Header(default=None)) -> None:
@@ -149,10 +151,10 @@ def create_app() -> FastAPI:
     async def put_secret(body: SecretBody, request: Request):
         store: SecretStore = request.app.state.secrets
         try:
-            handle = store.put(body.value)
+            handle = store.put(body.value, body.uses, body.ttl_s)
         except OverflowError:
             return JSONResponse(status_code=503, content={"error": "secret_store_full"})
-        return {"handle": handle, "expires_in_s": int(store.ttl_s)}
+        return {"handle": handle, "expires_in_s": body.ttl_s or int(store.ttl_s)}
 
     @app.post("/secrets/{handle}/redeem", dependencies=[Depends(require_key)])
     async def redeem_secret(handle: str, request: Request):
