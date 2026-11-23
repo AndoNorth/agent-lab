@@ -1,0 +1,336 @@
+"""Runs one step as a headless Claude Code session in a per-run sandbox on the lab host, through `hc`.
+
+The sandbox is a git worktree of a template workspace, in the dispatching user's own home. The job's workspace is
+copied into it, the run token is staged as a 0600 file on tmpfs (over stdin, never argv) and read into the session
+environment as it starts, and the changed files are copied back over the job workspace. The sandbox, the staged files
+and the `hc` session are removed on success, failure, timeout and cancel.
+"""
+
+import asyncio
+import io
+import logging
+import os
+import shlex
+import tarfile
+import uuid
+from pathlib import Path
+from typing import Protocol
+
+from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
+from agent_runner.harness.claude_code import build_prompt
+from agent_runner.models import Failure, Usage
+from agent_runner.workspace import chown_tree
+
+log = logging.getLogger("agent_runner.hc_dispatch")
+
+TOOLS = "Read,Glob,Grep,Edit,Write"
+STEP_TIMEOUT_S = 60.0
+CLEANUP_STEP_TIMEOUT_S = 30.0
+POLL_S = 1.0
+WAIT_S = 30
+# The agent's own wall clock is cut a little short of the runner's, so a timeout is reported by this harness
+# (and the session interrupted) before the runner cancels it.
+DEADLINE_MARGIN_S = 10.0
+ERROR_TAIL = 500
+
+
+class HcRunner(Protocol):
+    async def exec(self, args: list[str], stdin: bytes | None = None) -> tuple[int, bytes]:
+        """Runs `hc <args>` and returns its exit code and output. Output holds stderr too on a non-zero exit."""
+        ...
+
+
+class SubprocessHc:
+    """The real `hc`. It pairs the machine over SSH on first use when a target is configured."""
+
+    def __init__(self, machine: str, ssh_target: str = "", ssh_key: str = "") -> None:
+        self._machine, self._target, self._key = machine, ssh_target, ssh_key
+        self._paired: asyncio.Lock | bool = asyncio.Lock()
+
+    async def _ensure_machine(self) -> None:
+        if self._paired is True or not self._target:
+            return
+        async with self._paired:  # type: ignore[union-attr]
+            code, out = await self._run(["machine", "ls"])
+            if code == 0 and self._machine in out.decode(errors="replace").split():
+                self._paired = True
+                return
+            via = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
+            if self._key:
+                via += ["-o", "IdentitiesOnly=yes", "-i", self._key]
+            via.append(self._target)
+            code, out = await self._run(
+                ["machine", "add", "--via", shlex.join(via), "--name", self._machine]
+            )
+            if code != 0:
+                raise RuntimeError(
+                    f"hc machine add failed: {out.decode(errors='replace')[-ERROR_TAIL:]}"
+                )
+            self._paired = True
+
+    async def exec(self, args: list[str], stdin: bytes | None = None) -> tuple[int, bytes]:
+        await self._ensure_machine()
+        return await self._run(args, stdin)
+
+    @staticmethod
+    async def _run(args: list[str], stdin: bytes | None = None) -> tuple[int, bytes]:
+        proc = await asyncio.create_subprocess_exec(
+            "hc",
+            *args,
+            stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            out, err = await proc.communicate(stdin)
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            raise
+        code = proc.returncode or 0
+        return code, out if code == 0 else out + err
+
+
+class _StepFailed(Exception):
+    """A dispatch step failed. The message never holds the token, which only ever travels over stdin."""
+
+
+def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
+    return AdapterOutput("failed", failure=Failure(reason=reason, message=message), **kwargs)
+
+
+class HcDispatchHarness:
+    def __init__(
+        self,
+        runner: HcRunner,
+        machine: str,
+        template: str = "/opt/agent-lab/workspace",
+    ) -> None:
+        self._hc, self._machine, self._template = runner, machine, template
+        self.poll_s = POLL_S
+
+    # -- hc plumbing
+
+    async def _rx(self, script: str, stdin: bytes | None = None, *, step: str) -> bytes:
+        args = ["exec", "--on", self._machine] + (["-i"] if stdin is not None else [])
+        code, out = await asyncio.wait_for(
+            self._hc.exec([*args, "sh", "-c", script], stdin), STEP_TIMEOUT_S
+        )
+        if code != 0:
+            raise _StepFailed(
+                f"{step} failed ({code}): {out.decode(errors='replace')[-ERROR_TAIL:]}"
+            )
+        return out
+
+    async def _hc_call(self, *args: str, step: str) -> bytes:
+        code, out = await asyncio.wait_for(self._hc.exec(list(args)), STEP_TIMEOUT_S)
+        if code != 0:
+            raise _StepFailed(
+                f"{step} failed ({code}): {out.decode(errors='replace')[-ERROR_TAIL:]}"
+            )
+        return out
+
+    # -- the run
+
+    async def run(self, inp: AdapterInput) -> AdapterOutput:
+        if not inp.run_token:
+            return _failed("harness_error", "the hc dispatch harness needs a per-run Claude token")
+        name = "j" + uuid.uuid4().hex[:12]
+        sandbox = _Sandbox(name)
+        try:
+            return await self._dispatch(inp, sandbox)
+        except _StepFailed as err:
+            return _failed("harness_error", str(err))
+        except tarfile.TarError as err:
+            return _failed("harness_error", f"the sandbox returned an unusable archive: {err}")
+        except TimeoutError:
+            return _failed("harness_error", "an hc call did not answer in time")
+        finally:
+            await self._cleanup(sandbox)
+
+    async def _dispatch(self, inp: AdapterInput, sb: "_Sandbox") -> AdapterOutput:
+        base = (
+            (await self._rx("echo $HOME/.lab/worktrees", step="locate the sandbox root"))
+            .decode()
+            .strip()
+        )
+        sb.dir = f"{base}/{sb.name}"
+        d, ws, n = shlex.quote(sb.dir), shlex.quote(self._template), sb.name
+        g = "git -c user.name=lab -c user.email=lab@localhost"
+        await self._rx(
+            f"set -e; mkdir -p {shlex.quote(base)}; cd {ws}; {g} add -A; "
+            f"{g} commit -q -m 'dispatch snapshot' 2>/dev/null || true; "
+            f"{g} worktree add -q -b run/{n} {d}; mkdir -p {d}/work/project",
+            step="create the sandbox",
+        )
+        archive = await asyncio.to_thread(_pack, inp.workspace)
+        await self._rx(f"cd {d}/work/project && tar xzf -", archive, step="copy the workspace in")
+
+        prompt = _prompt(inp)
+        await self._rx(
+            f'umask 077; cat > "$XDG_RUNTIME_DIR/{n}.prompt"',
+            prompt.encode(),
+            step="stage the prompt",
+        )
+        await self._rx(
+            f'umask 077; cat > "$XDG_RUNTIME_DIR/{n}.tok"',
+            inp.run_token.encode(),
+            step="stage the token",
+        )
+
+        model = f"--model {shlex.quote(inp.claude_model)} " if inp.claude_model else ""
+        session = (
+            f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; '
+            'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
+            f'claude -p {model}--allowedTools {TOOLS} --output-format json < "$P" > result.json 2> stderr; '
+            'echo $? > exitcode; rm -f "$P"'
+        )
+        await self._hc_call(
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", session,
+            step="start the session",
+        )  # fmt: skip
+        sb.started = True
+
+        deadline = max(
+            inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
+        )
+        try:
+            await asyncio.wait_for(self._wait_done(n, d), deadline)
+        except TimeoutError:
+            await self._quiet(self._hc_call("interrupt", f"{self._machine}/{n}", step="interrupt"))
+            return _failed(
+                "timeout", f"the session did not finish within {inp.limits.timeout_s:g}s"
+            )
+
+        code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
+        raw = await self._rx(f"cat {d}/result.json 2>/dev/null || true", step="read the result")
+        result = _parse(raw)
+        if code != "0" or result is None or result.get("is_error"):
+            if result is None:
+                tail = await self._rx(
+                    f"tail -c {ERROR_TAIL} {d}/stderr 2>/dev/null || true", step="read stderr"
+                )
+                message = (
+                    tail.decode(errors="replace").strip()
+                    or f"claude exited with status {code} and no result"
+                )
+            else:
+                message = (
+                    result.get("result") or ""
+                ).strip() or f"claude exited with status {code}"
+            return _failed("harness_error", message, log_tail=message[-1500:])
+
+        back = await self._rx(
+            f"cd {d}/work/project && tar czf - --exclude=.git .", step="copy the workspace back"
+        )
+        await asyncio.to_thread(_unpack, back, inp.workspace, inp.run_as)
+
+        usage_raw = result.get("usage") or {}
+        turns = result.get("num_turns") or 0
+        summary = (result.get("result") or "").strip()
+        return AdapterOutput(
+            "done",
+            summary or "The agent finished without a summary.",
+            usage=Usage(
+                input_tokens=usage_raw.get("input_tokens") or 0,
+                output_tokens=usage_raw.get("output_tokens") or 0,
+                requests=turns,
+                model=inp.claude_model or "claude",
+            ),
+            log_tail=summary[-1500:],
+            turns=turns,
+        )
+
+    async def _wait_done(self, name: str, d: str) -> None:
+        while True:
+            await self._hc_call(
+                "wait", f"{self._machine}/{name}", "--timeout", str(WAIT_S), step="wait"
+            )
+            args = ["exec", "--on", self._machine, "sh", "-c", f"cat {d}/exitcode 2>/dev/null"]
+            code, out = await self._hc.exec(args)
+            if code == 0 and out.strip():
+                return
+            await asyncio.sleep(self.poll_s)
+
+    # -- cleanup
+
+    @staticmethod
+    async def _quiet(coro) -> None:
+        try:
+            await asyncio.wait_for(coro, CLEANUP_STEP_TIMEOUT_S)
+        except Exception as err:  # cleanup is best effort and must not hide the real outcome
+            log.warning("hc dispatch cleanup step failed: %s", err)
+
+    async def _cleanup(self, sb: "_Sandbox") -> None:
+        n, m = sb.name, self._machine
+        if sb.started:
+            await self._quiet(self._hc_call("kill", f"{m}/{n}", step="kill"))
+            await self._quiet(self._hc_call("rm", f"{m}/{n}", step="rm"))
+        ws = shlex.quote(self._template)
+        # The staged files go first: they are the only thing of value in the sandbox.
+        script = (
+            f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; '
+            f"{f'git -C {ws} worktree remove --force {shlex.quote(sb.dir)} 2>/dev/null; rm -rf {shlex.quote(sb.dir)}; ' if sb.dir else ''}"
+            f"git -C {ws} worktree prune 2>/dev/null; git -C {ws} branch -D run/{n} >/dev/null 2>&1; true"
+        )
+        await self._quiet(self._rx(script, step="clean up the sandbox"))
+
+
+class _Sandbox:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.dir = ""
+        self.started = False
+
+
+def _prompt(inp: AdapterInput) -> str:
+    return (
+        "The repository to change is in ./work/project. Read and edit files there only.\n\n"
+        + build_prompt(inp, can_run_tests=False)
+    )
+
+
+def _parse(raw: bytes) -> dict | None:
+    import json
+
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _pack(workspace: Path) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        tf.add(workspace, arcname=".", filter=lambda m: None if ".git" in Path(m.name).parts else m)
+    return buf.getvalue()
+
+
+def _unpack(data: bytes, workspace: Path, run_as: tuple[int, int] | None) -> None:
+    """Extracts what the sandbox sent. It is untrusted: the `data` filter refuses escapes, and `.git` is never touched."""
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        for member in tf:
+            if ".git" in Path(member.name).parts:
+                continue
+            tf.extract(member, workspace, filter="data")
+    if run_as is not None:
+        chown_tree(workspace, *run_as)
+
+
+def factory() -> HcDispatchHarness:
+    machine = os.environ.get("AIATM_HC_MACHINE", "")
+    if not machine:
+        raise HarnessUnavailable(
+            "the hc dispatch harness needs AIATM_HC_MACHINE (the paired hc machine name)"
+        )
+    return HcDispatchHarness(
+        SubprocessHc(
+            machine,
+            os.environ.get("AIATM_HC_SSH_TARGET", ""),
+            os.environ.get("AIATM_HC_SSH_KEY", ""),
+        ),
+        machine,
+        os.environ.get("AIATM_HC_WORKSPACE", "/opt/agent-lab/workspace"),
+    )

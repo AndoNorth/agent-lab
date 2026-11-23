@@ -123,6 +123,9 @@ services:
       # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
       - ${AIATM_RUNNER_GIT_MOUNT:-git_data:/git}
       - ../../seeds:/seeds:ro
+      # The dedicated SSH key `hc` uses to reach the lab host, for AIATM_HARNESS=agent_runner.harness.hc_dispatch:factory.
+      # Unset, it mounts an empty file and nothing uses it. It must be mode 0600 on the host.
+      - ${AIATM_HC_SSH_KEY:-/dev/null}:/run/hc/id:ro
     environment:
       - AIATM_GIT_CLONE_URL=${AIATM_GIT_CLONE_URL:-https://github.com/${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
       - AIATM_GIT_USERNAME=${AIATM_GIT_USERNAME:-x-access-token}
@@ -131,6 +134,12 @@ services:
       - AIATM_HARNESS=${AIATM_HARNESS:-fake}
       - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - AIATM_HARNESS_UID=10002
+      # The hc dispatch harness: the paired machine name, the SSH target `hc machine add` uses when it is not paired
+      # yet, and the template workspace the per-run sandbox is a worktree of. None of them is a secret.
+      - AIATM_HC_MACHINE=${AIATM_HC_MACHINE:-ozzy2}
+      - AIATM_HC_SSH_TARGET=${AIATM_HC_SSH_TARGET:-}
+      - AIATM_HC_SSH_KEY=/run/hc/id
+      - AIATM_HC_WORKSPACE=${AIATM_HC_WORKSPACE:-/opt/agent-lab/workspace}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.
       - AIATM_WRAPPER_URL=http://wrapper:8100
       - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}

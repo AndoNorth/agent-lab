@@ -47,7 +47,7 @@ _CATEGORY = {
 }
 
 
-def build_prompt(inp: AdapterInput) -> str:
+def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
     task = inp.task
     ticket = task.ticket
     criteria = "\n".join(f"- {c}" for c in ticket.get("acceptance_criteria") or [])
@@ -67,10 +67,15 @@ def build_prompt(inp: AdapterInput) -> str:
     if task.answers:
         answered = "\n".join(f"- {a.get('id')}: {a.get('text')}" for a in task.answers)
         parts.append(f"Answers to your earlier questions:\n{answered}")
-    parts.append(
-        "Run the tests with `python -m pytest -q` and fix any failure you caused. Do not run git and do not change the tests "
-        "to make them pass. Finish with a two or three sentence summary of what you changed."
-    )
+    if can_run_tests:
+        parts.append(
+            "Run the tests with `python -m pytest -q` and fix any failure you caused. Do not run git and do not change the tests "
+            "to make them pass. Finish with a two or three sentence summary of what you changed."
+        )
+    else:
+        parts.append(
+            "You cannot run commands. Do not change the tests. Finish with a two or three sentence summary of what you changed."
+        )
     return "\n\n".join(parts)
 
 
