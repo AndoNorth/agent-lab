@@ -1,5 +1,5 @@
 ---
-status: draft
+status: in-progress
 date: 2026-11-23
 updated: 2026-11-23
 issues: []
@@ -20,7 +20,7 @@ The factory is meant to launch from an AI workspace that knows all the Syntrix r
 - A run names a target, and optionally a working directory inside it, and the Start page offers both.
 - The sandbox stays a target, so the smoke test keeps working, and `syntrix-code` is a second target.
 - The session starts in the AI workspace, with the target repo checked out beside the workspace context, and the repo's own `AGENTS.md` and docs load as context.
-- Other Syntrix repos are readable for context during a run, and only the target can be changed.
+- Other Syntrix repos are readable for context during a run, and only the target can be changed (read access is deferred, see Out of Scope).
 - A run with no target behaves as it does today.
 
 ## Non-Goals
@@ -34,20 +34,21 @@ The factory is meant to launch from an AI workspace that knows all the Syntrix r
 
 ### Target registry
 
-`targets.yaml` lives in the AI workspace repo (`cs-agent-lab-support`), beside `roster.yaml`, and changes through a reviewed merge request.
-The runner and the wrapper read it from `AIATM_HC_WORKSPACE`, so the client never supplies a URL.
+`python/targets.yaml` lives in the factory repo and is baked into the wrapper and runner images, so both read the same file (`AIATM_TARGETS_FILE` overrides the path).
+It changes through a reviewed merge request, and the client never supplies a URL.
+The AI workspace carries the repos' context and skills, and the registry is a factory concern because the factory resolves targets before it dispatches.
 
 | Field | Meaning |
 | ----- | ------- |
 | `id` | Short slug, the value the Start page sends (`sandbox`, `syntrix-code`) |
 | `name` | Display name |
-| `kind` | `sandbox` or `real`. A `real` target always requires plan approval and opens a draft merge request |
+| `kind` | `sandbox` or `real`. A `real` target should always require plan approval and open a draft merge request (not enforced yet) |
 | `project` | Code host project path, for example `cs-global/.../syntrix/syntrix-code` |
 | `base` | Default base branch |
-| `mirror` | Optional mirror name under `/opt/agent-lab/repos/syntrix` (`runbooks/syntrix-mirrors.md` in the lab docs), used for the read clone |
-| `workdirs` | Suggested working directories, for example `backend/services`, `ui` |
+| `mirror` | Optional mirror name under the mirror root (`runbooks/syntrix-mirrors.md` in the lab docs), the clone source |
+| `workdirs` | The working directories the Start page offers (`.` is the whole repo) |
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
-| `read_repos` | Other targets offered read only for context |
+| `read_repos` | Other targets offered read only for context (recorded, not used yet) |
 | `write` | `true` when the run may push and open a merge request. `false` means plan only |
 
 ### Run input
@@ -55,41 +56,53 @@ The runner and the wrapper read it from `AIATM_HC_WORKSPACE`, so the client neve
 The run start request gains `target` (an id) and `workdir` (a relative path).
 Both are plain values and not secrets, so they travel in workflow input.
 The wrapper resolves `target` through the registry and refuses an unknown id at start, as `roster.md` does for `agent_id`.
-`workdir` must be relative, contain no `..`, match a conservative character set, and exist in the checkout, or the step fails before the session starts.
+`workdir` must be relative, contain no `..`, match a conservative character set, and exist in the checkout without a symlink escape, or the step fails before the session starts.
+The wrapper turns the target into plain values (`id`, `project`, `workdir`) at start, so the workflow and the activities never look the registry up again, and a read only target is refused at start.
+Activities add `project` to the code host calls and `target` and `workdir` to the runner job.
 
 ### Runner
 
-- `Repo` in the job request gains `url` (resolved from the target, never from the client), `project` and `workdir`.
-- The clone reads from the mirror when the target has one, so a read needs no credential and starts from the last sync, and it pushes to the real remote with the target's write credential.
-- The session starts in the workspace worktree, with the target at `work/project`, and `--add-dir` for each `read_repos` mirror.
-- Claude Code loads `AGENTS.md` files from the working directory upward, so a run started in `work/project/<workdir>` still sees the repo root context.
-- Edits outside `work/project` are denied by the workspace settings, so read repos stay read only.
+- `Repo` in the job request gains `target` and `workdir`.
+  The runner resolves the mirror and the code host project from its own copy of the registry, so a client supplied URL is never used.
+- The clone starts from the bare mirror, which makes it fast, then sets `origin` to the real remote (`AIATM_GIT_HOST_URL` plus the project) and fetches the base and the run branch from it.
+  The run therefore starts from the latest `main` and not the last mirror sync, a rework round finds the pushed branch, and pushes go to the real remote with the runner's credential.
+  A missing mirror fails the job as `git_failed`.
+- The workspace is a sparse cone: the repo root files, the files of each parent directory of the working directory, and everything under it.
+  Copy back is limited to that scope, so files outside it are never deleted.
+- The first prompt names the working directory and lists the target's `context` files to read first.
+- Claude Code loads `AGENTS.md` files from the working directory upward, so a run in `work/project/<workdir>` still sees the repo root context.
+- The compose stack mounts the mirrors read only at `/mirrors` (`AIATM_MIRROR_DIR`).
 
 ### Code host
 
-The n8n code host workflows read `GITLAB_PROJECT` from the environment.
-They take the project from the request instead, with the environment value as the default, so existing runs are unchanged.
-The merge request title and body name the target and the working directory.
+The GitLab request library takes the project from the request (`ctx.input.project`), with `GITLAB_PROJECT` as the default, so existing runs are unchanged.
+The project must be `GITLAB_PROJECT` or on the `GITLAB_PROJECTS` allow list, which `scripts/stack.sh` builds from `targets.yaml`, so no request reaches another project.
+The merge request title and body naming the target and working directory are not built yet.
 
 ### Start page
 
-The page gains a target select (default `sandbox`) and a working directory field with the target's `workdirs` as suggestions.
-A `real` target shows that a draft merge request will be opened.
+The page reads `GET /targets` (through the `api-targets` workflow) and, when there is more than one target, shows a repo select and a working directory select fed by the target's `workdirs`.
+A read only target cannot be started.
+With only the sandbox the page sends the same request as before.
+
+### Starting working directories
+
+`syntrix-code` offers `.` (whole repo), `cmd`, `internal`, `ui`, `platform`, `api` and `docs`, so a first pass can aim at a backend service area or the frontend.
+These are proposals from the repo layout and are meant to be edited in `targets.yaml` once the real layout is checked on a checkout.
+`syntrix-deploy`, `syntrix-charts`, `syntrix-infrastructure` and `syntrix-asset-dependencies` are registered read only with the whole repo as the one working directory.
 
 ## Validation
 
 - Unit tests: registry parse and schema, unknown target refused, `workdir` validation (absolute, `..`, symlink escape, missing).
-- A runner test that the clone URL comes from the registry and that a client supplied URL is ignored.
-- A harness test that `--add-dir` is passed for each read repo and the working directory is correct.
-- An n8n workflow test that the project comes from the request and falls back to the environment.
+- Runner tests with real git: a clone from a stale mirror gets the latest base from the real remote, a rework round finds the pushed branch, and a job pushes to the code host project and not the mirror.
+- A harness test that the first prompt names the working directory and the context files.
+- A workflow test that the project comes from the request, falls back to the environment, and is refused when it is not allowed.
 - The leak check still passes.
 - E2E: the `ASCII-1` change on `syntrix-code` from the UI, with a draft merge request, and the sandbox run unchanged.
 
 ## Open Questions
 
-- Does the registry live in the workspace repo or in the factory repo, as the roster question asks?
-- Is the read clone taken from the mirror, or from the remote with a credential held by the runner?
-- Which working directories does `syntrix-code` offer first (backend services, UI)?
+- Are the proposed `syntrix-code` working directories right once checked against a real checkout?
 - Which credential opens merge requests on `syntrix-code`: the operator's key for a first test, then the service account?
 - Where do tickets for `syntrix-code` come from before Jira: seed entries in the file tracker?
 - How large is a `syntrix-code` clone, and is a shallow or partial clone needed for run start time?
@@ -97,12 +110,14 @@ A `real` target shows that a draft merge request will be opened.
 ## Out of Scope
 
 - Multi repo changes, ticket label routing and per target budgets.
+- Read access to the `read_repos` during a run (`--add-dir`) and the draft merge request and plan approval rule for `real` targets, both still to build.
 
 ## Rulings
 
 | Ruling | Cost if wrong |
 | ------ | ------------- |
-| The registry is reviewed workspace content, and the client sends only an id | A registry change is a merge request away, and a wrong entry sends runs to the wrong repo |
+| The registry is reviewed factory content, and the client sends only an id and a working directory | A registry change is a merge request away, and a wrong entry sends runs to the wrong repo |
+| The clone fetches the base and branch from the real remote after cloning the mirror | Run start needs the code host to be reachable, in exchange for always starting from the latest `main` |
 | A `real` target always needs plan approval and a draft merge request | Slower for trusted changes, and easy to relax later |
 | The project comes from the request with an environment default | Two sources of truth until the default is retired |
 
