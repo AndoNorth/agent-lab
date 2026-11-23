@@ -597,6 +597,10 @@ async def test_plan_session_budget_interrupt_is_a_budget_outcome():
         (None, 0.6),
         ([1], 0.6),
         (True, 0.6),
+        (10**400, 1.0),
+        (-(10**400), 0.0),
+        ("9" * 400, 1.0),
+        (1, 1.0),
     ],
 )
 async def test_plan_session_maps_confidence_to_a_number(given, want):

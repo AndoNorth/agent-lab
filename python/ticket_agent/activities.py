@@ -34,10 +34,13 @@ def confidence_score(value) -> float:
             return _CONFIDENCE[value.strip().lower()]
         try:
             value = float(value)
-        except ValueError:
+        except (ValueError, OverflowError):
             return 0.6
-    if isinstance(value, (int, float)) and value == value:
-        return min(max(float(value), 0.0), 1.0)
+    if isinstance(value, int):
+        # Clamped before any float(), which overflows on a huge int.
+        return 1.0 if value >= 1 else 0.0
+    if isinstance(value, float) and value == value:
+        return min(max(value, 0.0), 1.0)
     return 0.6
 
 
@@ -346,7 +349,7 @@ class Activities:
                 non_retryable=True,
             )
         plan = {**result["plan"], "usage": result["usage"]}
-        if plan["outcome"] == "plan":
+        if plan.get("outcome") == "plan":
             plan["confidence"] = confidence_score(plan.get("confidence"))
         return plan
 

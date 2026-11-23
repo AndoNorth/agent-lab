@@ -47,11 +47,11 @@ def _objects(text: str):
     decoder, pos = json.JSONDecoder(), 0
     while (i := text.find("{", pos)) >= 0:
         try:
-            obj, end = decoder.raw_decode(text[i:])
+            obj, end = decoder.raw_decode(text, i)
         except ValueError:
             pos = i + 1
             continue
-        pos = i + end
+        pos = end
         if isinstance(obj, dict):
             yield obj
 
@@ -62,7 +62,8 @@ def _decode(text: str) -> dict | None:
     for obj in _objects(text):
         if "outcome" in obj or "plan_md" in obj:
             return obj
-        first = first or obj
+        if first is None:
+            first = obj
     return first
 
 
