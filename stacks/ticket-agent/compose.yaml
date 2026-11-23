@@ -120,6 +120,8 @@ services:
       - no-new-privileges:true
     networks:
       - agent-net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # the lab host, for AIATM_HC_SSH_TARGET=<user>@host.docker.internal
     volumes:
       - runner_jobs:/jobs
       # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
