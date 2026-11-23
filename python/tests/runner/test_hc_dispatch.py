@@ -561,3 +561,48 @@ async def test_bash_is_available_but_never_pre_approved_for_a_writing_session(tm
     script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
     assert "--tools Read,Glob,Grep,Edit,Write,Bash " in script
     assert "--allowedTools Read,Glob,Grep,Edit,Write " in script
+
+
+async def _session_script(tmp_path, **kwargs):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), **kwargs)
+    h.poll_s = 0
+    await h.run(adapter_input(tmp_path))
+    return next(a[-1] for a, _ in fake.calls if a[0] == "run")
+
+
+async def test_nix_off_runs_claude_directly(tmp_path):
+    script = await _session_script(tmp_path)
+
+    assert "nix" not in script
+    assert " timeout " in script and "claude -p" in script
+
+
+async def test_nix_on_runs_claude_inside_the_flake_shell_when_the_workspace_has_one(tmp_path):
+    script = await _session_script(tmp_path, nix=True)
+
+    assert "if [ -f flake.nix ]" in script
+    assert 'NIX="nix develop path:$PWD#worker --command"' in script
+    # The timeout runs inside the shell, so it ends claude and not just the nix wrapper.
+    assert "$NIX timeout " in script
+    assert "nix not found" in script
+
+
+async def test_nix_on_uses_the_observer_profile_for_a_read_only_step(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), nix=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.task.read_only = True
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "#observer --command" in script and "#worker" not in script
+
+
+def test_factory_turns_nix_on_only_when_asked(monkeypatch):
+    monkeypatch.setenv("AIATM_HC_MACHINE", "lab")
+    monkeypatch.delenv("AIATM_HC_NIX", raising=False)
+    assert factory()._nix is False
+    monkeypatch.setenv("AIATM_HC_NIX", "1")
+    assert factory()._nix is True

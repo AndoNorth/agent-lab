@@ -46,6 +46,7 @@ _MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 DEAD_CHECKS = 2
 LOCK_WAIT_S = 120
 NO_TOKEN_EXIT = 97
+NO_NIX_EXIT = 96
 
 
 class HcRunner(Protocol):
@@ -170,9 +171,11 @@ class HcDispatchHarness:
         machine: str,
         template: str = "/opt/agent-lab/workspace",
         bash: bool = False,
+        nix: bool = False,
     ) -> None:
         self._hc, self._machine, self._template = runner, machine, template
         self._bash = bash
+        self._nix = nix
         self.poll_s = POLL_S
 
     # -- hc plumbing
@@ -258,6 +261,17 @@ class HcDispatchHarness:
         )
         tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
         available = f"{tools},{BASH_TOOL}" if self._bash and not inp.task.read_only else tools
+        # With nix on and a flake.nix in the workspace, `claude` runs inside the flake's dev shell for this step's
+        # profile, so the session has the tools the workspace declares. A workspace without a flake is left alone,
+        # and a flake on a core without nix fails the step instead of quietly using the host's tools.
+        nix_profile = "observer" if inp.task.read_only else "worker"
+        nix_step = (
+            "NIX=; if [ -f flake.nix ]; then "
+            f'command -v nix >/dev/null || {{ echo "nix not found" >&2; echo {NO_NIX_EXIT} > exitcode; exit {NO_NIX_EXIT}; }}; '
+            f'NIX="nix develop path:$PWD#{nix_profile} --command"; fi; '
+            if self._nix
+            else ""
+        )
         # The lab user's own ~/.claude settings, MCP servers and login must not shape or pay for the session: only
         # project and local settings load, the token is required (never a fallback to the user's login), and the
         # lab-side `timeout` ends a session the runner can no longer reach.
@@ -266,7 +280,8 @@ class HcDispatchHarness:
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
-            f"timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
+            f"{nix_step}"
+            f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
             "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
             '--no-session-persistence --output-format json < "$P" > result.json 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
@@ -464,4 +479,5 @@ def factory() -> HcDispatchHarness:
         machine,
         os.environ.get("AIATM_HC_WORKSPACE", "/opt/agent-lab/workspace"),
         bash=os.environ.get("AIATM_HC_BASH", "1") != "0",
+        nix=os.environ.get("AIATM_HC_NIX", "0") == "1",
     )
