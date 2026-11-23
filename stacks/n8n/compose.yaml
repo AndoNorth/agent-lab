@@ -151,6 +151,8 @@ services:
       # The GitLab code host: one project, as its group/name path, on this server. scripts/stack.sh sets them.
       - GITLAB_URL=${GITLAB_URL:-https://gitlab.com}
       - GITLAB_PROJECT=${GITLAB_PROJECT:-}
+      # More projects a run target may name (comma separated group/name paths). A request for any other project is refused.
+      - GITLAB_PROJECTS=${GITLAB_PROJECTS:-}
       # The plan call goes to the inference gateway, which routes by the provider prefix of AIATM_MODEL_PLAN.
       - AIATM_LLM_URL=${AIATM_LLM_URL:-http://inference-gateway:8400}
       - AIATM_GATEWAY_URL=${AIATM_GATEWAY_URL:-http://inference-gateway:8400}

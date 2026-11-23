@@ -127,12 +127,16 @@ services:
       # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
       - ${AIATM_RUNNER_GIT_MOUNT:-git_data:/git}
       - ../../seeds:/seeds:ro
+      # Read-only bare mirrors of the repos a run target names (scripts/syntrix-mirror-sync.sh on the lab host keeps them current).
+      - ${AIATM_MIRROR_DIR:-./data/mirrors}:/mirrors:ro
       # The dedicated SSH key `hc` uses to reach the lab host, for AIATM_HARNESS=agent_runner.harness.hc_dispatch:factory.
       # Unset, it mounts an empty file and nothing uses it. It must be mode 0600 on the host.
       - ${AIATM_HC_SSH_KEY:-/dev/null}:/run/hc/id:ro
     environment:
       - AIATM_GIT_CLONE_URL=${AIATM_GIT_CLONE_URL:-https://github.com/${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
       - AIATM_GIT_USERNAME=${AIATM_GIT_USERNAME:-x-access-token}
+      - AIATM_MIRROR_ROOT=/mirrors
+      - AIATM_GIT_HOST_URL=${AIATM_GIT_HOST_URL:-${GITLAB_URL:-https://gitlab.com}}
       # AIATM_RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
       - AIATM_GIT_TOKEN=${AIATM_RUNNER_GIT_TOKEN-${AIATM_GIT_TOKEN:-}}
       - AIATM_HARNESS=${AIATM_HARNESS:-fake}

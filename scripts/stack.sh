@@ -178,7 +178,9 @@ if [ "$AIATM_CODEHOST_BACKEND" = gitlab ] && [ "$PROFILE_NAME" = live ]; then
   GITLAB_URL="${GITLAB_URL%/}"
   [ -n "$GITLAB_PROJECT" ] || { echo "refusing: AIATM_CODEHOST_BACKEND=gitlab needs GITLAB_PROJECT, the group/name path of the sandbox project, in the environment or in $AIATM_AGENT_ENV_FILE" >&2; exit 1; }
   [ "$AIATM_TRACKER_BACKEND" != github ] || { echo "refusing: AIATM_CODEHOST_BACKEND=gitlab on the live profile would send the one AIATM_GIT_TOKEN (the GitLab token) to GitHub through the GitHub tracker, so set AIATM_TRACKER_BACKEND=file" >&2; exit 1; }
-  export GITLAB_PROJECT GITLAB_URL
+  # The projects the run targets name (python/targets.yaml) are the only others n8n may reach, besides GITLAB_PROJECT.
+  GITLAB_PROJECTS="${GITLAB_PROJECTS:-$(sed -n 's/^[^#]*project: *\([A-Za-z0-9_.\/-]*\).*/\1/p' "$ROOT/python/targets.yaml" | sort -u | paste -sd, -)}"
+  export GITLAB_PROJECT GITLAB_PROJECTS GITLAB_URL
   export AIATM_GIT_CLONE_URL="$GITLAB_URL/$GITLAB_PROJECT.git" AIATM_GIT_USERNAME=oauth2
 fi
 
