@@ -115,7 +115,7 @@ export function StartPage() {
     if (selected === null || preset === null) return
     const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
     const value = token.trim()
-    if (!value) return start.mutate({ ticketId: selected, preset }, options)
+    if (!token) return start.mutate({ ticketId: selected, preset }, options)
     if (!value.startsWith(TOKEN_PREFIX)) {
       setTokenError(`A Claude token starts with ${TOKEN_PREFIX}.`)
       return

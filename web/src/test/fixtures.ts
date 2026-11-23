@@ -66,6 +66,7 @@ export function runView(overrides: Partial<RunView> = {}): RunView {
     skipped: [],
     rate: null,
     degraded: false,
+    own_claude_token: false,
     ...overrides,
   }
 }

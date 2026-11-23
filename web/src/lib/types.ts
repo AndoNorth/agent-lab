@@ -141,7 +141,7 @@ export interface RunView {
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
   /** True when the run was started with the person's own Claude token. The token is never in the view. */
-  own_claude_token?: boolean
+  own_claude_token: boolean
 }
 
 export interface RunSummary {

@@ -381,14 +381,17 @@ describe('StartPage', () => {
 
     it('clears the token field after submit, also when storing it failed', async () => {
       const user = userEvent.setup()
-      vi.mocked(api.postSecret).mockRejectedValue(new ApiError(502, { error: 'upstream' }))
+      vi.mocked(api.postSecret).mockRejectedValue(new ApiError(422, { input: { value: TOKEN } }))
+      const logs = [vi.spyOn(console, 'error'), vi.spyOn(console, 'log')]
       renderAt('/')
       await pickTicketAndBudget(user)
       const input = screen.getByLabelText(/claude token/i)
       await user.type(input, TOKEN)
       await user.click(screen.getByRole('button', { name: /start run/i }))
 
-      expect(await screen.findByRole('alert')).toBeInTheDocument()
+      expect((await screen.findByRole('alert')).textContent).not.toContain(TOKEN)
+      expect(JSON.stringify(logs.map((l) => l.mock.calls))).not.toContain(TOKEN)
+      logs.forEach((l) => l.mockRestore())
       expect(input).toHaveValue('')
       expect(api.startRun).not.toHaveBeenCalled()
       expect(document.body.innerHTML).not.toContain(TOKEN)
@@ -427,6 +430,17 @@ describe('StartPage', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(/sk-ant-oat/)
       expect(screen.getByRole('alert')).not.toHaveTextContent('nope')
       expect(api.postSecret).not.toHaveBeenCalled()
+      expect(api.startRun).not.toHaveBeenCalled()
+    })
+
+    it('does not silently start without a token when the field holds only spaces', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), '   ')
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/sk-ant-oat/)
       expect(api.startRun).not.toHaveBeenCalled()
     })
 
