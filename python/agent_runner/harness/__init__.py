@@ -48,6 +48,9 @@ class AdapterInput:
     # A Claude token redeemed for this job alone. It is kept out of `env` so the ambient-token guard stays unchanged.
     run_token: str | None = field(default=None, repr=False)
     claude_model: str | None = None
+    # The directory inside the repo the run is scoped to (empty means the whole repo), and the repo files to read first.
+    workdir: str = ""
+    context: tuple[str, ...] = ()
 
 
 @dataclass

@@ -17,10 +17,49 @@ class UnsafeWorkspace(Exception):
 
 
 async def clone_branch(
-    url: str, base: str, branch: str, publish: Path, creds: Credentials | None
+    url: str,
+    base: str,
+    branch: str,
+    publish: Path,
+    creds: Credentials | None,
+    upstream: str | None = None,
 ) -> int:
-    """Clones into `publish` on `branch`, created from `base` when absent. Returns the commits ahead of the base."""
-    await git(["clone", "--no-tags", "--quiet", url, str(publish)], creds=creds)
+    """Clones into `publish` on `branch`, created from `base` when absent. Returns the commits ahead of the base.
+
+    With `upstream`, `url` is a local mirror used for the bulk of the objects, and `origin` is then pointed at the real
+    remote. The base and the branch are fetched from it, so the work starts from the latest base and a rework round finds
+    the branch an earlier round pushed, and every push goes to the real remote.
+    """
+    await git(
+        ["clone", "--no-tags", "--quiet", url, str(publish)], creds=None if upstream else creds
+    )
+    if upstream:
+        await git(["remote", "set-url", "origin", upstream], cwd=publish)
+        await git(
+            [
+                "fetch",
+                "--no-tags",
+                "--quiet",
+                "origin",
+                f"+refs/heads/{base}:refs/remotes/origin/{base}",
+            ],
+            cwd=publish,
+            creds=creds,
+        )
+        try:
+            await git(
+                [
+                    "fetch",
+                    "--no-tags",
+                    "--quiet",
+                    "origin",
+                    f"+refs/heads/{branch}:refs/remotes/origin/{branch}",
+                ],
+                cwd=publish,
+                creds=creds,
+            )
+        except GitError:
+            pass  # No earlier round pushed this branch.
     try:
         await git(["rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{base}"], cwd=publish)
     except GitError as err:
@@ -49,10 +88,35 @@ async def tip_has_job(publish: Path, job_id: str) -> bool:
     return job_id in out.split()
 
 
-async def make_workspace(publish: Path, workspace: Path) -> None:
-    """A local clone of the publish directory with its remote removed, so the workspace holds no credential."""
-    await git(["clone", "--quiet", "--no-hardlinks", str(publish), str(workspace)])
+async def make_workspace(publish: Path, workspace: Path, workdir: str = "") -> None:
+    """A local clone of the publish directory with its remote removed, so the workspace holds no credential.
+
+    With a working directory the checkout is sparse: the files at the repo root and in the directories above the working
+    directory, plus everything below it. A large repo then stages only what the run can change, and `mirror` copies back
+    only that scope.
+    """
+    if not workdir:
+        await git(["clone", "--quiet", "--no-hardlinks", str(publish), str(workspace)])
+    else:
+        await git(
+            ["clone", "--quiet", "--no-hardlinks", "--no-checkout", str(publish), str(workspace)]
+        )
+        await git(["sparse-checkout", "set", "--cone", "--", workdir], cwd=workspace)
+        await git(["checkout", "--quiet"], cwd=workspace)
     await git(["remote", "remove", "origin"], cwd=workspace)
+
+
+def in_scope(rel: str, workdir: str) -> bool:
+    """True for a repo relative path a sparse workspace holds: below the working directory, or a file in a directory above it."""
+    if not workdir:
+        return True
+    parent = rel.rpartition("/")[0]
+    return (
+        rel.startswith(workdir + "/")
+        or parent == ""
+        or workdir == parent
+        or workdir.startswith(parent + "/")
+    )
 
 
 def chown_tree(root: Path, uid: int, gid: int) -> None:
@@ -82,8 +146,8 @@ def _unchanged_symlink(path: Path, tracked: Path | None) -> bool:
     )
 
 
-def mirror(workspace: Path, publish: Path) -> None:
-    """Copies the workspace files into the publish directory, mirroring deletions.
+def mirror(workspace: Path, publish: Path, workdir: str = "") -> None:
+    """Copies the workspace files into the publish directory, mirroring deletions inside the working directory scope.
 
     Symlinks and special files are refused unless the repo already tracks the same symlink unchanged.
     """
@@ -100,7 +164,7 @@ def mirror(workspace: Path, publish: Path) -> None:
         else:
             raise UnsafeWorkspace(f"the workspace contains a special file: {rel}")
     for rel, path in tracked.items():
-        if rel not in wanted:
+        if rel not in wanted and in_scope(rel, workdir):
             path.unlink()
     for rel, path in copies.items():
         target = publish / rel

@@ -56,6 +56,7 @@ class FakeHc:
         self.calls: list[tuple[list[str], bytes | None]] = []
         self.result, self.exit_code, self.back, self.hang = result, exit_code, back, hang
         self.wait_code, self.alive = wait_code, alive
+        self.events: list[dict] = []
         self.files: dict[str, bytes] = {}
         self.project_tar: bytes | None = None
         self.sandboxes: set[str] = set()
@@ -111,8 +112,11 @@ class FakeHc:
             if self.exit_code is None:
                 return 1, b""
             return 0, self.exit_code.encode()
-        if "result.json" in script:
-            return 0, json.dumps(self.result).encode() if self.result is not None else b""
+        if "events.jsonl" in script:
+            if self.result is None:
+                return 0, b""
+            lines = [*self.events, self.result]
+            return 0, "\n".join(json.dumps(e) for e in lines).encode()
         return 0, b""
 
     def argv_text(self) -> str:
@@ -232,7 +236,7 @@ async def test_a_second_job_gets_its_own_sandbox_directory(tmp_path):
     assert len(set(names)) == 2
 
 
-async def test_usage_is_read_from_the_result_json(tmp_path):
+async def test_usage_is_read_from_the_result_event(tmp_path):
     out = await harness(FakeHc()).run(adapter_input(tmp_path))
 
     assert (out.usage.input_tokens, out.usage.output_tokens) == (900, 120)
@@ -606,3 +610,54 @@ def test_factory_turns_nix_on_only_when_asked(monkeypatch):
     assert factory()._nix is False
     monkeypatch.setenv("AIATM_HC_NIX", "1")
     assert factory()._nix is True
+
+
+async def test_prompt_scopes_the_session_to_the_workdir_and_names_the_context_files(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"))
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.workdir = "ui/app"
+    inp.context = ("AGENTS.md", "README.md")
+    await h.run(inp)
+
+    prompt = next(stdin for a, stdin in fake.calls if stdin and b"scoped to" in stdin).decode()
+    assert "scoped to ./work/project/ui/app" in prompt
+    assert "./work/project/AGENTS.md, ./work/project/README.md" in prompt
+
+
+async def test_tool_calls_in_the_event_stream_land_in_the_trace(tmp_path):
+    fake = FakeHc()
+    fake.events = [
+        {
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "usage": {"input_tokens": 5, "output_tokens": 2},
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "t1",
+                        "name": "Read",
+                        "input": {"file_path": "a.txt"},
+                    }
+                ],
+            },
+        },
+        {
+            "type": "user",
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "one"}]
+            },
+        },
+    ]
+    entries = []
+    inp = adapter_input(tmp_path)
+    inp.trace = lambda e: entries.append(e) or len(entries)
+
+    out = await harness(fake).run(inp)
+
+    assert out.outcome == "done"
+    assert [(e.kind, e.tool) for e in entries] == [("tool_call", "Read"), ("tool_result", "Read")]
+    assert entries[1].ref == 1 and entries[1].ok is True
+    assert "stream-json" in fake.argv_text()

@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+import targets
+
 # A job id is a directory name and a branch is a git ref, so both are held to a strict alphabet.
 _JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _BRANCH = re.compile(r"agent/[A-Za-z0-9._-]{1,100}")
@@ -17,6 +19,9 @@ FailureReason = Literal[
 class Repo(BaseModel):
     base: str
     branch: str
+    # The registry id and the working directory the run was started with. Neither carries a URL.
+    target: str | None = None
+    workdir: str = ""
 
     @field_validator("base")
     @classmethod
@@ -24,6 +29,21 @@ class Repo(BaseModel):
         if not _BASE.fullmatch(value) or value.startswith("-") or ".." in value:
             raise ValueError("invalid base branch")
         return value
+
+    @field_validator("target")
+    @classmethod
+    def _target(cls, value: str | None) -> str | None:
+        if value is not None and not targets.TARGET_ID.fullmatch(value):
+            raise ValueError("invalid target")
+        return value
+
+    @field_validator("workdir")
+    @classmethod
+    def _workdir(cls, value: str) -> str:
+        try:
+            return targets.check_workdir(value)
+        except targets.TargetError as err:
+            raise ValueError("invalid workdir") from err
 
     @field_validator("branch")
     @classmethod

@@ -24,6 +24,9 @@ class Settings:
     integration_key: str = ""
     harness_uid: int | None = None
     harness_gid: int | None = None
+    # Where bare mirrors of the target repos are mounted, and the code host a target's project path is cloned from.
+    mirror_root: Path = Path("/mirrors")
+    git_host_url: str = "https://gitlab.com"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,6 +48,8 @@ class Settings:
             inference_url=os.environ.get("AIATM_INFERENCE_URL", ""),
             wrapper_url=os.environ.get("AIATM_WRAPPER_URL", ""),
             integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
+            mirror_root=Path(os.environ.get("AIATM_MIRROR_ROOT", "/mirrors")),
+            git_host_url=os.environ.get("AIATM_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
             harness_uid=int(os.environ["AIATM_HARNESS_UID"])
             if os.environ.get("AIATM_HARNESS_UID")
             else None,

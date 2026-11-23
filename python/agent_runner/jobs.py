@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
 from agent_runner.config import Settings
@@ -226,6 +227,28 @@ class JobManager:
         return JobResult.model_validate(_scrub_value(result.model_dump(), redact))
 
     @staticmethod
+    def _target_context(req: JobRequest) -> tuple[str, ...]:
+        """The files the target says to read first."""
+        return targets.load().get(req.repo.target).context if req.repo.target else ()
+
+    def _clone_source(self, req: JobRequest) -> tuple[str, str | None]:
+        """Where to clone from and the real remote to push to. A target with a mirror clones from the mirror and
+        pushes to its project on the code host. With no target the stack's own clone URL is both."""
+        if not req.repo.target:
+            return self._s.git_clone_url, None
+        tgt = targets.load().get(req.repo.target)
+        if not tgt.mirror:
+            return self._s.git_clone_url, None
+        mirror = self._s.mirror_root / f"{tgt.mirror}.git"
+        if not mirror.is_dir():
+            raise targets.TargetError(
+                f"the mirror for target {tgt.id} is not available (run the mirror sync)"
+            )
+        if not tgt.project:
+            raise targets.TargetError(f"target {tgt.id} has a mirror but no project to push to")
+        return str(mirror), f"{self._s.git_host_url}/{tgt.project}.git"
+
+    @staticmethod
     def _failed(req: JobRequest, reason: str, message: str, **extra) -> JobResult:
         return JobResult(
             outcome="failed",
@@ -239,13 +262,22 @@ class JobManager:
         job_dir = self._dir(req.job_id)
         publish, workspace = job_dir / "publish", job_dir / "workspace"
         base, branch = req.repo.base, req.repo.branch
+        workdir = req.repo.workdir
+        try:
+            source, upstream = self._clone_source(req)
+        except targets.TargetError as err:
+            return self._failed(req, "git_failed", str(err)), False
         try:
             branch_commits = await ws.clone_branch(
-                self._s.git_clone_url, base, branch, publish, self._creds
+                source, base, branch, publish, self._creds, upstream
             )
             if await ws.tip_has_job(publish, req.job_id):
                 return await self._already_published(req, publish), False
-            await ws.make_workspace(publish, workspace)
+            if workdir:
+                targets.resolve_workdir(publish, workdir)
+            await ws.make_workspace(publish, workspace, workdir)
+        except targets.TargetError as err:
+            return self._failed(req, "git_failed", str(err)), False
         except GitError as err:
             return self._failed(
                 req, "git_failed", f"git could not prepare the workspace: {err}"
@@ -257,7 +289,7 @@ class JobManager:
             # A plan changes nothing, so there is nothing to mirror, stage, commit or push.
             return self._plan_result(req, out, tool_calls), False
         try:
-            ws.mirror(workspace, publish)
+            ws.mirror(workspace, publish, workdir)
         except ws.UnsafeWorkspace as err:
             return self._failed(
                 req, "harness_error", str(err), summary=out.summary, usage=out.usage, **stats
@@ -356,6 +388,8 @@ class JobManager:
             run_as=run_as,
             run_token=run_token,
             claude_model=req.claude_model,
+            workdir=req.repo.workdir,
+            context=self._target_context(req),
         )
         try:
             if run_as is not None:
