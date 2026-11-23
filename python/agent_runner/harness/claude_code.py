@@ -28,6 +28,7 @@ _UPSTREAM_TIMEOUT = "[gateway:upstream_timeout]"
 ALLOWED_TOOLS = (
     "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(python3 -m pytest:*),Bash(pytest:*)"
 )
+READ_ONLY_TOOLS = "Read,Glob,Grep"
 # Six tools and no slash commands cut the first prompt from 17k to about 5k tokens.
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 # A line of stream-json can hold a whole file, and asyncio's default limit is 64 KiB.
@@ -49,6 +50,8 @@ _CATEGORY = {
 
 def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
     task = inp.task
+    if task.prompt is not None:
+        return task.prompt
     ticket = task.ticket
     criteria = "\n".join(f"- {c}" for c in ticket.get("acceptance_criteria") or [])
     parts = [
@@ -125,12 +128,12 @@ class ClaudeCodeHarness:
             "--model",
             self._model_name(inp),
             "--allowedTools",
-            ALLOWED_TOOLS,
+            READ_ONLY_TOOLS if inp.task.read_only else ALLOWED_TOOLS,
             "--permission-mode",
             "dontAsk",
             "--disable-slash-commands",
             "--tools",
-            TOOLS,
+            READ_ONLY_TOOLS if inp.task.read_only else TOOLS,
             "--no-session-persistence",
         ]
         if model.provider == "anthropic":

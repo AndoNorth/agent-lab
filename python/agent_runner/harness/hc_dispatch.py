@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Protocol
 
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
-from agent_runner.harness.claude_code import build_prompt
+from agent_runner.harness.claude_code import READ_ONLY_TOOLS, build_prompt
 from agent_runner.models import Failure, Usage
 from agent_runner.workspace import chown_tree
 
@@ -200,7 +200,7 @@ class HcDispatchHarness:
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; '
             'echo $$ > pid; CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
-            f'claude -p {model}--allowedTools {TOOLS} --output-format json < "$P" > result.json 2> stderr; '
+            f'claude -p {model}--allowedTools {READ_ONLY_TOOLS if inp.task.read_only else TOOLS} --output-format json < "$P" > result.json 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(

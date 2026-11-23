@@ -246,7 +246,7 @@ class TicketToMrWorkflow:
             while True:
                 plan = await self._ask(
                     "plan",
-                    lambda answers, allow: self._plan(ticket, feedback, answers, allow),
+                    lambda answers, allow: self._plan(ticket, feedback, answers, allow, inp),
                     feedback=feedback,
                 )
                 await self._sync(inp.ticket_id, "needs-input")
@@ -352,11 +352,32 @@ class TicketToMrWorkflow:
             self._warn("mr_comment", err)
 
     async def _plan(
-        self, ticket: dict, feedback: str | None, answers: list[dict] | None, allow_questions: bool
+        self,
+        ticket: dict,
+        feedback: str | None,
+        answers: list[dict] | None,
+        allow_questions: bool,
+        inp: RunInput,
     ) -> dict:
         """The repo digest is read once per run, and every re-plan reuses it."""
         if self._digest is None:
             self._digest = await self._call("get_digest", ticket)
+        if inp.secret_handle:
+            # With a run token the plan is a read-only Claude Code session, which the runner polls like implement.
+            return await self._call(
+                "plan_session",
+                self._view.run_id,
+                self._job_id(Step.plan),
+                ticket,
+                self._digest,
+                feedback,
+                answers,
+                allow_questions,
+                self._remaining("plan"),
+                inp.secret_handle,
+                inp.claude_model,
+                kind="implement",
+            )
         return await self._call(
             "llm_plan",
             self._view.run_id,
@@ -610,9 +631,11 @@ class TicketToMrWorkflow:
     def _note_attempts(row: StepRow, err: ActivityError) -> None:
         """A call that ran out of attempts shows the attempts it used, not the one the row started with."""
         if err.retry_state == RetryState.MAXIMUM_ATTEMPTS_REACHED:
-            policy = {"llm_plan": LLM_RETRY, "implement": IMPLEMENT_RETRY}.get(
-                err.activity_type, INTEGRATION_RETRY
-            )
+            policy = {
+                "llm_plan": LLM_RETRY,
+                "implement": IMPLEMENT_RETRY,
+                "plan_session": IMPLEMENT_RETRY,
+            }.get(err.activity_type, INTEGRATION_RETRY)
             row.attempts = policy.maximum_attempts
 
     async def _pause_point(self) -> None:

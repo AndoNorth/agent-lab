@@ -47,6 +47,7 @@ _ACTIVITY_STEP = {
     "fetch_ticket": Step.fetch_ticket,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
+    "plan_session": Step.plan,
     "implement": Step.implement,
     "open_mr": Step.open_mr,
     "comment_mr": Step.open_mr,

@@ -518,3 +518,65 @@ async def test_implement_passes_the_secret_handle_and_model_to_the_runner_job(jo
 
     (job,) = runner.started
     assert job["secret_handle"] == "h-1" and job["claude_model"] == "opus"
+
+
+def plan_job_result(**over):
+    result = {
+        "outcome": "done",
+        "branch": "b",
+        "commit_count": 0,
+        "files_changed": [],
+        "usage": {"input_tokens": 1, "output_tokens": 2},
+        "plan": {"outcome": "plan", "plan_md": "## P", "confidence": "high"},
+    }
+    return {**result, **over}
+
+
+def session_args():
+    return [
+        "run-1",
+        "run-1-plan-1",
+        {"id": "1"},
+        {"default_branch": "main"},
+        None,
+        None,
+        False,
+        500,
+        "h",
+    ]
+
+
+async def test_plan_session_runs_a_plan_job_and_returns_the_plan_shape():
+    runner = FakeRunner(plan_job_result())
+    result = await run(acts(FakeIntegrationClient(), runner).plan_session, *session_args())
+
+    assert result == {
+        "outcome": "plan",
+        "plan_md": "## P",
+        "confidence": "high",
+        "usage": {"input_tokens": 1, "output_tokens": 2},
+    }
+    (job,) = runner.started
+    assert job["kind"] == "plan" and job["secret_handle"] == "h"
+    assert job["digest"] == {"default_branch": "main"} and job["repo"]["branch"].startswith(
+        "agent/"
+    )
+
+
+async def test_plan_session_failure_is_a_non_retryable_error_without_secrets():
+    failed = plan_job_result(
+        outcome="failed", plan=None, failure={"reason": "harness_error", "message": "boom"}
+    )
+    with pytest.raises(ApplicationError) as err:
+        await run(acts(FakeIntegrationClient(), FakeRunner(failed)).plan_session, *session_args())
+    assert err.value.non_retryable and "boom" in str(err.value)
+
+
+async def test_plan_session_budget_interrupt_is_a_budget_outcome():
+    interrupted = plan_job_result(
+        outcome="interrupted", plan=None, failure={"reason": "budget", "message": "spent"}
+    )
+    result = await run(
+        acts(FakeIntegrationClient(), FakeRunner(interrupted)).plan_session, *session_args()
+    )
+    assert result["outcome"] == "budget"

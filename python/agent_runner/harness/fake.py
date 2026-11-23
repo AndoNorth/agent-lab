@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 from pathlib import Path
 
@@ -69,6 +70,13 @@ class FakeHarness:
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
+        if task.read_only:
+            plan = {
+                "outcome": "plan",
+                "plan_md": f"## Plan\n1. Implement {label}",
+                "confidence": "medium",
+            }
+            return AdapterOutput("done", json.dumps(plan), usage=usage, turns=1)
         if _is_large(ticket):
             if task.branch_commits == 0:
                 return await self._large_first(inp, label)

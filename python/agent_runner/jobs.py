@@ -14,6 +14,7 @@ from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
 from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
 from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState
+from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
@@ -245,6 +246,9 @@ class JobManager:
 
         out, tool_calls = await self._run_harness(req, workspace, branch_commits)
         stats = {"turns": out.turns, "tool_calls": tool_calls}
+        if req.kind == "plan":
+            # A plan changes nothing, so there is nothing to mirror, stage, commit or push.
+            return self._plan_result(req, out, tool_calls), False
         try:
             ws.mirror(workspace, publish)
         except ws.UnsafeWorkspace as err:
@@ -318,6 +322,7 @@ class JobManager:
             return AdapterOutput(
                 "failed", failure=Failure(reason="harness_error", message=reason)
             ), 0
+        plan_job = req.kind == "plan"
         inp = AdapterInput(
             workspace=workspace,
             task=Task(
@@ -327,6 +332,12 @@ class JobManager:
                 req.answers,
                 req.allow_questions,
                 branch_commits,
+                prompt=build_plan_prompt(
+                    req.ticket, req.digest or {}, req.feedback, req.answers, req.allow_questions
+                )
+                if plan_job
+                else None,
+                read_only=plan_job,
             ),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s),
             model=self._s.model_implement,
@@ -358,6 +369,30 @@ class JobManager:
                 failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"),
             )
         return out, sink.tool_calls
+
+    @staticmethod
+    def _plan_result(req: JobRequest, out: AdapterOutput, tool_calls: int) -> JobResult:
+        plan = None
+        if out.outcome == "done":
+            plan = parse_plan_reply(out.summary)
+            if plan["outcome"] == "questions" and not req.allow_questions:
+                plan = {
+                    "outcome": "plan",
+                    "plan_md": out.summary.strip(),
+                    "confidence": "low",
+                }
+        return JobResult(
+            outcome=out.outcome,
+            summary=out.summary,
+            failure=out.failure,
+            usage=out.usage,
+            cost_usd=out.cost_usd,
+            log_tail=out.log_tail[-2000:],
+            branch=req.repo.branch,
+            turns=out.turns,
+            tool_calls=tool_calls,
+            plan=plan,
+        )
 
     @staticmethod
     def _message(req: JobRequest) -> str:

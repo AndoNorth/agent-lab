@@ -51,6 +51,9 @@ class JobRequest(BaseModel):
     # A handle to a per-run Claude token held by the wrapper, redeemed once by the runner. Never the token itself.
     secret_handle: str | None = None
     claude_model: str | None = None
+    # A plan job reads the checkout and answers with a plan, and publishes nothing.
+    kind: Literal["implement", "plan"] = "implement"
+    digest: dict | None = None
 
     @field_validator("job_id")
     @classmethod
@@ -93,6 +96,8 @@ class JobResult(BaseModel):
     # What the run page shows about the step without fetching the trace: model round trips and tool calls.
     turns: int = 0
     tool_calls: int = 0
+    # A plan job's parsed reply, see `agent_runner.plan_prompt.parse_plan_reply`.
+    plan: dict | None = None
 
 
 class JobState(BaseModel):

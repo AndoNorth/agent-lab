@@ -1157,3 +1157,45 @@ async def test_a_read_only_tracker_skips_the_writes_and_the_run_completes(
     statuses = [p["status"] for p in calls(n8n, "tracker-set-status")]
     assert statuses == ["running", "needs-input", "running", "in-review", "done"]
     assert len(calls(n8n, "tracker-comment")) == 1
+
+
+async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_results, job_result):
+    def runner_result(job):
+        if job["kind"] != "plan":
+            return job_result(job)
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "requests": 2, "model": "claude"},
+            "plan": {"outcome": "plan", "plan_md": "## Session plan", "confidence": "high"},
+        }
+
+    # Without a handle the n8n plan call is used, exactly as before.
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(runner_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await at_state(handle, PLAN_GATE)
+        assert view.gate["plan_md"] == "## Plan\n1. Do it"
+        await handle.cancel()
+    assert len(calls(n8n, "llm-plan")) == 1 and runner.started == []
+
+    # With a handle the plan is a runner job of kind plan, and n8n is not asked.
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(runner_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", secret_handle="h-1", claude_model="opus"),
+            id="run-HOOK-102-bbbbbbbb",
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        assert view.gate["plan_md"] == "## Session plan"
+        await handle.cancel()
+    assert calls(n8n, "llm-plan") == []
+    (job,) = runner.started
+    assert job["kind"] == "plan" and job["secret_handle"] == "h-1"
+    assert job["claude_model"] == "opus" and job["repo"]["base"] == "main"

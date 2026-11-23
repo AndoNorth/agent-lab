@@ -257,6 +257,10 @@ class Activities:
             "claude_model": claude_model,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
+        return await self._run_job(run_id, job_id, job)
+
+    async def _run_job(self, run_id: str, job_id: str, job: dict) -> dict:
+        """Starts a runner job and polls it to its result."""
         await self._admit(run_id, job_id, job["limits"]["max_tokens"])
         try:
             await self._runner.start(job)
@@ -276,6 +280,53 @@ class Activities:
             # The workflow stopped waiting, so the harness must not keep running on the GPU.
             await asyncio.shield(self._runner.cancel(job_id))
             raise
+
+    @activity.defn
+    async def plan_session(
+        self,
+        run_id: str,
+        job_id: str,
+        ticket: dict,
+        digest: dict,
+        feedback: str | None,
+        answers: list[dict] | None,
+        allow_questions: bool,
+        max_tokens: int,
+        secret_handle: str,
+        claude_model: str | None = None,
+    ) -> dict:
+        """The `llm_plan` result, from a read-only Claude Code session on the repository instead of an n8n call."""
+        base = digest["default_branch"]
+        job = {
+            "job_id": job_id,
+            "run_id": run_id,
+            "kind": "plan",
+            # A plan job never pushes, so this branch only has to be a valid name.
+            "repo": {"base": base, "branch": f"agent/{job_id}"[:100]},
+            "ticket": ticket,
+            "plan_md": "",
+            "digest": digest,
+            "feedback": feedback,
+            "answers": answers,
+            "allow_questions": allow_questions,
+            "secret_handle": secret_handle,
+            "claude_model": claude_model,
+            "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
+        }
+        result = await self._run_job(run_id, job_id, job)
+        failure = result.get("failure") or {}
+        if result.get("outcome") == "interrupted":
+            if failure.get("reason") == "budget":
+                return {"outcome": "budget", "usage": result["usage"]}
+            if result.get("blocked_until"):
+                raise rate_limited(result["blocked_until"])
+        if result.get("outcome") != "done" or not result.get("plan"):
+            raise ApplicationError(
+                f"the plan session failed: {failure.get('message') or result.get('outcome')}",
+                type="PlanSessionFailed",
+                non_retryable=True,
+            )
+        return {**result["plan"], "usage": result["usage"]}
 
     async def _settled(self, run_id: str, job_id: str, result: dict) -> dict:
         """The job's result with the gateway's count of its tokens in place of the harness's own, when the gateway has one."""
@@ -337,6 +388,7 @@ class Activities:
             self.sync_tracker_status,
             self.get_digest,
             self.llm_plan,
+            self.plan_session,
             self.implement,
             self.open_mr,
             self.comment_mr,

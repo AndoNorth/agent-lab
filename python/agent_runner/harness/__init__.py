@@ -17,6 +17,9 @@ class Task:
     allow_questions: bool = False
     # Commits already on the branch ahead of the base, so an adapter can tell a first job from a rework.
     branch_commits: int = 0
+    # When set it is the whole prompt, and `read_only` limits the session to the tools that cannot change a file.
+    prompt: str | None = None
+    read_only: bool = False
 
 
 @dataclass
