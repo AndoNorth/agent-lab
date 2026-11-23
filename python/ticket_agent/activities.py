@@ -22,6 +22,25 @@ _PATH = re.compile(
 )
 
 
+_CONFIDENCE = {"high": 0.9, "medium": 0.6, "low": 0.3}
+
+
+def confidence_score(value) -> float:
+    """The gate and the web page show confidence as a number between 0 and 1, so a session's word for it is mapped."""
+    if isinstance(value, bool):
+        return 0.6
+    if isinstance(value, str):
+        if value.strip().lower() in _CONFIDENCE:
+            return _CONFIDENCE[value.strip().lower()]
+        try:
+            value = float(value)
+        except ValueError:
+            return 0.6
+    if isinstance(value, (int, float)) and value == value:
+        return min(max(float(value), 0.0), 1.0)
+    return 0.6
+
+
 def rate_limited(blocked_until: str) -> ApplicationError:
     """The shared inference limit is in force. Not retried: the run pauses until the person resumes it after `blocked_until`."""
     return ApplicationError(
@@ -326,7 +345,10 @@ class Activities:
                 type="PlanSessionFailed",
                 non_retryable=True,
             )
-        return {**result["plan"], "usage": result["usage"]}
+        plan = {**result["plan"], "usage": result["usage"]}
+        if plan["outcome"] == "plan":
+            plan["confidence"] = confidence_score(plan.get("confidence"))
+        return plan
 
     async def _settled(self, run_id: str, job_id: str, result: dict) -> dict:
         """The job's result with the gateway's count of its tokens in place of the harness's own, when the gateway has one."""

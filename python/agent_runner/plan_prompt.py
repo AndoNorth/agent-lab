@@ -1,7 +1,5 @@
 import json
-import re
 
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.DOTALL | re.IGNORECASE)
 _FORMAT = (
     'Reply with one JSON object and nothing else: {"outcome": "plan", "plan_md": "<markdown plan>", '
     '"confidence": "high" | "medium" | "low"}.'
@@ -45,27 +43,27 @@ def build_plan_prompt(
     return "\n\n".join(parts)
 
 
-def _candidates(text: str):
-    for m in _FENCE.finditer(text):
-        yield m.group(1).strip()
-    yield text.strip()
-    start = text.find("{")
-    if start >= 0:
-        yield text[start:]
+def _objects(text: str):
+    decoder, pos = json.JSONDecoder(), 0
+    while (i := text.find("{", pos)) >= 0:
+        try:
+            obj, end = decoder.raw_decode(text[i:])
+        except ValueError:
+            pos = i + 1
+            continue
+        pos = i + end
+        if isinstance(obj, dict):
+            yield obj
 
 
 def _decode(text: str) -> dict | None:
-    for cand in _candidates(text):
-        i = cand.find("{")
-        if i < 0:
-            continue
-        try:
-            obj, _ = json.JSONDecoder().raw_decode(cand[i:])
-        except ValueError:
-            continue
-        if isinstance(obj, dict):
+    """The first object that looks like an answer, else the first object at all."""
+    first = None
+    for obj in _objects(text):
+        if "outcome" in obj or "plan_md" in obj:
             return obj
-    return None
+        first = first or obj
+    return first
 
 
 def parse_plan_reply(text: str) -> dict:
@@ -84,7 +82,9 @@ def parse_plan_reply(text: str) -> dict:
             return {
                 "outcome": "plan",
                 "plan_md": obj["plan_md"],
-                "confidence": str(obj.get("confidence") or "medium"),
+                "confidence": "medium"
+                if obj.get("confidence") in (None, "")
+                else str(obj["confidence"]),
             }
     except Exception:  # shortcut: any odd shape falls back to the raw text
         pass

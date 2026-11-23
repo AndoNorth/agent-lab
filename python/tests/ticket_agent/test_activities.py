@@ -553,7 +553,7 @@ async def test_plan_session_runs_a_plan_job_and_returns_the_plan_shape():
     assert result == {
         "outcome": "plan",
         "plan_md": "## P",
-        "confidence": "high",
+        "confidence": 0.9,
         "usage": {"input_tokens": 1, "output_tokens": 2},
     }
     (job,) = runner.started
@@ -580,3 +580,27 @@ async def test_plan_session_budget_interrupt_is_a_budget_outcome():
         acts(FakeIntegrationClient(), FakeRunner(interrupted)).plan_session, *session_args()
     )
     assert result["outcome"] == "budget"
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        ("high", 0.9),
+        ("Medium", 0.6),
+        ("low", 0.3),
+        ("0.75", 0.75),
+        ("7", 1.0),
+        ("-2", 0.0),
+        (0, 0.0),
+        ("nan", 0.6),
+        ("garbage", 0.6),
+        (None, 0.6),
+        ([1], 0.6),
+        (True, 0.6),
+    ],
+)
+async def test_plan_session_maps_confidence_to_a_number(given, want):
+    plan = {"outcome": "plan", "plan_md": "## P", "confidence": given}
+    runner = FakeRunner(plan_job_result(plan=plan))
+    result = await run(acts(FakeIntegrationClient(), runner).plan_session, *session_args())
+    assert result["confidence"] == want

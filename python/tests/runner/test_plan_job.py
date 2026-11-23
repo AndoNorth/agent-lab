@@ -153,3 +153,8 @@ def test_the_claude_session_for_a_plan_is_read_only(monkeypatch, tmp_path):
     assert cmd[cmd.index("--tools") + 1] == "Read,Glob,Grep"
     assert build_prompt(inp) == "PLAN PROMPT"
     assert "Edit" in CC_ALLOWED
+
+
+def test_parse_plan_reply_skips_an_unrelated_fenced_object_and_keeps_zero_confidence():
+    reply = '```json\n{"a": 1}\n```\n{"outcome": "plan", "plan_md": "P", "confidence": 0}'
+    assert parse_plan_reply(reply) == {"outcome": "plan", "plan_md": "P", "confidence": "0"}
