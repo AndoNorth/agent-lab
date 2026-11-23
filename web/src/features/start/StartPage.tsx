@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { api, busyRunId, errorMessage, startRefusal } from '@/lib/api'
 import { buildHomeRows, waitingOn, type HomeRow } from '@/lib/homeRows'
-import { useRate, useRuns, useStartRun, useTickets } from '@/lib/queries'
+import { useRate, useRuns, useStartRun, useTargets, useTickets } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
 import {
   CLAUDE_MODELS,
@@ -88,12 +88,15 @@ export function StartPage() {
   const runs = useRuns()
   const start = useStartRun()
   const rate = useRate().data
+  const targets = useTargets().data
   const navigate = useNavigate()
   const [ticketId, setTicketId] = useState<string | null>(null)
   const [preset, setPreset] = useState<Preset | null>(null)
   // The token lives only in this field's state until it is handed to /secrets, then it is dropped.
   const [token, setToken] = useState('')
   const [model, setModel] = useState<ClaudeModel>('haiku')
+  const [targetId, setTargetId] = useState<string | null>(null)
+  const [workdir, setWorkdir] = useState('.')
   const [tokenError, setTokenError] = useState<string | null>(null)
   const [storing, setStoring] = useState(false)
   const rows = useMemo(
@@ -108,14 +111,23 @@ export function StartPage() {
   const groups = useMemo(() => groupByProject(ready.map((r) => r.ticket)), [ready])
   // A ticket that got an open run since it was picked is no longer something to start.
   const selected = ready.some((r) => r.ticket.id === ticketId) ? ticketId : null
-  const canStart = selected !== null && preset !== null && !start.isPending && !storing
+  // The page only offers a choice when there is one. A lone sandbox target keeps the plain start request.
+  const targetList = targets && targets.targets.length > 1 ? targets.targets : null
+  const target = targetList?.find((t) => t.id === (targetId ?? targets?.default)) ?? null
+  const where = target ? { target: target.id, workdir } : {}
+  const canStart =
+    selected !== null &&
+    preset !== null &&
+    !start.isPending &&
+    !storing &&
+    (target === null || target.write)
   const busyRun = busyRunId(start.error)
 
   async function onStart() {
     if (selected === null || preset === null) return
     const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
     const value = token.trim()
-    if (!token) return start.mutate({ ticketId: selected, preset }, options)
+    if (!token) return start.mutate({ ticketId: selected, preset, ...where }, options)
     if (!value.startsWith(TOKEN_PREFIX)) {
       setTokenError(`A Claude token starts with ${TOKEN_PREFIX}.`)
       return
@@ -133,7 +145,10 @@ export function StartPage() {
       setToken('')
       setStoring(false)
     }
-    start.mutate({ ticketId: selected, preset, secretHandle: handle, claudeModel: model }, options)
+    start.mutate(
+      { ticketId: selected, preset, secretHandle: handle, claudeModel: model, ...where },
+      options,
+    )
   }
 
   return (
@@ -208,6 +223,51 @@ export function StartPage() {
           <CardTitle>Budget</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {targetList && target ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="label" htmlFor="run-target">
+                Repo
+              </label>
+              <select
+                id="run-target"
+                value={target.id}
+                disabled={start.isPending || storing}
+                onChange={(e) => {
+                  setTargetId(e.target.value)
+                  setWorkdir('.')
+                  start.reset()
+                }}
+                className={FIELD}
+              >
+                {targetList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.write ? t.name : `${t.name} (read only)`}
+                  </option>
+                ))}
+              </select>
+              <label className="label" htmlFor="run-workdir">
+                Working directory
+              </label>
+              <select
+                id="run-workdir"
+                value={workdir}
+                disabled={start.isPending || storing || target.workdirs.length < 2}
+                onChange={(e) => setWorkdir(e.target.value)}
+                className={FIELD}
+              >
+                {target.workdirs.map((w) => (
+                  <option key={w} value={w}>
+                    {w === '.' ? 'whole repo' : w}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-muted-foreground">
+                {target.write
+                  ? 'The agent works in this folder and reads the repo for context.'
+                  : 'A run cannot change this repo yet.'}
+              </p>
+            </div>
+          ) : null}
           <fieldset aria-label="Budget preset" className="flex flex-col gap-1.5">
             {(Object.keys(PRESETS) as Preset[]).map((key) => (
               <label

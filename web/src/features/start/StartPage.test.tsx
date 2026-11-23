@@ -2,9 +2,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
-import type { RunState, RunSummary, TicketSummary } from '@/lib/types'
+import type { RunState, RunSummary, TargetList, TicketSummary } from '@/lib/types'
 import { runView } from '@/test/fixtures'
-import { restoreDefaults } from '@/test/mockApi'
+import { restoreDefaults, sandboxOnly } from '@/test/mockApi'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
@@ -453,5 +453,78 @@ describe('StartPage', () => {
       await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k'))
       expect(api.postSecret).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('StartPage targets', () => {
+  const several: TargetList = {
+    default: 'sandbox',
+    targets: [
+      { id: 'sandbox', name: 'Sandbox', kind: 'sandbox', workdirs: ['.'], write: true },
+      {
+        id: 'syntrix-code',
+        name: 'Syntrix code',
+        kind: 'real',
+        workdirs: ['.', 'cmd', 'ui'],
+        write: true,
+      },
+      { id: 'syntrix-deploy', name: 'Syntrix deploy', kind: 'real', workdirs: ['.'], write: false },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.mocked(api.tickets).mockResolvedValue(tickets)
+    vi.mocked(api.targets).mockResolvedValue(several)
+    vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
+    vi.mocked(api.run).mockResolvedValue(runView())
+  })
+
+  it('shows no repo choice when only the sandbox exists', async () => {
+    vi.mocked(api.targets).mockResolvedValue(sandboxOnly)
+    renderAt('/')
+
+    await screen.findByRole('radio', { name: /HOOK-102/ })
+    expect(screen.queryByLabelText('Repo')).not.toBeInTheDocument()
+  })
+
+  it('starts the run in the chosen repo and working directory', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    await user.selectOptions(await screen.findByLabelText('Repo'), 'syntrix-code')
+    await user.selectOptions(screen.getByLabelText('Working directory'), 'cmd')
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    await waitFor(() =>
+      expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+        target: 'syntrix-code',
+        workdir: 'cmd',
+      }),
+    )
+  })
+
+  it('goes back to the whole repo when the repo changes', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.selectOptions(await screen.findByLabelText('Repo'), 'syntrix-code')
+    await user.selectOptions(screen.getByLabelText('Working directory'), 'ui')
+    await user.selectOptions(screen.getByLabelText('Repo'), 'sandbox')
+
+    expect(screen.getByLabelText('Working directory')).toHaveValue('.')
+  })
+
+  it('does not let a read only repo be started', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    await user.selectOptions(await screen.findByLabelText('Repo'), 'syntrix-deploy')
+
+    expect(screen.getByRole('button', { name: /start run/i })).toBeDisabled()
+    expect(screen.getByText(/cannot change this repo/i)).toBeInTheDocument()
   })
 })

@@ -31,6 +31,16 @@ export function useTickets() {
   })
 }
 
+/** The repos a run can work in. They only change with a deploy, so they are read once per page load. */
+export function useTargets() {
+  return useQuery({
+    queryKey: ['targets'],
+    queryFn: api.targets,
+    retry: retryNetworkErrors,
+    staleTime: Infinity,
+  })
+}
+
 /** The run list: the 50 most recent runs and every run still open. A slow poll, because the list is a place to find a run. */
 export function useRuns() {
   return useQuery({
@@ -59,15 +69,24 @@ export function useStartRun() {
       preset,
       secretHandle,
       claudeModel,
+      target,
+      workdir,
     }: {
       ticketId: string
       preset: Preset
       secretHandle?: string
       claudeModel?: string
-    }) =>
-      secretHandle === undefined
+      target?: string
+      workdir?: string
+    }) => {
+      const opts = {
+        ...(secretHandle === undefined ? {} : { secretHandle, claudeModel }),
+        ...(target === undefined ? {} : { target, workdir }),
+      }
+      return Object.keys(opts).length === 0
         ? api.startRun(ticketId, preset)
-        : api.startRun(ticketId, preset, { secretHandle, claudeModel }),
+        : api.startRun(ticketId, preset, opts)
+    },
     // A started or refused (busy) ticket now has an open run, so the home rows and the Runs count follow at once.
     onSettled: () =>
       Promise.all([

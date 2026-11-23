@@ -1,5 +1,5 @@
 import { vi } from 'vite-plus/test'
-import type { DevConfig, Profile, Rate, RunSync } from '@/lib/types'
+import type { DevConfig, Profile, Rate, RunSync, TargetList } from '@/lib/types'
 
 export const inSync: RunSync = {
   in_sync: true,
@@ -28,6 +28,11 @@ export const liveProfile: Profile = {
   model_implement: 'ollama/gemma4:latest',
 }
 
+export const sandboxOnly: TargetList = {
+  default: 'sandbox',
+  targets: [{ id: 'sandbox', name: 'Sandbox', kind: 'sandbox', workdirs: ['.'], write: true }],
+}
+
 export const idleRate: Rate = {
   used: 1,
   cap: 5,
@@ -54,6 +59,7 @@ export function apiMock() {
   return {
     profile: vi.fn().mockResolvedValue(liveProfile),
     tickets: vi.fn().mockResolvedValue([]),
+    targets: vi.fn().mockResolvedValue(sandboxOnly),
     startRun: vi.fn(),
     postSecret: vi.fn(),
     runs: vi.fn().mockResolvedValue([]),
@@ -76,6 +82,7 @@ export function apiMock() {
 /** Puts the harmless answers back after a test called `vi.resetAllMocks()`. */
 export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.profile.mockResolvedValue(liveProfile)
+  api.targets.mockResolvedValue(sandboxOnly)
   api.runs.mockResolvedValue([])
   api.runSync.mockResolvedValue(inSync)
   api.runTrace.mockResolvedValue({ entries: [] })

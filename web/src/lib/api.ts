@@ -11,6 +11,7 @@ import type {
   RunSummary,
   RunSync,
   RunView,
+  TargetList,
   TicketSummary,
   TraceEntry,
 } from './types'
@@ -45,6 +46,7 @@ const SECRET_TTL_S = 3600
 export const api = {
   profile: () => request<Profile>('/webhook/profile'),
   tickets: () => request<TicketSummary[]>('/webhook/tickets'),
+  targets: () => request<TargetList>('/webhook/targets'),
   /** Holds a per-run Claude token in the wrapper for the plan session, the implement step and the feedback rounds. */
   postSecret: (value: string) =>
     request<{ handle: string; expires_in_s: number }>('/webhook/secrets', {
@@ -54,7 +56,7 @@ export const api = {
   startRun: (
     ticketId: string,
     preset: Preset,
-    opts?: { secretHandle?: string; claudeModel?: string },
+    opts?: { secretHandle?: string; claudeModel?: string; target?: string; workdir?: string },
   ) =>
     request<{ run_id: string }>('/webhook/runs', {
       method: 'POST',
@@ -63,6 +65,8 @@ export const api = {
         budget_preset: preset,
         secret_handle: opts?.secretHandle,
         claude_model: opts?.claudeModel,
+        target: opts?.target,
+        workdir: opts?.workdir,
       }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),

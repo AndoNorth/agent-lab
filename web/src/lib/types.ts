@@ -213,6 +213,20 @@ export interface Profile {
   model_implement: string | null
 }
 
+/** A repo a run can work in. The wrapper serves these without project paths or mirror names. */
+export interface Target {
+  id: string
+  name: string
+  kind: 'sandbox' | 'real'
+  workdirs: string[]
+  write: boolean
+}
+
+export interface TargetList {
+  default: string
+  targets: Target[]
+}
+
 export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'] as const
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]
 
