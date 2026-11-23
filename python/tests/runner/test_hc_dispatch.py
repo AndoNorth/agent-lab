@@ -34,14 +34,24 @@ def tar_of(files: dict[str, str]) -> bytes:
 class FakeHc:
     """Stands in for `hc`: recognises each remote step by its script and keeps the sandbox state it would hold."""
 
-    def __init__(self, result=RESULT, exit_code="0", back: bytes | None = None, hang=False):
+    def __init__(
+        self,
+        result=RESULT,
+        exit_code="0",
+        back: bytes | None = None,
+        hang=False,
+        wait_code=0,
+        alive=True,
+    ):
         self.calls: list[tuple[list[str], bytes | None]] = []
         self.result, self.exit_code, self.back, self.hang = result, exit_code, back, hang
+        self.wait_code, self.alive = wait_code, alive
         self.files: dict[str, bytes] = {}
         self.project_tar: bytes | None = None
         self.sandboxes: set[str] = set()
         self.sessions: set[str] = set()
         self.fail_on: str | None = None
+        self.base: str | None = None
 
     async def exec(self, args, stdin=None):
         self.calls.append((list(args), stdin))
@@ -56,18 +66,22 @@ class FakeHc:
         if verb == "wait":
             if self.hang:
                 await asyncio.sleep(3600)
-            return 0, b""
+            return self.wait_code, b""
         if verb in ("interrupt", "kill"):
             return 0, b""
         if verb == "rm":
             self.sessions.discard(args[-1].split("/")[-1])
             return 0, b""
         if "worktree remove" in script:
-            self.sandboxes.clear()
-            self.files.clear()
+            staged = re.search(r"rm -f (j[0-9a-f]+)\.tok", script)
+            if staged:
+                self.sandboxes.clear()
+                self.files.clear()
             return 0, b""
+        if "kill -0" in script:
+            return (0 if self.alive else 1), b""
         if "echo $HOME" in script:
-            return 0, BASE.rsplit("/", 1)[0].encode() + b"/worktrees\n"
+            return 0, (self.base or BASE).encode() + b"\n"
         if "worktree add" in script:
             self.sandboxes.add(re.search(r"run/(j[0-9a-f]+)", script).group(1))
             return 0, b""
@@ -82,6 +96,8 @@ class FakeHc:
         if "stderr" in script and "tail" in script:
             return 0, b"claude: some error"
         if "exitcode" in script:
+            if self.exit_code is None:
+                return 1, b""
             return 0, self.exit_code.encode()
         if "result.json" in script:
             return 0, json.dumps(self.result).encode() if self.result is not None else b""
@@ -91,13 +107,15 @@ class FakeHc:
         return "\n".join(" ".join(args) for args, _ in self.calls)
 
 
-def harness(fake: FakeHc) -> HcDispatchHarness:
-    h = HcDispatchHarness(fake, machine="lab", template="/opt/agent-lab/workspace")
+def harness(fake: FakeHc, template="/opt/agent-lab/workspace") -> HcDispatchHarness:
+    h = HcDispatchHarness(fake, machine="lab", template=template)
     h.poll_s = 0
     return h
 
 
-def adapter_input(work: Path, timeout_s=60.0, token: str | None = TOKEN) -> AdapterInput:
+def adapter_input(
+    work: Path, timeout_s=60.0, token: str | None = TOKEN, model: str | None = "claude-sonnet-4-5"
+) -> AdapterInput:
     (work / "a.txt").write_text("one")
     (work / ".git").mkdir(exist_ok=True)
     (work / ".git" / "HEAD").write_text("ref")
@@ -109,7 +127,7 @@ def adapter_input(work: Path, timeout_s=60.0, token: str | None = TOKEN) -> Adap
         "http://x",
         lambda p: None,
         run_token=token,
-        claude_model="claude-sonnet-4-5",
+        claude_model=model,
     )
 
 
@@ -234,3 +252,98 @@ def test_factory_builds_a_harness_from_the_environment(monkeypatch):
     monkeypatch.setenv("AIATM_HC_MACHINE", "ozzy2")
 
     assert isinstance(factory(), HcDispatchHarness)
+
+
+async def test_a_failing_hc_wait_check_in_does_not_fail_the_run(tmp_path):
+    out = await harness(FakeHc(wait_code=1)).run(adapter_input(tmp_path))
+
+    assert out.outcome == "done"
+
+
+async def test_a_session_that_died_without_an_exit_code_fails_fast(tmp_path):
+    fake = FakeHc(exit_code=None, alive=False)
+
+    out = await asyncio.wait_for(harness(fake).run(adapter_input(tmp_path, timeout_s=600)), 5)
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert not fake.sandboxes and not fake.sessions
+
+
+async def test_the_snapshot_and_worktree_add_run_under_a_flock(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if "worktree add" in a[-1])
+    assert "flock -w" in script and "9>/opt/agent-lab/workspace/.git/aiatm-dispatch.lock" in script
+    assert script.index("flock") < script.index("add -A") < script.index("worktree add")
+    assert "commit -q -m 'dispatch snapshot' 2>/dev/null || true" not in script
+
+
+async def test_cleanup_script_removes_the_staged_token_file(tmp_path):
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(tmp_path))
+
+    name = next(a[a.index("--name") + 1] for a, _ in fake.calls if a[0] == "run")
+    script = next(a[-1] for a, _ in fake.calls if "worktree remove" in a[-1])
+    assert f"rm -f {name}.tok {name}.prompt" in script
+
+
+async def test_hostile_paths_are_quoted_in_every_remote_script(tmp_path):
+    fake = FakeHc()
+    fake.base = "/home/u v/.lab;touch pwn/worktrees"
+    template = "/opt/my ws;touch pwn"
+
+    await harness(fake, template).run(adapter_input(tmp_path))
+
+    scripts = [a[-1] for a, _ in fake.calls if a[0] == "exec"]
+    assert any("'/opt/my ws;touch pwn'" in s for s in scripts)
+    assert all(
+        "/home/u v/.lab;touch pwn" not in s.replace("'/home/u v/.lab;touch pwn", "")
+        for s in scripts
+    )
+
+
+async def test_a_bad_model_name_is_a_harness_error_before_any_hc_call(tmp_path):
+    for bad in ("--dangerously-skip-permissions", "a b", "x;rm -rf /", "m" * 65):
+        fake = FakeHc()
+        out = await harness(fake).run(adapter_input(tmp_path, model=bad))
+        assert out.outcome == "failed" and out.failure.reason == "harness_error"
+        assert fake.calls == []
+
+
+async def test_outward_symlinks_are_not_copied_into_the_sandbox(tmp_path):
+    work = tmp_path / "ws"
+    work.mkdir()
+    (work / "abs").symlink_to("/etc/passwd")
+    (work / "up").symlink_to("../../outside")
+    (work / "real.txt").write_text("x")
+    (work / "rel").symlink_to("real.txt")
+    fake = FakeHc()
+
+    await harness(fake).run(adapter_input(work))
+
+    names = tarfile.open(fileobj=io.BytesIO(fake.project_tar)).getnames()
+    assert "./rel" in names and "./real.txt" in names
+    assert "./abs" not in names and "./up" not in names
+
+
+async def test_a_symlink_coming_back_is_skipped_and_never_written(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        link = tarfile.TarInfo("evil")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tf.addfile(link)
+        data = b"ok"
+        info = tarfile.TarInfo("good.txt")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    work = tmp_path / "ws"
+    work.mkdir()
+
+    out = await harness(FakeHc(back=buf.getvalue())).run(adapter_input(work))
+
+    assert out.outcome == "done"
+    assert not (work / "evil").is_symlink() and not (work / "evil").exists()
+    assert (work / "good.txt").read_text() == "ok"

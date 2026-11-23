@@ -4,12 +4,17 @@ The sandbox is a git worktree of a template workspace, in the dispatching user's
 copied into it, the run token is staged as a 0600 file on tmpfs (over stdin, never argv) and read into the session
 environment as it starts, and the changed files are copied back over the job workspace. The sandbox, the staged files
 and the `hc` session are removed on success, failure, timeout and cancel.
+
+Limits: files the agent deletes in the sandbox are not deleted in the job workspace, and the agent runs as the lab
+user, so it can read that user's environment and files (the sandbox is a directory, not a jail).
 """
 
 import asyncio
 import io
 import logging
 import os
+import posixpath
+import re
 import shlex
 import tarfile
 import uuid
@@ -32,6 +37,10 @@ WAIT_S = 30
 # (and the session interrupted) before the runner cancels it.
 DEADLINE_MARGIN_S = 10.0
 ERROR_TAIL = 500
+_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
+# A session that is gone and wrote no exit code for this many checks in a row is dead, not slow.
+DEAD_CHECKS = 2
+LOCK_WAIT_S = 120
 
 
 class HcRunner(Protocol):
@@ -136,10 +145,13 @@ class HcDispatchHarness:
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         if not inp.run_token:
             return _failed("harness_error", "the hc dispatch harness needs a per-run Claude token")
+        if inp.claude_model and not _MODEL.fullmatch(inp.claude_model):
+            return _failed("harness_error", "the Claude model name is not a valid model id")
+        started = asyncio.get_running_loop().time()
         name = "j" + uuid.uuid4().hex[:12]
         sandbox = _Sandbox(name)
         try:
-            return await self._dispatch(inp, sandbox)
+            return await self._dispatch(inp, sandbox, started)
         except _StepFailed as err:
             return _failed("harness_error", str(err))
         except tarfile.TarError as err:
@@ -149,7 +161,7 @@ class HcDispatchHarness:
         finally:
             await self._cleanup(sandbox)
 
-    async def _dispatch(self, inp: AdapterInput, sb: "_Sandbox") -> AdapterOutput:
+    async def _dispatch(self, inp: AdapterInput, sb: "_Sandbox", started: float) -> AdapterOutput:
         base = (
             (await self._rx("echo $HOME/.lab/worktrees", step="locate the sandbox root"))
             .decode()
@@ -158,10 +170,15 @@ class HcDispatchHarness:
         sb.dir = f"{base}/{sb.name}"
         d, ws, n = shlex.quote(sb.dir), shlex.quote(self._template), sb.name
         g = "git -c user.name=lab -c user.email=lab@localhost"
+        # Jobs share the template repo, so the snapshot and worktree add run one at a time. A commit is made only
+        # when something is staged, so a commit that fails for another reason fails the step.
+        lock = shlex.quote(f"{self._template.rstrip('/')}/.git/aiatm-dispatch.lock")
         await self._rx(
-            f"set -e; mkdir -p {shlex.quote(base)}; cd {ws}; {g} add -A; "
-            f"{g} commit -q -m 'dispatch snapshot' 2>/dev/null || true; "
-            f"{g} worktree add -q -b run/{n} {d}; mkdir -p {d}/work/project",
+            f"set -e; mkdir -p {shlex.quote(base)}; cd {ws}; "
+            f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
+            f"{g} add -A; "
+            f"if ! {g} diff --cached --quiet; then {g} commit -q -m 'dispatch snapshot'; fi; "
+            f"{g} worktree add -q -b run/{n} {d} ) 9>{lock}; mkdir -p {d}/work/project",
             step="create the sandbox",
         )
         archive = await asyncio.to_thread(_pack, inp.workspace)
@@ -182,7 +199,7 @@ class HcDispatchHarness:
         model = f"--model {shlex.quote(inp.claude_model)} " if inp.claude_model else ""
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; '
-            'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
+            'echo $$ > pid; CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             f'claude -p {model}--allowedTools {TOOLS} --output-format json < "$P" > result.json 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
         )
@@ -195,14 +212,25 @@ class HcDispatchHarness:
         deadline = max(
             inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
         )
+        remaining = max(deadline - (asyncio.get_running_loop().time() - started), 0.1)
         try:
-            await asyncio.wait_for(self._wait_done(n, d), deadline)
+            died = await asyncio.wait_for(self._wait_done(n, d), remaining)
         except TimeoutError:
             await self._quiet(self._hc_call("interrupt", f"{self._machine}/{n}", step="interrupt"))
             return _failed(
                 "timeout", f"the session did not finish within {inp.limits.timeout_s:g}s"
             )
 
+        if died:
+            tail = await self._rx(
+                f"tail -c {ERROR_TAIL} {d}/stderr 2>/dev/null || true", step="read stderr"
+            )
+            message = tail.decode(errors="replace").strip()
+            return _failed(
+                "harness_error",
+                "the session ended without a result" + (f": {message}" if message else ""),
+                log_tail=message,
+            )
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
         raw = await self._rx(f"cat {d}/result.json 2>/dev/null || true", step="read the result")
         result = _parse(raw)
@@ -242,16 +270,23 @@ class HcDispatchHarness:
             turns=turns,
         )
 
-    async def _wait_done(self, name: str, d: str) -> None:
+    async def _wait_done(self, name: str, d: str) -> bool:
+        """Waits for the exit code file. True when the session died without writing one."""
+        gone = 0
         while True:
-            await self._hc_call(
-                "wait", f"{self._machine}/{name}", "--timeout", str(WAIT_S), step="wait"
-            )
-            args = ["exec", "--on", self._machine, "sh", "-c", f"cat {d}/exitcode 2>/dev/null"]
-            code, out = await self._hc.exec(args)
+            # `hc wait` exits non-zero when it only checks in, so its status says nothing about the run.
+            await self._hc.exec(["wait", f"{self._machine}/{name}", "--timeout", str(WAIT_S)])
+            code, out = await self._hc.exec(self._rx_args(f"cat {d}/exitcode 2>/dev/null"))
             if code == 0 and out.strip():
-                return
+                return False
+            alive, _ = await self._hc.exec(self._rx_args(f'kill -0 "$(cat {d}/pid)" 2>/dev/null'))
+            gone = gone + 1 if alive != 0 else 0
+            if gone >= DEAD_CHECKS:
+                return True
             await asyncio.sleep(self.poll_s)
+
+    def _rx_args(self, script: str) -> list[str]:
+        return ["exec", "--on", self._machine, "sh", "-c", script]
 
     # -- cleanup
 
@@ -301,10 +336,24 @@ def _parse(raw: bytes) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _escapes(member: tarfile.TarInfo) -> bool:
+    if not member.issym():
+        return False
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(member.name), member.linkname))
+    return posixpath.isabs(member.linkname) or target == ".." or target.startswith("../")
+
+
+def _packable(member: tarfile.TarInfo) -> tarfile.TarInfo | None:
+    """Leaves out `.git` and any symlink that points outside the workspace, which would let the agent reach the lab host."""
+    if ".git" in Path(member.name).parts or _escapes(member):
+        return None
+    return member
+
+
 def _pack(workspace: Path) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
-        tf.add(workspace, arcname=".", filter=lambda m: None if ".git" in Path(m.name).parts else m)
+        tf.add(workspace, arcname=".", filter=_packable)
     return buf.getvalue()
 
 
@@ -314,6 +363,11 @@ def _unpack(data: bytes, workspace: Path, run_as: tuple[int, int] | None) -> Non
         for member in tf:
             if ".git" in Path(member.name).parts:
                 continue
+            if member.issym() or member.islnk():
+                try:
+                    tarfile.data_filter(member, str(workspace))
+                except tarfile.FilterError:
+                    continue
             tf.extract(member, workspace, filter="data")
     if run_as is not None:
         chown_tree(workspace, *run_as)
