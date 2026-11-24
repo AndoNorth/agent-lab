@@ -316,6 +316,9 @@ case "$ACTION" in
 
   up)
     refuse_subscription
+    # Compose creates a missing bind-mount source as root, so the default mirror directory is made here, as this user,
+    # before any compose call. Otherwise data/ is root-owned and the file tracker cannot make data/tickets.
+    mkdir -p "$ROOT/stacks/ticket-agent/data/mirrors"
     use_local_backends
     use_jira_tracker
     docker network inspect "$AIATM_NETWORK" >/dev/null 2>&1 || docker network create "$AIATM_NETWORK" >/dev/null
