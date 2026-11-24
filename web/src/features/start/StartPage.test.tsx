@@ -527,4 +527,86 @@ describe('StartPage targets', () => {
     expect(screen.getByRole('button', { name: /start run/i })).toBeDisabled()
     expect(screen.getByText(/cannot change this repo/i)).toBeInTheDocument()
   })
+
+  describe('ticket view', () => {
+    const views = {
+      groups: ['backend', 'infra'],
+      sprints: ['active', 'backlog'],
+      default_group: null,
+      default_sprint: 'active',
+    }
+
+    beforeEach(() => {
+      sessionStorage.clear()
+    })
+
+    it('shows no selector when the tracker offers nothing to choose', async () => {
+      renderAt('/')
+
+      await screen.findByRole('radio', { name: /HOOK-102/ })
+      expect(screen.queryByRole('group', { name: 'Ticket view' })).not.toBeInTheDocument()
+    })
+
+    it('offers the groups and sprints of the tracker and asks for the chosen view', async () => {
+      vi.mocked(api.trackerViews).mockResolvedValue(views)
+      const user = userEvent.setup()
+      renderAt('/')
+
+      const group = await screen.findByLabelText('Group')
+      await user.selectOptions(group, 'infra')
+      await user.selectOptions(screen.getByLabelText('Sprint'), 'backlog')
+
+      await waitFor(() =>
+        expect(api.tickets).toHaveBeenLastCalledWith({ group: 'infra', sprint: 'backlog' }),
+      )
+      expect(JSON.parse(sessionStorage.getItem('aiatm.ticketView') ?? '{}')).toEqual({
+        group: 'infra',
+        sprint: 'backlog',
+      })
+    })
+
+    it('starts from the choice remembered for the session', async () => {
+      sessionStorage.setItem('aiatm.ticketView', JSON.stringify({ group: 'backend' }))
+      vi.mocked(api.trackerViews).mockResolvedValue(views)
+      renderAt('/')
+
+      await waitFor(() => expect(api.tickets).toHaveBeenCalledWith({ group: 'backend' }))
+      expect(await screen.findByLabelText('Group')).toHaveValue('backend')
+    })
+
+    it('says how old the list is and reads past the cache on Refresh', async () => {
+      const readAt = new Date(Date.now() - 5 * 60_000).toISOString()
+      vi.mocked(api.tickets).mockResolvedValue(
+        tickets.map((t) => ({ ...t, read_at: readAt, cached: true })),
+      )
+      const user = userEvent.setup()
+      renderAt('/')
+
+      expect(await screen.findByText(/2 tickets · read 5 min ago \(cached\)/)).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Refresh' }))
+
+      await waitFor(() => expect(api.tickets).toHaveBeenLastCalledWith({}, true))
+    })
+
+    it('clears the cache and reads the list again without touching a ticket', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+
+      await screen.findByRole('radio', { name: /HOOK-102/ })
+      await user.click(screen.getByRole('button', { name: 'Clear cache' }))
+
+      await waitFor(() => expect(api.evictTickets).toHaveBeenCalledWith(undefined))
+      await waitFor(() => expect(vi.mocked(api.tickets).mock.calls.length).toBeGreaterThan(1))
+    })
+
+    it('shows the first tickets and counts the rest', async () => {
+      vi.mocked(api.tickets).mockResolvedValue(
+        Array.from({ length: 45 }, (_, i) => ({ ...tickets[0], id: `T-${i}`, key: `T-${i}` })),
+      )
+      renderAt('/')
+
+      expect(await screen.findByText(/5 more not shown/)).toBeInTheDocument()
+      expect(screen.getAllByRole('radio', { name: /^T-/ })).toHaveLength(40)
+    })
+  })
 })

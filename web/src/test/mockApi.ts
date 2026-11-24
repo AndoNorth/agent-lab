@@ -28,6 +28,8 @@ export const liveProfile: Profile = {
   model_implement: 'ollama/gemma4:latest',
 }
 
+export const noViews = { groups: [], sprints: [], default_group: null, default_sprint: null }
+
 export const sandboxOnly: TargetList = {
   default: 'sandbox',
   targets: [{ id: 'sandbox', name: 'Sandbox', kind: 'sandbox', workdirs: ['.'], write: true }],
@@ -59,6 +61,8 @@ export function apiMock() {
   return {
     profile: vi.fn().mockResolvedValue(liveProfile),
     tickets: vi.fn().mockResolvedValue([]),
+    trackerViews: vi.fn().mockResolvedValue(noViews),
+    evictTickets: vi.fn().mockResolvedValue({ evicted: 0 }),
     targets: vi.fn().mockResolvedValue(sandboxOnly),
     startRun: vi.fn(),
     postSecret: vi.fn(),
@@ -83,6 +87,8 @@ export function apiMock() {
 export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.profile.mockResolvedValue(liveProfile)
   api.targets.mockResolvedValue(sandboxOnly)
+  api.trackerViews.mockResolvedValue(noViews)
+  api.evictTickets.mockResolvedValue({ evicted: 0 })
   api.runs.mockResolvedValue([])
   api.runSync.mockResolvedValue(inSync)
   api.runTrace.mockResolvedValue({ entries: [] })
