@@ -44,11 +44,30 @@ def test_the_listing_is_scoped_by_every_group_the_sprint_and_the_dispatch_status
 
     tracker.list_issues("ready", 20)
 
-    (call,) = acli.calls
-    assert call[call.index("--jql") + 1] == (
-        f'({BASE_JQL}) AND labels = "aiatm-sandbox" AND ((cf[10001] = "aaa") OR (cf[10001] = "bbb"))'
+    # One search per team, because a listing cannot return the team field.
+    jqls = [c[c.index("--jql") + 1] for c in acli.calls]
+    assert jqls == [
+        f'({BASE_JQL}) AND labels = "aiatm-sandbox" AND (cf[10001] = "{team}")'
         ' AND (sprint in openSprints()) AND status in ("To Do") ORDER BY key ASC'
-    )
+        for team in ("aaa", "bbb")
+    ]
+
+
+def test_a_listing_asks_acli_search_only_for_fields_it_accepts():
+    acli = StubAcli({})
+    tracker_for(acli, groups=TEAMS).list_issues("ready", 5)
+
+    for call in acli.calls:
+        fields = call[call.index("--fields") + 1].split(",")
+        assert "project" not in fields and not any(f.startswith("customfield_") for f in fields)
+
+
+def test_a_listed_ticket_takes_its_team_from_the_group_that_matched():
+    acli = StubAcli({})
+    acli.search_output = [issue("STX-1", ["aiatm-sandbox"], status={"name": "To Do"})]
+    (ticket,) = tracker_for(acli, groups=TEAMS).list_issues("ready", 5)
+
+    assert ticket["team"] == next(iter(TEAMS))
 
 
 def test_one_chosen_group_narrows_the_listing_to_that_team():
@@ -140,7 +159,7 @@ def test_a_replay_serves_only_what_was_cached_and_never_calls_acli(tmp_path):
         (
             "jira", "workitem", "search", "--jql",
             f'({BASE_JQL}) AND status in ("To Do") ORDER BY key ASC', "--json", "--limit", "5", "--fields",
-            "key,summary,description,labels,issuetype,priority,project,status",
+            "key,summary,description,labels,issuetype,priority,status",
         )
     )  # fmt: skip
     path.write_text(
