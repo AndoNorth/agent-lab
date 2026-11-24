@@ -65,17 +65,13 @@ class JiraTracker:
         self._scope = scope
         self._cache = cache or ReadCache(scope.cache_ttl_s, scope.cache_file, scope.replay)
         self._labels = set(scope.labels)
-        groups = [scope.groups[scope.group]] if scope.group else list(scope.groups.values())
-        self._clauses = tuple(
-            c
-            for c in (
-                f"{' OR '.join(f'({g})' for g in groups)}" if groups else "",
-                scope.sprints[scope.sprint] if scope.sprint else "",
-            )
-            if c
-        )
+        self._sprint_clause = scope.sprints[scope.sprint] if scope.sprint else ""
         extra = [f for f in (scope.team_field, scope.acceptance_field) if f]
         self._fields = ",".join((*BASE_FIELDS, *extra))
+        # `acli workitem search` rejects `project` and custom fields (view accepts both), so a listing asks for the
+        # plain fields only and takes the project from the key and the team from the group that matched.
+        self._search_fields = ",".join(f for f in BASE_FIELDS if f != "project")
+        self._group_names = [scope.group] if scope.group else list(scope.groups)
         self._by_neutral: dict[str, list[str]] = {}
         for jira_status, neutral in scope.status_map.items():
             self._by_neutral.setdefault(neutral, []).append(jira_status)
@@ -144,14 +140,27 @@ class JiraTracker:
         )
         if not statuses:
             return []
-        jql = scoped_jql(
-            self._scope.base_jql, self._scope.labels, clauses=self._clauses, statuses=statuses
-        )
-        payload = self._read(
-            "jira", "workitem", "search", "--jql", jql, "--json",
-            "--limit", str(limit), "--fields", f"key,{self._fields}",
-        )  # fmt: skip
-        tickets = [self._ticket(i, summary_only=True) for i in issues_of(payload) if "key" in i]
+        # One search per team group, because a listing cannot return the team field: the group that matched names it.
+        runs = [(g, self._scope.groups[g]) for g in self._group_names] or [(None, "")]
+        tickets: list[dict] = []
+        seen: set[str] = set()
+        for group, fragment in runs:
+            clauses = tuple(c for c in (fragment, self._sprint_clause) if c)
+            jql = scoped_jql(
+                self._scope.base_jql, self._scope.labels, clauses=clauses, statuses=statuses
+            )
+            payload = self._read(
+                "jira", "workitem", "search", "--jql", jql, "--json",
+                "--limit", str(limit), "--fields", f"key,{self._search_fields}",
+            )  # fmt: skip
+            for item in issues_of(payload):
+                if "key" not in item or item["key"] in seen:
+                    continue
+                seen.add(item["key"])
+                ticket = self._ticket(item, summary_only=True)
+                if group and "team" not in ticket:
+                    ticket["team"] = group
+                tickets.append(ticket)
         # The label is in the query, and checked again here, so a query that is ever loosened still lists nothing else.
         return [t for t in tickets if self._in_play(t)][:limit]
 
