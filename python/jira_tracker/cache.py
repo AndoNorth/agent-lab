@@ -12,6 +12,17 @@ import time
 from pathlib import Path
 
 
+def _holds(key: str, out: str, ticket_id: str) -> bool:
+    if ticket_id in key.split("\x1f"):
+        return True
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return False
+    items = data if isinstance(data, list) else [data]
+    return any(isinstance(i, dict) and i.get("key") == ticket_id for i in items)
+
+
 class ReadCache:
     def __init__(self, ttl_s: float = 0.0, path: Path | None = None, replay: bool = False) -> None:
         self.ttl_s = ttl_s
@@ -28,13 +39,32 @@ class ReadCache:
     def key(argv: tuple[str, ...]) -> str:
         return "\x1f".join(argv)
 
-    def fresh(self, argv: tuple[str, ...]) -> str | None:
+    def fresh(self, argv: tuple[str, ...], *, refresh: bool = False) -> str | None:
+        if refresh:
+            return None
         entry = self._entries.get(self.key(argv))
         if entry is None:
             return None
         if self.replay or time.time() - entry["at"] < self.ttl_s:
             return entry["out"]
         return None
+
+    def at(self, argv: tuple[str, ...]) -> float | None:
+        """When this read was kept, or None when it is not in the cache."""
+        entry = self._entries.get(self.key(argv))
+        return entry["at"] if entry else None
+
+    def evict(self, ticket_id: str | None = None) -> int:
+        """Drop one ticket's entries (its own read and every cached list that holds it), or all of them."""
+        if ticket_id is None:
+            dropped = list(self._entries)
+        else:
+            dropped = [k for k, e in self._entries.items() if _holds(k, e["out"], ticket_id)]
+        for k in dropped:
+            del self._entries[k]
+        if dropped and self._path is not None:
+            self._save()
+        return len(dropped)
 
     def stale(self, argv: tuple[str, ...]) -> str | None:
         entry = self._entries.get(self.key(argv))

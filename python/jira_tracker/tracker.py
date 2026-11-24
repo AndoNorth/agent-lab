@@ -1,5 +1,7 @@
 import json
 import re
+import time
+from datetime import UTC, datetime
 from typing import Any
 
 from jira_tracker.acli import KEY, AcliError, AcliRunner
@@ -65,28 +67,28 @@ class JiraTracker:
         self._scope = scope
         self._cache = cache or ReadCache(scope.cache_ttl_s, scope.cache_file, scope.replay)
         self._labels = set(scope.labels)
-        self._sprint_clause = scope.sprints[scope.sprint] if scope.sprint else ""
+        self._last_read: tuple[float, bool] = (time.time(), False)
         extra = [f for f in (scope.team_field, scope.acceptance_field) if f]
         self._fields = ",".join((*BASE_FIELDS, *extra))
         # `acli workitem search` rejects `project` and custom fields (view accepts both), so a listing asks for the
         # plain fields only and takes the project from the key and the team from the group that matched.
         self._search_fields = ",".join(f for f in BASE_FIELDS if f != "project")
-        self._group_names = [scope.group] if scope.group else list(scope.groups)
         self._by_neutral: dict[str, list[str]] = {}
         for jira_status, neutral in scope.status_map.items():
             self._by_neutral.setdefault(neutral, []).append(jira_status)
 
-    def _read(self, *argv: str) -> Any:
+    def _read(self, *argv: str, refresh: bool = False) -> Any:
         try:
-            return json.loads(self._run(argv))
+            return json.loads(self._run(argv, refresh))
         except AcliError as err:
             raise _port_error(err) from err
         except ValueError as err:
             raise PortError(502, "acli answered with output that is not JSON") from err
 
-    def _run(self, argv: tuple[str, ...]) -> str:
+    def _run(self, argv: tuple[str, ...], refresh: bool = False) -> str:
         cache = self._cache
-        if (hit := cache.fresh(argv)) is not None:
+        if (hit := cache.fresh(argv, refresh=refresh)) is not None:
+            self._last_read = (cache.at(argv) or time.time(), True)
             return hit
         if cache.replay or self._acli is None:
             raise AcliError("not_found", "not in the cached snapshot")
@@ -94,9 +96,11 @@ class JiraTracker:
             out = self._acli.run(*argv)
         except AcliError as err:
             if err.kind in _SERVE_STALE and (old := cache.stale(argv)) is not None:
+                self._last_read = (cache.at(argv) or time.time(), True)
                 return old
             raise
         cache.put(argv, out)
+        self._last_read = (cache.at(argv) or time.time(), False)
         return out
 
     def _ticket(self, item: dict, summary_only: bool) -> dict:
@@ -130,39 +134,81 @@ class JiraTracker:
             )
         return ticket
 
-    def list_issues(self, status: str, limit: int) -> list[dict]:
-        limit = max(limit, self._scope.list_limit)
+    def views(self) -> dict:
+        """The names a caller may choose: only what the scope file defines, never free query text."""
+        scope = self._scope
+        return {
+            "groups": list(scope.groups),
+            "sprints": list(scope.sprints),
+            "default_group": scope.group,
+            "default_sprint": scope.sprint,
+        }
+
+    def _choice(self, kind: str, chosen: str | None, known: dict[str, str]) -> None:
+        if chosen is not None and chosen not in known:
+            raise PortError(
+                400, f"invalid input: {kind} {chosen!r} is not offered: {sorted(known)}"
+            )
+
+    def list_issues(
+        self,
+        status: str,
+        limit: int,
+        group: str | None = None,
+        sprint: str | None = None,
+        refresh: bool = False,
+    ) -> list[dict]:
+        scope = self._scope
+        self._choice("group", group, scope.groups)
+        self._choice("sprint", sprint, scope.sprints)
+        group = group or scope.group
+        sprint = sprint or scope.sprint
+        sprint_clause = scope.sprints[sprint] if sprint else ""
+        names = [group] if group else list(scope.groups)
+        limit = max(limit, scope.list_limit)
         # Dispatch only from the dispatch statuses: Done, Rejected and the rest never list as ready.
         statuses = (
-            self._scope.dispatch_statuses
+            scope.dispatch_statuses
             if status == "ready"
             else tuple(self._by_neutral.get(status, ()))
         )
         if not statuses:
             return []
         # One search per team group, because a listing cannot return the team field: the group that matched names it.
-        runs = [(g, self._scope.groups[g]) for g in self._group_names] or [(None, "")]
+        runs = [(g, scope.groups[g]) for g in names] or [(None, "")]
         tickets: list[dict] = []
         seen: set[str] = set()
-        for group, fragment in runs:
-            clauses = tuple(c for c in (fragment, self._sprint_clause) if c)
-            jql = scoped_jql(
-                self._scope.base_jql, self._scope.labels, clauses=clauses, statuses=statuses
-            )
+        oldest, cached = float("inf"), False
+        for name, fragment in runs:
+            clauses = tuple(c for c in (fragment, sprint_clause) if c)
+            jql = scoped_jql(scope.base_jql, scope.labels, clauses=clauses, statuses=statuses)
             payload = self._read(
                 "jira", "workitem", "search", "--jql", jql, "--json",
                 "--limit", str(limit), "--fields", f"key,{self._search_fields}",
+                refresh=refresh,
             )  # fmt: skip
+            at, was_cached = self._last_read
+            oldest, cached = min(oldest, at), cached or was_cached
             for item in issues_of(payload):
                 if "key" not in item or item["key"] in seen:
                     continue
                 seen.add(item["key"])
                 ticket = self._ticket(item, summary_only=True)
-                if group and "team" not in ticket:
-                    ticket["team"] = group
+                if name and "team" not in ticket:
+                    ticket["team"] = name
                 tickets.append(ticket)
+        stamp = {
+            "read_at": datetime.fromtimestamp(min(oldest, time.time()), UTC).isoformat(),
+            "cached": cached,
+        }
         # The label is in the query, and checked again here, so a query that is ever loosened still lists nothing else.
-        return [t for t in tickets if self._in_play(t)][:limit]
+        return [{**t, **stamp} for t in tickets if self._in_play(t)][:limit]
+
+    def evict(self, ticket_id: str | None = None) -> dict:
+        """Forget cached reads, so the next look asks the tracker. Nothing is written to JIRA."""
+        if ticket_id is not None and not KEY.fullmatch(ticket_id):
+            raise PortError(400, f"invalid input: {ticket_id!r} is not a JIRA key")
+        return {"evicted": self._cache.evict(ticket_id)}
 
     def comment(self, ticket_id: str, body: str, marker: str | None) -> dict:
         return read_only_result()

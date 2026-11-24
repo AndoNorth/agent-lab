@@ -5,7 +5,16 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { api, busyRunId, errorMessage, startRefusal } from '@/lib/api'
 import { buildHomeRows, waitingOn, type HomeRow } from '@/lib/homeRows'
-import { useRate, useRuns, useStartRun, useTargets, useTickets } from '@/lib/queries'
+import {
+  useEvictTickets,
+  useRate,
+  useRefreshTickets,
+  useRuns,
+  useStartRun,
+  useTargets,
+  useTickets,
+  useTrackerViews,
+} from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
 import {
   CLAUDE_MODELS,
@@ -14,10 +23,44 @@ import {
   type Preset,
   type RunSummary,
   type TicketSummary,
+  type TicketView,
 } from '@/lib/types'
 
 const TOKEN_PREFIX = 'sk-ant-oat'
 const FIELD = 'h-7 rounded-md border border-border bg-background px-2'
+// Keeps the front of the page short: more than this many tickets is a cue to pick a narrower view.
+const LIST_CAP = 40
+const VIEW_KEY = 'aiatm.ticketView'
+
+// The choice lasts for the browser session. Storage can be blocked, so a failure just means no memory.
+function loadView(): TicketView {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(VIEW_KEY) ?? '{}')
+    return {
+      ...(typeof raw.group === 'string' ? { group: raw.group } : {}),
+      ...(typeof raw.sprint === 'string' ? { sprint: raw.sprint } : {}),
+    }
+  } catch {
+    return {}
+  }
+}
+
+function saveView(view: TicketView) {
+  try {
+    sessionStorage.setItem(VIEW_KEY, JSON.stringify(view))
+  } catch {
+    // Not remembered, and nothing else depends on it.
+  }
+}
+
+function age(readAt: string | undefined, now = Date.now()): string | null {
+  const then = readAt ? Date.parse(readAt) : NaN
+  if (Number.isNaN(then)) return null
+  const s = Math.max(0, Math.round((now - then) / 1000))
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  return `${Math.floor(s / 3600)} h ago`
+}
 
 // Tickets are grouped by team when the tracker has teams, else by project. A tracker with neither (a GitHub repo, a
 // todo list) gets one unlabelled group.
@@ -84,7 +127,11 @@ function RunRow({ run, ticket }: { run: RunSummary; ticket: TicketSummary | null
 }
 
 export function StartPage() {
-  const tickets = useTickets()
+  const [view, setView] = useState<TicketView>(loadView)
+  const tickets = useTickets(view)
+  const trackerViews = useTrackerViews().data
+  const refresh = useRefreshTickets(view)
+  const evict = useEvictTickets(view)
   const runs = useRuns()
   const start = useStartRun()
   const rate = useRate().data
@@ -108,7 +155,10 @@ export function StartPage() {
     [rows],
   )
   const open = rows.filter((r): r is Extract<HomeRow, { kind: 'run' }> => r.kind === 'run')
-  const groups = useMemo(() => groupByProject(ready.map((r) => r.ticket)), [ready])
+  const groups = useMemo(
+    () => groupByProject(ready.slice(0, LIST_CAP).map((r) => r.ticket)),
+    [ready],
+  )
   // A ticket that got an open run since it was picked is no longer something to start.
   const selected = ready.some((r) => r.ticket.id === ticketId) ? ticketId : null
   // The page only offers a choice when there is one. A lone sandbox target keeps the plain start request.
@@ -122,6 +172,14 @@ export function StartPage() {
     !storing &&
     (target === null || target.write)
   const busyRun = busyRunId(start.error)
+  const choose = (next: TicketView) => {
+    setView(next)
+    saveView(next)
+    setTicketId(null)
+  }
+  const stamp = tickets.data?.[0]
+  const listAge = age(stamp?.read_at)
+  const hidden = Math.max(0, ready.length - LIST_CAP)
 
   async function onStart() {
     if (selected === null || preset === null) return
@@ -167,6 +225,79 @@ export function StartPage() {
           {runs.isError ? (
             <p role="alert" className="text-s-fail">
               Could not load runs: {errorMessage(runs.error)}
+            </p>
+          ) : null}
+          {trackerViews && (trackerViews.groups.length > 0 || trackerViews.sprints.length > 0) ? (
+            <div className="flex flex-wrap items-end gap-3" role="group" aria-label="Ticket view">
+              {trackerViews.groups.length > 0 ? (
+                <div className="flex flex-col gap-1">
+                  <label className="label" htmlFor="view-group">
+                    Group
+                  </label>
+                  <select
+                    id="view-group"
+                    value={view.group ?? ''}
+                    onChange={(e) => choose({ ...view, group: e.target.value || undefined })}
+                    className={FIELD}
+                  >
+                    <option value="">All groups</option>
+                    {trackerViews.groups.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              {trackerViews.sprints.length > 0 ? (
+                <div className="flex flex-col gap-1">
+                  <label className="label" htmlFor="view-sprint">
+                    Sprint
+                  </label>
+                  <select
+                    id="view-sprint"
+                    value={view.sprint ?? trackerViews.default_sprint ?? ''}
+                    onChange={(e) => choose({ ...view, sprint: e.target.value || undefined })}
+                    className={FIELD}
+                  >
+                    {trackerViews.sprints.map((sp) => (
+                      <option key={sp} value={sp}>
+                        {sp}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {tickets.isSuccess ? (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span>
+                {ready.length} {ready.length === 1 ? 'ticket' : 'tickets'}
+                {listAge ? ` · read ${listAge}${stamp?.cached ? ' (cached)' : ''}` : ''}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={refresh.isPending}
+                onClick={() => refresh.mutate()}
+              >
+                {refresh.isPending ? 'Refreshing...' : 'Refresh'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={evict.isPending}
+                title="Forget what the service cached, then read the tracker again. Nothing changes in the tracker."
+                onClick={() => evict.mutate(undefined)}
+              >
+                Clear cache
+              </Button>
+            </div>
+          ) : null}
+          {refresh.isError || evict.isError ? (
+            <p role="alert" className="text-s-fail">
+              Could not reach the tracker: {errorMessage(refresh.error ?? evict.error)}
             </p>
           ) : null}
           {open.length > 0 ? (
@@ -215,6 +346,11 @@ export function StartPage() {
               ))}
             </fieldset>
           ))}
+          {hidden > 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              {hidden} more not shown. Pick a group or a sprint to narrow the list.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 

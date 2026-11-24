@@ -13,6 +13,8 @@ import type {
   RunView,
   TargetList,
   TicketSummary,
+  TicketView,
+  TrackerViews,
   TraceEntry,
 } from './types'
 
@@ -45,7 +47,21 @@ const SECRET_TTL_S = 3600
 
 export const api = {
   profile: () => request<Profile>('/webhook/profile'),
-  tickets: () => request<TicketSummary[]>('/webhook/tickets'),
+  tickets: (view: TicketView = {}, refresh = false) => {
+    const q = new URLSearchParams()
+    if (view.group) q.set('group', view.group)
+    if (view.sprint) q.set('sprint', view.sprint)
+    if (refresh) q.set('refresh', 'true')
+    const query = q.toString()
+    return request<TicketSummary[]>(`/webhook/tickets${query ? `?${query}` : ''}`)
+  },
+  trackerViews: () => request<TrackerViews>('/webhook/tracker-views'),
+  /** Forget what the tracker service cached, for one ticket or for all. Nothing changes in the tracker. */
+  evictTickets: (ticketId?: string) =>
+    request<{ evicted: number }>('/webhook/tracker-cache-evict', {
+      method: 'POST',
+      body: JSON.stringify({ ticket_id: ticketId ?? null }),
+    }),
   targets: () => request<TargetList>('/webhook/targets'),
   /** Holds a per-run Claude token in the wrapper for the plan session, the implement step and the feedback rounds. */
   postSecret: (value: string) =>

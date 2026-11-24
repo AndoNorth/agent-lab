@@ -25,6 +25,16 @@ class TicketRef(BaseModel):
 class ListIssues(BaseModel):
     status: Status = "ready"
     limit: int = Field(50, ge=1, le=500)
+    # A name from `tracker-views`, never query text. Unset means the tracker's own default view.
+    group: str | None = Field(None, max_length=64)
+    sprint: str | None = Field(None, max_length=64)
+    # Read past the cache once.
+    refresh: bool = False
+
+
+class EvictCache(BaseModel):
+    # One ticket's cached reads, or every cached read when no ticket is named.
+    ticket_id: TicketId | None = None
 
 
 class Comment(BaseModel):
@@ -103,7 +113,15 @@ def create_app(
 
         @app.post("/tracker-list-issues", dependencies=auth)
         def list_issues(req: ListIssues = ListIssues()):
-            return tracker.list_issues(req.status, req.limit)
+            return tracker.list_issues(req.status, req.limit, req.group, req.sprint, req.refresh)
+
+        @app.post("/tracker-views", dependencies=auth)
+        def views():
+            return tracker.views()
+
+        @app.post("/tracker-cache-evict", dependencies=auth)
+        def cache_evict(req: EvictCache = EvictCache()):
+            return tracker.evict(req.ticket_id)
 
         @app.post("/tracker-comment", dependencies=auth)
         def comment(req: Comment):

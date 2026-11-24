@@ -178,6 +178,9 @@ export interface Ticket {
   tracker_status?: string
   /** True when the tracker is read-only: the agent never writes to it, and a person moves the ticket. */
   read_only?: boolean
+  /** When the list this ticket came in was read from the tracker, and whether a cache served it. */
+  read_at?: string
+  cached?: boolean
 }
 
 export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>
@@ -289,4 +292,18 @@ export interface DevConfig {
   links: { temporal_ui: string | null; n8n: string | null }
   failures?: FailureRule[] | null
   latency_ms?: Record<FailureTarget, number> | null
+}
+
+/** What a tracker lets the page choose between. Empty lists mean there is nothing to choose, so no selector shows. */
+export interface TrackerViews {
+  groups: string[]
+  sprints: string[]
+  default_group: string | null
+  default_sprint: string | null
+}
+
+/** The page's choice of view. Unset fields mean the tracker's own default. */
+export interface TicketView {
+  group?: string
+  sprint?: string
 }

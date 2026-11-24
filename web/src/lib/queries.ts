@@ -9,6 +9,7 @@ import type {
   RunState,
   RunSummary,
   RunView,
+  TicketView,
 } from './types'
 
 // FAILED waits for a restart, so it is polled like any other open run.
@@ -23,11 +24,39 @@ export function retryNetworkErrors(failureCount: number, error: unknown): boolea
   return !(error instanceof ApiError) && failureCount < 2
 }
 
-export function useTickets() {
+export function useTickets(view: TicketView = {}) {
   return useQuery({
-    queryKey: ['tickets'],
-    queryFn: api.tickets,
+    queryKey: ['tickets', view],
+    queryFn: () => api.tickets(view),
     retry: retryNetworkErrors,
+  })
+}
+
+/** The groups and sprints the tracker offers. They follow its configuration, so they are read once per page load. */
+export function useTrackerViews() {
+  return useQuery({
+    queryKey: ['tracker-views'],
+    queryFn: api.trackerViews,
+    retry: retryNetworkErrors,
+    staleTime: Infinity,
+  })
+}
+
+/** Read the tracker once past its cache and replace the list on screen with the answer. */
+export function useRefreshTickets(view: TicketView) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.tickets(view, true),
+    onSuccess: (data) => client.setQueryData(['tickets', view], data),
+  })
+}
+
+/** Drop stale tickets from the tracker service's cache, then read the list again. */
+export function useEvictTickets(view: TicketView) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (ticketId?: string) => api.evictTickets(ticketId),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['tickets', view] }),
   })
 }
 
