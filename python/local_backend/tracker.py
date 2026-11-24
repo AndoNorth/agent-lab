@@ -1,6 +1,7 @@
 import io
 import json
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -104,10 +105,33 @@ class FileTracker:
     def get_issue(self, ticket_id: str) -> dict:
         return self._ticket(self._find(self._load()[1], ticket_id))
 
-    def list_issues(self, status: str, limit: int) -> list[dict]:
+    def views(self) -> dict:
+        """Nothing to choose here: a ticket file has one list, so the page shows no selector."""
+        return {"groups": [], "sprints": [], "default_group": None, "default_sprint": None}
+
+    def evict(self, ticket_id: str | None = None) -> dict:
+        """There is no cache, because the file is read on every request."""
+        return {"evicted": 0}
+
+    def list_issues(
+        self,
+        status: str,
+        limit: int,
+        group: str | None = None,
+        sprint: str | None = None,
+        refresh: bool = False,
+    ) -> list[dict]:
+        for kind, chosen in (("group", group), ("sprint", sprint)):
+            if chosen is not None:
+                raise PortError(400, f"invalid input: {kind} {chosen!r} is not offered: []")
+        read_at = datetime.now(UTC).isoformat()
         found = [self._ticket(item) for item in self._load()[1] if item.get("status") == status]
         return [
-            {k: v for k, v in t.items() if k not in ("body", "acceptance_criteria")}
+            {
+                **{k: v for k, v in t.items() if k not in ("body", "acceptance_criteria")},
+                "read_at": read_at,
+                "cached": False,
+            }
             for t in found[:limit]
         ]
 

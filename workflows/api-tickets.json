@@ -35,7 +35,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { status: $json.query.status || 'ready' } }}",
+        "jsonBody": "={{ { status: $json.query.status || 'ready', group: $json.query.group || null, sprint: $json.query.sprint || null, refresh: $json.query.refresh === 'true' } }}",
         "options": {
           "timeout": 30000,
           "response": {
