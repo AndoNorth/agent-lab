@@ -13,7 +13,6 @@ The factory and the AI workspace it dispatches agents into are deployed together
 
 ![System context](docs/architecture/01-system-context.drawio.svg)
 
-Solid boxes are built and dashed ones are planned.
 The pipeline and the agent definitions come from the AI workspace, with a default pipeline provisioned.
 
 ## Getting started
