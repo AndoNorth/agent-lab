@@ -3,8 +3,7 @@
 Measures whether a local model, driven by a tool-using coding harness through Ollama, can fix a small seeded issue.
 It started as the slice 3 feasibility spike of the ticket-to-MR agent PoC (`docs/superpowers/specs/2026-10-10-ticket-to-mr-agent-poc-design.md`, section "Observed results (spike)") and is kept as a benchmark so the same issues and the same pass bar can be rerun against a different harness or model.
 
-It lives in `evals/` and not in `scripts/spikes/` because it is meant to be rerun for as long as the harness and model choices exist, and `scripts/` holds one-off tooling.
-`scripts/spikes/README.md` points here.
+It lives in `evals/` and not in `scripts/` because it is meant to be rerun for as long as the harness and model choices exist, and `scripts/` holds one-off tooling.
 
 ## What is in here
 

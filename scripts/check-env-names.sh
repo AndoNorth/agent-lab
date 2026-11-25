@@ -19,11 +19,11 @@ source scripts/lib/env-names.sh
 # Temporal's SDK, docker compose, git, the process environment, the n8n-hosting compose settings (DOMAIN_NAME,
 # SUBDOMAIN, SSL_EMAIL), the postgres setup of the n8n image's init script, and GitHub's API URL (also set by Actions).
 # GITHUB_TOKEN and GITLAB_TOKEN are tool names too, but only check 4's two files may set them.
-EXTERNAL='^(ANTHROPIC_|CLAUDE_|OLLAMA_|POSTGRES_(USER|PASSWORD|DB)$|N8N_(API_KEY|MCP_TOKEN|ENCRYPTION_KEY|ENFORCE_SETTINGS_FILE_PERMISSIONS|HOST|PORT|PROTOCOL|RUNNERS_ENABLED|BLOCK_ENV_ACCESS_IN_NODE)$|DB_|NODES_EXCLUDE$|NODE_ENV$|TZ$|GENERIC_TIMEZONE$|WEBHOOK_URL$|COMPOSE_|TEMPORAL_ADDRESS$|PATH$|HOME$|LANG$|GIT_(ASKPASS|TERMINAL_PROMPT|CONFIG_)|UV_|XDG_|GITHUB_API_URL$|GITLAB_(URL|PROJECT)$|DOMAIN_NAME$|SUBDOMAIN$|SSL_EMAIL$|POSTGRES_NON_ROOT_(USER|PASSWORD)$)'
+EXTERNAL='^(ANTHROPIC_|CLAUDE_|OLLAMA_|POSTGRES_(USER|PASSWORD|DB)$|N8N_(API_KEY|MCP_TOKEN|ENCRYPTION_KEY|ENFORCE_SETTINGS_FILE_PERMISSIONS|HOST|PORT|PROTOCOL|RUNNERS_ENABLED|BLOCK_ENV_ACCESS_IN_NODE)$|DB_|NODES_EXCLUDE$|NODE_ENV$|TZ$|GENERIC_TIMEZONE$|WEBHOOK_URL$|COMPOSE_|TEMPORAL_ADDRESS$|PATH$|HOME$|LANG$|GIT_(ASKPASS|TERMINAL_PROMPT|CONFIG_)|UV_|XDG_|GITHUB_API_URL$|GITLAB_(URL|PROJECTS?)$|DOMAIN_NAME$|SUBDOMAIN$|SSL_EMAIL$|POSTGRES_NON_ROOT_(USER|PASSWORD)$)'
 # Names that keep their old spelling because a tool reads them in a few documented places.
 DUAL_USE='OLLAMA OLLAMA_HOST OLLAMA_CONTEXT_LENGTH PROFILE'
 # Not tracked content, or content about other projects.
-EXCLUDE=(':!scripts/lib/env-names.sh' ':!scripts/check-env-names.sh' ':!scripts/migrate-env-names.sh' ':!docs/agent-servers' ':!.mcp.json' ':!*lock*')
+EXCLUDE=(':!scripts/lib/env-names.sh' ':!scripts/check-env-names.sh' ':!scripts/migrate-env-names.sh' ':!docs/archive/agent-servers' ':!.mcp.json' ':!*lock*')
 
 failed=0
 

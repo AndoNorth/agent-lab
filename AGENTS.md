@@ -45,6 +45,24 @@ Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) th
 Branch, worktree and commit conventions: `.claude/rules/git-conventions.md`.
 PR title and body format: `.claude/skills/pr-format/SKILL.md` (use it before any `gh pr create`).
 
+Open issues carry one `theme:` label.
+`theme: security` is tokens, credentials and least privilege.
+`theme: usage-cost` is the Claude cost ledger and limits.
+`theme: ui` is the Start page and run page.
+`theme: factory` is the pipeline, roster, workspace and validation steps.
+
+---
+
+## Repo map
+
+- `python/`: the wrapper, Temporal workflow and activities (`ticket_agent`), the agent runner, the trackers (`jira_tracker`, `local_backend`), the inference gateway and the mock APIs.
+- `web/`: the React web app.
+- `workflows/`: n8n workflows, with the per-backend ones under `workflows/backends/`.
+- `stacks/` and `scripts/`: the stack definitions and the tooling that runs them (`scripts/stack.sh`).
+- `seeds/`: data the mock and local stacks start from.
+- `evals/harness-bench/`: a benchmark that is meant to be rerun against other harnesses and models.
+- `docs/`: `design/` for current specs, `superpowers/` for the original PoC spec and plans, `archive/` for material kept for reference only.
+
 ---
 
 ## Testing a change
