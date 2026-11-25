@@ -108,7 +108,7 @@ if [ "$check_web" = 1 ]; then
 	[ -x "$AIATM_VERIFY_REPO_ROOT/web/node_modules/.bin/vp" ] && ok "web/node_modules is installed" || bad "web/node_modules is missing: run 'cd web && npm ci'"
 	command -v node >/dev/null && ok "node $(node --version)" || bad "node is not on PATH"
 	[ -d "$AIATM_VERIFY_SKILLS_ROOT/node_modules/@playwright/test" ] && ok "Playwright is installed" || bad "Playwright is not installed: run $AIATM_VERIFY_SKILL_DIR/scripts/setup.sh"
-	[ -x "$AIATM_VERIFY_CHROME" ] && ok "browser binary $AIATM_VERIFY_CHROME" || bad "no Chromium found under ~/.cache/ms-playwright (set AIATM_VERIFY_CHROME)"
+	[ -x "$AIATM_VERIFY_CHROME" ] && ok "browser binary $AIATM_VERIFY_CHROME" || { [ "$AIATM_VERIFY_BROWSER" = attach ] && info "no Playwright Chromium, so only the axi driver can run" || bad "no Chromium found under ~/.cache/ms-playwright (set AIATM_VERIFY_CHROME)"; }
 	command -v chrome-devtools-axi >/dev/null && ok "chrome-devtools-axi on PATH, session $CHROME_DEVTOOLS_AXI_SESSION" || bad "chrome-devtools-axi is not on PATH"
 	if [ "$check_stack" = 1 ]; then
 		pid="$(cat "$AIATM_VERIFY_WEB_PIDFILE" 2>/dev/null || true)"
@@ -127,7 +127,11 @@ if [ "$check_web" = 1 ]; then
 	fi
 fi
 
-if [ "$check_browser" = 1 ]; then
+if [ "$AIATM_VERIFY_BROWSER" = attach ] && { [ "$check_browser" = 1 ] || [ "$check_web" = 1 ]; }; then
+	if curl -fs -m 5 "$AIATM_VERIFY_CDP_URL/json/version" >/dev/null 2>&1; then ok "the browser at $AIATM_VERIFY_CDP_URL answers the DevTools protocol"; else bad "nothing answers the DevTools protocol at $AIATM_VERIFY_CDP_URL (start the browser with remote debugging on, then retry)"; fi
+fi
+
+if [ "$check_browser" = 1 ] && [ "$AIATM_VERIFY_BROWSER" = launch ]; then
 	if chrome-devtools-axi open about:blank >/dev/null 2>&1; then ok "chrome-devtools-axi launched Chrome"; else bad "chrome-devtools-axi could not launch Chrome"; fi
 	chrome-devtools-axi stop >/dev/null 2>&1
 fi

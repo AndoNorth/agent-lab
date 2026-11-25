@@ -79,8 +79,11 @@ Start with `.claude/skills/verify-aiatm-shared/SKILL.md`: it starts an isolated 
 | `verify-aiatm-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-aiatm-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-aiatm-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
+| `verify-aiatm-lab` | a running lab UI in a real browser, read-only (needs `AIATM_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-aiatm-shared/scripts/run.sh <domain>`.
+The UI drivers launch a private Chromium by default.
+Set `AIATM_VERIFY_CDP_URL` to drive a real browser that is already running with remote debugging on, see "Which browser" in the shared skill.
 
 ---
 

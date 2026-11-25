@@ -37,7 +37,7 @@ export AIATM_JIRA_TRACKER_PORT=$((AIATM_VERIFY_PORT_BASE + 8))
 export AIATM_N8N_URL="http://localhost:$AIATM_N8N_HOST_PORT"
 export AIATM_MOCK_ADMIN_DIRECT_URL="http://localhost:$AIATM_MOCK_APIS_PORT/_admin"
 export AIATM_GATEWAY_DIRECT_URL="http://localhost:$AIATM_GATEWAY_PORT"
-AIATM_VERIFY_WEB_URL="http://localhost:$AIATM_VERIFY_WEB_PORT"
+AIATM_VERIFY_WEB_URL="${AIATM_VERIFY_WEB_URL:-http://localhost:$AIATM_VERIFY_WEB_PORT}"
 
 # The check scripts start more runs an hour than the default run-start cap allows (docs/ci.md).
 export AIATM_RATE_CAP_PER_HOUR="${AIATM_RATE_CAP_PER_HOUR:-50}"
@@ -67,11 +67,22 @@ fi
 if [ -z "${AIATM_VERIFY_CHROME:-}" ]; then
 	AIATM_VERIFY_CHROME="$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
 fi
-# The default chrome-devtools-axi bridge does not start under WSL, so every script runs a private session with an
-# explicit Chrome and --no-sandbox. One session per checkout keeps parallel runs apart.
+# Two ways to get a browser for chrome-devtools-axi. Launch (the default) starts a private Chrome with an explicit binary
+# and --no-sandbox, because the default bridge does not start under WSL, one session per checkout so parallel runs stay
+# apart. Attach (AIATM_VERIFY_CDP_URL=http://host:port) drives a browser that is already running and exposes the Chrome
+# DevTools protocol, such as a real Windows browser from WSL, or the browser that can reach a UI on another machine.
+# Playwright always launches its own Chromium, so attach mode is for the axi driver.
 export CHROME_DEVTOOLS_AXI_SESSION="${CHROME_DEVTOOLS_AXI_SESSION:-verify-aiatm-$AIATM_VERIFY_ID}"
-export CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH="${CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH:-$AIATM_VERIFY_CHROME}"
-export CHROME_DEVTOOLS_AXI_CHROME_ARGS="${CHROME_DEVTOOLS_AXI_CHROME_ARGS:---no-sandbox}"
+if [ -n "${AIATM_VERIFY_CDP_URL:-}" ]; then
+	AIATM_VERIFY_BROWSER=attach
+	export CHROME_DEVTOOLS_AXI_BROWSER_URL="$AIATM_VERIFY_CDP_URL"
+	unset CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH CHROME_DEVTOOLS_AXI_CHROME_ARGS
+else
+	AIATM_VERIFY_BROWSER=launch
+	unset CHROME_DEVTOOLS_AXI_BROWSER_URL
+	export CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH="${CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH:-$AIATM_VERIFY_CHROME}"
+	export CHROME_DEVTOOLS_AXI_CHROME_ARGS="${CHROME_DEVTOOLS_AXI_CHROME_ARGS:---no-sandbox}"
+fi
 
 AIATM_VERIFY_OWNED_FILE="$AIATM_VERIFY_STACK_DIR/owned.env"
 AIATM_VERIFY_WEB_PIDFILE="$AIATM_VERIFY_STACK_DIR/web-$AIATM_VERIFY_WEB_PORT.pid"
