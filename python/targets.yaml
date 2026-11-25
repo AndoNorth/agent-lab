@@ -2,7 +2,7 @@
 # the client. Edit through a reviewed merge request, because a wrong entry sends runs to the wrong repo.
 #
 #   kind        sandbox (the regression repo) or real. A real target always needs plan approval.
-#   project     code host project path. Empty means the stack's own default project (AIATM_GITLAB_PROJECT / GITLAB_PROJECT).
+#   project     code host project path. Empty means the stack's own default project (GITLAB_PROJECT).
 #   mirror      bare mirror name under /opt/agent-lab/repos/syntrix, kept current by syntrix-mirror-sync.sh.
 #               Empty means clone from the stack's AIATM_GIT_CLONE_URL.
 #   workdirs    suggestions for the Start page, relative to the repo root. A run may name any existing directory.
