@@ -378,7 +378,7 @@ class JobManager:
                 else None,
                 read_only=plan_job,
             ),
-            limits=Limits(req.limits.max_tokens, req.limits.timeout_s),
+            limits=Limits(req.limits.max_tokens, req.limits.timeout_s, self._s.max_turns or None),
             model=self._s.model_implement,
             base_url=env["ANTHROPIC_BASE_URL"],
             via_gateway=bool(self._s.inference_url),

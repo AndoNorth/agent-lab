@@ -27,6 +27,8 @@ class Settings:
     # Where bare mirrors of the target repos are mounted, and the code host a target's project path is cloned from.
     mirror_root: Path = Path("/mirrors")
     git_host_url: str = "https://gitlab.com"
+    # Model turns a harness session may take, for harnesses that can enforce it. 0 leaves it to the timeout.
+    max_turns: int = 100
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -50,6 +52,7 @@ class Settings:
             integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
             mirror_root=Path(os.environ.get("AIATM_MIRROR_ROOT", "/mirrors")),
             git_host_url=os.environ.get("AIATM_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
+            max_turns=int(os.environ.get("AIATM_RUNNER_MAX_TURNS", "100")),
             harness_uid=int(os.environ["AIATM_HARNESS_UID"])
             if os.environ.get("AIATM_HARNESS_UID")
             else None,

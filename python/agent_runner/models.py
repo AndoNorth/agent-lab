@@ -86,6 +86,10 @@ class JobRequest(BaseModel):
 class Usage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
+    # Prompt tokens the provider served from its cache or wrote to it. They are outside `input_tokens`, and they are
+    # real work for a budget and for reading how a run went.
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
     requests: int = 0
     model: str = ""
 

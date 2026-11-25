@@ -26,6 +26,8 @@ class Task:
 class Limits:
     max_tokens: int
     timeout_s: float
+    # A cap on model turns for harnesses that can enforce one. None leaves the session unbounded but for the timeout.
+    max_turns: int | None = None
 
 
 @dataclass

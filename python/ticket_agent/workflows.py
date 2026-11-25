@@ -690,7 +690,13 @@ class TicketToMrWorkflow:
     def _spend(self, phase: str, result: dict, row: StepRow) -> None:
         usage = result["usage"]
         input_tokens, output_tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
-        tokens = input_tokens + output_tokens
+        cache_read, cache_creation = (
+            usage.get("cache_read_tokens", 0),
+            usage.get("cache_creation_tokens", 0),
+        )
+        # Cached prompt tokens are work the model did, so the budget counts them. The price below stays on the plain
+        # input and output tokens, which makes the estimate a floor when a run reads a lot from the cache.
+        tokens = input_tokens + output_tokens + cache_read + cache_creation
         cost = cost_usd(input_tokens, output_tokens, usage.get("model"))
         budget = self._view.budget
         budget.phases[phase].spent += tokens
@@ -703,6 +709,11 @@ class TicketToMrWorkflow:
             "model": usage.get("model"),
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
+            **(
+                {"cache_read_tokens": cache_read, "cache_creation_tokens": cache_creation}
+                if cache_read or cache_creation
+                else {}
+            ),
             # A harness job also says how many model turns and tool calls it made, a plan call has neither.
             **{k: result[k] for k in ("turns", "tool_calls") if k in result},
         }

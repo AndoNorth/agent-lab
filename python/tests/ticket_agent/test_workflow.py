@@ -195,6 +195,30 @@ async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(
     assert view.budget.cost_usd == 0
 
 
+async def test_cache_tokens_count_against_the_budget_and_are_recorded(
+    skip_env, n8n_results, job_result
+):
+    def with_cache(job: dict) -> dict:
+        result = job_result(job)
+        result["usage"] = {
+            **result["usage"],
+            "cache_read_tokens": 30_000,
+            "cache_creation_tokens": 2_000,
+        }
+        return result
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(with_cache)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    assert view.budget.phases["implement"].spent == 4_000 + 32_000
+    row = next(r for r in view.steps if r.step == "implement")
+    assert row.detail["cache_read_tokens"] == 30_000
+    assert row.detail["cache_creation_tokens"] == 2_000
+
+
 async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     n8n_results["llm-plan"] = lambda payload: {
         "outcome": "plan",

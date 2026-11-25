@@ -256,6 +256,8 @@ class HcDispatchHarness:
         )
 
         model = f"--model {shlex.quote(inp.claude_model)} " if inp.claude_model else ""
+        if inp.limits.max_turns:
+            model += f"--max-turns {int(inp.limits.max_turns)} "
         deadline = max(
             inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
         )
@@ -345,6 +347,8 @@ class HcDispatchHarness:
             usage=Usage(
                 input_tokens=usage_raw.get("input_tokens") or 0,
                 output_tokens=usage_raw.get("output_tokens") or 0,
+                cache_read_tokens=usage_raw.get("cache_read_input_tokens") or 0,
+                cache_creation_tokens=usage_raw.get("cache_creation_input_tokens") or 0,
                 requests=turns,
                 model=inp.claude_model or "claude",
             ),
