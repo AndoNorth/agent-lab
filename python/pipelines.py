@@ -1,0 +1,116 @@
+"""Run pipelines declared as data: an ordered list of steps, each naming a step type from a registry.
+
+Pipelines come from reviewed files in the AI workspace (`pipelines/*.yaml`), never from a request. A file that is
+not valid is refused at load, so a bad edit is found before a run starts.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from ruamel.yaml import YAML
+
+PIPELINE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+ON_FAIL = ("fail", "feedback")
+# The settings every step may carry, then the ones a type adds. Anything else is refused.
+COMMON = {"type", "agent", "may_ask"}
+# Step type -> the extra settings it accepts, and the ones it requires.
+STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
+    "fetch_ticket": (set(), set()),
+    "plan": (set(), set()),
+    "approve_plan": (set(), set()),
+    "implement": (set(), set()),
+    "validate": ({"commands", "on_fail"}, {"commands"}),
+    "open_mr": (set(), set()),
+    "review_mr": (set(), set()),
+    "comment": (set(), set()),
+}
+
+
+class PipelineError(ValueError):
+    """A pipeline file that is not valid, or a pipeline name that is not defined."""
+
+
+@dataclass(frozen=True)
+class PipelineStep:
+    type: str
+    agent: str = ""
+    may_ask: bool = False
+    commands: tuple[str, ...] = ()
+    on_fail: str = "fail"
+
+
+@dataclass(frozen=True)
+class Pipeline:
+    id: str
+    name: str
+    steps: tuple[PipelineStep, ...]
+
+
+@dataclass(frozen=True)
+class Registry:
+    pipelines: tuple[Pipeline, ...] = field(default_factory=tuple)
+    default: str = "default"
+
+    def get(self, pipeline_id: str | None) -> Pipeline:
+        """The pipeline for an id, or the default one when none is named."""
+        wanted = pipeline_id or self.default
+        for p in self.pipelines:
+            if p.id == wanted:
+                return p
+        raise PipelineError(f"unknown pipeline {wanted!r}")
+
+
+def _step(raw: dict, pid: str, agents: set[str] | None) -> PipelineStep:
+    if not isinstance(raw, dict):
+        raise PipelineError(f"pipeline {pid}: a step must be a mapping")
+    stype = str(raw.get("type", ""))
+    if stype not in STEP_TYPES:
+        raise PipelineError(f"pipeline {pid}: unknown step type {stype!r}")
+    extra, required = STEP_TYPES[stype]
+    for key in raw:
+        if key not in COMMON | extra:
+            raise PipelineError(f"pipeline {pid}: step {stype} has an unknown setting {key!r}")
+    for key in required:
+        if not raw.get(key):
+            raise PipelineError(f"pipeline {pid}: step {stype} needs {key}")
+    agent = str(raw.get("agent") or "")
+    if agent and agents is not None and agent not in agents:
+        raise PipelineError(f"pipeline {pid}: step {stype} names unknown agent {agent!r}")
+    on_fail = str(raw.get("on_fail") or "fail")
+    if on_fail not in ON_FAIL:
+        raise PipelineError(f"pipeline {pid}: on_fail must be one of {', '.join(ON_FAIL)}")
+    return PipelineStep(
+        type=stype,
+        agent=agent,
+        may_ask=bool(raw.get("may_ask", False)),
+        commands=tuple(str(c) for c in raw.get("commands") or ()),
+        on_fail=on_fail,
+    )
+
+
+def parse(text: str, agents: set[str] | None = None) -> Pipeline:
+    """One pipeline from YAML. `agents`, when given, is the roster a step may name."""
+    data = YAML(typ="safe").load(text) or {}
+    pid = str(data.get("id", ""))
+    if not PIPELINE_ID.fullmatch(pid):
+        raise PipelineError(f"invalid pipeline id {pid!r}")
+    steps = tuple(_step(s, pid, agents) for s in data.get("steps") or ())
+    if not steps:
+        raise PipelineError(f"pipeline {pid} has no steps")
+    return Pipeline(pid, str(data.get("name") or pid), steps)
+
+
+def load_dir(
+    path: str | Path, agents: set[str] | None = None, default: str = "default"
+) -> Registry:
+    """Every `*.yaml` pipeline in a directory. The default pipeline must exist and ids must be unique."""
+    found = [parse(f.read_text(), agents) for f in sorted(Path(path).glob("*.yaml"))]
+    ids = [p.id for p in found]
+    if len(set(ids)) != len(ids):
+        raise PipelineError("duplicate pipeline id")
+    if default not in ids:
+        raise PipelineError(f"no pipeline with id {default}")
+    return Registry(tuple(found), default)
