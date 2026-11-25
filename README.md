@@ -14,12 +14,16 @@ The factory and the AI workspace it dispatches agents into are deployed together
 ![System context](docs/architecture/01-system-context.drawio.svg)
 
 Solid boxes are built and dashed ones are planned.
-The pipeline and the agent definitions are meant to come from the AI workspace, with a default pipeline provisioned.
-Today the step order is fixed in the workflow, see [issue 73](https://github.com/AndoNorth/ai-atm-n8n/issues/73).
+The pipeline and the agent definitions come from the AI workspace, with a default pipeline provisioned.
 
 ## Getting started
 
-See [docs/repo-setup.md](docs/repo-setup.md) for one-time setup and [docs/dev-env-setup.md](docs/dev-env-setup.md) to bring the stacks up.
-`./scripts/stack.sh mock up` runs the whole system with no network and no GPU, and [docs/demo-script.md](docs/demo-script.md) walks through a run.
+1. **See it run.**
+   `./scripts/stack.sh mock up` runs the whole system with no network and no GPU, and [docs/demo-script.md](docs/demo-script.md) walks through a run.
+2. **Set up your own environment.**
+   [docs/repo-setup.md](docs/repo-setup.md) covers the one-time setup and [docs/dev-env-setup.md](docs/dev-env-setup.md) brings the stacks up against your tracker and code host.
+3. **Deploy an AI workspace for your repo.**
+   The factory dispatches agents into an AI workspace, so you need one that supports the agent workflow for your specific repo: its agents, instructions, skills and pipeline.
+   Deploy it to the same machine as the factory.
 
 Agents working in this repo start from [AGENTS.md](AGENTS.md).
