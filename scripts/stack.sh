@@ -299,6 +299,26 @@ active_runs() {
 
 remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$AIATM_TRACKER_BACKEND" "$AIATM_CODEHOST_BACKEND" >"$STATE_FILE"; }
 
+# A fresh clone has no env files, and compose refuses to start without the secrets in them. Make them from the examples
+# with fresh random keys, once, so `./scripts/stack.sh mock up` works with nothing set up by hand. Files that exist are
+# never touched, and a file named by AIATM_N8N_ENV_FILE or AIATM_AGENT_ENV_FILE is the caller's to make.
+make_env_files() {
+  # One of them present means someone set it up: their keys stay, and a missing half is theirs to make.
+  [ -f "$AIATM_N8N_ENV_FILE" ] || [ -f "$AIATM_AGENT_ENV_FILE" ] && return 0
+  [ "$AIATM_N8N_ENV_FILE" = "$ROOT/stacks/n8n/.env" ] && [ "$AIATM_AGENT_ENV_FILE" = "$ROOT/stacks/ticket-agent/.env" ] || return 0
+  command -v openssl >/dev/null || { echo "openssl is needed to make the env files" >&2; exit 1; }
+  local key
+  key="$(openssl rand -hex 24)"
+  (
+    umask 077
+    cp "$ROOT/stacks/n8n/.env.example" "$AIATM_N8N_ENV_FILE"
+    cp "$ROOT/stacks/ticket-agent/.env.example" "$AIATM_AGENT_ENV_FILE"
+    sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/; s/^POSTGRES_NON_ROOT_PASSWORD=.*/POSTGRES_NON_ROOT_PASSWORD=$(openssl rand -hex 16)/" "$AIATM_N8N_ENV_FILE"
+    sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/" "$AIATM_AGENT_ENV_FILE"
+  )
+  echo "made $AIATM_N8N_ENV_FILE and $AIATM_AGENT_ENV_FILE with fresh random keys"
+}
+
 case "$ACTION" in
   status)
     for pair in "temporal:$TEMPORAL_PROJECT" "n8n:$N8N_PROJECT" "ticket-agent:$AGENT_PROJECT"; do
@@ -315,6 +335,7 @@ case "$ACTION" in
     ;;
 
   up)
+    make_env_files
     refuse_subscription
     # Compose creates a missing bind-mount source as root, so the default mirror directory is made here, as this user,
     # before any compose call. Otherwise data/ is root-owned and the file tracker cannot make data/tickets.
