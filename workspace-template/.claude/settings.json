@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [ { "type": "command", "command": "./.claude/preflight.sh" } ] }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)",
+      "Bash(git worktree:*)", "Bash(git switch:*)", "Bash(git add:*)", "Bash(git commit:*)"
+    ],
+    "deny": [ "Bash(git push:*)" ]
+  }
+}
