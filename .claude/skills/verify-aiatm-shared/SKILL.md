@@ -105,17 +105,23 @@ Proof standards, which every domain verifier follows:
 Evidence on this machine is not evidence for a reviewer.
 To put a run in a PR, follow [reporting-evidence.md](reporting-evidence.md).
 
-## chrome-devtools-axi in this setup
+## Which browser
 
-The default chrome-devtools-axi bridge does not start under this WSL setup.
-`scripts/env.sh` sets a private session, an explicit Chrome and `--no-sandbox`, and every script sources it:
+Playwright always launches its own Chromium, the newest one under `~/.cache/ms-playwright`.
+chrome-devtools-axi has two modes, chosen by one variable:
 
-```bash
-export CHROME_DEVTOOLS_AXI_SESSION=verify-aiatm-<id>
-export CHROME_DEVTOOLS_AXI_EXECUTABLE_PATH=<the Chromium Playwright installed>
-export CHROME_DEVTOOLS_AXI_CHROME_ARGS=--no-sandbox
-```
+| Mode | When | How |
+| --- | --- | --- |
+| Launch (default) | Anyone, nothing to set up | `env.sh` starts a private session with that Chromium and `--no-sandbox`, because the default bridge does not start under WSL |
+| Attach | You want a real browser, or the UI is only reachable from another browser | `export AIATM_VERIFY_CDP_URL=http://<host>:<port>` of a browser started with remote debugging on |
 
+In attach mode `env.sh` sets `CHROME_DEVTOOLS_AXI_BROWSER_URL` and drops the launch settings, and `doctor.sh` checks that the endpoint answers the DevTools protocol.
+Any Chromium browser started with `--remote-debugging-port` works.
+If you use the `browser-cdp` helper, `eval "$(browser-cdp ensure)"` starts one and prints the endpoint for `AIATM_VERIFY_CDP_URL`.
+Launch mode clears any inherited `CHROME_DEVTOOLS_AXI_BROWSER_URL`, so a verifier never drives your own browser unless you set `AIATM_VERIFY_CDP_URL`.
+
+`AIATM_VERIFY_WEB_URL` is also overridable, so the axi driver can drive a UI that this skill did not start.
+The `lab` domain does that for a running lab.
 When you run `chrome-devtools-axi` by hand, `source $S/env.sh` first.
 `innerText` is upper-cased by the app's CSS in many places, so a driver matches on `textContent`.
 
