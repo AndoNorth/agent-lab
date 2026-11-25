@@ -1722,7 +1722,7 @@ New, in order:
 - Scope outline:
   - The spike described in The implement step, run on the author's machine against a throwaway repo.
   - Output is a rerunnable benchmark under `evals/harness-bench/` (the issues, the verification command, the pass bar, the scripts and a versioned results file) and an "Observed results (spike)" section appended to this spec.
-    It lives in `evals/` and not `scripts/spikes/` because it is meant to be rerun against other harnesses and models, and `scripts/spikes/README.md` points to it.
+    It lives in `evals/` and not `scripts/` because it is meant to be rerun against other harnesses and models.
 - Acceptance outline:
   - The ten proofs are answered with numbers.
   - Decisions O3, O4 and O5 and the gateway stop status are recorded.
