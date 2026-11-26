@@ -36,6 +36,19 @@ class FakeRunner:
         self.error: IntegrationError | None = None
         self.refusal: str | None = None
         self.traces: dict[str, list[dict]] = {}
+        self.stored: dict[str, dict[str, dict]] = {}
+
+    async def artifacts(self, run_id: str) -> list[dict]:
+        if self.error is not None:
+            raise self.error
+        return [
+            {"name": n, "current": a["version"]} for n, a in self.stored.get(run_id, {}).items()
+        ]
+
+    async def artifact(self, run_id: str, name: str, version: int | None = None) -> dict | None:
+        if self.error is not None:
+            raise self.error
+        return self.stored.get(run_id, {}).get(name)
 
     async def ready(self) -> str | None:
         return self.refusal

@@ -497,6 +497,26 @@ class RunService:
         except IntegrationError as err:
             raise RunnerUnavailable() from err
 
+    async def artifacts(self, run_id: str) -> list[dict] | None:
+        """The artifacts a run has, from the runner. None means the run does not exist."""
+        if not _RUN_ID.fullmatch(run_id) or await self.get(run_id) is None:
+            return None
+        if self._runner is None:
+            return []
+        try:
+            return await self._runner.artifacts(run_id)
+        except IntegrationError as err:
+            raise RunnerUnavailable() from err
+
+    async def artifact(self, run_id: str, name: str, version: int | None) -> dict | None:
+        """One artifact version with its content. None means the run or the artifact does not exist."""
+        if not _RUN_ID.fullmatch(run_id) or await self.get(run_id) is None or self._runner is None:
+            return None
+        try:
+            return await self._runner.artifact(run_id, name, version)
+        except IntegrationError as err:
+            raise RunnerUnavailable() from err
+
     async def act(self, run_id: str, action: str, payload: dict | None) -> dict | None:
         """Applies an action through the workflow's `act` update. None means the run does not exist."""
         if action not in ACTIONS:

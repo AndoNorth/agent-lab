@@ -138,6 +138,8 @@ services:
       - "host.docker.internal:host-gateway"   # the lab host, for AIATM_HC_SSH_TARGET=<user>@host.docker.internal
     volumes:
       - runner_jobs:/jobs
+      # Run artifacts. On the lab host this is /opt/agent-lab/workspace-state, set with AIATM_ARTIFACTS_VOLUME.
+      - ${AIATM_ARTIFACTS_VOLUME:-runner_artifacts}:/artifacts
       # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
       - ${AIATM_RUNNER_GIT_MOUNT:-git_data:/git}
       - ../../seeds:/seeds:ro
@@ -173,6 +175,9 @@ services:
       # A key that opens only the redeem and status routes of a token handle. With AIATM_REDEEM_KEY unset the runner
       # falls back to the integration key, which is the wide key this exists to keep from it.
       - AIATM_REDEEM_KEY=${AIATM_REDEEM_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
+      # The only key that writes engine artifacts. It defaults to the integration key and can be a narrower one.
+      - AIATM_ARTIFACT_KEY=${AIATM_ARTIFACT_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
+      - AIATM_ARTIFACT_WARN_DAYS=${AIATM_ARTIFACT_WARN_DAYS:-90}
       - AIATM_HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
       # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.
@@ -426,6 +431,7 @@ volumes:
   gateway_data:
   mock_data:
   runner_jobs:
+  runner_artifacts:
   git_data:
   # The local code host: the bare repo (the only thing the runner mounts) and the MR records.
   local_repo:

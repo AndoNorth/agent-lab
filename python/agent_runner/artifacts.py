@@ -1,0 +1,339 @@
+"""The per-run artifact store: versioned files that pass a stage's output to the next session and to the run page.
+
+A run's artifacts live under `<root>/runs/<run id>/`. Every write creates an immutable version file
+(`decisions.v2.json`) and records its sha256, size, writing step, job id and time in `manifest.json`, so a rerun adds a
+version and never edits an old one. Each name has one writer, a session or the engine, and the store refuses the other.
+"""
+
+import hashlib
+import json
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from ruamel.yaml import YAML, YAMLError
+
+Writer = Literal["session", "engine"]
+
+RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+VISUAL = re.compile(r"visual-[a-z0-9][a-z0-9-]{0,39}\.html")
+
+# Which writer owns each name. A visual is session written, and the run page does not render it yet.
+WRITERS: dict[str, Writer] = {
+    "investigation.md": "session",
+    "decisions.json": "session",
+    "spec.md": "session",
+    "answers.json": "engine",
+    "feedback.json": "engine",
+    "run.json": "engine",
+}
+
+MAX_BYTES = 256 * 1024
+MAX_VERSIONS = 20
+MAX_NAMES = 40
+
+
+class ArtifactError(Exception):
+    """A refused write or read. `status` is the HTTP status the API answers with."""
+
+    def __init__(self, status: int, reason: str, detail: list[str] | None = None) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.reason = reason
+        self.detail = detail or []
+
+
+def writer_of(name: str) -> Writer | None:
+    if name in WRITERS:
+        return WRITERS[name]
+    return "session" if VISUAL.fullmatch(name) else None
+
+
+def _stored(name: str, version: int) -> str:
+    stem, dot, ext = name.rpartition(".")
+    return f"{stem}.v{version}.{ext}"
+
+
+# --- schemas -----------------------------------------------------------------------------------------------------
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Option(_Strict):
+    id: str = Field(min_length=1, max_length=40)
+    label: str = Field(min_length=1)
+    tradeoff: str = ""
+
+
+class Decision(_Strict):
+    id: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1)
+    why: str = ""
+    options: list[Option] = Field(min_length=2)
+    recommended: str
+    status: Literal["open", "closed"] = "open"
+    answer: str | None = None
+
+    @model_validator(mode="after")
+    def _recommended_is_an_option(self) -> "Decision":
+        if self.recommended not in {o.id for o in self.options}:
+            raise ValueError(f"decision {self.id}: recommended is not one of its options")
+        return self
+
+
+class Decided(_Strict):
+    title: str
+    gist: str
+
+
+class Decisions(_Strict):
+    destination: str = Field(min_length=1)
+    decisions: list[Decision]
+    decided: list[Decided] = []
+    fog: list[str] = []
+    adr_candidates: list[str] = []
+
+    @model_validator(mode="after")
+    def _ten_open_at_most(self) -> "Decisions":
+        ids = [d.id for d in self.decisions]
+        if len(ids) != len(set(ids)):
+            raise ValueError("decision ids must be unique")
+        if sum(d.status == "open" for d in self.decisions) > 10:
+            raise ValueError("at most ten decisions may be open in a round")
+        return self
+
+
+class Answer(_Strict):
+    decision_id: str = Field(min_length=1)
+    option_id: str | None = None
+    text: str | None = None
+    kept_recommendation: bool = False
+
+    @model_validator(mode="after")
+    def _chose_something(self) -> "Answer":
+        if not self.option_id and not self.text:
+            raise ValueError(f"answer {self.decision_id}: give an option id or text")
+        return self
+
+
+class Answers(_Strict):
+    round: int = Field(ge=1)
+    answers: list[Answer]
+
+
+class Feedback(_Strict):
+    gate: Literal["investigation", "spec"]
+    text: str = ""
+    size: Literal["small", "medium", "large"] | None = None
+
+
+class InvestigationHead(_Strict):
+    tag: str = Field(min_length=1)
+    size: Literal["small", "medium", "large"]
+    base_sha: str = Field(min_length=7)
+    candidates: list[str] = []
+
+
+class Factory(_Strict):
+    domains: list[str] = Field(min_length=1)
+    profile: Literal["backend", "full-stack", "docs"]
+    hot_reload: bool
+    needs: list[str] = []
+    sensitivity: str = "normal"
+    validation: str = Field(min_length=1)
+
+
+class SpecHead(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    factory: Factory
+
+
+def _front_matter(text: str) -> tuple[dict, str]:
+    if not text.startswith("---\n"):
+        raise ArtifactError(422, "invalid_artifact", ["front matter is missing"])
+    end = text.find("\n---", 4)
+    if end < 0:
+        raise ArtifactError(422, "invalid_artifact", ["front matter is not closed"])
+    try:
+        head = YAML(typ="safe").load(text[4:end]) or {}
+    except YAMLError as err:
+        raise ArtifactError(
+            422, "invalid_artifact", [f"front matter is not valid yaml: {err}"]
+        ) from err
+    if not isinstance(head, dict):
+        raise ArtifactError(422, "invalid_artifact", ["front matter must be a mapping"])
+    return head, text[end + 4 :].strip()
+
+
+def _check(model: type[BaseModel], data: object) -> None:
+    try:
+        model.model_validate(data)
+    except ValidationError as err:
+        raise ArtifactError(
+            422,
+            "invalid_artifact",
+            [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in err.errors()],
+        ) from err
+
+
+def _json(content: str) -> object:
+    try:
+        return json.loads(content)
+    except ValueError as err:
+        raise ArtifactError(422, "invalid_artifact", [f"not valid json: {err}"]) from err
+
+
+def validate(name: str, content: str) -> None:
+    """Refuses content that does not match the name's schema. Raises ArtifactError(422)."""
+    if not content.strip():
+        raise ArtifactError(422, "invalid_artifact", ["content is empty"])
+    if name == "decisions.json":
+        _check(Decisions, _json(content))
+    elif name == "answers.json":
+        _check(Answers, _json(content))
+    elif name == "feedback.json":
+        _check(Feedback, _json(content))
+    elif name == "run.json":
+        if not isinstance(_json(content), dict):
+            raise ArtifactError(422, "invalid_artifact", ["run.json must be an object"])
+    elif name == "investigation.md":
+        head, body = _front_matter(content)
+        _check(InvestigationHead, head)
+        if not body:
+            raise ArtifactError(422, "invalid_artifact", ["the findings are empty"])
+    elif name == "spec.md":
+        head, body = _front_matter(content)
+        _check(SpecHead, head)
+        if not body:
+            raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])
+
+
+# --- store -------------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Version:
+    name: str
+    version: int
+    sha256: str
+    size: int
+    writer: str
+    step: str
+    job_id: str
+    at: float
+
+    def as_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+class ArtifactStore:
+    def __init__(self, root: Path) -> None:
+        self._root = root / "runs"
+        self._lock = threading.Lock()
+
+    def _dir(self, run_id: str) -> Path:
+        if not RUN_ID.fullmatch(run_id):
+            raise ArtifactError(400, "invalid_run_id")
+        return self._root / run_id
+
+    def _manifest(self, run_dir: Path) -> dict[str, list[dict]]:
+        try:
+            return json.loads((run_dir / "manifest.json").read_text())
+        except FileNotFoundError:
+            return {}
+
+    def put(
+        self,
+        run_id: str,
+        name: str,
+        content: str,
+        *,
+        writer: Writer,
+        step: str,
+        job_id: str = "",
+        redact: tuple[str, ...] = (),
+    ) -> Version:
+        owner = writer_of(name)
+        if owner is None:
+            raise ArtifactError(400, "unknown_artifact")
+        if owner != writer:
+            raise ArtifactError(403, "wrong_writer", [f"{name} is written by the {owner}"])
+        for secret in redact:
+            if len(secret) >= 8:
+                content = content.replace(secret, "[redacted]")
+        data = content.encode()
+        if len(data) > MAX_BYTES:
+            raise ArtifactError(413, "artifact_too_large")
+        validate(name, content)
+        run_dir = self._dir(run_id)
+        with self._lock:
+            run_dir.mkdir(parents=True, exist_ok=True)
+            manifest = self._manifest(run_dir)
+            versions = manifest.setdefault(name, [])
+            if len(versions) >= MAX_VERSIONS:
+                raise ArtifactError(409, "too_many_versions")
+            if len(manifest) > MAX_NAMES:
+                raise ArtifactError(409, "too_many_artifacts")
+            record = Version(
+                name,
+                len(versions) + 1,
+                hashlib.sha256(data).hexdigest(),
+                len(data),
+                writer,
+                step,
+                job_id,
+                time.time(),
+            )
+            try:
+                with open(run_dir / _stored(name, record.version), "xb") as f:
+                    f.write(data)
+            except FileExistsError as err:
+                raise ArtifactError(409, "version_exists") from err
+            versions.append(record.as_dict())
+            tmp = run_dir / "manifest.json.tmp"
+            tmp.write_text(json.dumps(manifest, indent=1))
+            os.replace(tmp, run_dir / "manifest.json")
+        return record
+
+    def listing(self, run_id: str) -> list[dict]:
+        manifest = self._manifest(self._dir(run_id))
+        return [
+            {"name": name, "current": versions[-1]["version"], "versions": versions}
+            for name, versions in sorted(manifest.items())
+            if versions
+        ]
+
+    def get(self, run_id: str, name: str, version: int | None = None) -> tuple[Version, str]:
+        run_dir = self._dir(run_id)
+        versions = self._manifest(run_dir).get(name)
+        if not versions:
+            raise ArtifactError(404, "not_found")
+        chosen = (
+            versions[-1]
+            if version is None
+            else next((v for v in versions if v["version"] == version), None)
+        )
+        if chosen is None:
+            raise ArtifactError(404, "not_found")
+        record = Version(**chosen)
+        return record, (run_dir / _stored(name, record.version)).read_text()
+
+    def stale_runs(self, older_than_days: float, now: float | None = None) -> list[str]:
+        """Runs whose newest artifact is older than the limit. Advisory only: nothing here deletes anything."""
+        cutoff = (now or time.time()) - older_than_days * 86400
+        stale = []
+        if self._root.is_dir():
+            for run_dir in sorted(self._root.iterdir()):
+                newest = max(
+                    (v["at"] for vs in self._manifest(run_dir).values() for v in vs), default=None
+                )
+                if newest is not None and newest < cutoff:
+                    stale.append(run_dir.name)
+        return stale

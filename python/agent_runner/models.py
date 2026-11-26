@@ -135,3 +135,11 @@ class JobState(BaseModel):
     progress: dict | None = None
     result: JobResult | None = None
     updated_at: float = 0.0
+
+
+class ArtifactWrite(BaseModel):
+    """The engine's write of an artifact: the content, the step that produced it and the job it relates to."""
+
+    content: str
+    step: str = Field(min_length=1, max_length=64)
+    job_id: str = Field(default="", max_length=128)

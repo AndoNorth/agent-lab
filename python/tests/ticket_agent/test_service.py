@@ -397,6 +397,27 @@ async def test_start_is_refused_while_the_runner_guard_refuses(local_env):
         await service.start("HOOK-102", "200k")
 
 
+async def test_artifacts_of_a_run_come_from_the_runner(
+    local_env, n8n_results, job_result, eventually
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(local_env, n8n, runner):
+        service = RunService(local_env.client, QUEUE, check_worker=False, runner=runner)
+        run_id = await waiting_run(service, eventually)
+        runner.stored[run_id] = {"spec.md": {"name": "spec.md", "version": 1, "content": "# Spec"}}
+
+        assert [a["name"] for a in await service.artifacts(run_id)] == ["spec.md"]
+        assert (await service.artifact(run_id, "spec.md", None))["content"] == "# Spec"
+        assert await service.artifact(run_id, "nope.md", None) is None
+        assert await service.artifacts("run-NOPE-aaaaaaaa") is None
+        assert await service.artifacts("../etc") is None
+
+        runner.error = IntegrationError(503, "down", True)
+        with pytest.raises(RunnerUnavailable):
+            await service.artifacts(run_id)
+
+
 async def test_trace_of_a_step_comes_from_the_runner_by_job_id(
     local_env, n8n_results, job_result, eventually
 ):

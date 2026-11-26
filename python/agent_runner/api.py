@@ -1,27 +1,33 @@
 import asyncio
 import contextlib
+import hmac
 import logging
-import re
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from agent_runner.artifacts import RUN_ID, ArtifactError, ArtifactStore
 from agent_runner.config import Settings
 from agent_runner.harness import resolve_harness
 from agent_runner.jobs import HarnessRefused, JobManager, reaper
-from agent_runner.models import JobRequest
+from agent_runner.models import ArtifactWrite, JobRequest
 from providers.model import require_model_keys
 
-_JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+_JOB_ID = RUN_ID
 
 
-def create_app(manager: JobManager | None = None) -> FastAPI:
+def create_app(
+    manager: JobManager | None = None,
+    artifacts: ArtifactStore | None = None,
+    artifact_key: str = "",
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         mgr = manager
         task = None
+        settings = None
         if mgr is None:
             settings = Settings.from_env()
             if not settings.git_clone_url:
@@ -33,6 +39,19 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
             mgr.recover()
             task = asyncio.create_task(reaper(mgr))
         app.state.jobs = mgr
+        app.state.artifacts = artifacts
+        app.state.artifact_key = artifact_key
+        if settings is not None:
+            app.state.artifacts = ArtifactStore(settings.artifacts_dir)
+            app.state.artifact_key = settings.artifact_key
+            stale = app.state.artifacts.stale_runs(settings.artifact_warn_days)
+            if stale:
+                logging.getLogger("agent_runner").warning(
+                    "%d run(s) have artifacts older than %g days, review and clear them by hand: %s",
+                    len(stale),
+                    settings.artifact_warn_days,
+                    ", ".join(stale[:10]),
+                )
         yield
         if task:
             task.cancel()
@@ -47,6 +66,12 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         return JSONResponse(
             status_code=400,
             content={"error": "invalid_request", "detail": [e["msg"] for e in exc.errors()]},
+        )
+
+    @app.exception_handler(ArtifactError)
+    async def artifact_error(request: Request, exc: ArtifactError):
+        return JSONResponse(
+            status_code=exc.status, content={"error": exc.reason, "detail": exc.detail}
         )
 
     @app.exception_handler(HarnessRefused)
@@ -94,5 +119,38 @@ def create_app(manager: JobManager | None = None) -> FastAPI:
         if state is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return state
+
+    def store(request: Request) -> ArtifactStore:
+        found = request.app.state.artifacts
+        if found is None:
+            raise ArtifactError(503, "artifact_store_unavailable")
+        return found
+
+    @app.get("/artifacts/{run_id}")
+    def list_artifacts(run_id: str, request: Request):
+        return {"run_id": run_id, "artifacts": store(request).listing(run_id)}
+
+    @app.get("/artifacts/{run_id}/{name}")
+    def get_artifact(run_id: str, name: str, request: Request, version: int | None = None):
+        record, content = store(request).get(run_id, name, version)
+        return {**record.as_dict(), "content": content}
+
+    @app.put("/artifacts/{run_id}/{name}", status_code=201)
+    def put_artifact(
+        run_id: str,
+        name: str,
+        body: ArtifactWrite,
+        request: Request,
+        x_artifact_key: str | None = Header(default=None),
+    ):
+        """The engine's write. Session artifacts are written by the job that produced them, never over HTTP."""
+        expected = request.app.state.artifact_key
+        if not expected or not x_artifact_key or not hmac.compare_digest(x_artifact_key, expected):
+            return JSONResponse(status_code=403, content={"error": "forbidden"})
+        return (
+            store(request)
+            .put(run_id, name, body.content, writer="engine", step=body.step, job_id=body.job_id)
+            .as_dict()
+        )
 
     return app
