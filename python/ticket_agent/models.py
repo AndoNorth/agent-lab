@@ -68,6 +68,8 @@ class RunInput:
     claude_model: str | None = None
     # The resolved run target: {id, project, workdir}. None means the stack's default repo, as before targets existed.
     target: dict | None = None
+    # low, medium, high, xhigh or max for every Claude Code step of the run. None keeps the model's default.
+    claude_effort: str | None = None
 
 
 @dataclass

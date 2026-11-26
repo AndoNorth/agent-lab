@@ -299,6 +299,7 @@ class TicketToMrWorkflow:
                         inp.secret_handle,
                         inp.claude_model,
                         self._target,
+                        inp.claude_effort,
                         kind="implement",
                     ),
                     feedback=feedback,
@@ -396,6 +397,7 @@ class TicketToMrWorkflow:
                 inp.secret_handle,
                 inp.claude_model,
                 self._target,
+                inp.claude_effort,
                 kind="implement",
             )
         return await self._call(
@@ -722,6 +724,7 @@ class TicketToMrWorkflow:
         row.detail = {
             **(row.detail or {}),
             "model": usage.get("model"),
+            **({"effort": usage["effort"]} if usage.get("effort") else {}),
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             **(

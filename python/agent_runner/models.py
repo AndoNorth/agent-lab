@@ -71,6 +71,7 @@ class JobRequest(BaseModel):
     # A handle to a per-run Claude token held by the wrapper, redeemed once by the runner. Never the token itself.
     secret_handle: str | None = None
     claude_model: str | None = None
+    claude_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     # A plan job reads the checkout and answers with a plan, and publishes nothing.
     kind: Literal["implement", "plan"] = "implement"
     digest: dict | None = None
@@ -92,6 +93,8 @@ class Usage(BaseModel):
     cache_creation_tokens: int = 0
     requests: int = 0
     model: str = ""
+    # The reasoning effort the job ran with, empty when the model's default applied.
+    effort: str = ""
 
 
 class Failure(BaseModel):

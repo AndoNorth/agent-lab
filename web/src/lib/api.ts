@@ -72,7 +72,13 @@ export const api = {
   startRun: (
     ticketId: string,
     preset: Preset,
-    opts?: { secretHandle?: string; claudeModel?: string; target?: string; workdir?: string },
+    opts?: {
+      secretHandle?: string
+      claudeModel?: string
+      claudeEffort?: string
+      target?: string
+      workdir?: string
+    },
   ) =>
     request<{ run_id: string }>('/webhook/runs', {
       method: 'POST',
@@ -81,6 +87,7 @@ export const api = {
         budget_preset: preset,
         secret_handle: opts?.secretHandle,
         claude_model: opts?.claudeModel,
+        claude_effort: opts?.claudeEffort,
         target: opts?.target,
         workdir: opts?.workdir,
       }),

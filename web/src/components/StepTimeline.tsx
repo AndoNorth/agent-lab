@@ -32,7 +32,7 @@ function facts(row: StepRow, retries: number): string[] {
   const parts: string[] = []
   if (row.status === 'skipped') parts.push(`Skipped${detail?.skipped ? `: ${detail.skipped}` : ''}`)
   if (retries > 0) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`)
-  if (detail?.model) parts.push(detail.model)
+  if (detail?.model) parts.push(detail.effort ? `${detail.model} (${detail.effort})` : detail.model)
   if (row.tokens > 0) parts.push(`${row.tokens.toLocaleString()} tokens`)
   if (detail?.turns) parts.push(`${detail.turns} ${detail.turns === 1 ? 'turn' : 'turns'}`)
   if (detail?.tool_calls)

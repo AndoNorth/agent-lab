@@ -255,13 +255,6 @@ async def test_an_error_result_or_nonzero_exit_is_a_harness_error(tmp_path):
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
 
 
-async def test_the_lab_side_timeout_exit_is_reported_as_a_timeout(tmp_path):
-    out = await harness(FakeHc(exit_code="124")).run(adapter_input(tmp_path, timeout_s=30))
-
-    assert out.outcome == "failed" and out.failure.reason == "timeout"
-    assert "did not finish within 30s" in out.failure.message
-
-
 async def test_no_run_token_fails_without_touching_hc(tmp_path):
     fake = FakeHc()
 
@@ -696,6 +689,45 @@ async def test_tool_calls_in_the_event_stream_land_in_the_trace(tmp_path):
     assert [(e.kind, e.tool) for e in entries] == [("tool_call", "Read"), ("tool_result", "Read")]
     assert entries[1].ref == 1 and entries[1].ok is True
     assert "stream-json" in fake.argv_text()
+
+
+async def test_the_reasoning_effort_is_passed_to_claude_and_recorded_in_the_usage(tmp_path):
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.claude_effort = "high"
+
+    out = await harness(fake).run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "--effort high" in script
+    assert out.usage.effort == "high"
+
+
+async def test_no_effort_flag_is_sent_when_none_is_chosen(tmp_path):
+    fake = FakeHc()
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "--effort" not in script
+    assert out.usage.effort == ""
+
+
+async def test_an_unknown_effort_is_refused_before_anything_runs(tmp_path):
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.claude_effort = "ultra"
+
+    out = await harness(fake).run(inp)
+
+    assert out.outcome == "failed" and fake.calls == []
+
+
+async def test_the_lab_side_timeout_exit_is_reported_as_a_timeout(tmp_path):
+    out = await harness(FakeHc(exit_code="124")).run(adapter_input(tmp_path, timeout_s=30))
+
+    assert out.outcome == "failed" and out.failure.reason == "timeout"
+    assert "did not finish within 30s" in out.failure.message
 
 
 async def test_a_failing_machine_ls_is_not_reported_as_an_unpaired_machine(monkeypatch, tmp_path):

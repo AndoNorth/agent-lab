@@ -610,6 +610,24 @@ async def test_plan_session_maps_confidence_to_a_number(given, want):
     assert result["confidence"] == want
 
 
+async def test_implement_passes_the_reasoning_effort_to_the_runner_job(job_result):
+    runner = FakeRunner(job_result)
+
+    await run(
+        acts(FakeIntegrationClient(), runner).implement,
+        *job_args(),
+        None,
+        False,
+        "h-1",
+        "opus",
+        None,
+        "high",
+    )
+
+    (job,) = runner.started
+    assert job["claude_effort"] == "high"
+
+
 async def test_revoke_secret_deletes_the_handle_at_the_wrapper(monkeypatch):
     import httpx
 

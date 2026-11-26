@@ -33,6 +33,7 @@ from ticket_agent.models import (
 from ticket_agent.secrets import SecretStore
 from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _TICKET_ID = re.compile(TICKET_ID)
 # The same shape the harness accepts for a model name, so a bad one is refused at start and not inside a job.
 _CLAUDE_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
@@ -160,6 +161,7 @@ class RunService:
         claude_model: str | None = None,
         target: str | None = None,
         workdir: str | None = None,
+        claude_effort: str | None = None,
     ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
@@ -169,6 +171,8 @@ class RunService:
             raise InvalidRequest("invalid claude_model")
         self._check_token_matches_harness(secret_handle)
         resolved = self._resolve_target(target, workdir)
+        if claude_effort is not None and claude_effort not in EFFORTS:
+            raise InvalidRequest("invalid claude_effort")
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
@@ -218,6 +222,7 @@ class RunService:
                     secret_handle,
                     claude_model,
                     resolved,
+                    claude_effort,
                 ),
                 id=run_id,
                 task_queue=self._task_queue,

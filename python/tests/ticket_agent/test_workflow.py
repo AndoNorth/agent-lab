@@ -1227,6 +1227,41 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
     assert job["claude_model"] == "opus" and job["repo"]["base"] == "main"
 
 
+async def test_the_effort_reaches_the_runner_job_and_the_step_detail(
+    skip_env, n8n_results, job_result
+):
+    def runner_result(job):
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "requests": 2,
+                "model": "claude",
+                "effort": "high",
+            },
+            "plan": {"outcome": "plan", "plan_md": "## Session plan", "confidence": "high"},
+        }
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(runner_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", secret_handle="h-1", claude_effort="high"),
+            id="run-HOOK-102-dddddddd",
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        assert view.steps[1].detail["effort"] == "high"
+        await handle.cancel()
+    (job,) = runner.started
+    assert job["claude_effort"] == "high"
+
+
 async def test_the_run_token_handle_is_revoked_when_the_run_ends(skip_env, n8n_results):
     from temporalio import activity
 
