@@ -68,6 +68,8 @@ class RunInput:
     claude_model: str | None = None
     # The resolved run target: {id, project, workdir}. None means the stack's default repo, as before targets existed.
     target: dict | None = None
+    # A label for who the run is for, shown on the run and beside its token usage. It is not an identity: nothing authenticates it.
+    owner: str | None = None
 
 
 @dataclass
@@ -127,6 +129,7 @@ class RunView:
     degraded: bool = False
     # True when the run was started with a per-run Claude token. The token itself is never kept on the view.
     own_claude_token: bool = False
+    owner: str | None = None
 
 
 @dataclass

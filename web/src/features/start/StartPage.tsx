@@ -142,6 +142,7 @@ export function StartPage() {
   // The token lives only in this field's state until it is handed to /secrets, then it is dropped.
   const [token, setToken] = useState('')
   const [model, setModel] = useState<ClaudeModel>('haiku')
+  const [owner, setOwner] = useState('')
   const [targetId, setTargetId] = useState<string | null>(null)
   const [workdir, setWorkdir] = useState('.')
   const [tokenError, setTokenError] = useState<string | null>(null)
@@ -185,9 +186,17 @@ export function StartPage() {
 
   async function onStart() {
     if (selected === null || preset === null) return
+    const label = owner.trim() ? { owner: owner.trim() } : {}
     const begin = (handle: string) =>
       start.mutate(
-        { ticketId: selected, preset, secretHandle: handle, claudeModel: model, ...where },
+        {
+          ticketId: selected,
+          preset,
+          secretHandle: handle,
+          claudeModel: model,
+          ...where,
+          ...label,
+        },
         {
           onSuccess: ({ run_id }) => {
             setHeld(null)
@@ -205,7 +214,7 @@ export function StartPage() {
     const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
     const value = token.trim()
     if (!token && held?.ticketId === selected) return begin(held.handle)
-    if (!token) return start.mutate({ ticketId: selected, preset, ...where }, options)
+    if (!token) return start.mutate({ ticketId: selected, preset, ...where, ...label }, options)
     if (!value.startsWith(TOKEN_PREFIX)) {
       setTokenError(`A Claude token starts with ${TOKEN_PREFIX}.`)
       return
@@ -494,6 +503,20 @@ export function StartPage() {
                 <option key={m}>{m}</option>
               ))}
             </select>
+            <label className="label" htmlFor="run-owner">
+              Run for (optional)
+            </label>
+            <input
+              id="run-owner"
+              type="text"
+              autoComplete="off"
+              maxLength={40}
+              placeholder="a name for the usage"
+              value={owner}
+              disabled={start.isPending || storing}
+              onChange={(e) => setOwner(e.target.value)}
+              className={`${FIELD} w-full min-w-0`}
+            />
             <p className="text-[11px] text-muted-foreground">
               With a token the run uses your Claude account. Without one it uses the shared model.
             </p>

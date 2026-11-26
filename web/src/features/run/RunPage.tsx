@@ -131,7 +131,11 @@ export function RunPage() {
             </p>
           ) : null}
           {view.own_claude_token ? (
-            <p className="text-[11px] text-muted-foreground">running on your Claude token</p>
+            <p className="text-[11px] text-muted-foreground">
+              running on {view.owner ? `${view.owner}'s` : 'your'} Claude token
+            </p>
+          ) : view.owner ? (
+            <p className="text-[11px] text-muted-foreground">for {view.owner}</p>
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

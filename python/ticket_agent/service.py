@@ -36,6 +36,8 @@ from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 _TICKET_ID = re.compile(TICKET_ID)
 # The same shape the harness accepts for a model name, so a bad one is refused at start and not inside a job.
 _CLAUDE_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
+# A short label: letters, digits and . _ - @ and spaces, so it is safe to show and never looks like markup.
+_OWNER = re.compile(r"[A-Za-z0-9._@ -]{1,40}")
 _RUN_ID = re.compile(rf"run-{TICKET_ID}-[0-9a-f]{{8}}")
 # A run list shows the most recent runs, and every run that is still going even when it is older.
 LIST_RECENT = 50
@@ -160,6 +162,7 @@ class RunService:
         claude_model: str | None = None,
         target: str | None = None,
         workdir: str | None = None,
+        owner: str | None = None,
     ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
@@ -168,6 +171,8 @@ class RunService:
         if claude_model is not None and not _CLAUDE_MODEL.fullmatch(claude_model):
             raise InvalidRequest("invalid claude_model")
         self._check_token_matches_harness(secret_handle)
+        if owner is not None and not _OWNER.fullmatch(owner):
+            raise InvalidRequest("invalid owner")
         resolved = self._resolve_target(target, workdir)
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
@@ -218,6 +223,7 @@ class RunService:
                     secret_handle,
                     claude_model,
                     resolved,
+                    owner,
                 ),
                 id=run_id,
                 task_queue=self._task_queue,

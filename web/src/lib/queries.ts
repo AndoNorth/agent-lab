@@ -100,6 +100,7 @@ export function useStartRun() {
       claudeModel,
       target,
       workdir,
+      owner,
     }: {
       ticketId: string
       preset: Preset
@@ -107,10 +108,12 @@ export function useStartRun() {
       claudeModel?: string
       target?: string
       workdir?: string
+      owner?: string
     }) => {
       const opts = {
         ...(secretHandle === undefined ? {} : { secretHandle, claudeModel }),
         ...(target === undefined ? {} : { target, workdir }),
+        ...(owner === undefined ? {} : { owner }),
       }
       return Object.keys(opts).length === 0
         ? api.startRun(ticketId, preset)
