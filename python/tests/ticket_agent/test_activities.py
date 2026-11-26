@@ -608,3 +608,24 @@ async def test_plan_session_maps_confidence_to_a_number(given, want):
     runner = FakeRunner(plan_job_result(plan=plan))
     result = await run(acts(FakeIntegrationClient(), runner).plan_session, *session_args())
     assert result["confidence"] == want
+
+
+async def test_revoke_secret_deletes_the_handle_at_the_wrapper(monkeypatch):
+    import httpx
+
+    from ticket_agent import activities as mod
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, request.url.path, request.headers["x-integration-key"]))
+        return httpx.Response(204)
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        mod.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)
+    )
+    acts = Activities(None, None, None, None, wrapper_url="http://wrapper:8100/", wrapper_key="k")
+    assert await acts.revoke_secret("h-1") is True
+    assert seen == [("DELETE", "/secrets/h-1", "k")]
+    assert await Activities(None, None, None, None).revoke_secret("h-1") is False

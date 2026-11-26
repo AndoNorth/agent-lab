@@ -50,6 +50,10 @@ class SecretStore:
             del self._items[handle]
         return item[0]
 
+    def revoke(self, handle: str) -> bool:
+        """Drops a handle that may still hold uses. False when it was already spent, expired or unknown."""
+        return self._items.pop(handle, None) is not None
+
     def uses_left(self, handle: str) -> int | None:
         self._sweep()
         item = self._items.get(handle)

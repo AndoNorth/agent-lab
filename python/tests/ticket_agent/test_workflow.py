@@ -1225,3 +1225,40 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
     (job,) = runner.started
     assert job["kind"] == "plan" and job["secret_handle"] == "h-1"
     assert job["claude_model"] == "opus" and job["repo"]["base"] == "main"
+
+
+async def test_the_run_token_handle_is_revoked_when_the_run_ends(skip_env, n8n_results):
+    from temporalio import activity
+
+    revoked = []
+
+    class Recording(Activities):
+        @activity.defn(name="revoke_secret")
+        async def revoke_secret(self, handle: str) -> bool:
+            revoked.append(handle)
+            return True
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(
+        lambda job: {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {"input_tokens": 10, "output_tokens": 5, "requests": 2, "model": "claude"},
+            "plan": {"outcome": "plan", "plan_md": "## Session plan", "confidence": "high"},
+        }
+    )
+    acts = Recording(n8n, n8n, n8n, runner, poll_interval_s=0)
+    async with build_worker(skip_env.client, acts, QUEUE):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", secret_handle="h-9", claude_model="opus"),
+            id="run-HOOK-102-cccccccc",
+            task_queue=QUEUE,
+        )
+        await at_state(handle, PLAN_GATE)
+        assert revoked == []
+        await handle.execute_update(TicketToMrWorkflow.act, args=["cancel", None])
+        await handle.result()
+    assert revoked == ["h-9"]

@@ -174,6 +174,11 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return {"value": value}
 
+    @app.delete("/secrets/{handle}", status_code=204, dependencies=[Depends(require_key)])
+    async def revoke_secret(handle: str, request: Request):
+        """Idempotent: a handle that is already gone is the state the caller wants."""
+        request.app.state.secrets.revoke(handle)
+
     @app.get("/secrets/{handle}", dependencies=[Depends(require_key)])
     async def secret_status(handle: str, request: Request):
         """What is left of a handle, never its value: lets a check see that a runner redeemed it."""

@@ -212,7 +212,22 @@ class TicketToMrWorkflow:
             if not self._cancelled:
                 raise
             await self._end_cancelled(inp.ticket_id)
+        if inp.secret_handle and workflow.patched("revoke-secret"):
+            await self._revoke(inp.secret_handle)
         return self._view
+
+    async def _revoke(self, handle: str) -> None:
+        """Best effort: an unreachable wrapper leaves the handle to its own expiry, so the run's end is not blocked."""
+        try:
+            await workflow.execute_activity(
+                "revoke_secret",
+                args=[handle],
+                result_type=bool,
+                start_to_close_timeout=CANCEL_SYNC_TIMEOUT,
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+        except ActivityError as err:
+            self._warn("secret_revoke", err, "could not revoke the run token handle")
 
     async def _end_cancelled(self, ticket_id: str) -> None:
         """The run is already CANCELLED. Close the step that was open, and put the ticket back to `ready` once."""
