@@ -36,6 +36,7 @@ class StartRequest(BaseModel):
     target: str | None = None
     workdir: str | None = None
     claude_effort: str | None = None
+    owner: str | None = None
 
 
 class SecretBody(BaseModel):
@@ -170,6 +171,7 @@ def create_app() -> FastAPI:
             body.target,
             body.workdir,
             body.claude_effort,
+            body.owner,
         )
         return {"run_id": run_id}
 

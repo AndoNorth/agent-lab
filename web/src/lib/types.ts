@@ -144,6 +144,8 @@ export interface RunView {
   degraded: boolean
   /** True when the run was started with the person's own Claude token. The token is never in the view. */
   own_claude_token: boolean
+  /** A label for who the run is for. It is not an identity: nothing authenticates it. */
+  owner?: string | null
 }
 
 export interface RunSummary {

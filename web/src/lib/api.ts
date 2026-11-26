@@ -78,6 +78,7 @@ export const api = {
       claudeEffort?: string
       target?: string
       workdir?: string
+      owner?: string
     },
   ) =>
     request<{ run_id: string }>('/webhook/runs', {
@@ -90,6 +91,7 @@ export const api = {
         claude_effort: opts?.claudeEffort,
         target: opts?.target,
         workdir: opts?.workdir,
+        owner: opts?.owner,
       }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),

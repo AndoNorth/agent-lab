@@ -395,6 +395,17 @@ describe('StartPage', () => {
       expect(screen.queryByText(/stored for one retry/i)).not.toBeInTheDocument()
     })
 
+    it('sends the run owner label with a start, and leaves it out when empty', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/run for/i), '  ando  ')
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+      await waitFor(() =>
+        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', { owner: 'ando' }),
+      )
+    })
+
     it('uses a password field that does not autocomplete', async () => {
       renderAt('/')
       const input = await screen.findByLabelText(/claude token/i)
