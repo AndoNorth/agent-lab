@@ -39,6 +39,7 @@ class FakeService:
         claude_model=None,
         target=None,
         workdir=None,
+        claude_effort=None,
     ) -> str:
         self.targeting = (target, workdir)
         if secret_handle is not None and self.secrets.expires_in(secret_handle) is None:

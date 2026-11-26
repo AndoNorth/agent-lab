@@ -302,6 +302,7 @@ class Activities:
         secret_handle: str | None = None,
         claude_model: str | None = None,
         target: dict | None = None,
+        claude_effort: str | None = None,
     ) -> dict:
         """Starts the runner job and polls it. Every job outcome is a result, only infrastructure faults raise."""
         job = {
@@ -315,6 +316,7 @@ class Activities:
             "allow_questions": allow_questions,
             "secret_handle": secret_handle,
             "claude_model": claude_model,
+            "claude_effort": claude_effort,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
         return await self._run_job(run_id, job_id, job)
@@ -357,6 +359,7 @@ class Activities:
         secret_handle: str,
         claude_model: str | None = None,
         target: dict | None = None,
+        claude_effort: str | None = None,
     ) -> dict:
         """The `llm_plan` result, from a read-only Claude Code session on the repository instead of an n8n call."""
         base = digest["default_branch"]
@@ -374,6 +377,7 @@ class Activities:
             "allow_questions": allow_questions,
             "secret_handle": secret_handle,
             "claude_model": claude_model,
+            "claude_effort": claude_effort,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
         result = await self._run_job(run_id, job_id, job)

@@ -70,6 +70,17 @@ async def test_partly_used_multi_use_handle_still_passes_the_check():
         await service(store).start("HOOK-102", "200k", secret_handle=handle)
 
 
+@pytest.mark.parametrize("effort", ["ultra", "HIGH", ""])
+async def test_an_unknown_effort_is_rejected_before_any_workflow_call(effort):
+    with pytest.raises(InvalidRequest, match="invalid claude_effort"):
+        await service(SecretStore()).start("HOOK-102", "200k", claude_effort=effort)
+
+
+async def test_a_known_effort_gets_past_the_check():
+    with pytest.raises(Reached):
+        await service(SecretStore()).start("HOOK-102", "200k", claude_effort="xhigh")
+
+
 def hc_service(store=None):
     return RunService(
         StubClient(),

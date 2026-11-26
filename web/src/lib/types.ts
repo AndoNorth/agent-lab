@@ -32,6 +32,8 @@ export type StepStatus =
 /** What the run page shows about a step beyond its status: the model, its tokens, and for a harness job its id and counts. */
 export interface StepDetail {
   model?: string | null
+  /** The reasoning effort the step ran with, absent when the model's default applied. */
+  effort?: string
   input_tokens?: number
   output_tokens?: number
   job_id?: string

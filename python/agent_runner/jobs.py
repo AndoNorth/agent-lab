@@ -388,6 +388,7 @@ class JobManager:
             run_as=run_as,
             run_token=run_token,
             claude_model=req.claude_model,
+            claude_effort=req.claude_effort,
             workdir=req.repo.workdir,
             context=self._target_context(req),
         )

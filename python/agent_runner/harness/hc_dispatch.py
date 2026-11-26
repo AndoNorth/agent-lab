@@ -41,6 +41,7 @@ WAIT_S = 30
 # (and the session interrupted) before the runner cancels it.
 DEADLINE_MARGIN_S = 10.0
 ERROR_TAIL = 500
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 # A session that is gone and wrote no exit code for this many checks in a row is dead, not slow.
 DEAD_CHECKS = 2
@@ -213,6 +214,10 @@ class HcDispatchHarness:
             return _failed("harness_error", "the hc dispatch harness needs a per-run Claude token")
         if inp.claude_model and not _MODEL.fullmatch(inp.claude_model):
             return _failed("harness_error", "the Claude model name is not a valid model id")
+        if inp.claude_effort and inp.claude_effort not in EFFORTS:
+            return _failed(
+                "harness_error", "the reasoning effort is not one of " + ", ".join(EFFORTS)
+            )
         started = asyncio.get_running_loop().time()
         name = "j" + uuid.uuid4().hex[:12]
         sandbox = _Sandbox(name)
@@ -263,6 +268,8 @@ class HcDispatchHarness:
         )
 
         model = f"--model {shlex.quote(inp.claude_model)} " if inp.claude_model else ""
+        if inp.claude_effort:
+            model += f"--effort {inp.claude_effort} "
         if inp.limits.max_turns:
             model += f"--max-turns {int(inp.limits.max_turns)} "
         deadline = max(
@@ -363,6 +370,7 @@ class HcDispatchHarness:
                 cache_creation_tokens=usage_raw.get("cache_creation_input_tokens") or 0,
                 requests=turns,
                 model=inp.claude_model or "claude",
+                effort=inp.claude_effort or "",
             ),
             log_tail=summary[-1500:],
             turns=turns,

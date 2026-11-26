@@ -146,6 +146,23 @@ describe('StepTimeline', () => {
     expect(screen.getByRole('listitem')).not.toHaveTextContent('turn')
   })
 
+  it('shows the reasoning effort beside the model when the step ran with one', () => {
+    render(
+      <StepTimeline
+        steps={[
+          stepRow({
+            step: 'implement',
+            tokens: 900,
+            detail: { model: 'claude-sonnet-5-5', effort: 'high' },
+          }),
+        ]}
+        current={null}
+      />,
+    )
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('claude-sonnet-5-5 (high) · 900 tokens')
+  })
+
   it('shows a step that stopped at the budget gate in the budget colour, not as a failure', () => {
     const steps = [
       stepRow({ step: 'plan' }),
