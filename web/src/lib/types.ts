@@ -30,6 +30,11 @@ export type StepStatus =
   | 'failed'
   | 'skipped'
 
+export interface CiCheck {
+  name: string
+  state: 'passing' | 'failing' | 'pending'
+}
+
 /** What the run page shows about a step beyond its status: the model, its tokens, and for a harness job its id and counts. */
 export interface StepDetail {
   model?: string | null
@@ -38,6 +43,9 @@ export interface StepDetail {
   /** The merge request's CI when the watch step looked: passing, failing, none or timeout, and the fix attempts used so far. */
   ci?: string
   fix_attempts?: number
+  /** The code host's checks when the watch step looked, and a link to the pipeline or the failing check. */
+  checks?: CiCheck[]
+  pipeline_url?: string | null
   input_tokens?: number
   output_tokens?: number
   job_id?: string
