@@ -23,6 +23,7 @@ The pipeline and the agent definitions come from the AI workspace, with a defaul
    [docs/repo-setup.md](docs/repo-setup.md) covers the one-time setup and [docs/dev-env-setup.md](docs/dev-env-setup.md) brings the stacks up against your tracker and code host.
 3. **Deploy an AI workspace for your repo.**
    The factory dispatches agents into an AI workspace, so you need one that supports the agent workflow for your specific repo: its agents, instructions, skills and pipeline.
-   Deploy it to the same machine as the factory.
+   Start from [workspace-template/](workspace-template/): copy it, describe your repos in `repos/`, and add your own agents and pipelines.
+   Deploy the copy to the same machine as the factory.
 
 Agents working in this repo start from [AGENTS.md](AGENTS.md).

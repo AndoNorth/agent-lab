@@ -7,6 +7,9 @@ cd "$(dirname "$0")/.."
 echo "== env names"
 ./scripts/check-env-names.sh
 
+echo "== workspace template"
+./scripts/check-workspace-template.sh >/dev/null
+
 echo "== python: format, lint, tests"
 (
   cd python

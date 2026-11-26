@@ -1,0 +1,16 @@
+# The pipeline a run follows unless it names another.
+# Steps run in order. A step may name an agent from .claude/agents and may ask a person a question.
+id: default
+name: Ticket to merge request
+steps:
+  - type: fetch_ticket
+  - type: plan
+    agent: worker
+    may_ask: true
+  - type: approve_plan
+  - type: implement
+    agent: worker
+    may_ask: true
+  - type: open_mr
+  - type: review_mr
+  - type: comment

@@ -59,6 +59,7 @@ Open issues carry one `theme:` label.
 - `web/`: the React web app.
 - `workflows/`: n8n workflows, with the per-backend ones under `workflows/backends/`.
 - `stacks/` and `scripts/`: the stack definitions and the tooling that runs them (`scripts/stack.sh`).
+- `workspace-template/`: the AI workspace the factory dispatches agents into (agents, pipelines, preflight), copied and filled in per environment.
 - `seeds/`: data the mock and local stacks start from.
 - `evals/harness-bench/`: a benchmark that is meant to be rerun against other harnesses and models.
 - `docs/`: `design/` for current specs, `superpowers/` for the original PoC spec and plans, `archive/` for material kept for reference only.
@@ -79,6 +80,7 @@ Start with `.claude/skills/verify-aiatm-shared/SKILL.md`: it starts an isolated 
 | `verify-aiatm-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-aiatm-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-aiatm-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
+| `verify-aiatm-workspace` | the AI workspace template in `workspace-template/`, with no stack |
 | `verify-aiatm-lab` | a running lab UI in a real browser, read-only (needs `AIATM_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-aiatm-shared/scripts/run.sh <domain>`.
