@@ -70,6 +70,15 @@ class FakeHarness:
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
+        if task.read_only and task.prompt and ".factory/in-flight.json" in task.prompt:
+            sha = re.search(r"at commit ([0-9a-f]{7,64})", task.prompt)
+            return AdapterOutput(
+                "done",
+                f"---\ntag: fake\nsize: small\nbase_sha: {sha.group(1) if sha else 'unknown'}\n"
+                f"candidates: []\n---\n\n## Findings\n\nFake investigation of {label}.\n\n## Unknowns\n\nNone.\n",
+                usage=usage,
+                turns=1,
+            )
         if task.read_only:
             plan = {
                 "outcome": "plan",

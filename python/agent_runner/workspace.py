@@ -88,6 +88,13 @@ async def tip_has_job(publish: Path, job_id: str) -> bool:
     return job_id in out.split()
 
 
+async def clone_at(url: str, ref: str, dest: Path) -> str:
+    """Clones `url` into `dest` and detaches at `ref`, a commit or a branch of the clone. Returns the commit."""
+    await git(["clone", "--no-tags", "--quiet", url, str(dest)])
+    await git(["checkout", "--quiet", "--detach", ref], cwd=dest)
+    return (await git(["rev-parse", "HEAD"], cwd=dest)).strip()
+
+
 async def make_workspace(publish: Path, workspace: Path, workdir: str = "") -> None:
     """A local clone of the publish directory with its remote removed, so the workspace holds no credential.
 

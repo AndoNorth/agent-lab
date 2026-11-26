@@ -43,11 +43,13 @@ def create_app(
             mgr.recover()
             task = asyncio.create_task(reaper(mgr))
         app.state.jobs = mgr
+        if artifacts is not None and mgr.artifacts is None:
+            mgr.artifacts = artifacts
         app.state.artifacts = artifacts
         app.state.mirror_root = mirror_root
         app.state.artifact_key = artifact_key
         if settings is not None:
-            app.state.artifacts = ArtifactStore(settings.artifacts_dir)
+            app.state.artifacts = mgr.artifacts = ArtifactStore(settings.artifacts_dir)
             app.state.artifact_key = settings.artifact_key
             app.state.mirror_root = settings.mirror_root
             stale = app.state.artifacts.stale_runs(settings.artifact_warn_days)
