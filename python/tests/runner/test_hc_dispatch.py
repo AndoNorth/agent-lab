@@ -814,3 +814,24 @@ def test_the_preflight_env_export_is_harmless_without_settings(tmp_path):
         ["sh", "-c", SETTINGS_ENV + "echo ok"], cwd=tmp_path, capture_output=True, text=True
     )
     assert run.stdout.strip() == "ok" and run.returncode == 0
+
+
+async def test_a_session_may_not_read_proc_or_the_lab_users_home(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"))
+    h.poll_s = 0
+    await h.run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert '--disallowedTools "Read(//proc/**),Read(~/**)"' in script
+
+
+def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
+    from agent_runner.harness import hc_dispatch
+
+    monkeypatch.setenv("AIATM_HC_MACHINE", "lab")
+    monkeypatch.delenv("AIATM_HC_BASH", raising=False)
+    assert hc_dispatch.factory()._bash is False
+
+    monkeypatch.setenv("AIATM_HC_BASH", "1")
+    assert hc_dispatch.factory()._bash is True

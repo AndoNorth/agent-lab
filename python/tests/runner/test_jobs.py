@@ -937,3 +937,55 @@ def test_scrub_redacts_dict_keys():
     assert _scrub_value(
         {"tok-secret-12345": ["tok-secret-12345"]}, lambda s: s.replace("tok-secret-12345", "***")
     ) == {"***": ["***"]}
+
+
+def leaking(text: str):
+    async def script(inp):
+        (inp.workspace / "notes.txt").write_text(f"found in the environment: {text}\n")
+        return AdapterOutput("done", "wrote a note")
+
+    return script
+
+
+async def test_a_run_token_written_into_a_file_fails_the_job_before_any_commit_or_push(
+    settings, remote
+):
+    token = "sk-ant-oat01-secretvalue1234"
+    manager = JobManager(settings, ScriptedHarness(leaking(token)), secrets=FakeSecrets(token))
+    await manager.start(request_with_handle())
+
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    result = state.result
+    assert result.outcome == "failed" and result.failure.reason == "harness_error"
+    assert "staged content holds a secret value of this run" in result.failure.message
+    assert "nothing was committed or pushed" in result.failure.message
+    assert result.commit_sha is None
+    assert remote_branches(remote) == ["main"]
+    stored = (settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "job.json").read_text()
+    trace_file = settings.jobs_dir / "run-2-aaaaaaaa-implement-1" / "trace.jsonl"
+    trace = trace_file.read_text() if trace_file.exists() else ""
+    assert token not in stored and token not in result.model_dump_json() and token not in trace
+
+
+async def test_an_anthropic_key_pattern_is_refused_even_when_it_is_not_this_jobs_token(
+    settings, remote
+):
+    manager = JobManager(settings, ScriptedHarness(leaking("sk-ant-api03-abcdefghij12345")))
+    await manager.start(request())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "failed" and "an Anthropic key" in result.failure.message
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_a_job_with_a_token_and_clean_content_still_pushes(settings, remote):
+    manager = JobManager(
+        settings, ScriptedHarness(leaking("nothing secret here")), secrets=FakeSecrets()
+    )
+    await manager.start(request_with_handle())
+
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done" and remote_branches(remote) == ["agent/2-aaaaaaaa", "main"]

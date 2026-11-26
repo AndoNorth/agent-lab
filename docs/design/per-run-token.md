@@ -81,7 +81,7 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 | `AIATM_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
 | `AIATM_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
 | `AIATM_HC_WORKSPACE` | Template workspace the worktree is cut from | `/opt/agent-lab/workspace` |
-| `AIATM_HC_BASH` | `0` turns off Bash for writing sessions. Otherwise Bash is available but never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | on |
+| `AIATM_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, Bash is never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | off |
 | `AIATM_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
 
 `factory()` raises `HarnessUnavailable` when `AIATM_HC_MACHINE` is empty.

@@ -30,6 +30,8 @@ from agent_runner.workspace import chown_tree
 log = logging.getLogger("agent_runner.hc_dispatch")
 
 TOOLS = "Read,Glob,Grep,Edit,Write"
+# Where a session could read a credential from: the process environment under /proc and the lab user's home.
+DENIED_READS = "Read(//proc/**),Read(~/**)"
 # Bash is made available to the session but never pre-approved: which commands may run comes only from the
 # workspace's own `.claude/settings.json` allow list, and an unlisted command is refused in a headless session.
 BASH_TOOL = "Bash"
@@ -311,6 +313,7 @@ class HcDispatchHarness:
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
+            f'--disallowedTools "{DENIED_READS}" '
             "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
             '--no-session-persistence --output-format stream-json --verbose < "$P" > events.jsonl 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
@@ -578,6 +581,6 @@ def factory() -> HcDispatchHarness:
         ),
         machine,
         os.environ.get("AIATM_HC_WORKSPACE", "/opt/agent-lab/workspace"),
-        bash=os.environ.get("AIATM_HC_BASH", "1") != "0",
+        bash=os.environ.get("AIATM_HC_BASH", "0") == "1",
         nix=os.environ.get("AIATM_HC_NIX", "0") == "1",
     )

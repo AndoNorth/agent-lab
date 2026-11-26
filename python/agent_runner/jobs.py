@@ -317,6 +317,19 @@ class JobManager:
             ), False
         try:
             files = await ws.stage(publish)
+            # A session that was talked into writing a credential into a file must not get it onto a branch.
+            leaked = await ws.staged_secret(
+                publish, [*self._secret_values, self._job_tokens.get(req.job_id) or ""]
+            )
+            if leaked:
+                return self._failed(
+                    req,
+                    "harness_error",
+                    f"the staged content holds {leaked}, so nothing was committed or pushed",
+                    summary=out.summary,
+                    usage=out.usage,
+                    **stats,
+                ), False
             if files:
                 sha = await ws.commit(publish, self._message(req), req.job_id)
                 await ws.push(publish, branch, self._creds)
