@@ -3,16 +3,19 @@ import contextlib
 import hmac
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+import targets
 from agent_runner.artifacts import RUN_ID, ArtifactError, ArtifactStore
 from agent_runner.config import Settings
 from agent_runner.harness import resolve_harness
 from agent_runner.jobs import HarnessRefused, JobManager, reaper
-from agent_runner.models import ArtifactWrite, JobRequest
+from agent_runner.models import ArtifactWrite, JobRequest, PrepareRequest
+from agent_runner.prepare import PrepareError, prepare
 from providers.model import require_model_keys
 
 _JOB_ID = RUN_ID
@@ -22,6 +25,7 @@ def create_app(
     manager: JobManager | None = None,
     artifacts: ArtifactStore | None = None,
     artifact_key: str = "",
+    mirror_root: Path = Path("/mirrors"),
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -40,10 +44,12 @@ def create_app(
             task = asyncio.create_task(reaper(mgr))
         app.state.jobs = mgr
         app.state.artifacts = artifacts
+        app.state.mirror_root = mirror_root
         app.state.artifact_key = artifact_key
         if settings is not None:
             app.state.artifacts = ArtifactStore(settings.artifacts_dir)
             app.state.artifact_key = settings.artifact_key
+            app.state.mirror_root = settings.mirror_root
             stale = app.state.artifacts.stale_runs(settings.artifact_warn_days)
             if stale:
                 logging.getLogger("agent_runner").warning(
@@ -98,6 +104,18 @@ def create_app(
     async def start_job(body: JobRequest, request: Request):
         state = await request.app.state.jobs.start(body)
         return {"job_id": body.job_id, **state.model_dump()}
+
+    @app.post("/prepare")
+    async def prepare_run(body: PrepareRequest, request: Request):
+        """The commit a run pins, from the mirror. The mirror root is the runner's setting, never the request's."""
+        try:
+            return await prepare(request.app.state.mirror_root, body.target, body.max_age_h)
+        except PrepareError as err:
+            return JSONResponse(status_code=409, content={"error": err.reason, "message": str(err)})
+        except targets.TargetError as err:
+            return JSONResponse(
+                status_code=400, content={"error": "unknown_target", "message": str(err)}
+            )
 
     @app.get("/jobs/{job_id}")
     async def get_job(job_id: str, request: Request):

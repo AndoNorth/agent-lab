@@ -13,6 +13,7 @@ export type RunState =
 export type Step =
   | 'fetch_ticket'
   | 'preflight'
+  | 'prepare'
   | 'plan'
   | 'answer'
   | 'approve_plan'

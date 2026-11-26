@@ -11,8 +11,12 @@ class JobRunner(Protocol):
     async def cancel(self, job_id: str) -> None: ...
     async def ready(self) -> str | None: ...
     async def trace(self, job_id: str) -> list[dict]: ...
+    async def prepare(self, run_id: str, target: str, max_age_h: float) -> dict: ...
     async def artifacts(self, run_id: str) -> list[dict]: ...
     async def artifact(self, run_id: str, name: str, version: int | None = None) -> dict | None: ...
+    async def put_artifact(
+        self, run_id: str, name: str, content: str, step: str, key: str, job_id: str = ""
+    ) -> dict: ...
 
 
 class RunnerClient:
@@ -86,6 +90,15 @@ class RunnerClient:
         if not response.is_success:
             raise self._fail(response)
         return response.json()["entries"]
+
+    async def prepare(self, run_id: str, target: str, max_age_h: float) -> dict:
+        """The commit to pin for a target. A stale or missing mirror is a 409 that carries what the operator should do."""
+        response = await self._send(
+            "POST", "/prepare", json={"run_id": run_id, "target": target, "max_age_h": max_age_h}
+        )
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()
 
     async def artifacts(self, run_id: str) -> list[dict]:
         response = await self._send("GET", f"/artifacts/{run_id}")

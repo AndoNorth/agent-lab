@@ -143,3 +143,11 @@ class ArtifactWrite(BaseModel):
     content: str
     step: str = Field(min_length=1, max_length=64)
     job_id: str = Field(default="", max_length=128)
+
+
+class PrepareRequest(BaseModel):
+    """Pin the commit a run starts from. `max_age_h` is how old the mirror sync may be."""
+
+    run_id: str = Field(pattern=r"^[A-Za-z0-9._-]{1,128}$")
+    target: str = Field(min_length=1, max_length=80)
+    max_age_h: float = Field(default=24.0, gt=0, le=24 * 365)

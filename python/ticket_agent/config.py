@@ -28,6 +28,10 @@ class Settings:
     ci_poll_s: int = 30
     ci_wait_s: int = 0
     ci_fix_attempts: int = 2
+    # How old the operator's mirror sync may be before a run that pins a commit refuses to start, in hours.
+    mirror_max_age_h: float = 24.0
+    # Writes the engine's artifacts on the runner. Empty means the pinned commit is not recorded in run.json.
+    artifact_key: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -56,6 +60,8 @@ class Settings:
             ci_poll_s=int(os.environ.get("AIATM_CI_POLL_S", "30")),
             ci_wait_s=int(os.environ.get("AIATM_CI_WAIT_S", "0")),
             ci_fix_attempts=int(os.environ.get("AIATM_CI_FIX_ATTEMPTS", "2")),
+            mirror_max_age_h=float(os.environ.get("AIATM_MIRROR_MAX_AGE_H", "24")),
+            artifact_key=os.environ.get("AIATM_ARTIFACT_KEY", ""),
         )
 
     @property

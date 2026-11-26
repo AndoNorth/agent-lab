@@ -85,6 +85,7 @@ def create_app() -> FastAPI:
             ci_poll_s=settings.ci_poll_s,
             ci_wait_s=settings.ci_wait_s,
             ci_fix_attempts=settings.ci_fix_attempts,
+            mirror_max_age_h=settings.mirror_max_age_h,
             secrets=app.state.secrets,
             harness=settings.harness,
             pipelines=pipelines_mod.load_dir(settings.pipelines_dir)

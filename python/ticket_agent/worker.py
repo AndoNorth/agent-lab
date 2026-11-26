@@ -44,6 +44,7 @@ async def main() -> None:
         harness_timeout_s=settings.harness_timeout_s,
         wrapper_url=settings.wrapper_url,
         wrapper_key=key,
+        artifact_key=settings.artifact_key,
     )
     logging.info("worker starting on task queue %s", settings.task_queue)
     await build_worker(client, acts, settings.task_queue).run()

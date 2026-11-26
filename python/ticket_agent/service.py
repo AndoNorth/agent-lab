@@ -53,6 +53,7 @@ RATE_CACHE_S = 5
 _ACTIVITY_STEP = {
     "fetch_ticket": Step.fetch_ticket,
     "preflight": Step.preflight,
+    "prepare": Step.prepare,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,
@@ -128,6 +129,7 @@ class RunService:
         ci_poll_s: int = 30,
         ci_wait_s: int = 0,
         ci_fix_attempts: int = 2,
+        mirror_max_age_h: float = 24.0,
         check_worker: bool = True,
         secrets: SecretStore | None = None,
         registry: targets.Registry | None = None,
@@ -148,6 +150,7 @@ class RunService:
         self._rate_cap = rate_cap
         self._min_llm_tokens = min_llm_tokens
         self._ci = (ci_poll_s, ci_wait_s, ci_fix_attempts)
+        self._mirror_max_age_h = mirror_max_age_h
         # A test that starts runs against a server with no worker turns the poller check off.
         self._check_worker = check_worker
         self._rate_cache: tuple[float, dict] | None = None
@@ -246,6 +249,11 @@ class RunService:
                     preflight=bool(
                         secret_handle and self._harness and "hc_dispatch" in self._harness
                     ),
+                    prepare=bool(
+                        resolved_pipeline
+                        and any(s["type"] == "prepare" for s in resolved_pipeline["steps"])
+                    ),
+                    mirror_max_age_h=self._mirror_max_age_h,
                 ),
                 id=run_id,
                 task_queue=self._task_queue,

@@ -18,6 +18,7 @@ class RunState(StrEnum):
 class Step(StrEnum):
     fetch_ticket = "fetch_ticket"
     preflight = "preflight"
+    prepare = "prepare"
     plan = "plan"
     answer = "answer"
     approve_plan = "approve_plan"
@@ -82,6 +83,9 @@ class RunInput:
     ci_fix_attempts: int = 2
     # Check the lab host before the plan. Set only for a deployment whose harness has a host to check.
     preflight: bool = False
+    # Pin the commit the run works from, read from the repo mirror. Set when the run's pipeline lists `prepare`.
+    prepare: bool = False
+    mirror_max_age_h: float = 24.0
 
 
 @dataclass
