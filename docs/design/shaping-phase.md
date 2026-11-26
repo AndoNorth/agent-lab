@@ -29,6 +29,7 @@ A person who wants to steer a backend change has no place to see what the agent 
 - On run end the engine writes a run record (artifacts, answers, gate decisions, timings, tokens, outcome) to a state directory outside the workspace repo, so the factory can be improved from real runs.
 - The spec gate warns, and never blocks, when the spec's domains overlap another run in flight.
 - The default pipeline behaves exactly as today.
+- The design and the workspace stand alone: a deployment needs nothing from a developer's personal skills, plugins or notes, and every prompt, skill, agent and schema a session uses is a file in the AI workspace or the engine repo.
 
 ## Non-Goals
 
@@ -36,7 +37,7 @@ A person who wants to steer a backend change has no place to see what the agent 
 - Automatic gates or confidence based approval. Every gate is a person for now, and a later setting may relax it (#67).
 - Taking a run over into a developer's own session (#101).
 - Wayfinder style multi-session maps on an issue tracker.
-- The Lavish review server. Only its HTML output convention is reserved, see "Visual slot".
+- An interactive HTML review server. Only a self-contained HTML artifact is reserved, see "Visual slot".
 - Writing intent files or ADRs into the workspace without review.
 - Splitting the AI workspace from the factory engine onto separate machines.
 
@@ -117,7 +118,7 @@ An artifacts list on every run page shows each artifact with its versions and a 
 **Visual slot.**
 A decision may carry `visual: {artifact: "visual-<id>.html"}`.
 Version one stores and lists such a file but does not render it.
-A later slice renders it in an iframe with `sandbox` and no `allow-scripts`, served with a restrictive CSP, in the house HTML style, which is the part of Lavish this factory keeps.
+A later slice renders it in an iframe with `sandbox` and no `allow-scripts`, served with a restrictive CSP, as a self-contained HTML file that carries its own styles.
 
 **Live session state and mid-session questions (deferred).**
 Version one is turn based: a session runs to the end, writes artifacts and exits, and a person answers between sessions.
@@ -135,7 +136,8 @@ The aim is that a person can follow the worker and step in:
   The runner serves it as `GET /jobs/{job_id}/events?after=<n>`, the wrapper proxies it behind the same n8n webhook front door, and the run page polls it.
   Events carry no raw tool output, and the runner redacts the run token before storing them.
 - **Task list as the progress signal.**
-  The execution stage follows a plan, and the superpowers workflow keeps two records of it: the agent's task list (todos) and a ledger file in the worktree, `.superpowers/sdd/<plan>/progress.md`, that names each completed task and its commits.
+  The execution stage follows a plan, and a plan following workflow typically keeps two records of it: the agent's task list (todos) and a ledger file in the worktree that names each completed task and its commits (the superpowers plugin writes `.superpowers/sdd/<plan>/progress.md`, for example).
+  Which workflow the workspace uses is its own choice, and the engine reads only the stream and a configured ledger path.
   The task list appears in the event stream as `TodoWrite` tool calls, and the ledger is a file the runner can read.
   Both are agent written and the agent can be wrong, so the page labels them "reported by the agent".
   The engine's own checks (the commits on the branch, the validation results) stay the evidence, as in `evidence-scoring.md`.
@@ -197,7 +199,6 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 - #73 configurable run pipelines, #68 factory components epic, #67 confidence and evidence scoring, #101 takeover and hand back, #103 scan staged content for the run token, #104 webhook authentication
 - `docs/design/per-run-token.md` (the token and dispatch design this builds on)
 - Matt Pocock's skills, [Wayfinder](https://aihero.dev/skills-wayfinder), `grill-with-docs` and `to-spec` (MIT): the decision map, fog and ADR vocabulary
-- The SDLC skill in the dotfiles repo (`ai/claude/plugins/sdlc`), whose investigation and shaping phases this stage follows
 
 ## Open Questions
 
@@ -209,7 +210,7 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 - The first versions of the vendored skills: `grill-with-docs` and `to-spec` have not been read against this design yet, so how much needs adapting is unknown.
 - Whether the investigation gate and the first decisions round should be one screen when the findings are short.
 - Which transport carries the live state feed and the mid-session question (Agent SDK callback, stream-json input, or the turn model), and what the pinned Claude Code version allows.
-- Whether the task list in the stream and the superpowers ledger file are reliable enough to show as progress, or only as hints.
+- Whether the task list in the stream and a workflow's ledger file are reliable enough to show as progress, or only as hints.
 
 ## Out of Scope
 
