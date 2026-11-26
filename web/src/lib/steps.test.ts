@@ -13,6 +13,10 @@ describe('stepProgress', () => {
     expect(stepProgress('answer', 2)).toBe('Step 2 of 7: Answer')
   })
 
+  it('counts watching CI as the merge request step', () => {
+    expect(stepProgress('watch_ci', 4)).toBe('Step 5 of 7: Watch CI')
+  })
+
   it('counts what was done once no step is current', () => {
     expect(stepProgress(null, 7)).toBe('7 of 7 steps done')
     expect(stepProgress(null, 3)).toBe('3 of 7 steps done')

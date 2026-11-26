@@ -195,6 +195,30 @@ async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(
     assert view.budget.cost_usd == 0
 
 
+async def test_cache_tokens_count_against_the_budget_and_are_recorded(
+    skip_env, n8n_results, job_result
+):
+    def with_cache(job: dict) -> dict:
+        result = job_result(job)
+        result["usage"] = {
+            **result["usage"],
+            "cache_read_tokens": 30_000,
+            "cache_creation_tokens": 2_000,
+        }
+        return result
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(with_cache)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    assert view.budget.phases["implement"].spent == 4_000 + 32_000
+    row = next(r for r in view.steps if r.step == "implement")
+    assert row.detail["cache_read_tokens"] == 30_000
+    assert row.detail["cache_creation_tokens"] == 2_000
+
+
 async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     n8n_results["llm-plan"] = lambda payload: {
         "outcome": "plan",
@@ -1203,6 +1227,127 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
     assert job["claude_model"] == "opus" and job["repo"]["base"] == "main"
 
 
+def sequence(*answers):
+    """A port result that answers each call with the next item and then keeps the last one."""
+    items = list(answers)
+    return lambda payload: items.pop(0) if len(items) > 1 else items[0]
+
+
+async def start_with_ci(env, **ci):
+    return await env.client.start_workflow(
+        TicketToMrWorkflow.run,
+        RunInput(
+            "HOOK-102", "200k", **{"ci_poll_s": 5, "ci_wait_s": 60, "ci_fix_attempts": 2, **ci}
+        ),
+        id=RUN_ID,
+        task_queue=QUEUE,
+    )
+
+
+async def test_a_green_ci_goes_on_to_the_review_gate(skip_env, n8n_results, job_result):
+    n8n_results["codehost-get-mr"] = sequence(
+        {"state": "open", "ci": "pending"}, {"state": "open", "ci": "passing"}
+    )
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_with_ci(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await at_state(handle, MR_GATE)
+        assert [s.step for s in view.steps if s.step == Step.watch_ci] == [Step.watch_ci]
+        assert next(s for s in view.steps if s.step == Step.watch_ci).status == StepStatus.done
+        assert (
+            len(runner.started) == 1
+        )  # without a handle the plan is no job, so this is implement only
+        await handle.cancel()
+
+
+async def test_a_run_with_no_ci_goes_straight_to_the_review_gate(skip_env, n8n_results, job_result):
+    n8n_results["codehost-get-mr"] = {"state": "open"}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start_with_ci(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        assert len(calls(n8n, "codehost-get-mr")) == 1
+        await handle.cancel()
+
+
+async def test_a_failing_ci_is_fixed_by_one_fix_job_and_then_passes(
+    skip_env, n8n_results, job_result
+):
+    n8n_results["codehost-get-mr"] = sequence(
+        {"state": "open", "ci": "failing", "checks": [{"name": "lint", "state": "failing"}]},
+        {"state": "open", "ci": "passing"},
+    )
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_with_ci(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await at_state(handle, MR_GATE)
+        assert len(runner.started) == 2
+        assert "CI failed" in runner.started[1]["feedback"]
+        watch = [s for s in view.steps if s.step == Step.watch_ci]
+        assert [s.status for s in watch] == [StepStatus.done, StepStatus.done]
+        assert watch[0].detail["ci"] == "failing" and watch[0].detail["fix_attempts"] == 1
+        await handle.cancel()
+
+
+async def test_a_ci_that_keeps_failing_ends_the_run_failed_after_the_attempts(
+    skip_env, n8n_results, job_result
+):
+    n8n_results["codehost-get-mr"] = {"state": "open", "ci": "failing"}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_with_ci(skip_env, ci_fix_attempts=1)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await failed_view(skip_env, handle)
+        assert view.error["step"] == "watch_ci"
+        assert "still failing" in view.error["message"]
+        assert len(runner.started) == 2  # the first implement and one fix
+        await handle.cancel()
+
+
+async def test_a_ci_that_never_finishes_fails_the_step(skip_env, n8n_results, job_result):
+    n8n_results["codehost-get-mr"] = {"state": "open", "ci": "pending"}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await start_with_ci(skip_env, ci_poll_s=5, ci_wait_s=12)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        view = await failed_view(skip_env, handle)
+        assert view.error == {"step": "watch_ci", "message": "CI did not finish"}
+        await handle.cancel()
+
+
+async def test_restart_after_exhausted_attempts_gives_a_fresh_set(
+    skip_env, n8n_results, job_result
+):
+    ci = {"state": "open", "ci": "failing"}
+    n8n_results["codehost-get-mr"] = lambda payload: ci
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_with_ci(skip_env, ci_fix_attempts=1)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await failed_view(skip_env, handle)
+        assert len(runner.started) == 2
+
+        await act(handle, "restart")
+        await skip_env.sleep(timedelta(seconds=30))
+        # The CI is still failing, so a fresh set of attempts runs one more fix before failing again.
+        await failed_view(skip_env, handle)
+        assert len(runner.started) == 3
+        await handle.cancel()
+
+
 async def test_the_view_carries_the_pipeline_the_run_started_with(
     skip_env, n8n_results, job_result
 ):
@@ -1223,30 +1368,6 @@ async def test_the_view_carries_the_pipeline_the_run_started_with(
         handle = await start(skip_env)
         assert (await at_state(handle, PLAN_GATE)).pipeline is None
         await handle.cancel()
-
-
-async def test_cache_tokens_count_against_the_budget_and_are_recorded(
-    skip_env, n8n_results, job_result
-):
-    def with_cache(job: dict) -> dict:
-        result = job_result(job)
-        result["usage"] = {
-            **result["usage"],
-            "cache_read_tokens": 30_000,
-            "cache_creation_tokens": 2_000,
-        }
-        return result
-
-    n8n = FakeIntegrationClient(results=n8n_results)
-    runner = FakeRunner(with_cache)
-    async with worker(skip_env, n8n, runner):
-        handle = await start(skip_env)
-        view = await approve_through(handle)
-
-    assert view.budget.phases["implement"].spent == 4_000 + 32_000
-    row = next(r for r in view.steps if r.step == "implement")
-    assert row.detail["cache_read_tokens"] == 30_000
-    assert row.detail["cache_creation_tokens"] == 2_000
 
 
 async def test_the_effort_reaches_the_runner_job_and_the_step_detail(

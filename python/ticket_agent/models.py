@@ -22,6 +22,7 @@ class Step(StrEnum):
     approve_plan = "approve_plan"
     implement = "implement"
     open_mr = "open_mr"
+    watch_ci = "watch_ci"
     review_mr = "review_mr"
     comment = "comment"
 
@@ -74,6 +75,10 @@ class RunInput:
     owner: str | None = None
     # The resolved pipeline: {id, name, steps}. None means the built-in flow.
     pipeline: dict | None = None
+    # CI watch after the merge request opens. Zero seconds of waiting turns the step off, which is the default.
+    ci_poll_s: int = 30
+    ci_wait_s: int = 0
+    ci_fix_attempts: int = 2
 
 
 @dataclass

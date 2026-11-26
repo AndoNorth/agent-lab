@@ -25,6 +25,8 @@ STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
     "validate": ({"commands", "on_fail"}, {"commands"}),
     "open_mr": (set(), set()),
     "review_mr": (set(), set()),
+    # Runs only when the CI watch is on (AIATM_CI_WAIT_S above 0), so it is not part of the built-in flow below.
+    "watch_ci": (set(), set()),
     "comment": (set(), set()),
 }
 

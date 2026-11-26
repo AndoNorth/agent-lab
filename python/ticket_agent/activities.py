@@ -442,6 +442,13 @@ class Activities:
         return await self._call(self._codehost, "codehost-open-mr", payload, _MR_KEYS)
 
     @activity.defn
+    async def get_mr(self, mr_id: str, target: dict | None = None) -> dict:
+        """The merge request as the code host reports it now, with `ci` when the project has a pipeline."""
+        return await self._call(
+            self._codehost, "codehost-get-mr", {"mr_id": mr_id, **_project(target)}, ("state",)
+        )
+
+    @activity.defn
     async def comment_mr(
         self, mr_id: str, body: str, marker: str, target: dict | None = None
     ) -> dict:
@@ -472,6 +479,7 @@ class Activities:
             self.plan_session,
             self.implement,
             self.open_mr,
+            self.get_mr,
             self.comment_mr,
             self.comment_ticket,
         ]

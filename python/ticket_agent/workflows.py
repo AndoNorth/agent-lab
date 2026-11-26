@@ -326,6 +326,9 @@ class TicketToMrWorkflow:
                     "branch": branch,
                     "commits": impl["commit_count"],
                 }
+                if inp.ci_wait_s > 0:
+                    impl = await self._watch_ci(inp, ticket, plan, base, branch, mr, impl)
+                    view.mr["commits"] = impl["commit_count"]
                 await self._sync(inp.ticket_id, "in-review")
                 action, payload = await self._gate(
                     RunState.AWAITING_MR_REVIEW,
@@ -358,6 +361,88 @@ class TicketToMrWorkflow:
         view.current_step = None
         view.result = {"mr_url": mr["url"], "comment_id": comment.get("comment_id")}
         return view
+
+    async def _watch_ci(
+        self,
+        inp: RunInput,
+        ticket: dict,
+        plan: dict,
+        base: str,
+        branch: str,
+        mr: dict,
+        impl: dict,
+    ) -> dict:
+        """Waits for the merge request's CI. A failing CI sends the failure back to the harness a bounded number of times.
+
+        Returns the latest implement result. A CI that never finishes, or still fails once the fix attempts are spent,
+        fails the step, and Restart then gives it a fresh set of attempts.
+        """
+        attempts = 0
+        spent = False
+
+        async def poll() -> dict:
+            nonlocal attempts, spent
+            if spent:
+                attempts, spent = 0, False
+            waited = 0
+            while True:
+                state = await self._call("get_mr", mr["id"], self._target)
+                ci = state.get("ci")
+                summary = {
+                    "ci": ci or "none",
+                    "checks": state.get("checks") or [],
+                    "pipeline_url": state.get("pipeline_url"),
+                }
+                if ci in (None, "passing", "failing"):
+                    return summary
+                if waited >= inp.ci_wait_s:
+                    return {**summary, "ci": "timeout"}
+                await workflow.sleep(timedelta(seconds=inp.ci_poll_s))
+                waited += inp.ci_poll_s
+
+        def verdict(result: dict) -> str | None:
+            nonlocal spent
+            if result["ci"] == "timeout":
+                return "CI did not finish"
+            if result["ci"] == "failing" and attempts >= inp.ci_fix_attempts:
+                spent = True
+                return f"CI is still failing after {attempts} fix attempts"
+            return None
+
+        while True:
+            result = await self._step(Step.watch_ci, poll, check=verdict)
+            row = next(r for r in reversed(self._view.steps) if r.step == Step.watch_ci)
+            if result["ci"] != "failing":
+                row.detail = {**result, "fix_attempts": attempts}
+                return impl
+            attempts += 1
+            row.detail = {**result, "fix_attempts": attempts}
+            names = ", ".join(c["name"] for c in result["checks"] if c.get("state") == "failing")
+            feedback = f"CI failed{f' on {names}' if names else ''}. Fix the failing checks."
+            if result["pipeline_url"]:
+                feedback += f" Pipeline: {result['pipeline_url']}"
+            impl = await self._ask(
+                "implement",
+                lambda answers, allow: self._call(
+                    "implement",
+                    self._view.run_id,
+                    self._job_id(),
+                    ticket,
+                    plan["plan_md"],
+                    feedback,
+                    base,
+                    branch,
+                    self._remaining("implement"),
+                    answers,
+                    allow,
+                    inp.secret_handle,
+                    inp.claude_model,
+                    self._target,
+                    kind="implement",
+                ),
+                feedback=feedback,
+                check=_implement_failure,
+            )
 
     async def _comment_mr(
         self, mr_id: str, round_no: int, feedback: str | None, impl: dict

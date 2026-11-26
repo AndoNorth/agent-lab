@@ -8,11 +8,13 @@ export const STEP_LABELS: Record<Step, string> = {
   approve_plan: 'Approve plan',
   implement: 'Implement',
   open_mr: 'Open MR',
+  watch_ci: 'Watch CI',
   review_mr: 'Review MR',
   comment: 'Comment',
 }
 
-// The fixed path of a run. An answer round happens inside the plan slot, so it counts as the plan.
+// The fixed path of a run. An answer round happens inside the plan slot, so it counts as the plan, and watching CI
+// is part of the merge request slot.
 const PATH: Step[] = [
   'fetch_ticket',
   'plan',
@@ -23,16 +25,20 @@ const PATH: Step[] = [
   'comment',
 ]
 
+function slot(step: Step): Step {
+  return step === 'answer' ? 'plan' : step === 'watch_ci' ? 'open_mr' : step
+}
+
 /** Where a run is on its path, for the one-line summary of the narrow timeline: `Step 3 of 7: Approve plan`. */
 export function stepProgress(current: Step | null, finished: number): string {
   if (current === null) return `${Math.min(finished, PATH.length)} of ${PATH.length} steps done`
-  const index = PATH.indexOf(current === 'answer' ? 'plan' : current)
+  const index = PATH.indexOf(slot(current))
   return `Step ${index + 1} of ${PATH.length}: ${STEP_LABELS[current]}`
 }
 
 /** Where a run is on its path, for a row of the home page: `Implement, step 4 of 7`. */
 export function stepPosition(step: Step): string {
-  return `${STEP_LABELS[step]}, step ${PATH.indexOf(step === 'answer' ? 'plan' : step) + 1} of ${PATH.length}`
+  return `${STEP_LABELS[step]}, step ${PATH.indexOf(slot(step)) + 1} of ${PATH.length}`
 }
 
 // Steps where the run waits on a person: a gate, or the answer to a question the agent asked.

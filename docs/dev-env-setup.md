@@ -425,6 +425,11 @@ n8n's `int-llm-plan` and the harness runner both reach models only through it, s
 `AIATM_INFERENCE_TPM_LIMIT` and `AIATM_INFERENCE_MAX_CONCURRENT` in `stacks/ticket-agent/.env` set the limit and the number of calls that may run at once (default 1 on local inference).
 `AIATM_RATE_CAP_PER_HOUR` (default 5) caps run starts an hour, and `AIATM_MIN_LLM_TOKENS` is the smallest allowance a model call may start with.
 
+`AIATM_CI_WAIT_S` (default 0, off) turns on the Watch CI step after the merge request opens.
+The step polls the code host's `get_mr` every `AIATM_CI_POLL_S` seconds (default 30) for up to `AIATM_CI_WAIT_S` seconds.
+A failing pipeline sends the run back to implement with the failing checks as feedback, at most `AIATM_CI_FIX_ATTEMPTS` times (default 2).
+`./scripts/check-ci-watch.sh` runs this against the mock GitLab, with `AIATM_CODEHOST_BACKEND=gitlab AIATM_CI_WAIT_S=120 AIATM_CI_POLL_S=2` on the stack.
+
 What each guardrail looks like on the run page:
 
 - **Budget exceeded**: a step spent its phase allowance.
