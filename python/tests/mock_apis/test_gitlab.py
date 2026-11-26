@@ -149,3 +149,34 @@ def test_new_merge_requests_start_with_the_pipeline_the_admin_set_until_reset(cl
     assert get(client, "/merge_requests/1").json()["head_pipeline"] is None
     bad = client.post("/_admin/gitlab/new-merge-request-pipeline", json={"pipeline": "green"})
     assert bad.status_code == 400
+
+
+def test_a_pipelines_jobs_are_what_the_admin_set_for_the_branch_or_for_all_until_reset(client):
+    open_mr(client)
+    client.post(
+        "/_admin/gitlab/merge-request", json={"branch": "agent/2-aaaaaaaa", "pipeline": "failed"}
+    )
+    assert get(client, "/pipelines/5001/jobs").json() == []
+
+    jobs = [{"name": "build", "status": "failed", "failure_reason": "script_failure"}]
+    assert client.post("/_admin/gitlab/pipeline-jobs", json={"jobs": jobs}).json() == {"jobs": 1}
+    assert [j["name"] for j in get(client, "/pipelines/5001/jobs").json()] == ["build"]
+
+    ok = [{"name": "build", "status": "success"}, {"name": "test", "status": "running"}]
+    client.post("/_admin/gitlab/pipeline-jobs", json={"branch": "agent/2-aaaaaaaa", "jobs": ok})
+    assert [j["status"] for j in get(client, "/pipelines/5001/jobs").json()] == [
+        "success",
+        "running",
+    ]
+
+    assert get(client, "/pipelines/5009/jobs").status_code == 404
+    bad = client.post(
+        "/_admin/gitlab/pipeline-jobs", json={"jobs": [{"name": "x", "status": "done"}]}
+    )
+    assert bad.status_code == 400
+    client.post("/_admin/reset")
+    open_mr(client)
+    client.post(
+        "/_admin/gitlab/merge-request", json={"branch": "agent/2-aaaaaaaa", "pipeline": "failed"}
+    )
+    assert get(client, "/pipelines/5001/jobs").json() == []

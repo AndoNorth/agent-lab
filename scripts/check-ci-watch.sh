@@ -15,13 +15,17 @@ CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
 # ci_default failed|none: the CI every new merge request starts with. ci_for BRANCH success: the CI of one branch.
 ci_default() {
   case "$CODEHOST" in
-    gitlab) mock gitlab new-merge-request-pipeline "$([ "$1" = failed ] && echo '{"pipeline":"failed"}' || echo '{"pipeline":null}')" ;;
+    gitlab)
+      mock gitlab new-merge-request-pipeline "$([ "$1" = failed ] && echo '{"pipeline":"failed"}' || echo '{"pipeline":null}')"
+      mock gitlab pipeline-jobs "$([ "$1" = failed ] && echo '{"jobs":[{"name":"build","status":"failed","failure_reason":"script_failure"},{"name":"lint","status":"success"}]}' || echo '{"jobs":[]}')" ;;
     github) mock github check-runs "$([ "$1" = failed ] && echo '{"runs":[{"name":"build","status":"completed","conclusion":"failure","summary":"error TS2304: cannot find name widget in app.ts"},{"name":"lint","status":"completed","conclusion":"success"}]}' || echo '{"runs":[]}')" ;;
   esac
 }
 ci_for() {
   case "$CODEHOST" in
-    gitlab) mock gitlab merge-request "$(jq -nc --arg b "$1" '{branch: $b, pipeline: "success"}')" ;;
+    gitlab)
+      mock gitlab merge-request "$(jq -nc --arg b "$1" '{branch: $b, pipeline: "success"}')"
+      mock gitlab pipeline-jobs "$(jq -nc --arg b "$1" '{branch: $b, jobs: [{name: "build", status: "success"}, {name: "lint", status: "success"}]}')" ;;
     github) mock github check-runs "$(jq -nc --arg b "$1" '{branch: $b, runs: [{name: "build", status: "completed", conclusion: "success"}, {name: "lint", status: "completed", conclusion: "success"}]}')" ;;
   esac
 }
@@ -60,7 +64,9 @@ BRANCH="$(view | jq -r '.mr.branch')"
 ci_for "$BRANCH"
 expect "the run reaches the review gate once CI passes" '.state == "AWAITING_MR_REVIEW"'
 expect "the failure feedback names CI" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("CI failed")'
-[ "$CODEHOST" != github ] || expect "the failing check's own summary reaches the agent" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("cannot find name widget")'
+SAID="$([ "$CODEHOST" = gitlab ] && echo script_failure || echo "cannot find name widget")"
+expect "the failing check's own reason reaches the agent" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("'"$SAID"'")'
+expect "the first look names the checks" '[.steps[] | select(.step == "watch_ci")] | first | [.detail.checks[] | [.name, .state]] == [["build", "failing"], ["lint", "passing"]]'
 expect "the watch ended passing after one fix attempt" '[.steps[] | select(.step == "watch_ci")] | last | (.status == "done" and .detail.ci == "passing" and .detail.fix_attempts == 1)'
 expect "the step records the pipeline link the code host gave" '[.steps[] | select(.step == "watch_ci")] | last | .detail.pipeline_url | tostring | startswith("http")'
 expect "the merge request shows both commits" '.mr.commits == 2'

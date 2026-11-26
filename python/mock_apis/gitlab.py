@@ -29,6 +29,16 @@ BRANCH = "main"
 WEB_BASE = "http://mock-gitlab.test"
 LEVELS = {0: "No one", 30: "Developers + Maintainers", 40: "Maintainers"}
 # A merge request's head pipeline holds one of these (GitLab's own words), or null when the project has no CI.
+JOB_STATUSES = (
+    "created",
+    "pending",
+    "running",
+    "success",
+    "failed",
+    "canceled",
+    "skipped",
+    "manual",
+)
 PIPELINE_STATUSES = (
     "created",
     "waiting_for_resource",
@@ -232,6 +242,29 @@ async def get_mr(project: str, iid: int, request: Request):
     return _not_found("Merge Request Not Found") if row is None else _mr_json(row, single=True)
 
 
+@router.get("/projects/{project:path}/pipelines/{pipeline_id}/jobs")
+async def pipeline_jobs(project: str, pipeline_id: int, request: Request):
+    """The jobs of a merge request's head pipeline, from what `/_admin/gitlab/pipeline-jobs` set (none by default)."""
+    if (missing := _only_project(project)) is not None:
+        return missing
+    if (failed := await _inject(request)) is not None:
+        return failed
+    row = _mr(request, pipeline_id - 5000)
+    if row is None or row["pipeline"] is None:
+        return _not_found("404 Not found")
+    jobs = getattr(request.app.state, "gl_jobs", {})
+    chosen = jobs.get(row["source_branch"], jobs.get("", []))
+    return [
+        {
+            "id": 7000 + i,
+            "name": job["name"],
+            "status": job["status"],
+            "failure_reason": job.get("failure_reason"),
+        }
+        for i, job in enumerate(chosen)
+    ]
+
+
 @router.get("/projects/{project:path}/merge_requests")
 async def list_mrs(
     project: str,
@@ -399,6 +432,34 @@ def set_new_merge_request_pipeline(request: Request, body: dict):
         )
     request.app.state.new_mr_pipeline = status
     return {"pipeline": status}
+
+
+@admin_router.post("/pipeline-jobs")
+def set_pipeline_jobs(request: Request, body: dict):
+    """Sets the jobs of one merge request's branch, or of every merge request when no branch is given.
+
+    Each job is `{name, status, failure_reason?}` with a GitLab job status. `/_admin/reset` clears them.
+    """
+    jobs = body.get("jobs", [])
+    valid = isinstance(jobs, list) and all(
+        isinstance(j, dict)
+        and isinstance(j.get("name"), str)
+        and j.get("status") in JOB_STATUSES
+        and isinstance(j.get("failure_reason", ""), str)
+        for j in jobs
+    )
+    if not valid:
+        return JSONResponse(
+            {"error": f"jobs are {{name, status in {JOB_STATUSES}, failure_reason?}}"},
+            status_code=400,
+        )
+    chosen = dict(getattr(request.app.state, "gl_jobs", {}))
+    chosen[body.get("branch") or ""] = [
+        {"name": j["name"], "status": j["status"], "failure_reason": j.get("failure_reason")}
+        for j in jobs
+    ]
+    request.app.state.gl_jobs = chosen
+    return {"jobs": len(jobs)}
 
 
 @admin_router.post("/merge-request")
