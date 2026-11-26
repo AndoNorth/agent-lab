@@ -314,7 +314,10 @@ The placeholders below (`<site>`, `PROJ`, `customfield_NNNNN`) are yours to fill
 5. **Pick what is shown.**
    With no `AIATM_JIRA_GROUP` every group is shown, one Start page section per team.
    `AIATM_JIRA_GROUP=team-a` shows one, and `AIATM_JIRA_SPRINT=backlog` shows the tickets that are in no sprint instead of the active sprint.
-   Both are env changes: the file does not change.
+   Those two are the default view.
+   When the tracker advertises more than one group or sprint, the Start page shows a selector for each, remembers the choice for the session, and sends it with the list call, so switching teams or sprints needs no restart.
+   A name the tracker did not advertise is refused, and a ticket that has a run stays listed with its run state whatever the view.
+   The file does not change.
 6. **Check before a live run.**
    - The label is on the tickets you want, and on no other: a listing with the label removed from the scope file is refused at start.
    - The JQL the service sends is the base AND the label AND the group AND the sprint AND the dispatch states, for example `(project = PROJ) AND labels = "aiatm-sandbox" AND ((cf[NNNNN] = "<team a id>") OR (cf[NNNNN] = "<team b id>")) AND (sprint in openSprints()) AND status in ("Selected for Development") ORDER BY key ASC`.
