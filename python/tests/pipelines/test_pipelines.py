@@ -25,7 +25,9 @@ steps:
 
 
 def test_the_template_default_pipeline_is_the_built_in_flow():
-    reg = pipelines.load_dir(TEMPLATE / "pipelines", agents={"worker", "observer"})
+    reg = pipelines.load_dir(
+        TEMPLATE / "pipelines", agents={"worker", "observer", "shaper", "investigator"}
+    )
     assert reg.default == "default"
     assert [s.type for s in reg.get(None).steps] == [
         "fetch_ticket",
@@ -86,7 +88,9 @@ def test_every_built_in_step_has_a_registry_entry():
 
 
 def test_the_template_shaped_pipeline_runs_without_plan_steps_and_the_others_still_need_them():
-    reg = pipelines.load_dir(TEMPLATE / "pipelines", agents={"worker", "observer"})
+    reg = pipelines.load_dir(
+        TEMPLATE / "pipelines", agents={"worker", "observer", "shaper", "investigator"}
+    )
     shaped = reg.get("shaped")
     assert shaped.runnable()
     assert not {"plan", "approve_plan"} & {s.type for s in shaped.steps}
@@ -102,4 +106,6 @@ def test_a_shaped_pipeline_that_keeps_the_plan_steps_is_not_runnable():
     text = text.replace(
         "  - type: validate\n    commands: [make test, make lint]\n    on_fail: feedback\n", ""
     )
-    assert not pipelines.parse(text, agents={"worker", "observer"}).runnable()
+    assert not pipelines.parse(
+        text, agents={"worker", "observer", "shaper", "investigator"}
+    ).runnable()

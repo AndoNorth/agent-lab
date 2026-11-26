@@ -5,7 +5,7 @@ name: Investigate, then ticket to merge request
 steps:
   - type: fetch_ticket
   - type: investigate
-    agent: observer
+    agent: investigator
   - type: approve_investigation
   - type: plan
     agent: worker

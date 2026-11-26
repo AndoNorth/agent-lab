@@ -5,7 +5,7 @@ name: Shape, then ticket to merge request
 steps:
   - type: fetch_ticket
   - type: shape
-    agent: observer
+    agent: shaper
   - type: answer_decisions
   - type: approve_spec
   - type: implement

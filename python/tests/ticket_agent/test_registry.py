@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from ticket_agent.registry import Registry, RegistryError, load, overlapping, spec_parts
@@ -66,3 +68,12 @@ def test_a_spec_splits_into_its_factory_block_and_a_body_without_front_matter():
 def test_a_spec_without_a_factory_block_is_refused(content):
     with pytest.raises(RegistryError):
         spec_parts(content)
+
+
+def test_the_template_registry_declares_the_domains_the_fake_shaper_names_and_no_locks():
+    template = Path(__file__).resolve().parents[3] / "workspace-template"
+
+    registry = load(template)
+
+    assert "backend" in registry.domains and registry.locks == frozenset()
+    assert registry.problems({"domains": ["backend", "ui"], "needs": []}) == []
