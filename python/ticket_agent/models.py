@@ -70,6 +70,8 @@ class RunInput:
     target: dict | None = None
     # low, medium, high, xhigh or max for every Claude Code step of the run. None keeps the model's default.
     claude_effort: str | None = None
+    # A label for who the run is for, shown on the run and beside its token usage. It is not an identity: nothing authenticates it.
+    owner: str | None = None
 
 
 @dataclass
@@ -129,6 +131,7 @@ class RunView:
     degraded: bool = False
     # True when the run was started with a per-run Claude token. The token itself is never kept on the view.
     own_claude_token: bool = False
+    owner: str | None = None
 
 
 @dataclass

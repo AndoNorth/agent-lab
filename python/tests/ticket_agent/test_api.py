@@ -40,8 +40,10 @@ class FakeService:
         target=None,
         workdir=None,
         claude_effort=None,
+        owner=None,
     ) -> str:
         self.targeting = (target, workdir)
+        self.owner = owner
         if secret_handle is not None and self.secrets.expires_in(secret_handle) is None:
             raise InvalidRequest("invalid secret_handle")
         if ticket_id == "bad":
@@ -597,3 +599,11 @@ def test_the_integration_key_still_redeems_and_no_redeem_key_set_means_nothing_e
 def test_an_empty_header_never_matches_an_empty_redeem_key(client):
     handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
     assert client.get(f"/secrets/{handle}", headers={"X-Integration-Key": ""}).status_code == 403
+
+
+def test_start_passes_the_owner_label_on_and_leaves_it_out_when_not_sent(client, service):
+    base = {"ticket_id": "HOOK-102", "budget_preset": "200k"}
+    assert client.post("/runs", json={**base, "owner": "ando"}, headers=HEADERS).status_code == 202
+    assert service.owner == "ando"
+    assert client.post("/runs", json=base, headers=HEADERS).status_code == 202
+    assert service.owner is None

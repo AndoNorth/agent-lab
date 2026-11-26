@@ -35,7 +35,7 @@
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { ticket_id: $json.body.ticket_id, budget_preset: $json.body.budget_preset, secret_handle: $json.body.secret_handle, claude_model: $json.body.claude_model, claude_effort: $json.body.claude_effort, target: $json.body.target, workdir: $json.body.workdir } }}",
+        "jsonBody": "={{ { ticket_id: $json.body.ticket_id, budget_preset: $json.body.budget_preset, secret_handle: $json.body.secret_handle, claude_model: $json.body.claude_model, claude_effort: $json.body.claude_effort, target: $json.body.target, workdir: $json.body.workdir, owner: $json.body.owner } }}",
         "options": {
           "timeout": 30000,
           "response": {

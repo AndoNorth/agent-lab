@@ -1220,6 +1220,7 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
         view = await at_state(handle, PLAN_GATE)
         assert view.gate["plan_md"] == "## Session plan"
         assert view.own_claude_token is True
+        assert view.owner is None
         await handle.cancel()
     assert calls(n8n, "llm-plan") == []
     (job,) = runner.started
@@ -1297,3 +1298,17 @@ async def test_the_run_token_handle_is_revoked_when_the_run_ends(skip_env, n8n_r
         await handle.execute_update(TicketToMrWorkflow.act, args=["cancel", None])
         await handle.result()
     assert revoked == ["h-9"]
+
+
+async def test_the_owner_label_is_on_the_run_view(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", owner="ando"),
+            id="run-HOOK-102-cccccccc",
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        assert view.owner == "ando"
+        await handle.cancel()

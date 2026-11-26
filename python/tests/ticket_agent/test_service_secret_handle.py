@@ -123,3 +123,14 @@ async def test_the_fake_harness_still_takes_a_handle_for_the_leak_check():
     svc = RunService(StubClient(), "q", check_worker=False, secrets=store, harness="fake")
     with pytest.raises(Reached):
         await svc.start("HOOK-102", "200k", secret_handle=handle)
+
+
+@pytest.mark.parametrize("owner", ["", "a" * 41, "<b>x</b>", "x\ny", "semi;colon"])
+async def test_an_owner_that_is_not_a_short_plain_label_is_rejected_before_any_workflow_call(owner):
+    with pytest.raises(InvalidRequest, match="invalid owner"):
+        await service(SecretStore()).start("HOOK-102", "200k", owner=owner)
+
+
+async def test_a_plain_owner_label_gets_past_the_check():
+    with pytest.raises(Reached):
+        await service(SecretStore()).start("HOOK-102", "200k", owner="ando.north@lab-1")

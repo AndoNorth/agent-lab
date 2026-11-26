@@ -56,6 +56,17 @@ describe('RunPage', () => {
     expect(screen.queryByText(/your Claude token/)).not.toBeInTheDocument()
   })
 
+  it('names the run owner, with or without their own token', async () => {
+    vi.mocked(api.run).mockResolvedValue(runView({ own_claude_token: true, owner: 'ando' }))
+    const { unmount } = renderAt('/runs/run-2-aaaaaaaa')
+    expect(await screen.findByText("running on ando's Claude token")).toBeInTheDocument()
+    unmount()
+
+    vi.mocked(api.run).mockResolvedValue(runView({ owner: 'ando' }))
+    renderAt('/runs/run-2-aaaaaaaa')
+    expect(await screen.findByText('for ando')).toBeInTheDocument()
+  })
+
   it('renders a run without a ticket yet', async () => {
     vi.mocked(api.run).mockResolvedValue(
       runView({
