@@ -333,3 +333,35 @@ def test_labels_are_listed_in_pages_and_the_repo_reports_issues_enabled(client):
     assert len(first) == 3 and len(everything) > 3
     assert {"agent:ready", "project:HOOK"} <= {label["name"] for label in everything}
     assert get(client, "").json()["has_issues"] is True
+
+
+def open_pull(client, head="agent/2-aaaaaaaa"):
+    body = {"head": head, "base": "main", "title": "HOOK-102"}
+    return client.post(REPO + "/pulls", json=body, headers=AUTH).json()
+
+
+def test_check_runs_follow_the_branch_then_the_default_until_reset(client):
+    pull = open_pull(client)
+    sha = pull["head"]["sha"]
+    assert get(client, f"/commits/{sha}/check-runs").json() == {"total_count": 0, "check_runs": []}
+
+    run = {"name": "build", "status": "completed", "conclusion": "failure"}
+    client.post("/_admin/github/check-runs", json={"runs": [run]})
+    listed = get(client, f"/commits/{sha}/check-runs").json()
+    assert [(r["name"], r["conclusion"]) for r in listed["check_runs"]] == [("build", "failure")]
+
+    ok = {"name": "build", "status": "completed", "conclusion": "success"}
+    client.post("/_admin/github/check-runs", json={"branch": pull["head"]["ref"], "runs": [ok]})
+    assert (
+        get(client, f"/commits/{sha}/check-runs").json()["check_runs"][0]["conclusion"] == "success"
+    )
+
+    client.post("/_admin/reset")
+    pull = open_pull(client)
+    assert get(client, f"/commits/{pull['head']['sha']}/check-runs").json()["total_count"] == 0
+
+
+def test_check_runs_of_an_unknown_commit_are_not_found_and_bad_runs_are_refused(client):
+    assert get(client, "/commits/deadbeef/check-runs").status_code == 404
+    bad = client.post("/_admin/github/check-runs", json={"runs": [{"name": "x", "status": "done"}]})
+    assert bad.status_code == 400

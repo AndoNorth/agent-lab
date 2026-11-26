@@ -17,6 +17,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
     app.state.gitlab_protected = {}
     app.include_router(jira.router)
     app.include_router(github.router)
+    app.include_router(github.admin_router)
     app.include_router(gitlab.router)
     app.include_router(gitlab.admin_router)
     app.include_router(llm.router)
