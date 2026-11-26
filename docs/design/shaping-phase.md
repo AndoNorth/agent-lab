@@ -76,7 +76,9 @@ A run's artifacts live in a store on the runner, under an artifacts volume keyed
 Each write creates an immutable version (`decisions.v2.json`), a `current` pointer names the latest, and a version records its sha256, size, the writing step, the job id of the session that wrote it (so the run page can open that session's trace) and its time.
 Names come from a fixed allow list and a version suffix, sizes are capped, and the runner redacts the run token from content before it is stored.
 Each artifact name has one writer: a session (`investigation.md`, `decisions.json`, `spec.md`) or the engine (`answers`, `feedback`, `run.json`).
-The runner serves `GET /artifacts/{run_id}`, `GET /artifacts/{run_id}/{name}`, a write that a job uses for session artifacts, and a write that the worker uses for engine artifacts under the integration key.
+The runner serves `GET /artifacts/{run_id}` and `GET /artifacts/{run_id}/{name}?version=N`, and a `PUT /artifacts/{run_id}/{name}` that only the worker uses, for engine artifacts, with a runner-held `AIATM_ARTIFACT_KEY` that defaults to the integration key and can be a narrower one so the runner holds nothing broader.
+Session artifacts are never written over HTTP: the job that produced them writes them into the store directly, and the store refuses a write from the wrong writer.
+The store warns at start-up about runs with artifacts older than `AIATM_ARTIFACT_WARN_DAYS` (90 by default) and deletes nothing, so clearing old runs is a decision for the operator.
 A person's answers are never written into `decisions.json`: the worker writes them as the engine artifact `answers.vN.json`, and the next `shape` session reads both files.
 The wrapper proxies reads for the UI behind an `api-run-artifact` n8n webhook, the same front door as the other run reads, so the UI gets no new origin.
 The workflow carries artifact references (name, version, sha256) in step rows and gate payloads, and never the content, so Temporal history stays small.
@@ -204,7 +206,8 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 
 - Should a person be able to edit `spec.md` directly in the run page before approving, as a new version with the person as its writer? Version one only has the free text `request_changes`.
 - Does a `small` ticket skip the shaping rounds and go from the investigation gate straight to a short spec, or does every ticket get at least one decisions round?
-- Retention of the state directory, and whether `run.json` should also be written to the Temporal memo for the run list.
+- Whether `run.json` should also be written to the Temporal memo for the run list.
+  Retention is decided: the runner warns after 90 days and never deletes.
 - Whether `prepare` should also verify that the mirror's `main` is the commit the code host reports, which needs a credential the runner holds only for pushes.
 - Who owns the domain vocabulary in `domains.yaml`, and does a target restrict which domains a spec may name?
 - The first versions of the vendored skills: `grill-with-docs` and `to-spec` have not been read against this design yet, so how much needs adapting is unknown.
