@@ -155,6 +155,8 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		ev.check("the result links the merge request", /^https?:\/\//.test(view.result?.mr_url ?? ""), true);
 		await expect(page.getByRole("link", { name: "Open the merge request" })).toBeVisible();
 		await expect(page.getByText("Tracker and MR")).toBeVisible();
+		await expect(page.getByText(/^Agent worked /)).toBeVisible();
+		await expect(page.getByText(/^Waited on a person /)).toBeVisible();
 		ev.check("warnings on the Tracker and MR strip", await page.getByRole("list", { name: "Warnings" }).count(), 0);
 		ev.json("run-final", view);
 		await ev.shot(page, "completed", { fullPage: true });

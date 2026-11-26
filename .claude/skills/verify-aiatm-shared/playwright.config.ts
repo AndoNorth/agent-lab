@@ -50,7 +50,11 @@ export default defineConfig({
 	use: {
 		baseURL: process.env.AIATM_VERIFY_WEB_URL,
 		...devices["Desktop Chrome"],
-		launchOptions: chrome ? { executablePath: chrome } : {},
+		// Without these two flags headless Chromium never finishes a screenshot on WSL2 (no GPU), even for a blank page.
+		launchOptions: {
+			...(chrome ? { executablePath: chrome } : {}),
+			args: ["--disable-gpu", "--disable-software-rasterizer"],
+		},
 		trace: "on",
 		// A locator that never appears fails in seconds and names itself, not at the end of the test timeout.
 		actionTimeout: 20_000,

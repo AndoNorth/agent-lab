@@ -8,7 +8,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { canCancel } from '@/lib/actions'
 import { useRun } from '@/lib/queries'
-import { STEP_LABELS } from '@/lib/steps'
+import { formatDuration } from '@/lib/format'
+import { runTimes, STEP_LABELS } from '@/lib/steps'
 import type { RunView } from '@/lib/types'
 import { useNarrow } from '@/lib/useNarrow'
 import { ActionPanel } from './ActionPanel'
@@ -69,6 +70,7 @@ export function RunPage() {
 
   const view = run.data
   const retrying = view.state === 'RUNNING' && view.retry !== null
+  const times = runTimes(view.steps)
   const controls = (
     <>
       <PauseRun view={view} />
@@ -122,6 +124,12 @@ export function RunPage() {
             {view.ticket?.title}
           </p>
           <p className="text-[11px] text-muted-foreground">{view.run_id}</p>
+          {times ? (
+            <p className="flex flex-wrap gap-x-3 text-[11px] text-muted-foreground">
+              <span>Agent worked {formatDuration(times.workingMs)}</span>
+              <span>Waited on a person {formatDuration(times.waitingMs)}</span>
+            </p>
+          ) : null}
           {view.own_claude_token ? (
             <p className="text-[11px] text-muted-foreground">running on your Claude token</p>
           ) : null}
