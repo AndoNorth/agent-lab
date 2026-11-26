@@ -785,3 +785,32 @@ async def test_preflight_cleans_up_its_sandbox(tmp_path):
     fake = FakeHc(exit_code="0")
     await harness(fake).run(preflight_input(tmp_path))
     assert fake.sandboxes == set() or any("worktree remove" in " ".join(a) for a, _ in fake.calls)
+
+
+def test_the_preflight_exports_the_workspace_settings_env(tmp_path):
+    import subprocess
+
+    from agent_runner.harness.hc_dispatch import SETTINGS_ENV
+
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(
+        '{"env": {"KUBECONFIG": "/x y/k", "BAD-NAME": "1", "GIT_CONFIG_GLOBAL": "/g"}}'
+    )
+    run = subprocess.run(
+        ["sh", "-c", SETTINGS_ENV + 'echo "[$KUBECONFIG][$GIT_CONFIG_GLOBAL]"'],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert run.stdout.strip() == "[/x y/k][/g]"
+
+
+def test_the_preflight_env_export_is_harmless_without_settings(tmp_path):
+    import subprocess
+
+    from agent_runner.harness.hc_dispatch import SETTINGS_ENV
+
+    run = subprocess.run(
+        ["sh", "-c", SETTINGS_ENV + "echo ok"], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert run.stdout.strip() == "ok" and run.returncode == 0

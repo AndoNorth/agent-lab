@@ -50,6 +50,14 @@ NO_TOKEN_EXIT = 97
 # What GNU `timeout` exits with when it ends the command at its deadline.
 TIMEOUT_EXIT = 124
 NO_NIX_EXIT = 96
+# The workspace sets KUBECONFIG and GIT_CONFIG_GLOBAL in `.claude/settings.json`, which only a Claude session applies.
+# The preflight runs outside one, so it exports the same names first and checks the environment the agent will have.
+SETTINGS_ENV = (
+    "eval \"$(python3 -c 'import json,re,shlex;"
+    'e=json.load(open(".claude/settings.json")).get("env",{});'
+    'print("".join("export %s=%s;" % (k,shlex.quote(str(v))) for k,v in e.items() if re.fullmatch("[A-Za-z_][A-Za-z0-9_]*",k)))'
+    "' 2>/dev/null)\" || true; "
+)
 
 
 class HcRunner(Protocol):
@@ -387,7 +395,8 @@ class HcDispatchHarness:
         n, d = sb.name, shlex.quote(sb.dir)
         deadline = max(inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 1)
         script = (
-            f"echo $$ > pid; [ -f .claude/preflight.sh ] || {{ echo 'no .claude/preflight.sh in the workspace' > out; echo 2 > exitcode; exit 2; }}; "
+            f"echo $$ > pid; {SETTINGS_ENV}"
+            f"[ -f .claude/preflight.sh ] || {{ echo 'no .claude/preflight.sh in the workspace' > out; echo 2 > exitcode; exit 2; }}; "
             f"timeout {int(deadline)}s bash .claude/preflight.sh worker > out 2>&1; echo $? > exitcode"
         )
         await self._hc_call(
