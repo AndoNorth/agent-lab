@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { api, ApiError } from './api'
 import type {
+  Size,
   FailureMode,
   FailureTarget,
   GateAction,
@@ -155,6 +156,26 @@ export function useTrace(
   })
 }
 
+/** What a run's stages stored. It follows the run, since a rerun adds a version. */
+export function useArtifacts(runId: string, live: boolean) {
+  return useQuery({
+    queryKey: ['artifacts', runId],
+    queryFn: () => api.artifacts(runId),
+    retry: retryNetworkErrors,
+    refetchInterval: live ? 5000 : false,
+  })
+}
+
+/** One stored version. A version never changes, so it is fetched once. */
+export function useArtifact(runId: string, name: string, version: number) {
+  return useQuery({
+    queryKey: ['artifact', runId, name, version],
+    queryFn: () => api.artifact(runId, name, version),
+    retry: retryNetworkErrors,
+    staleTime: Infinity,
+  })
+}
+
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({
@@ -163,9 +184,11 @@ export function useAct(runId: string) {
       feedback,
       answers,
       tokens,
+      size,
     }: {
       action: GateAction
       feedback?: string
+      size?: Size
       answers?: { id: string; text: string }[]
       tokens?: number
     }) =>
@@ -177,8 +200,12 @@ export function useAct(runId: string) {
           : tokens !== undefined
             ? { tokens }
             : feedback === undefined
-              ? undefined
-              : { feedback },
+              ? size === undefined
+                ? undefined
+                : { size }
+              : size === undefined
+                ? { feedback }
+                : { feedback, size },
       ),
     onSuccess: ({ state }, { action }) => {
       // The list is read from an index that trails the run, so show the new state until the next poll agrees.

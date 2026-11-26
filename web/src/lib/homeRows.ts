@@ -41,6 +41,8 @@ export function waitingOn(state: RunState): string | null {
   switch (state) {
     case 'AWAITING_ANSWER':
       return 'Answer'
+    case 'AWAITING_INVESTIGATION_APPROVAL':
+      return 'Investigation approval'
     case 'AWAITING_PLAN_APPROVAL':
       return 'Plan approval'
     case 'AWAITING_MR_REVIEW':

@@ -359,6 +359,54 @@ test("A failed run waits for Restart or Cancel: Restart runs the failed step aga
 
 // Needs the GitLab code host: `run.sh web playwright -- --codehost gitlab`. The mock GitLab has no CI of its own, so the
 // pipeline status is set through its admin route, which is what a real project's pipeline does by itself.
+test("A run that investigates first: the findings are read at their own gate, sent back once, then approved", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+
+	await ev.step("The run stops at the investigation gate and the page shows the findings as markdown", async () => {
+		// The Start page does not offer a pipeline yet, so this journey starts the run through the product's API.
+		const started = await startRun("2", "200k", "investigate-first");
+		ev.check("the run is accepted", started.status, 202);
+		runId = started.body.run_id ?? "";
+		await page.goto(`/runs/${runId}`);
+		await expect(page.getByText("Waiting for your approval of the investigation")).toBeVisible({ timeout: 90_000 });
+		await expect(page.getByRole("heading", { name: "Findings" })).toBeVisible();
+		const view = await apiReaches(runId, "AWAITING_INVESTIGATION_APPROVAL");
+		ev.check("API gate", `${view.gate?.kind} v${view.gate?.artifact?.version} left ${view.gate?.reworks_left}`, "investigation v1 left 3");
+		ev.check("the size the session proposed is selected", await page.getByRole("radio", { name: "small" }).isChecked(), true);
+		ev.check("nothing from the findings runs or loads as html", `${await page.locator("main script").count()} ${await page.locator("main img").count()}`, "0 0");
+		ev.check("the badge says approval", await page.getByText("Waiting for approval").count() > 0, true);
+		await expect(page.getByRole("list", { name: "Artifacts" }).getByText("investigation.md")).toBeVisible();
+		ev.json("run-investigation", view);
+		await ev.shot(page, "investigation-gate", { fullPage: true });
+	});
+
+	await ev.step("Sending the findings back with a size reruns the investigation as version 2", async () => {
+		await page.getByRole("radio", { name: "large" }).check();
+		await page.getByRole("button", { name: "Send back" }).click();
+		await page.getByRole("textbox", { name: "Feedback" }).fill("Check the retry path too.");
+		await page.getByRole("button", { name: "Send and investigate again" }).click();
+		await expect(page.getByText("You can send the findings back 2 more times.")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_INVESTIGATION_APPROVAL");
+		ev.check("API gate", `v${view.gate?.artifact?.version} left ${view.gate?.reworks_left}`, "v2 left 2");
+		ev.check("the investigate step ran twice", view.steps.filter((r) => r.step === "investigate").length, 2);
+		await expect(page.getByRole("list", { name: "Artifacts" }).getByRole("link", { name: "version 2" }).first()).toBeVisible();
+		await ev.shot(page, "investigation-rework", { fullPage: true });
+	});
+
+	await ev.step("Approving the findings continues to the plan gate", async () => {
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("steps in order", view.steps.map((r) => r.step).slice(0, 6).join(","), "fetch_ticket,investigate,approve_investigation,investigate,approve_investigation,plan");
+	});
+});
+
 test("The Tracker and MR strip shows the GitLab merge request's state and its checks", async ({ page }) => {
 	test.setTimeout(240_000);
 	test.skip((await profile()).codehost !== "gitlab", "the stack's code host is not gitlab: run.sh web playwright -- --codehost gitlab");

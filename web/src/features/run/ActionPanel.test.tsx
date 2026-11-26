@@ -3,7 +3,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
-import { awaitingMr, awaitingPlan, runView } from '@/test/fixtures'
+import {
+  awaitingInvestigation,
+  awaitingMr,
+  awaitingPlan,
+  investigationArtifact,
+  investigationGate,
+  runView,
+} from '@/test/fixtures'
 import { ActionPanel } from './ActionPanel'
 
 vi.mock('@/lib/api', async (importActual) => {
@@ -316,4 +323,84 @@ describe('ActionPanel in every other state', () => {
       expect(screen.queryByRole('button')).not.toBeInTheDocument()
     },
   )
+})
+
+describe('ActionPanel at the investigation gate', () => {
+  beforeEach(() => {
+    vi.mocked(api.artifact).mockReset().mockResolvedValue(investigationArtifact)
+  })
+
+  it('shows the stored findings as markdown, with the size the session proposed', async () => {
+    renderPanel(awaitingInvestigation())
+
+    expect(screen.getByText(/Waiting for your approval of the investigation/)).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Findings' })).toBeInTheDocument()
+    expect(api.artifact).toHaveBeenCalledWith('run-2-aaaaaaaa', 'investigation.md', 2)
+    expect(screen.getByText('hooks.py:12').tagName).toBe('CODE')
+    expect(screen.getByRole('radio', { name: 'medium' })).toBeChecked()
+    expect(screen.getByText(/bug · version 2 · at 0123456/)).toBeInTheDocument()
+  })
+
+  it('renders nothing from the model as html or as an image', async () => {
+    const { container } = renderPanel(awaitingInvestigation())
+    await screen.findByRole('heading', { name: 'Findings' })
+
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('img')).toBeNull()
+  })
+
+  it('approves without a size when the person leaves it alone', async () => {
+    const user = userEvent.setup()
+    renderPanel(awaitingInvestigation())
+    await screen.findByRole('heading', { name: 'Findings' })
+
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_investigation', undefined)
+  })
+
+  it('approves with the size the person changed it to', async () => {
+    const user = userEvent.setup()
+    renderPanel(awaitingInvestigation())
+    await screen.findByRole('heading', { name: 'Findings' })
+
+    await user.click(screen.getByRole('radio', { name: 'large' }))
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'approve_investigation', {
+      size: 'large',
+    })
+  })
+
+  it('sends the findings back with feedback and the size', async () => {
+    const user = userEvent.setup()
+    renderPanel(awaitingInvestigation())
+    await screen.findByRole('heading', { name: 'Findings' })
+    await user.click(screen.getByRole('radio', { name: 'small' }))
+
+    await user.click(screen.getByRole('button', { name: 'Send back' }))
+    const dialog = screen.getByRole('dialog', { name: 'Send the findings back' })
+    await user.type(within(dialog).getByRole('textbox', { name: 'Feedback' }), 'Check retries')
+    await user.click(within(dialog).getByRole('button', { name: 'Send and investigate again' }))
+
+    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'request_changes', {
+      feedback: 'Check retries',
+      size: 'small',
+    })
+  })
+
+  it('offers only Approve once the findings were sent back as often as allowed', async () => {
+    renderPanel(awaitingInvestigation({ gate: { ...investigationGate, reworks_left: 0 } }))
+    await screen.findByRole('heading', { name: 'Findings' })
+
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Approve'])
+    expect(screen.getByText(/sent back as often as allowed/)).toBeInTheDocument()
+  })
+
+  it('says so when the findings cannot be loaded', async () => {
+    vi.mocked(api.artifact).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    renderPanel(awaitingInvestigation())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+  })
 })

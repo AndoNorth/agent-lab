@@ -79,11 +79,11 @@ export async function clearFailures(): Promise<void> {
 }
 
 /** Starts a run through the product's own webhook, as the page's Start button does, and returns the status and body. */
-export async function startRun(ticketId: string, preset: string): Promise<{ status: number; body: { run_id?: string; error?: string } }> {
+export async function startRun(ticketId: string, preset: string, pipeline?: string): Promise<{ status: number; body: { run_id?: string; error?: string } }> {
 	const res = await fetch(`${base()}/webhook/runs`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ ticket_id: ticketId, budget_preset: preset }),
+		body: JSON.stringify({ ticket_id: ticketId, budget_preset: preset, ...(pipeline ? { pipeline } : {}) }),
 		signal: AbortSignal.timeout(30_000),
 	});
 	return { status: res.status, body: await res.json() };

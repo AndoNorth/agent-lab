@@ -1,6 +1,7 @@
 export type RunState =
   | 'RUNNING'
   | 'AWAITING_ANSWER'
+  | 'AWAITING_INVESTIGATION_APPROVAL'
   | 'AWAITING_PLAN_APPROVAL'
   | 'AWAITING_MR_REVIEW'
   | 'PAUSED'
@@ -14,6 +15,8 @@ export type Step =
   | 'fetch_ticket'
   | 'preflight'
   | 'prepare'
+  | 'investigate'
+  | 'approve_investigation'
   | 'plan'
   | 'answer'
   | 'approve_plan'
@@ -106,8 +109,36 @@ export interface Question {
   text: string
 }
 
+export type Size = 'small' | 'medium' | 'large'
+
+/** A reference to a stored artifact. The gate carries this, and the text is fetched when it is shown. */
+export interface ArtifactRef {
+  name: string
+  version: number
+  sha256: string
+}
+
+export interface ArtifactVersion extends ArtifactRef {
+  size: number
+  writer: 'session' | 'engine'
+  step: string
+  job_id: string
+  at: number
+}
+
+export interface ArtifactEntry {
+  name: string
+  current: number
+  versions: ArtifactVersion[]
+}
+
+export interface ArtifactContent extends ArtifactVersion {
+  content: string
+}
+
 export type Gate =
   | { kind: 'questions'; asked_by: 'plan' | 'implement'; round: number; questions: Question[] }
+  | { kind: 'investigation'; artifact: ArtifactRef; reworks_left: number }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | {
@@ -120,6 +151,7 @@ export type Gate =
 
 export type GateAction =
   | 'answer'
+  | 'approve_investigation'
   | 'approve_plan'
   | 'reject_plan'
   | 'approve_mr'

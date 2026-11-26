@@ -200,7 +200,7 @@ export function StartPage() {
         {
           onSuccess: ({ run_id }) => {
             setHeld(null)
-            navigate(`/runs/${run_id}`)
+            void navigate(`/runs/${run_id}`)
           },
           // A handle the server no longer knows (spent or past its lifetime) cannot be retried, so it is dropped.
           onError: (error) =>
