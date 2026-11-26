@@ -629,3 +629,22 @@ async def test_revoke_secret_deletes_the_handle_at_the_wrapper(monkeypatch):
     assert await acts.revoke_secret("h-1") is True
     assert seen == [("DELETE", "/secrets/h-1", "k")]
     assert await Activities(None, None, None, None).revoke_secret("h-1") is False
+
+
+async def test_an_own_token_job_ignores_the_shared_limit_and_sets_no_allowance(job_result):
+    gateway = FakeGateway()
+    gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+    runner = FakeRunner(job_result)
+
+    await run(
+        acts(FakeIntegrationClient(), runner, gateway=gateway).implement,
+        *job_args(),
+        None,
+        False,
+        "h-1",
+        "opus",
+    )
+
+    assert len(runner.started) == 1
+    assert gateway.allowances == {}
+    assert not [c for c in gateway.calls if c[0] == "status"]

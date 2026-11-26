@@ -636,3 +636,19 @@ def _failing(error):
         raise error
 
     return fail
+
+
+async def test_a_start_with_an_own_token_ignores_the_shared_limit(local_env):
+    from ticket_agent.secrets import SecretStore
+
+    gateway = FakeGateway()
+    gateway.blocked_until = "2030-01-01T00:00:00+00:00"
+    secrets = SecretStore()
+    handle = secrets.put("own-token-value")
+    service = RunService(
+        local_env.client, QUEUE, gateway=gateway, check_worker=False, secrets=secrets
+    )
+
+    run_id = await service.start("HOOK-102", "100k", secret_handle=handle)
+
+    assert run_id.startswith("run-HOOK-102-")
