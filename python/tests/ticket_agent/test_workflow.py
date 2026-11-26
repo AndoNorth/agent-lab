@@ -1279,7 +1279,15 @@ async def test_a_failing_ci_is_fixed_by_one_fix_job_and_then_passes(
     skip_env, n8n_results, job_result
 ):
     n8n_results["codehost-get-mr"] = sequence(
-        {"state": "open", "ci": "failing", "checks": [{"name": "lint", "state": "failing"}]},
+        {
+            "state": "open",
+            "ci": "failing",
+            "checks": [
+                {"name": "lint", "state": "failing", "summary": "E501 line too long in app.py:12"},
+                {"name": "unit", "state": "failing"},
+                {"name": "build", "state": "passing", "summary": "built fine"},
+            ],
+        },
         {"state": "open", "ci": "passing"},
     )
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -1290,7 +1298,10 @@ async def test_a_failing_ci_is_fixed_by_one_fix_job_and_then_passes(
         await act(handle, "approve_plan")
         view = await at_state(handle, MR_GATE)
         assert len(runner.started) == 2
-        assert "CI failed" in runner.started[1]["feedback"]
+        feedback = runner.started[1]["feedback"]
+        assert "CI failed on lint, unit" in feedback
+        assert "lint: E501 line too long in app.py:12" in feedback
+        assert "built fine" not in feedback
         watch = [s for s in view.steps if s.step == Step.watch_ci]
         assert [s.status for s in watch] == [StepStatus.done, StepStatus.done]
         assert watch[0].detail["ci"] == "failing" and watch[0].detail["fix_attempts"] == 1

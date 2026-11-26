@@ -16,7 +16,7 @@ CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
 ci_default() {
   case "$CODEHOST" in
     gitlab) mock gitlab new-merge-request-pipeline "$([ "$1" = failed ] && echo '{"pipeline":"failed"}' || echo '{"pipeline":null}')" ;;
-    github) mock github check-runs "$([ "$1" = failed ] && echo '{"runs":[{"name":"build","status":"completed","conclusion":"failure"},{"name":"lint","status":"completed","conclusion":"success"}]}' || echo '{"runs":[]}')" ;;
+    github) mock github check-runs "$([ "$1" = failed ] && echo '{"runs":[{"name":"build","status":"completed","conclusion":"failure","summary":"error TS2304: cannot find name widget in app.ts"},{"name":"lint","status":"completed","conclusion":"success"}]}' || echo '{"runs":[]}')" ;;
   esac
 }
 ci_for() {
@@ -60,6 +60,7 @@ BRANCH="$(view | jq -r '.mr.branch')"
 ci_for "$BRANCH"
 expect "the run reaches the review gate once CI passes" '.state == "AWAITING_MR_REVIEW"'
 expect "the failure feedback names CI" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("CI failed")'
+[ "$CODEHOST" != github ] || expect "the failing check's own summary reaches the agent" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("cannot find name widget")'
 expect "the watch ended passing after one fix attempt" '[.steps[] | select(.step == "watch_ci")] | last | (.status == "done" and .detail.ci == "passing" and .detail.fix_attempts == 1)'
 expect "the step records the pipeline link the code host gave" '[.steps[] | select(.step == "watch_ci")] | last | .detail.pipeline_url | tostring | startswith("http")'
 expect "the merge request shows both commits" '.mr.commits == 2'
