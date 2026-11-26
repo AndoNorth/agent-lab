@@ -46,6 +46,8 @@ _MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 DEAD_CHECKS = 2
 LOCK_WAIT_S = 120
 NO_TOKEN_EXIT = 97
+# What GNU `timeout` exits with when it ends the command at its deadline.
+TIMEOUT_EXIT = 124
 NO_NIX_EXIT = 96
 
 
@@ -118,6 +120,11 @@ class SubprocessHc:
                 self._paired = True
                 return
             if not self._target:
+                if code != 0:
+                    # `machine ls` itself failed, so the machine may well be paired: say what hc said, not "not paired".
+                    raise _StepFailed(
+                        f"hc machine ls failed (status {code}): {out.decode(errors='replace')[-ERROR_TAIL:]}"
+                    )
                 raise _StepFailed(
                     f"hc is not paired with {self._machine!r} and AIATM_HC_SSH_TARGET is not set"
                 )
@@ -316,6 +323,11 @@ class HcDispatchHarness:
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
         if code == str(NO_TOKEN_EXIT):
             return _failed("harness_error", "the run token was not staged on the lab host")
+        if code == str(TIMEOUT_EXIT):
+            # The lab-side `timeout` ended the session first, which is the same outcome as the runner's own deadline.
+            return _failed(
+                "timeout", f"the session did not finish within {inp.limits.timeout_s:g}s"
+            )
         raw = await self._rx(f"cat {d}/events.jsonl 2>/dev/null || true", step="read the result")
         result = _replay(raw, inp)
         if code != "0" or result is None or result.get("is_error"):
