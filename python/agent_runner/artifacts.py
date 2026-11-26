@@ -155,7 +155,7 @@ class SpecHead(BaseModel):
     factory: Factory
 
 
-def _front_matter(text: str) -> tuple[dict, str]:
+def front_matter(text: str) -> tuple[dict, str]:
     if not text.startswith("---\n"):
         raise ArtifactError(422, "invalid_artifact", ["front matter is missing"])
     end = text.find("\n---", 4)
@@ -206,7 +206,7 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
         if not isinstance(_json(content), dict):
             raise ArtifactError(422, "invalid_artifact", ["run.json must be an object"])
     elif name == "investigation.md":
-        head, body = _front_matter(content)
+        head, body = front_matter(content)
         _check(InvestigationHead, head)
         if base_sha and head["base_sha"] != base_sha:
             raise ArtifactError(
@@ -215,7 +215,7 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the findings are empty"])
     elif name == "spec.md":
-        head, body = _front_matter(content)
+        head, body = front_matter(content)
         _check(SpecHead, head)
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])

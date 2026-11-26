@@ -11,7 +11,7 @@ from pathlib import Path
 import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
-from agent_runner.artifacts import ArtifactError, ArtifactStore, validate
+from agent_runner.artifacts import ArtifactError, ArtifactStore, front_matter, validate
 from agent_runner.config import Settings
 from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
@@ -379,7 +379,12 @@ class JobManager:
                 branch=req.repo.branch,
                 turns=turns,
                 tool_calls=calls,
-                artifact={"name": stored.name, "version": stored.version, "sha256": stored.sha256},
+                artifact={
+                    "name": stored.name,
+                    "version": stored.version,
+                    "sha256": stored.sha256,
+                    "head": front_matter(content)[0],
+                },
             )
         return self._failed(
             req,

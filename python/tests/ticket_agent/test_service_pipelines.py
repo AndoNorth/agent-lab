@@ -78,3 +78,24 @@ def test_a_pipeline_with_a_prepare_step_is_runnable_and_sets_the_flag(tmp_path):
 
     assert [s["type"] for s in resolved["steps"]][:2] == ["fetch_ticket", "prepare"]
     assert not any(s["type"] == "prepare" for s in service(reg)._resolve_pipeline(None)["steps"])
+
+
+def test_a_pipeline_with_an_investigation_and_its_gate_is_runnable(tmp_path):
+    default = Path(TEMPLATE / "default.yaml").read_text()
+    (tmp_path / "default.yaml").write_text(default)
+    (tmp_path / "shaped.yaml").write_text(
+        default.replace("id: default", "id: shaped").replace(
+            "  - type: fetch_ticket\n",
+            "  - type: fetch_ticket\n  - type: investigate\n  - type: approve_investigation\n",
+            1,
+        )
+    )
+    reg = pipelines.load_dir(tmp_path)
+
+    resolved = service(reg)._resolve_pipeline("shaped")
+
+    assert [s["type"] for s in resolved["steps"]][:3] == [
+        "fetch_ticket",
+        "investigate",
+        "approve_investigation",
+    ]

@@ -16,6 +16,7 @@ with workflow.unsafe.imports_passed_through():
 # What `act` accepts in each waiting state. Any other action or state is `invalid_state`.
 VALID_ACTIONS = {
     RunState.AWAITING_ANSWER: {"answer"},
+    RunState.AWAITING_INVESTIGATION_APPROVAL: {"approve_investigation", "request_changes"},
     RunState.AWAITING_PLAN_APPROVAL: {"approve_plan", "reject_plan"},
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
     RunState.RUNNING: {"pause"},
@@ -31,6 +32,9 @@ MAX_EXTEND_TOKENS = 10_000_000
 FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
 # `cancel` is valid in every other state, whatever the run is doing. FAILED is not finished: it waits for a restart or a cancel.
 FINISHED = {RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
+# How many times a person may send the findings back. After that they can approve or cancel.
+MAX_INVESTIGATION_REWORKS = 3
+SIZES = ("small", "medium", "large")
 MAX_FEEDBACK_CHARS = 2000
 MAX_ANSWER_CHARS = 2000
 # A phase may stop to ask this many times. After that the model is told to state assumptions instead.
@@ -119,6 +123,7 @@ class TicketToMrWorkflow:
         self._resumed = False
         self._rounds = {"plan": 0, "implement": 0}
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
+        self._investigation_reworks = 0
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -170,6 +175,11 @@ class TicketToMrWorkflow:
             valid = valid - GUARDRAIL_ACTIONS
         if not self._restartable:
             valid = valid - RESTART_ACTIONS
+        if (
+            state == RunState.AWAITING_INVESTIGATION_APPROVAL
+            and self._investigation_reworks >= MAX_INVESTIGATION_REWORKS
+        ):
+            valid = valid - {"request_changes"}
         if action not in valid:
             raise ApplicationError(
                 f"{action} does not apply in {state.value}", state.value, type="invalid_state"
@@ -196,6 +206,12 @@ class TicketToMrWorkflow:
                 )
         if action == "answer":
             _check_answers(self._view.gate["questions"], payload)
+        if state == RunState.AWAITING_INVESTIGATION_APPROVAL:
+            size = (payload or {}).get("size")
+            if size is not None and size not in SIZES:
+                raise ApplicationError(
+                    f"{action} takes a size of {', '.join(SIZES)}", type="invalid_payload"
+                )
         if action in FEEDBACK_ACTIONS:
             feedback = (payload or {}).get("feedback")
             if (
@@ -284,6 +300,9 @@ class TicketToMrWorkflow:
                     ),
                     check=_preflight_failure,
                 )
+
+            if inp.investigate and workflow.patched("investigate-step"):
+                await self._investigate(ticket, inp)
 
             feedback = None
             while True:
@@ -532,6 +551,51 @@ class TicketToMrWorkflow:
             kind="llm",
         )
 
+    async def _investigate(self, ticket: dict, inp: RunInput) -> None:
+        """A read only session reports findings, and a person approves them or sends them back, up to the rework cap.
+
+        The findings are an artifact of the run: the gate carries a reference to it, never the text."""
+        view = self._view
+        feedback = None
+        while True:
+            found = await self._step(
+                Step.investigate,
+                lambda: self._call(
+                    "investigate",
+                    view.run_id,
+                    self._job_id(Step.investigate),
+                    ticket,
+                    feedback,
+                    self._remaining("plan"),
+                    inp.secret_handle,
+                    inp.claude_model,
+                    self._target,
+                    inp.claude_effort,
+                    kind="implement",
+                ),
+                phase="plan",
+                feedback=feedback,
+            )
+            await self._sync(inp.ticket_id, "needs-input")
+            action, payload = await self._gate(
+                RunState.AWAITING_INVESTIGATION_APPROVAL,
+                Step.approve_investigation,
+                {
+                    "kind": "investigation",
+                    "artifact": found["artifact"],
+                    "reworks_left": MAX_INVESTIGATION_REWORKS - self._investigation_reworks,
+                },
+            )
+            await self._sync(inp.ticket_id, "running")
+            size = payload.get("size")
+            if action == "approve_investigation":
+                if size:
+                    await self._call("record_feedback", view.run_id, "investigation", "", size)
+                return
+            feedback = payload["feedback"]
+            self._investigation_reworks += 1
+            await self._call("record_feedback", view.run_id, "investigation", feedback, size)
+
     def _job_id(self, step: Step = Step.implement) -> str:
         """The id of the model-backed row being run. A retried attempt reuses it, and the next row gets a new one."""
         return f"{self._view.run_id}-{step.value}-{sum(r.step == step for r in self._view.steps)}"
@@ -776,6 +840,7 @@ class TicketToMrWorkflow:
                 "llm_plan": LLM_RETRY,
                 "implement": IMPLEMENT_RETRY,
                 "plan_session": IMPLEMENT_RETRY,
+                "investigate": IMPLEMENT_RETRY,
             }.get(err.activity_type, INTEGRATION_RETRY)
             row.attempts = policy.maximum_attempts
 
