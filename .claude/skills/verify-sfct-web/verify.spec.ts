@@ -282,6 +282,58 @@ test("Run targets: Start offers the repo and working directory, refuses a read o
 	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
+test("Run pipelines: Start offers the pipelines the workspace defines, and the chosen one starts the run", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	const api = await targetList();
+	test.skip((api.pipelines ?? []).length < 2, "the stack offers one pipeline, so the page offers no choice");
+	const shaped = (api.pipelines ?? []).find((p) => p.id === "shaped");
+	if (!shaped) throw new Error("the workspace template needs a shaped pipeline");
+	let runId = "";
+
+	await ev.step("The Pipeline select lists what the targets route offers, with the default chosen", async () => {
+		await page.goto("/");
+		const select = page.getByLabel("Pipeline");
+		await expect(select).toBeVisible();
+		ev.json("pipelines", api);
+		ev.check("Pipeline options equal the API pipelines", await select.locator("option").allTextContents(), (api.pipelines ?? []).map((p) => p.name));
+		ev.check("the default pipeline is chosen", await select.inputValue(), api.default_pipeline);
+		await ev.shot(page, "pipelines-default");
+	});
+
+	await ev.step("Choosing the shaped pipeline starts a run that stops at the decisions gate", async () => {
+		await page.getByRole("radio", { name: TICKET_TITLE }).check();
+		await page.getByRole("radio", { name: "200k tokens" }).check();
+		await page.getByLabel("Pipeline").selectOption(shaped.id);
+		await ev.shot(page, "pipelines-shaped");
+		const sent = page.waitForRequest((r) => r.method() === "POST" && /\/webhook\/runs$/.test(r.url()));
+		await page.getByRole("button", { name: "Start run" }).click();
+		const body = (await sent).postDataJSON() as { pipeline?: string };
+		ev.check("the start request names the pipeline", body.pipeline, shaped.id);
+		await page.waitForURL(/\/runs\/[^/]+$/);
+		runId = new URL(page.url()).pathname.split("/").pop() as string;
+		await expect(page.getByText(/Waiting for your decisions, round 1 of 3/)).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("the run used the chosen pipeline", view.pipeline?.id, shaped.id);
+		await ev.shot(page, "pipelines-decisions-gate");
+	});
+
+	await ev.step("The Start page stays inside a narrow window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto("/");
+		await expect(page.getByLabel("Pipeline")).toBeVisible();
+		ev.check("narrow Start page has no horizontal scroll", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "pipelines-narrow");
+	});
+
+	await cancelOpenRuns();
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
 test("A failed run waits for Restart or Cancel: Restart runs the failed step again, Cancel ends the run", async ({ page }) => {
 	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
 	test.setTimeout(420_000);
@@ -369,8 +421,7 @@ test("A run that investigates first: the findings are read at their own gate, se
 	let runId = "";
 
 	await ev.step("The run stops at the investigation gate and the page shows the findings as markdown", async () => {
-		// The Start page does not offer a pipeline yet, so this journey starts the run through the product's API.
-		const started = await startRun("2", "200k", "investigate-first");
+				const started = await startRun("2", "200k", "investigate-first");
 		ev.check("the run is accepted", started.status, 202);
 		runId = started.body.run_id ?? "";
 		await page.goto(`/runs/${runId}`);
@@ -417,8 +468,7 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 	let runId = "";
 
 	await ev.step("The run stops at the decisions gate with a card per open decision beside the draft spec", async () => {
-		// The Start page does not offer a pipeline yet, so this journey starts the run through the product's API.
-		const started = await startRun("2", "200k", "shaped");
+				const started = await startRun("2", "200k", "shaped");
 		ev.check("the run is accepted", started.status, 202);
 		runId = started.body.run_id ?? "";
 		await page.goto(`/runs/${runId}`);

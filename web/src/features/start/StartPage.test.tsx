@@ -655,3 +655,63 @@ describe('StartPage targets', () => {
     })
   })
 })
+
+describe('StartPage pipelines', () => {
+  const offered = (pipelines: { id: string; name: string }[]): TargetList => ({
+    ...sandboxOnly,
+    pipelines,
+    default_pipeline: 'default',
+  })
+
+  beforeEach(() => {
+    vi.mocked(api.tickets).mockResolvedValue(tickets)
+    vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
+    vi.mocked(api.run).mockResolvedValue(runView())
+  })
+
+  it('shows no pipeline choice when only one pipeline exists', async () => {
+    vi.mocked(api.targets).mockResolvedValue(offered([{ id: 'default', name: 'Default' }]))
+    renderAt('/')
+
+    await screen.findByRole('radio', { name: /HOOK-102/ })
+    expect(screen.queryByLabelText('Pipeline')).not.toBeInTheDocument()
+  })
+
+  it('starts with the default pipeline untouched and sends none', async () => {
+    vi.mocked(api.targets).mockResolvedValue(
+      offered([
+        { id: 'default', name: 'Default' },
+        { id: 'shaped', name: 'Shaped' },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    expect(await screen.findByLabelText('Pipeline')).toHaveValue('default')
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k'))
+  })
+
+  it('starts the run with the chosen pipeline', async () => {
+    vi.mocked(api.targets).mockResolvedValue(
+      offered([
+        { id: 'default', name: 'Default' },
+        { id: 'shaped', name: 'Shaped' },
+      ]),
+    )
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    await user.selectOptions(await screen.findByLabelText('Pipeline'), 'shaped')
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    await waitFor(() =>
+      expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', { pipeline: 'shaped' }),
+    )
+  })
+})

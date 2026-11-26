@@ -281,7 +281,13 @@ class RunService:
     def targets(self) -> dict:
         """The targets the Start page offers, without project paths or mirror names."""
         reg = self._registry or targets.load()
-        return {"default": reg.default, "targets": [t.public() for t in reg.targets]}
+        offered = [p for p in self._pipelines.pipelines if p.runnable()] if self._pipelines else []
+        return {
+            "default": reg.default,
+            "targets": [t.public() for t in reg.targets],
+            "pipelines": [{"id": p.id, "name": p.name} for p in offered],
+            "default_pipeline": self._pipelines.default if self._pipelines else None,
+        }
 
     def _resolve_pipeline(self, name: str | None) -> dict | None:
         """The run's pipeline as plain values. None keeps the built-in flow, as before pipelines existed."""
