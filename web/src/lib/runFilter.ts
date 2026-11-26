@@ -16,7 +16,13 @@ export const RUN_FILTERS: { key: RunFilter; label: string; states: RunState[] | 
   {
     key: 'needs-you',
     label: 'Needs you',
-    states: ['AWAITING_ANSWER', 'AWAITING_PLAN_APPROVAL', 'AWAITING_MR_REVIEW', 'BUDGET_EXCEEDED'],
+    states: [
+      'AWAITING_ANSWER',
+      'AWAITING_INVESTIGATION_APPROVAL',
+      'AWAITING_PLAN_APPROVAL',
+      'AWAITING_MR_REVIEW',
+      'BUDGET_EXCEEDED',
+    ],
   },
   { key: 'running', label: 'Running', states: ['RUNNING'] },
   { key: 'paused', label: 'Paused', states: ['PAUSED'] },

@@ -5,6 +5,8 @@ export const STEP_LABELS: Record<Step, string> = {
   fetch_ticket: 'Fetch ticket',
   preflight: 'Preflight',
   prepare: 'Prepare',
+  investigate: 'Investigate',
+  approve_investigation: 'Approve investigation',
   plan: 'Plan',
   answer: 'Answer',
   approve_plan: 'Approve plan',
@@ -29,6 +31,8 @@ const PATH: Step[] = [
 
 function slot(step: Step): Step {
   if (step === 'preflight' || step === 'prepare') return 'fetch_ticket'
+  // The investigation comes before the plan and is read as part of getting to it.
+  if (step === 'investigate' || step === 'approve_investigation') return 'plan'
   return step === 'answer' ? 'plan' : step === 'watch_ci' ? 'open_mr' : step
 }
 
@@ -45,7 +49,7 @@ export function stepPosition(step: Step): string {
 }
 
 // Steps where the run waits on a person: a gate, or the answer to a question the agent asked.
-const WAITING: Step[] = ['approve_plan', 'review_mr', 'answer']
+const WAITING: Step[] = ['approve_investigation', 'approve_plan', 'review_mr', 'answer']
 
 /** The time the agent worked and the time the run waited on a person, or null when no step has a duration yet. */
 export function runTimes(steps: StepRow[]): { workingMs: number; waitingMs: number } | null {

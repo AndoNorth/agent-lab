@@ -3,6 +3,8 @@ import type {
   FailureMode,
   FailureRule,
   FailureTarget,
+  ArtifactContent,
+  ArtifactEntry,
   GateAction,
   Preset,
   Profile,
@@ -11,6 +13,7 @@ import type {
   RunSummary,
   RunSync,
   RunView,
+  Size,
   TargetList,
   TicketSummary,
   TicketView,
@@ -140,11 +143,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ force }),
     }),
+  /** The artifacts a run's stages stored, with every version. */
+  artifacts: (runId: string) =>
+    request<{ run_id: string; artifacts: ArtifactEntry[] }>(
+      `/webhook/run-artifact?id=${encodeURIComponent(runId)}`,
+    ),
+  artifact: (runId: string, name: string, version?: number) =>
+    request<ArtifactContent>(artifactUrl(runId, name, version)),
   act: (
     runId: string,
     action: GateAction,
     payload?:
-      | { feedback: string }
+      | { feedback: string; size?: Size }
+      | { size: Size }
       | { answers: { id: string; text: string }[] }
       | { tokens: number },
   ) =>
@@ -152,6 +163,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ run_id: runId, action, payload }),
     }),
+}
+
+/** Where a stored artifact is read, which is also its download link. */
+export function artifactUrl(runId: string, name: string, version?: number): string {
+  const v = version === undefined ? '' : `&version=${version}`
+  return `/webhook/run-artifact?id=${encodeURIComponent(runId)}&name=${encodeURIComponent(name)}${v}`
 }
 
 /** The run that already holds a ticket, when starting a second one was refused with 409 ticket_busy. */
