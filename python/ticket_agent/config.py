@@ -10,6 +10,7 @@ class Settings:
     tracker_base_url: str
     codehost_base_url: str
     runner_url: str
+    wrapper_url: str
     integration_key: str
     harness: str
     model_plan: str
@@ -32,6 +33,7 @@ class Settings:
             tracker_base_url=os.environ.get("AIATM_TRACKER_BASE_URL") or default_ports,
             codehost_base_url=os.environ.get("AIATM_CODEHOST_BASE_URL") or default_ports,
             runner_url=os.environ.get("AIATM_RUNNER_URL", "http://agent-runner:8200"),
+            wrapper_url=os.environ.get("AIATM_WRAPPER_URL", "http://wrapper:8100"),
             integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
             harness=os.environ.get("AIATM_HARNESS", "fake"),
             model_plan=os.environ.get("AIATM_MODEL_PLAN", "mock/fixed"),

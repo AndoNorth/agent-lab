@@ -1,6 +1,7 @@
 import asyncio
 import re
 
+import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
@@ -97,7 +98,12 @@ class Activities:
         llm_timeout_s: float = 295.0,
         harness_timeout_s: float = 900.0,
         poll_interval_s: float = 3.0,
+        wrapper_url: str | None = None,
+        wrapper_key: str = "",
     ) -> None:
+        # None leaves handles to expire on their own, which only a test without a wrapper wants.
+        self._wrapper_url = wrapper_url.rstrip("/") if wrapper_url else None
+        self._wrapper_key = wrapper_key
         self._tracker = tracker
         self._codehost = codehost
         self._llm = llm
@@ -172,6 +178,20 @@ class Activities:
         return await self._call(
             self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS
         )
+
+    @activity.defn
+    async def revoke_secret(self, handle: str) -> bool:
+        """Drops a run's token handle at the wrapper once the run is over. The handle is never logged."""
+        if not self._wrapper_url:
+            return False
+        async with httpx.AsyncClient(timeout=10.0) as http:
+            response = await http.delete(
+                f"{self._wrapper_url}/secrets/{handle}",
+                headers={"X-Integration-Key": self._wrapper_key},
+            )
+        if response.status_code != 204:
+            raise RuntimeError(f"the wrapper answered {response.status_code} to a secret revoke")
+        return True
 
     @activity.defn
     async def sync_tracker_status(self, ticket_id: str, status: str) -> dict:
@@ -440,6 +460,7 @@ class Activities:
         return [
             self.fetch_ticket,
             self.sync_tracker_status,
+            self.revoke_secret,
             self.get_digest,
             self.llm_plan,
             self.plan_session,

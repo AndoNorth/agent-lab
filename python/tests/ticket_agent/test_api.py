@@ -551,3 +551,13 @@ def test_post_secrets_rejects_out_of_range_uses_or_ttl(client, extra):
     assert response.status_code == 400
     assert response.json() == {"error": "invalid request body"}
     assert SECRET not in response.text
+
+
+def test_delete_secret_revokes_it_and_is_idempotent(client):
+    handle = client.post("/secrets", json={"value": SECRET, "uses": 3}, headers=HEADERS).json()[
+        "handle"
+    ]
+    assert client.delete(f"/secrets/{handle}").status_code == 403
+    assert client.delete(f"/secrets/{handle}", headers=HEADERS).status_code == 204
+    assert client.post(f"/secrets/{handle}/redeem", headers=HEADERS).status_code == 404
+    assert client.delete(f"/secrets/{handle}", headers=HEADERS).status_code == 204

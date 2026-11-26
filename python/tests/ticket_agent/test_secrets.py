@@ -79,3 +79,11 @@ def test_caps_are_enforced():
         with pytest.raises(ValueError):
             store.put("v", **kwargs)
     store.put("v", uses=20, ttl_s=3600)
+
+
+def test_revoke_drops_a_handle_with_uses_left():
+    store = SecretStore()
+    handle = store.put("v", uses=5)
+    assert store.revoke(handle) is True
+    assert store.redeem(handle) is None
+    assert store.revoke(handle) is False

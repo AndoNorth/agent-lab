@@ -42,6 +42,8 @@ async def main() -> None:
         # n8n's own node times out ten seconds earlier, so its contract answer arrives before this gives up.
         llm_timeout_s=settings.llm_plan_timeout_s - 5,
         harness_timeout_s=settings.harness_timeout_s,
+        wrapper_url=settings.wrapper_url,
+        wrapper_key=key,
     )
     logging.info("worker starting on task queue %s", settings.task_queue)
     await build_worker(client, acts, settings.task_queue).run()

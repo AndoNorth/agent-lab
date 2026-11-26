@@ -66,6 +66,7 @@ services:
       - AIATM_LLM_PLAN_TIMEOUT_S=${AIATM_LLM_PLAN_TIMEOUT_S:-300}
       - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
       - AIATM_INFERENCE_URL=http://inference-gateway:8400
+      - AIATM_WRAPPER_URL=http://wrapper:8100
     depends_on:
       inference-gateway:
         condition: service_healthy
