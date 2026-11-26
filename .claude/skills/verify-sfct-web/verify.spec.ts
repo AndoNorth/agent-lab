@@ -407,6 +407,59 @@ test("A run that investigates first: the findings are read at their own gate, se
 	});
 });
 
+test("A run that shapes first: decisions are answered as cards beside the draft spec, then the spec is approved", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+
+	await ev.step("The run stops at the decisions gate with a card per open decision beside the draft spec", async () => {
+		// The Start page does not offer a pipeline yet, so this journey starts the run through the product's API.
+		const started = await startRun("2", "200k", "shaped");
+		ev.check("the run is accepted", started.status, 202);
+		runId = started.body.run_id ?? "";
+		await page.goto(`/runs/${runId}`);
+		await expect(page.getByText(/Waiting for your decisions, round 1 of 3/)).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("API gate", `${view.gate?.kind} round ${view.gate?.round} open ${view.gate?.open?.length}`, "decisions round 1 open 2");
+		ev.check("a card for each open decision", await page.locator("fieldset legend").count(), 2);
+		ev.check("each recommendation is badged and preselected", `${await page.getByText("Recommended").count()} ${await page.getByRole("radio", { checked: true }).count()}`, "2 2");
+		await expect(page.getByLabel("Draft spec")).toBeVisible();
+		ev.check("nothing from the spec runs or loads as html", `${await page.locator("main script").count()} ${await page.locator("main img").count()}`, "0 0");
+		ev.json("run-shaping", view);
+		await ev.shot(page, "decisions-desktop", { fullPage: true });
+		const wide = page.viewportSize() as { width: number; height: number };
+		await page.setViewportSize({ width: 390, height: 800 });
+		const cards = await page.locator("fieldset").first().boundingBox();
+		const preview = await page.getByLabel("Draft spec").boundingBox();
+		ev.check("narrow: the draft spec is stacked below the cards", (preview?.y ?? 0) > (cards?.y ?? 0), true);
+		ev.check("narrow: no horizontal scroll", await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+		await ev.shot(page, "decisions-narrow", { fullPage: true });
+		await page.setViewportSize(wide);
+	});
+
+	await ev.step("Answering the round moves the run to the spec gate", async () => {
+		await page.getByRole("radio").nth(1).check();
+		await page.getByRole("button", { name: "Send answers" }).click();
+		await expect(page.getByText("Waiting for your approval of the spec")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_SPEC_APPROVAL");
+		ev.check("API gate", `${view.gate?.kind} revisions left ${view.gate?.revisions_left}`, "spec revisions left 3");
+		await expect(page.getByLabel("Draft spec")).toBeVisible();
+		ev.json("run-spec", view);
+		await ev.shot(page, "spec-gate", { fullPage: true });
+	});
+
+	await ev.step("Approving the spec continues to the plan gate", async () => {
+		await page.getByRole("button", { name: "Approve spec" }).click();
+		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		ev.check("steps in order", view.steps.map((r) => r.step).slice(0, 6).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,plan");
+	});
+});
+
 test("The Tracker and MR strip shows the GitLab merge request's state and its checks", async ({ page }) => {
 	test.setTimeout(240_000);
 	test.skip((await profile()).codehost !== "gitlab", "the stack's code host is not gitlab: run.sh web playwright -- --codehost gitlab");

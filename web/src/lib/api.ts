@@ -5,6 +5,7 @@ import type {
   FailureTarget,
   ArtifactContent,
   ArtifactEntry,
+  DecisionAnswer,
   GateAction,
   Preset,
   Profile,
@@ -157,6 +158,7 @@ export const api = {
       | { feedback: string; size?: Size }
       | { size: Size }
       | { answers: { id: string; text: string }[] }
+      | { answers: DecisionAnswer[] }
       | { tokens: number },
   ) =>
     request<{ state: RunState }>('/webhook/run-action', {
