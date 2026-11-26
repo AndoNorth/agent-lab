@@ -194,7 +194,8 @@ class RunService:
                     "retry_after_s": rate["resets_in_s"] or 1,
                 },
             )
-        if rate["llm_blocked_until"]:
+        # The shared limit guards the gateway, which a run on its own Claude token does not use.
+        if rate["llm_blocked_until"] and secret_handle is None:
             raise RateLimited(
                 "llm_limit",
                 {

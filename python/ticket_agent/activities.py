@@ -321,7 +321,9 @@ class Activities:
 
     async def _run_job(self, run_id: str, job_id: str, job: dict) -> dict:
         """Starts a runner job and polls it to its result."""
-        await self._admit(run_id, job_id, job["limits"]["max_tokens"])
+        # A job on its own Claude token never goes through the gateway, so the shared limit and its allowance do not apply.
+        if not job.get("secret_handle"):
+            await self._admit(run_id, job_id, job["limits"]["max_tokens"])
         try:
             await self._runner.start(job)
             while True:
