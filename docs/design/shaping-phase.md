@@ -71,7 +71,7 @@ For a shaped run the repo digest is not read through n8n: the agent reads the ch
 `investigate` and `shape` are runner job kinds beside `plan`, run as read-only Claude Code sessions with the run's own token on the same hc dispatch harness.
 Each job clones the target at the pinned SHA and runs the session read only, with `Read`, `Glob` and `Grep`.
 A read only session cannot write a file, so its final reply is the artifact: the runner validates it, stores it as a session artifact of the run, and returns only a reference to it.
-A job that needs earlier artifacts reads them from `.factory/` in its checkout, where the runner stages them.
+The runner stages what a session may read under `.factory/` in its checkout: `in-flight.json` today, and a run's earlier artifacts once the `shape` job needs them.
 The prompts, the agent definition and the skills a session uses come from the AI workspace (`.claude/agents/investigator.md`, `shaper.md` and the vendored skills), named by the `agent` setting of the pipeline step.
 The engine owns the artifact schemas and the gates, and the workspace owns the content of the prompts.
 A session whose artifact fails schema validation gets one repair attempt with the validation errors, then fails the step.
