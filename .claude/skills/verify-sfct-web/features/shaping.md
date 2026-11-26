@@ -9,7 +9,9 @@
   At the spec gate a section that is new or different from the previous version carries a Changed mark.
 - Answering moves the run to "Waiting for your approval of the spec", which offers Approve spec and Send back.
   After three revisions only Approve spec is offered, and the panel says how many decisions are still open when the rounds ran out.
-- Approving the spec continues to the plan gate.
+- A spec whose `factory` block names a domain or need the workspace does not declare shows the problems and cannot be approved, only sent back.
+  Other runs in flight in the same domains are listed as a warning, and approval is still allowed.
+- Approving the spec makes it the plan: the run goes on to implement and stops at the merge request review, with no plan step.
 
 ## How to get to it (user POV)
 

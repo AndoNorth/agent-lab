@@ -113,6 +113,31 @@ function GateContent({
             open. The decision rounds are used up, so approve the spec as it stands or send it back.
           </p>
         ) : null}
+        {gate.problems.length > 0 ? (
+          <div role="alert" className="rounded-md border border-s-fail p-3 text-s-fail">
+            <p>
+              The spec cannot be approved until its factory block is fixed. Send it back to have it
+              revised.
+            </p>
+            <ul className="list-disc pl-5">
+              {gate.problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {gate.overlaps.length > 0 ? (
+          <div role="status" className="rounded-md border border-s-wait p-3">
+            <p>Other runs in flight work in the same domains. You can still approve.</p>
+            <ul className="list-disc pl-5">
+              {gate.overlaps.map((other) => (
+                <li key={other.run_id}>
+                  {other.run_id}: {other.domains.join(', ')}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {spec ? <SpecPreview runId={view.run_id} version={spec.version} /> : null}
         <p className="text-[11px] text-muted-foreground">
           {gate.revisions_left > 0
@@ -189,7 +214,8 @@ function ApprovalPanel({ view }: { view: RunView }) {
         gate?.kind === 'investigation' &&
         gate.reworks_left === 0
       ) &&
-      !(spec.action === 'request_changes' && gate?.kind === 'spec' && gate.revisions_left === 0),
+      !(spec.action === 'request_changes' && gate?.kind === 'spec' && gate.revisions_left === 0) &&
+      !(spec.action === 'approve_spec' && gate?.kind === 'spec' && gate.problems.length > 0),
   )
   const act = useAct(view.run_id)
   const [size, setSize] = useState<Size | null>(null)

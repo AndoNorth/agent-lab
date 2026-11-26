@@ -452,11 +452,12 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		await ev.shot(page, "spec-gate", { fullPage: true });
 	});
 
-	await ev.step("Approving the spec continues to the plan gate", async () => {
+	await ev.step("Approving the spec makes it the plan: the run goes on to implement and stops at the MR review", async () => {
+		await expect(page.getByRole("alert")).toHaveCount(0);
 		await page.getByRole("button", { name: "Approve spec" }).click();
-		await expect(page.getByText("Waiting for your approval of the plan")).toBeVisible({ timeout: 90_000 });
-		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
-		ev.check("steps in order", view.steps.map((r) => r.step).slice(0, 6).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,plan");
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
+		ev.check("steps in order, with no plan step", view.steps.map((r) => r.step).slice(0, 6).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,implement");
 	});
 });
 
