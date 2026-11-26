@@ -131,6 +131,11 @@ class TicketToMrWorkflow:
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
         self._investigation_reworks = 0
         self._spec_revisions = 0
+        # What the run record keeps for learning: each gate action with its time, and the decision answers that
+        # departed from the recommendation.
+        self._gate_actions: list[dict] = []
+        self._overrides = 0
+        self._decision_answers = 0
         # Set once a spec is approved: the body that stands in for the plan.
         self._spec_plan: str | None = None
 
@@ -165,6 +170,9 @@ class TicketToMrWorkflow:
             self._view.pause = None
             self._view.state = RunState.RUNNING
             return {"state": self._view.state.value}
+        self._gate_actions.append(
+            {"action": action, "by": self._view.owner, "at": workflow.now().isoformat()}
+        )
         self._decision = (action, payload or {})
         self._view.state = RunState.RUNNING
         self._view.gate = None
@@ -252,9 +260,51 @@ class TicketToMrWorkflow:
             if not self._cancelled:
                 raise
             await self._end_cancelled(inp.ticket_id)
+        if workflow.patched("run-record"):
+            await self._record_run()
         if inp.secret_handle and workflow.patched("revoke-secret"):
             await self._revoke(inp.secret_handle)
         return self._view
+
+    async def _record_run(self) -> None:
+        """Best effort: the run record is for learning, so a runner that cannot store it never changes the run's outcome."""
+        view = self._view
+        record = {
+            "outcome": view.state.value,
+            "ticket_id": self._ticket_id,
+            "owner": view.owner,
+            "pipeline": (view.pipeline or {}).get("id"),
+            "steps": [
+                {
+                    "step": r.step.value,
+                    "iteration": r.iteration,
+                    "status": r.status.value,
+                    "attempts": r.attempts,
+                    "duration_ms": r.duration_ms,
+                    "tokens": r.tokens,
+                }
+                for r in view.steps
+            ],
+            "rounds": dict(self._rounds),
+            "spec_revisions": self._spec_revisions,
+            "investigation_reworks": self._investigation_reworks,
+            "decision_answers": self._decision_answers,
+            "recommendation_overrides": self._overrides,
+            "gate_actions": self._gate_actions,
+            "tokens": view.budget.spent_tokens,
+            "cost_usd": view.budget.cost_usd,
+            "error": view.error,
+        }
+        try:
+            await workflow.execute_activity(
+                "record_run",
+                args=[view.run_id, record],
+                result_type=dict,
+                start_to_close_timeout=CANCEL_SYNC_TIMEOUT,
+                retry_policy=RetryPolicy(maximum_attempts=2),
+            )
+        except ActivityError as err:
+            self._warn("run_record", err, "could not store the run record")
 
     async def _revoke(self, handle: str) -> None:
         """Best effort: an unreachable wrapper leaves the handle to its own expiry, so the run's end is not blocked."""
@@ -665,6 +715,10 @@ class TicketToMrWorkflow:
                 )
                 await self._sync(inp.ticket_id, "running")
                 rounds += 1
+                self._decision_answers += len(payload["answers"])
+                self._overrides += sum(
+                    1 for a in payload["answers"] if not a.get("kept_recommendation")
+                )
                 await self._call("record_answers", view.run_id, rounds, payload["answers"])
                 continue
             spec_version = refs["spec.md"]["version"]
@@ -925,6 +979,8 @@ class TicketToMrWorkflow:
         self._decision = None
         view.pause_requested = False
         await self._sync(self._ticket_id, "failed")
+        if workflow.patched("run-record"):
+            await self._record_run()
         await workflow.wait_condition(lambda: self._decision is not None)
         view.error = None
         await self._sync(self._ticket_id, "running")
