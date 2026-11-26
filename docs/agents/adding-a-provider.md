@@ -40,6 +40,7 @@ Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, reso
 `gitlab` is the second n8n folder: it goes through `lib-gitlab-request` the way `github` goes through `lib-github-request`, maps GitLab's failures in `lib-integration-response`, and has its own fake in `python/mock_apis/gitlab.py` with `check-gitlab.sh` for what the neutral contract does not cover.
 A code host that reports CI returns it as `ci` on the Mr (`passing`, `failing` or `pending`, left out when there is no pipeline), which `check-ports.sh` checks for shape.
 GitLab's `head_pipeline.status` becomes `ci` in the `Shape` code of `int-codehost-get-mr`.
+When there is a pipeline, a second call (`Call GitLab 2`) reads `/pipelines/<id>/jobs` and `Step 3` maps each job that is not skipped or manual to a check, with a failing job's `failure_reason` as its `summary`.
 The GitHub folder reads the pull request's head commit check runs in a second call (`Call GitHub 2`) and maps them in `Step 3`: `checks` is one `{name, state}` per run (a failing run also carries `summary`, its output summary cut to 500 characters, which Watch CI puts in the fix feedback), `ci` is `failing` when any run failed, else `pending` when any has not completed, else `passing`, and `pipeline_url` is the first failing run's page, or the first run's.
 
 `file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `AIATM_TRACKER_BASE_URL` or `AIATM_CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
@@ -55,7 +56,7 @@ It is also the shortest model to copy for another backend that is not an n8n fol
 | `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. A read-only tracker answers the read-only result instead. |
 | `codehost-get-digest` | `hint_paths` | `default_branch`, `files`, `readme`, `snippets`: the repo digest the plan call reads |
 | `codehost-open-mr` | `ticket_id`, `branch`, `title`, `body` | an Mr: `id`, `url`, `branch`, `base`, `title`, `state`, `head_sha`. The same branch twice returns the one MR. |
-| `codehost-get-mr` | `mr_id` | the Mr. `ci` is `passing`, `failing` or `pending` and is left out when there is no CI. `checks` (GitHub only for now) lists `{name, state}` per check. `pipeline_url` links to the pipeline or failing check and is left out with `ci`. |
+| `codehost-get-mr` | `mr_id` | the Mr. `ci` is `passing`, `failing` or `pending` and is left out when there is no CI. `checks` lists `{name, state}` per check. `pipeline_url` links to the pipeline or failing check and is left out with `ci`. |
 | `codehost-comment-mr` | `mr_id`, `body`, `marker` | `comment_id`, updated in place on a repeated `marker` |
 
 The status values are `ready`, `running`, `needs-input`, `in-review`, `done` and `failed`.

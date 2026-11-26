@@ -13,6 +13,7 @@ def reset(request: Request):
     request.app.state.chaos.reset()
     request.app.state.new_mr_pipeline = None
     request.app.state.gh_checks = {}
+    request.app.state.gl_jobs = {}
     return {"status": "reset", "tickets": db.count(), "issues": db.count_issues()}
 
 
