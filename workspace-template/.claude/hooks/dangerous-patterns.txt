@@ -1,0 +1,98 @@
+# Workspace command guard - dangerous command denylist.
+# One POSIX-ERE regex (grep -E) per line. Blank lines and # comments are ignored.
+# Read by deny-dangerous.sh, wired as a Claude Code PreToolUse hook.
+# Edit this file to tune; changes apply immediately (no restarts needed).
+# Adapters for Pi/OpenCode/Hermes convert [:space:] to \s automatically.
+
+# 1. rm aimed at root, the whole home folder, or the whole /Users tree
+(^|[;&|[:space:]])rm[[:space:]]+((-[a-zA-Z]+|--[a-z-]+)[[:space:]]+)*["']?/["']?[[:space:]]*($|[;&|])
+(^|[;&|[:space:]])rm[[:space:]]+((-[a-zA-Z]+|--[a-z-]+)[[:space:]]+)*["']?/\*
+(^|[;&|[:space:]])rm[[:space:]]+((-[a-zA-Z]+|--[a-z-]+)[[:space:]]+)*["']?(~|\$HOME|\$\{HOME\})/?["']?[[:space:]]*($|[;&|])
+(^|[;&|[:space:]])rm[[:space:]]+((-[a-zA-Z]+|--[a-z-]+)[[:space:]]+)*["']?(~|\$HOME|\$\{HOME\})/\*
+(^|[;&|[:space:]])rm[[:space:]]+((-[a-zA-Z]+|--[a-z-]+)[[:space:]]+)*["']?/Users(/[^/[:space:]"']+)?/?["']?[[:space:]]*($|[;&|])
+--no-preserve-root
+
+# 2. disk destroyers (writing to raw disks, formatting, erasing)
+(^|[;&|[:space:]])dd[[:space:]][^;&|]*of=["']?/dev/
+>[[:space:]]*/dev/(r?disk|sd[a-z]|nvme)
+(^|[;&|[:space:]])mkfs(\.[A-Za-z0-9]+)?([[:space:]]|$)
+(^|[;&|[:space:]])diskutil[[:space:]]+(erase[A-Za-z]*|partitionDisk|zeroDisk|secureErase|apfs[[:space:]]+(delete|erase)[A-Za-z]*)
+
+# 3. deleting with admin power
+(^|[;&|[:space:]])sudo[[:space:]]+(-[a-zA-Z]+[[:space:]]+)*rm([[:space:]]|$)
+
+# 4. fork bomb (freezes the machine)
+:\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*\|[[:space:]]*:[[:space:]]*&[[:space:]]*\}[[:space:]]*;[[:space:]]*:
+
+# 5. piping the internet straight into a shell
+(^|[;&|[:space:]])(curl|wget)[[:space:]][^;&|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|z|da)?sh([[:space:]]|$)
+
+# 6. rewriting remote git history (--force-with-lease stays allowed)
+(^|[;&|[:space:]])git[[:space:]]+push[^;&|]*[[:space:]](-f|--force)([[:space:]]|$)
+(^|[;&|[:space:]])git[[:space:]]+push[^;&|]*[[:space:]]\+[A-Za-z0-9._/-]
+
+# 6b. deleting remote branches/tags (git push --delete, -d, or ":branch" refspec)
+(^|[;&|[:space:]])git[[:space:]]+push[^;&|]*[[:space:]](--delete|-d)([[:space:]]|$)
+(^|[;&|[:space:]])git[[:space:]]+push[^;&|]*[[:space:]]:[A-Za-z0-9._/-]
+
+# 7. breaking permissions/ownership on the whole system
+(^|[;&|[:space:]])chmod[[:space:]][^;&|]*777[[:space:]]+["']?/["']?[[:space:]]*($|[;&|])
+(^|[;&|[:space:]])chown[[:space:]]+-R[^;&|]*[[:space:]]+/["']?[[:space:]]*($|[;&|])
+
+# 8. destroying the reflog safety net (makes local history rewrites unrecoverable)
+(^|[;&|[:space:]])git[[:space:]]+reflog[[:space:]]+expire[^;&|]*--expire(-unreachable)?(=|[[:space:]]+)now
+(^|[;&|[:space:]])git[[:space:]]+gc[^;&|]*--prune(=|[[:space:]]+)(now|all)
+
+# 9. GitHub CLI (gh): irreversible or account-level destruction + token exfil
+(^|[;&|[:space:]])gh[[:space:]]+repo[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])gh[[:space:]]+release[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])gh[[:space:]]+(secret|ssh-key|gpg-key)[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])gh[[:space:]]+api[[:space:]][^;&|]*(-X|--method)(=|[[:space:]]+)(DELETE|delete)
+(^|[;&|[:space:]])gh[[:space:]]+repo[[:space:]]+edit[^;&|]*--visibility(=|[[:space:]]+)public
+(^|[;&|[:space:]])gh[[:space:]]+auth[[:space:]]+token([[:space:]]|$)
+
+# 10. cloud/container destructive operations - added locally, not upstream
+(^|[;&|[:space:]])kubectl[[:space:]]+delete[[:space:]]+(namespace|ns)([[:space:]]|$)
+(^|[;&|[:space:]])kubectl[[:space:]]+delete[[:space:]]+node([[:space:]]|$)
+(^|[;&|[:space:]])kubectl[[:space:]]+delete[[:space:]]+pvc?([[:space:]]|$)
+(^|[;&|[:space:]])kubectl[[:space:]]+delete[^;&|]*--all(-namespaces)?([[:space:]]|$)
+(^|[;&|[:space:]])docker[[:space:]]+system[[:space:]]+prune[^;&|]*(-a|--all)([[:space:]]|$)
+(^|[;&|[:space:]])docker[[:space:]]+volume[[:space:]]+rm\b[^;&|]*[[:space:]](-f|--force)([[:space:]]|$)
+(^|[;&|[:space:]])aws[[:space:]]+s3[[:space:]]+rb\b[^;&|]*--force([[:space:]]|$)
+(^|[;&|[:space:]])aws[[:space:]]+rds[[:space:]]+delete-db-instance([[:space:]]|$)
+(^|[;&|[:space:]])aws[[:space:]]+ec2[[:space:]]+terminate-instances([[:space:]]|$)
+(^|[;&|[:space:]])az[[:space:]]+group[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])terraform[[:space:]]+destroy([[:space:]]|$)
+(^|[;&|[:space:]])gcloud[[:space:]]+projects[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])gcloud[[:space:]]+sql[[:space:]]+instances[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])gcloud[[:space:]]+compute[[:space:]]+instances[[:space:]]+delete([[:space:]]|$)
+(^|[;&|[:space:]])helm[[:space:]]+(uninstall|delete)([[:space:]]|$)
+(^|[;&|[:space:]])docker[[:space:]]+(container[[:space:]]+)?rm\b[^;&|]*(-f|--force)[^;&|]*\$\([[:space:]]*docker[[:space:]]+ps
+(^|[;&|[:space:]])crontab\b[^;&|]*[[:space:]]-r([[:space:]]|$)
+(^|[;&|])[[:space:]]*(sudo[[:space:]]+)?(shutdown|reboot|poweroff|halt)([[:space:]]|$)
+(^|[;&|[:space:]])systemctl[[:space:]]+(reboot|poweroff|halt)([[:space:]]|$)
+
+# 11. datastore destruction - added locally, not upstream. DROP/TRUNCATE are
+# scoped to a command line that also names a SQL CLI (psql/mysql/mariadb/
+# sqlite3), in either order, so `kubectl exec`/`docker exec` wrapping and
+# piped-in SQL (`echo "..." | psql`) both still match, but a commit message
+# or comment that merely mentions "DROP TABLE" in prose does not - it never
+# names the tool. dropDatabase()/FLUSHALL/FLUSHDB stay unscoped: they're not
+# plausible prose, so the false-positive risk that justifies scoping the SQL
+# keywords doesn't apply to them.
+\b(psql|mysql|mariadb|sqlite3)\b.*\b[Dd][Rr][Oo][Pp][[:space:]]+([Tt][Aa][Bb][Ll][Ee]|[Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]|[Ss][Cc][Hh][Ee][Mm][Aa])\b
+\b[Dd][Rr][Oo][Pp][[:space:]]+([Tt][Aa][Bb][Ll][Ee]|[Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]|[Ss][Cc][Hh][Ee][Mm][Aa])\b.*\b(psql|mysql|mariadb|sqlite3)\b
+\b(psql|mysql|mariadb|sqlite3)\b.*\b[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee][[:space:]]+[Tt][Aa][Bb][Ll][Ee]\b
+\b[Tt][Rr][Uu][Nn][Cc][Aa][Tt][Ee][[:space:]]+[Tt][Aa][Bb][Ll][Ee]\b.*\b(psql|mysql|mariadb|sqlite3)\b
+\b[Dd][Rr][Oo][Pp][Dd][Aa][Tt][Aa][Bb][Aa][Ss][Ee]\b
+\b[Ff][Ll][Uu][Ss][Hh][Aa][Ll][Ll]\b
+\b[Ff][Ll][Uu][Ss][Hh][Dd][Bb]\b
+
+# 12. local secret exfiltration to the network - added locally, not upstream
+(^|[;&|[:space:]])cat[[:space:]][^;&|]*(\.ssh/id_(rsa|ed25519|ecdsa)|\.aws/credentials|\.env)\b[^;&]*\|[[:space:]]*(curl|wget|nc|ncat|socat)\b
+(^|[;&|[:space:]])curl[[:space:]][^;&|]*@[^[:space:];&|]*(\.ssh/id_(rsa|ed25519|ecdsa)|\.aws/credentials|\.env)\b
+
+# 13. shared cluster and host - dispatched agents never change a cluster or escalate
+(^|[;&|[:space:]])kubectl[[:space:]]+([^;&|]*[[:space:]])?(apply|create|delete|patch|replace|scale|rollout|edit|drain|cordon|uncordon|taint|label|annotate|set|exec|cp|port-forward)([[:space:]]|$)
+(^|[;&|[:space:]])kind[[:space:]]+(delete|create)[[:space:]]+cluster
+(^|[;&|[:space:]])sudo([[:space:]]|$)

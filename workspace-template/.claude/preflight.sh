@@ -13,6 +13,14 @@ command -v git >/dev/null && ok "git is available" || fail "git is not installed
 [ -f repos/INDEX.md ] && ok "repos/INDEX.md present" || fail "repos/INDEX.md missing"
 [ -f pipelines/default.yaml ] && ok "default pipeline present" || fail "pipelines/default.yaml missing"
 
+command -v jq >/dev/null && ok "jq is available (the command guard needs it)" || fail "jq is not installed, the command guard would let every command through"
+if [ -x .claude/hooks/deny-dangerous.sh ]; then
+  [ "$(printf '%s' '{"tool_input":{"command":"sudo true"}}' | .claude/hooks/deny-dangerous.sh >/dev/null 2>&1; echo $?)" = 2 ] \
+    && ok "command guard blocks a denied command" || fail "command guard did not block a denied command"
+else
+  fail ".claude/hooks/deny-dangerous.sh missing or not executable"
+fi
+
 # Add checks for what your repos need (cluster access, toolchain, mirrors) below.
 
 if [ "$fails" -gt 0 ]; then echo "PREFLIGHT FAILED ($fails failed)"; exit 1; fi
