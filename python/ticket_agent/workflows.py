@@ -131,6 +131,8 @@ class TicketToMrWorkflow:
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
         self._investigation_reworks = 0
         self._spec_revisions = 0
+        # Set once a spec is approved: the body that stands in for the plan.
+        self._spec_plan: str | None = None
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -217,6 +219,11 @@ class TicketToMrWorkflow:
             _check_answers(self._view.gate["questions"], payload)
         if action == "answer_decisions":
             _check_decision_answers(self._view.gate["open"], payload)
+        if action == "approve_spec" and self._view.gate["problems"]:
+            raise ApplicationError(
+                "the spec's factory block has problems: " + "; ".join(self._view.gate["problems"]),
+                type="invalid_payload",
+            )
         if state == RunState.AWAITING_INVESTIGATION_APPROVAL:
             size = (payload or {}).get("size")
             if size is not None and size not in SIZES:
@@ -319,7 +326,10 @@ class TicketToMrWorkflow:
                 await self._shape(ticket, inp)
 
             feedback = None
-            while True:
+            if self._spec_plan is not None:
+                plan = {"plan_md": self._spec_plan, "confidence": 1.0}
+                self._digest = await self._call("get_digest", ticket, self._target)
+            while self._spec_plan is None:
                 plan = await self._ask(
                     "plan",
                     lambda answers, allow: self._plan(ticket, feedback, answers, allow, inp),
@@ -657,6 +667,8 @@ class TicketToMrWorkflow:
                 rounds += 1
                 await self._call("record_answers", view.run_id, rounds, payload["answers"])
                 continue
+            spec_version = refs["spec.md"]["version"]
+            checked = await self._call("check_spec", view.run_id, spec_version)
             action, payload = await self._gate(
                 RunState.AWAITING_SPEC_APPROVAL,
                 Step.approve_spec,
@@ -665,14 +677,21 @@ class TicketToMrWorkflow:
                     "open": open_ids,
                     "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
                     "artifacts": artifacts,
+                    "problems": checked["problems"],
+                    "overlaps": checked["overlaps"],
                 },
             )
             await self._sync(inp.ticket_id, "running")
             if action == "approve_spec":
+                # The approved spec is the plan: the plan step and its gate are skipped.
+                self._spec_plan = checked["plan_md"]
                 return
             self._spec_revisions += 1
             revise = True
-            await self._call("record_feedback", view.run_id, "spec", payload["feedback"], None)
+            feedback = payload["feedback"]
+            if checked["problems"]:
+                feedback += "\n\nThe spec also has to fix: " + "; ".join(checked["problems"]) + "."
+            await self._call("record_feedback", view.run_id, "spec", feedback, None)
 
     def _job_id(self, step: Step = Step.implement) -> str:
         """The id of the model-backed row being run. A retried attempt reuses it, and the next row gets a new one."""

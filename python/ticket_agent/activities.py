@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from collections.abc import Callable
 
 import httpx
 from temporalio import activity
@@ -11,6 +12,7 @@ from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
 from n8n_integration.temporal import to_application_error
+from ticket_agent.registry import Registry, RegistryError, overlapping, spec_parts
 
 _TICKET_KEYS = ("id", "key", "title", "body", "labels", "acceptance_criteria")
 _DIGEST_KEYS = ("default_branch", "files", "readme", "snippets")
@@ -104,6 +106,8 @@ class Activities:
         wrapper_url: str | None = None,
         wrapper_key: str = "",
         artifact_key: str = "",
+        registry: Registry | None = None,
+        in_flight: Callable[[str], list[dict]] | None = None,
     ) -> None:
         # None leaves handles to expire on their own, which only a test without a wrapper wants.
         self._wrapper_url = wrapper_url.rstrip("/") if wrapper_url else None
@@ -118,6 +122,10 @@ class Activities:
         self._harness_timeout_s = harness_timeout_s
         self._poll_interval_s = poll_interval_s
         self._artifact_key = artifact_key
+        # None accepts any domain or need, which is a workspace with no `domains.yaml` to check against.
+        self._registry = registry
+        # The other runs in flight and the domains they name, as `{run_id, domains}`. Empty until a run registry exists.
+        self._in_flight = in_flight or (lambda run_id: [])
 
     @staticmethod
     async def _call(
@@ -467,6 +475,29 @@ class Activities:
         return {"outcome": "done", "artifacts": result["artifacts"], "usage": result["usage"]}
 
     @activity.defn
+    async def check_spec(self, run_id: str, version: int) -> dict:
+        """Reads a stored spec for its gate: the body that becomes the plan, what is wrong with its `factory` block
+        against the workspace registry, and the other runs in flight that share a domain."""
+        try:
+            stored = await self._runner.artifact(run_id, "spec.md", version)
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        if stored is None:
+            raise ApplicationError(
+                "the spec is not stored", type="spec_missing", non_retryable=True
+            )
+        try:
+            factory, body = spec_parts(stored["content"])
+        except RegistryError as err:
+            return {"plan_md": "", "problems": [str(err)], "overlaps": []}
+        problems = self._registry.problems(factory) if self._registry else []
+        return {
+            "plan_md": body,
+            "problems": problems,
+            "overlaps": overlapping(factory.get("domains") or [], self._in_flight(run_id)),
+        }
+
+    @activity.defn
     async def record_answers(self, run_id: str, round_no: int, answers: list[dict]) -> dict:
         """Stores a person's answers to one round of decisions as the next `answers` version."""
         if not self._artifact_key:
@@ -658,6 +689,7 @@ class Activities:
             self.investigate,
             self.shape,
             self.record_answers,
+            self.check_spec,
             self.record_feedback,
             self.preflight,
             self.plan_session,

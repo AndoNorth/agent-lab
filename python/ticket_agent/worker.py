@@ -8,6 +8,7 @@ from n8n_integration.client import IntegrationClient
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from providers.model import resolve_model
+from ticket_agent import registry
 from ticket_agent.activities import Activities
 from ticket_agent.config import Settings
 from ticket_agent.workflows import TicketToMrWorkflow
@@ -45,6 +46,7 @@ async def main() -> None:
         wrapper_url=settings.wrapper_url,
         wrapper_key=key,
         artifact_key=settings.artifact_key,
+        registry=registry.load(settings.registry_dir) if settings.registry_dir else None,
     )
     logging.info("worker starting on task queue %s", settings.task_queue)
     await build_worker(client, acts, settings.task_queue).run()

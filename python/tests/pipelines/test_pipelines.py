@@ -83,3 +83,23 @@ def test_every_built_in_step_has_a_registry_entry():
 
     # `answer` is the gate an agent question opens, not a step a pipeline lists.
     assert {s.value for s in Step} - {"answer"} <= set(pipelines.STEP_TYPES)
+
+
+def test_the_template_shaped_pipeline_runs_without_plan_steps_and_the_others_still_need_them():
+    reg = pipelines.load_dir(TEMPLATE / "pipelines", agents={"worker", "observer"})
+    shaped = reg.get("shaped")
+    assert shaped.runnable()
+    assert not {"plan", "approve_plan"} & {s.type for s in shaped.steps}
+    assert reg.get("investigate-first").runnable()
+
+
+def test_a_shaped_pipeline_that_keeps_the_plan_steps_is_not_runnable():
+    text = GOOD.replace(
+        "steps:\n",
+        "steps:\n  - type: shape\n  - type: answer_decisions\n  - type: approve_spec\n",
+        1,
+    )
+    text = text.replace(
+        "  - type: validate\n    commands: [make test, make lint]\n    on_fail: feedback\n", ""
+    )
+    assert not pipelines.parse(text, agents={"worker", "observer"}).runnable()

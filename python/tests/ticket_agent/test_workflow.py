@@ -11,6 +11,7 @@ from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
 from ticket_agent.models import RunInput, RunState, Step, StepStatus
+from ticket_agent.registry import Registry
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
 
@@ -20,8 +21,10 @@ PLAN_GATE = RunState.AWAITING_PLAN_APPROVAL
 MR_GATE = RunState.AWAITING_MR_REVIEW
 
 
-def worker(env, n8n, runner):
-    acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0, artifact_key="artifact-key")
+def worker(env, n8n, runner, **extra):
+    acts = Activities(
+        n8n, n8n, n8n, runner, poll_interval_s=0, artifact_key="artifact-key", **extra
+    )
     return build_worker(env.client, acts, QUEUE)
 
 
@@ -1765,12 +1768,23 @@ DECISIONS_GATE = RunState.AWAITING_DECISIONS
 SPEC_GATE = RunState.AWAITING_SPEC_APPROVAL
 
 
+SPEC = (
+    "---\nfactory:\n  domains: [backend]\n  profile: backend\n  hot_reload: false\n  needs: []\n"
+    "  validation: unit tests\n---\n\n## Spec\n\nSign the body.\n"
+)
+
+
+def stored_spec(runner, content: str = SPEC):
+    """The spec the shape job stored, which the spec gate reads back."""
+    runner.stored[RUN_ID] = {"spec.md": {"name": "spec.md", "version": 1, "content": content}}
+
+
 def shaping(job_result, opens: list[list[str]]):
     """A runner that answers each shape job with the next list of open decisions (the last one repeats)."""
     queue = list(opens)
 
     def make(job: dict) -> dict:
-        if job["kind"] != "shape":
+        if job.get("kind") != "shape":
             return job_result(job)
         n = int(job["job_id"].rsplit("-", 1)[1])
         open_ids = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -1804,7 +1818,7 @@ async def start_shaping(env):
 
 
 def shape_jobs(runner):
-    return [j for j in runner.started if j["kind"] == "shape"]
+    return [j for j in runner.started if j.get("kind") == "shape"]
 
 
 def answers_puts(runner):
@@ -1828,6 +1842,7 @@ async def test_a_round_of_decisions_is_answered_then_the_spec_is_approved(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [["d1", "d2"], []]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         view = await reach(handle, DECISIONS_GATE)
@@ -1860,7 +1875,7 @@ async def test_a_round_of_decisions_is_answered_then_the_spec_is_approved(
         assert view.gate["kind"] == "spec" and view.gate["open"] == []
         assert view.gate["revisions_left"] == 3 and view.gate["artifacts"][0]["version"] == 2
         await act(handle, "approve_spec")
-        await at_state(handle, PLAN_GATE)
+        await at_state(handle, MR_GATE)
         await handle.cancel()
 
     (put,) = answers_puts(runner)
@@ -1880,6 +1895,7 @@ async def test_a_decision_nobody_answered_stays_open_into_the_next_round(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [["d1", "d2"], ["d2"], []]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         await reach(handle, DECISIONS_GATE, 1)
@@ -1900,6 +1916,7 @@ async def test_answers_must_name_open_decisions_and_say_something(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [["d1", "d2"]]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         await reach(handle, DECISIONS_GATE)
@@ -1932,6 +1949,7 @@ async def test_after_three_rounds_the_spec_gate_opens_even_with_decisions_still_
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [["d1"]]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         for round_no in range(1, 4):
@@ -1951,6 +1969,7 @@ async def test_sending_the_spec_back_revises_it_and_opens_no_new_round(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         await reach(handle, SPEC_GATE, 1)
@@ -1969,6 +1988,7 @@ async def test_after_three_revisions_the_spec_can_only_be_approved(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         for n in range(1, 4):
@@ -1980,13 +2000,14 @@ async def test_after_three_revisions_the_spec_can_only_be_approved(
             await act(handle, "request_changes", {"feedback": "once more"})
         assert update_error(excinfo).type == "invalid_state"
         await act(handle, "approve_spec")
-        await at_state(handle, PLAN_GATE)
+        await at_state(handle, MR_GATE)
         await handle.cancel()
 
 
 async def test_a_run_cancelled_at_the_decisions_gate_stops_there(skip_env, n8n_results, job_result):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [["d1"]]))
+    stored_spec(runner)
     async with worker(skip_env, n8n, runner):
         handle = await start_shaping(skip_env)
         await reach(handle, DECISIONS_GATE)
@@ -1994,3 +2015,88 @@ async def test_a_run_cancelled_at_the_decisions_gate_stops_there(skip_env, n8n_r
         view = await at_state(handle, RunState.CANCELLED)
 
     assert view.gate is None and answers_puts(runner) == []
+
+
+def implement_plans(runner):
+    return [j["plan_md"] for j in runner.started if j.get("kind", "implement") == "implement"]
+
+
+async def test_the_approved_spec_is_the_plan_and_no_plan_step_runs(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, SPEC_GATE)
+        await act(handle, "approve_spec")
+        view = await at_state(handle, MR_GATE)
+        await handle.cancel()
+
+    assert implement_plans(runner) == ["## Spec\n\nSign the body."]
+    steps = [r.step for r in view.steps]
+    assert "plan" not in steps and "approve_plan" not in steps
+    assert calls(n8n, "llm-plan") == []
+
+
+async def test_a_domain_the_workspace_does_not_declare_blocks_approval(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(
+        runner,
+        SPEC.replace("[backend]", "[backend, quantum]").replace("needs: []", "needs: [crane]"),
+    )
+    registry = Registry(frozenset({"backend", "ui"}), frozenset())
+    async with worker(skip_env, n8n, runner, registry=registry):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE)
+        assert view.gate["problems"] == [
+            "unknown domain quantum; the workspace declares backend, ui",
+            "unknown need crane; the workspace declares none",
+        ]
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "approve_spec")
+        assert update_error(excinfo).type == "invalid_payload"
+        assert (await view_of(handle)).state == SPEC_GATE
+        await act(handle, "request_changes", {"feedback": "Fix the names."})
+        await reach(handle, SPEC_GATE, 2)
+        await handle.cancel()
+
+    (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
+    text = json.loads(put["content"])["text"]
+    assert text.startswith("Fix the names.") and "unknown domain quantum" in text
+
+
+async def test_a_spec_with_declared_values_has_no_problems(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    registry = Registry(frozenset({"backend"}), frozenset())
+    async with worker(skip_env, n8n, runner, registry=registry):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE)
+        await handle.cancel()
+
+    assert view.gate["problems"] == [] and view.gate["overlaps"] == []
+
+
+async def test_another_run_in_the_same_domain_is_a_warning_and_approval_still_works(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    others = [
+        {"run_id": "run-OTHER-1", "domains": ["backend", "ui"]},
+        {"run_id": "run-OTHER-2", "domains": ["docs"]},
+    ]
+    async with worker(skip_env, n8n, runner, in_flight=lambda run_id: others):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE)
+        assert view.gate["overlaps"] == [{"run_id": "run-OTHER-1", "domains": ["backend"]}]
+        await act(handle, "approve_spec")
+        await at_state(handle, MR_GATE)
+        await handle.cancel()

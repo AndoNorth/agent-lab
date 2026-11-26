@@ -79,6 +79,11 @@ services:
       - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
       - AIATM_INFERENCE_URL=http://inference-gateway:8400
       - AIATM_WRAPPER_URL=http://wrapper:8100
+      # The AI workspace directory with domains.yaml and locks.yaml, which an approved spec is checked against.
+      # Empty accepts any domain. The mock profile reads the workspace template.
+      - AIATM_REGISTRY_DIR=${AIATM_REGISTRY_DIR:-}
+    volumes:
+      - ${AIATM_WORKSPACE_DIR:-../../workspace-template}:/workspace:ro
     depends_on:
       inference-gateway:
         condition: service_healthy

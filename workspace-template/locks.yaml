@@ -1,0 +1,2 @@
+# The lock types a spec's `factory.needs` may name. Empty until a lock is declared, so nothing changes without one.
+locks: []

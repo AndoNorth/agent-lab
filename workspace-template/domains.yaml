@@ -1,0 +1,13 @@
+# The domains a spec's `factory.domains` may name. Each deployment lists its own, and the engine refuses a spec that
+# names one that is not here.
+domains:
+  - id: backend
+    description: Server code, APIs and workers
+  - id: ui
+    description: The web app
+  - id: db-migrations
+    description: Schema and data migrations
+  - id: infrastructure
+    description: Stacks, compose files, scripts and CI
+  - id: docs
+    description: Documentation only

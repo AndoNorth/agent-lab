@@ -24,6 +24,8 @@ class Settings:
     min_llm_tokens: int
     # The AI workspace's pipelines directory. Empty means every run uses the built-in flow.
     pipelines_dir: str = ""
+    # The AI workspace directory holding `domains.yaml` and `locks.yaml`. Empty turns the spec checks off.
+    registry_dir: str = ""
     # CI watch after the merge request opens: seconds between polls, the longest wait (0 turns the step off), fix attempts.
     ci_poll_s: int = 30
     ci_wait_s: int = 0
@@ -57,6 +59,7 @@ class Settings:
             rate_cap_per_hour=int(os.environ.get("AIATM_RATE_CAP_PER_HOUR", "5")),
             min_llm_tokens=int(os.environ.get("AIATM_MIN_LLM_TOKENS", "500")),
             pipelines_dir=os.environ.get("AIATM_PIPELINES_DIR", ""),
+            registry_dir=os.environ.get("AIATM_REGISTRY_DIR", ""),
             ci_poll_s=int(os.environ.get("AIATM_CI_POLL_S", "30")),
             ci_wait_s=int(os.environ.get("AIATM_CI_WAIT_S", "0")),
             ci_fix_attempts=int(os.environ.get("AIATM_CI_FIX_ATTEMPTS", "2")),

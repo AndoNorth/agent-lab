@@ -52,6 +52,7 @@ BUILT_IN_FLOW = (
     "review_mr",
     "comment",
 )
+SHAPED_FLOW = tuple(s for s in BUILT_IN_FLOW if s not in ("plan", "approve_plan"))
 
 
 # Steps a pipeline may add to the built-in flow, because the workflow runs them from a flag on the run.
@@ -85,7 +86,10 @@ class Pipeline:
     steps: tuple[PipelineStep, ...]
 
     def runnable(self) -> bool:
-        return tuple(s.type for s in self.steps if s.type not in OPTIONAL_STEPS) == BUILT_IN_FLOW
+        flow = tuple(s.type for s in self.steps if s.type not in OPTIONAL_STEPS)
+        # A shaping phase ends in an approved spec that stands in for the plan, so its pipeline has no plan steps.
+        shaped = any(s.type == "shape" for s in self.steps)
+        return flow == (SHAPED_FLOW if shaped else BUILT_IN_FLOW)
 
     def plain(self) -> dict:
         """The pipeline as plain values, for workflow input and the run view."""
