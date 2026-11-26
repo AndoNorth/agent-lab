@@ -363,6 +363,27 @@ act approve_mr
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "and the restarted run completes with its result" 200 '.state == "COMPLETED" and (.result.mr_url | length) > 0 and .result.comment_id != null'
 
+echo "a run that investigates first"
+req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\",\"pipeline\":\"investigate-first\"}"
+check "a run on the investigate-first pipeline is accepted" 202 '.run_id | startswith("run-2-")'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_INVESTIGATION_APPROVAL"' || true
+check "the run stops at the investigation gate, before any plan, with a reference to the stored findings" 200 '.state == "AWAITING_INVESTIGATION_APPROVAL" and .gate.kind == "investigation" and .gate.artifact.name == "investigation.md" and .gate.artifact.version == 1 and .gate.reworks_left == 3 and ([.steps[].step] == ["fetch_ticket", "investigate", "approve_investigation"]) and .pipeline.id == "investigate-first"'
+req GET "/webhook/run-artifact?id=$RUN_ID&name=investigation.md"
+check "the findings are readable through the n8n route, as a session artifact written by the investigate step" 200 '.writer == "session" and .step == "investigate" and (.content | startswith("---")) and (.content | contains("## Findings"))'
+act approve_plan
+check "a plan action at the investigation gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_INVESTIGATION_APPROVAL"'
+act request_changes '{"feedback":"Check the retry path too.","size":"large"}'
+wait_run "$RUN_ID" '.state == "AWAITING_INVESTIGATION_APPROVAL" and .gate.artifact.version == 2' || true
+check "feedback reruns the investigation as a new version with one rework used" 200 '.gate.artifact.version == 2 and .gate.reworks_left == 2 and ([.steps[] | select(.step == "investigate")] | length) == 2'
+req GET "/webhook/run-artifact?id=$RUN_ID&name=feedback.json"
+check "the feedback and size are stored by the engine for the rerun" 200 '.writer == "engine" and (.content | fromjson | .gate == "investigation" and .text == "Check the retry path too." and .size == "large")'
+act approve_investigation
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+check "approving the findings continues to the plan gate" 200 '.state == "AWAITING_PLAN_APPROVAL" and .gate.kind == "plan"'
+act cancel
+wait_run "$RUN_ID" '.state == "CANCELLED"' || true
+
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
