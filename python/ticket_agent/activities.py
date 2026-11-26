@@ -419,6 +419,79 @@ class Activities:
         return {"outcome": "done", "artifact": result["artifact"], "usage": result["usage"]}
 
     @activity.defn
+    async def shape(
+        self,
+        run_id: str,
+        job_id: str,
+        ticket: dict,
+        revise: bool,
+        max_tokens: int,
+        secret_handle: str | None,
+        claude_model: str | None = None,
+        target: dict | None = None,
+        claude_effort: str | None = None,
+    ) -> dict:
+        """A read only session that stores `decisions.json` and `spec.md`. The result names both."""
+        try:
+            pin = await self._runner.artifact(run_id, "run.json")
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        base_sha = json.loads(pin["content"]).get("base_sha") if pin else None
+        job = {
+            "job_id": job_id,
+            "run_id": run_id,
+            "kind": "shape",
+            "repo": _repo("main", f"agent/{job_id}"[:100], target),
+            "ticket": ticket,
+            "plan_md": "",
+            "base_sha": base_sha,
+            "revise": revise,
+            "secret_handle": secret_handle,
+            "claude_model": claude_model,
+            "claude_effort": claude_effort,
+            "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
+        }
+        result = await self._run_job(run_id, job_id, job)
+        failure = result.get("failure") or {}
+        if result.get("outcome") == "interrupted":
+            if failure.get("reason") == "budget":
+                return {"outcome": "budget", "usage": result["usage"]}
+            if result.get("blocked_until"):
+                raise rate_limited(result["blocked_until"])
+        if result.get("outcome") != "done" or not result.get("artifacts"):
+            raise ApplicationError(
+                f"the shape session failed: {failure.get('message') or result.get('outcome')}",
+                type="ShapeFailed",
+                non_retryable=True,
+            )
+        return {"outcome": "done", "artifacts": result["artifacts"], "usage": result["usage"]}
+
+    @activity.defn
+    async def record_answers(self, run_id: str, round_no: int, answers: list[dict]) -> dict:
+        """Stores a person's answers to one round of decisions as the next `answers` version."""
+        if not self._artifact_key:
+            return {"skipped": "no artifact key"}
+        body = {
+            "round": round_no,
+            "answers": [
+                {
+                    "decision_id": a["decision_id"],
+                    "option_id": a.get("option_id") or None,
+                    "text": a.get("text") or None,
+                    "kept_recommendation": bool(a.get("kept_recommendation")),
+                }
+                for a in answers
+            ],
+        }
+        try:
+            await self._runner.put_artifact(
+                run_id, "answers.json", json.dumps(body), "answer_decisions", self._artifact_key
+            )
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return {"recorded": True}
+
+    @activity.defn
     async def record_feedback(
         self, run_id: str, gate: str, text: str, size: str | None = None
     ) -> dict:
@@ -583,6 +656,8 @@ class Activities:
             self.llm_plan,
             self.prepare,
             self.investigate,
+            self.shape,
+            self.record_answers,
             self.record_feedback,
             self.preflight,
             self.plan_session,

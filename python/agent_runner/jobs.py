@@ -11,7 +11,15 @@ from pathlib import Path
 import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
-from agent_runner.artifacts import ArtifactError, ArtifactStore, front_matter, validate
+from agent_runner.artifacts import (
+    ArtifactError,
+    ArtifactStore,
+    Decisions,
+    front_matter,
+    shape_errors,
+    split_shape_reply,
+    validate,
+)
 from agent_runner.config import Settings
 from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
@@ -20,6 +28,7 @@ from agent_runner.investigate_prompt import build_investigate_prompt
 from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState, Usage
 from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
+from agent_runner.shape_prompt import build_shape_prompt
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
 
@@ -273,6 +282,8 @@ class JobManager:
             return await self._preflight(req, workspace), False
         if req.kind == "investigate":
             return await self._investigate(req, publish, workspace), False
+        if req.kind == "shape":
+            return await self._shape(req, publish, workspace), False
         try:
             source, upstream = self._clone_source(req)
         except targets.TargetError as err:
@@ -320,8 +331,45 @@ class JobManager:
         return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
 
     async def _investigate(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
-        """A read only session at the pinned commit. Its reply is `investigation.md`: it is checked against the
-        schema, given one repair attempt with the errors, and then stored as a session artifact of the run."""
+        """A read only session at the pinned commit. Its reply is `investigation.md`."""
+
+        def prompt(sha, answered, previous, errors):
+            return build_investigate_prompt(req.ticket, sha, req.feedback, previous, errors)
+
+        def produce(content, sha):
+            validate("investigation.md", content, base_sha=sha)
+            return [("investigation.md", content)]
+
+        return await self._artifact_job(req, publish, workspace, "investigate", (), prompt, produce)
+
+    async def _shape(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
+        """A read only session that answers with `decisions.json` and `spec.md`. A person's answers are staged for it,
+        and a reply that closes a decision nobody answered is refused."""
+        store = self.artifacts
+
+        def prompt(sha, answered, previous, errors):
+            return build_shape_prompt(req.ticket, sha, answered, req.revise, previous, errors)
+
+        def produce(content, sha):
+            parts = split_shape_reply(content)
+            validate("decisions.json", parts["decisions.json"])
+            validate("spec.md", parts["spec.md"])
+            decisions = Decisions.model_validate_json(parts["decisions.json"])
+            answered = _answered(store, req.run_id)
+            last = answered[-1] if answered else set()
+            before = set().union(*answered) if answered else set()
+            if errors := shape_errors(decisions, before, last):
+                raise ArtifactError(422, "invalid_artifact", errors)
+            return [("decisions.json", parts["decisions.json"]), ("spec.md", parts["spec.md"])]
+
+        names = ("investigation.md", "decisions.json", "answers.json", "feedback.json")
+        return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)
+
+    async def _artifact_job(
+        self, req, publish, workspace, step, stage, prompt_for, produce
+    ) -> JobResult:
+        """A read only session at the pinned commit whose reply is one or more artifacts. The reply is checked, the
+        session gets one repair attempt with the errors, and the artifacts are stored as session artifacts of the run."""
         if self.artifacts is None:
             return self._failed(req, "harness_error", "the runner has no artifact store")
         try:
@@ -336,60 +384,76 @@ class JobManager:
         context.mkdir()
         # The runs in flight, for the session to weigh. Nothing fills it until the domain state table exists.
         (context / "in-flight.json").write_text(json.dumps({"runs": []}))
+        answered = False
+        for name in stage:
+            try:
+                _, text = self.artifacts.get(req.run_id, name)
+            except ArtifactError:
+                continue
+            (context / name).write_text(text)
+            answered = answered or name == "answers.json"
         usage, turns, calls, errors, previous = Usage(), 0, 0, None, None
         for _ in range(2):
-            prompt = build_investigate_prompt(req.ticket, sha, req.feedback, previous, errors)
+            prompt = prompt_for(sha, answered, previous, errors)
             out, made = await self._run_harness(req, workspace, 0, prompt=prompt)
             usage, turns, calls = _add_usage(usage, out.usage), turns + out.turns, calls + made
             if out.outcome != "done":
                 return self._failed(
                     req,
                     out.failure.reason if out.failure else "harness_error",
-                    out.failure.message if out.failure else "the investigation did not finish",
+                    out.failure.message if out.failure else f"the {step} session did not finish",
                     usage=usage,
                     turns=turns,
                     tool_calls=calls,
                 )
             content = _unfenced(out.summary)
             try:
-                validate("investigation.md", content, base_sha=sha)
+                produced = produce(content, sha)
             except ArtifactError as err:
                 errors, previous = err.detail or [err.reason], content
                 continue
+            refs = []
             try:
-                stored = self.artifacts.put(
-                    req.run_id,
-                    "investigation.md",
-                    content,
-                    writer="session",
-                    step="investigate",
-                    job_id=req.job_id,
-                    redact=(self._job_tokens.get(req.job_id) or "",),
-                )
+                for name, text in produced:
+                    stored = self.artifacts.put(
+                        req.run_id,
+                        name,
+                        text,
+                        writer="session",
+                        step=step,
+                        job_id=req.job_id,
+                        redact=(self._job_tokens.get(req.job_id) or "",),
+                    )
+                    refs.append(
+                        {
+                            "name": stored.name,
+                            "version": stored.version,
+                            "sha256": stored.sha256,
+                            "head": _head(name, text),
+                        }
+                    )
             except ArtifactError as err:
                 return self._failed(
                     req, "harness_error", f"the artifact was refused: {err.reason}", usage=usage
                 )
             return JobResult(
                 outcome="done",
-                summary=f"Stored investigation.md version {stored.version}.",
+                summary="Stored "
+                + ", ".join(f"{r['name']} version {r['version']}" for r in refs)
+                + ".",
                 usage=usage,
                 cost_usd=out.cost_usd,
                 log_tail=out.log_tail[-2000:],
                 branch=req.repo.branch,
                 turns=turns,
                 tool_calls=calls,
-                artifact={
-                    "name": stored.name,
-                    "version": stored.version,
-                    "sha256": stored.sha256,
-                    "head": front_matter(content)[0],
-                },
+                artifact=refs[0],
+                artifacts=refs,
             )
         return self._failed(
             req,
             "harness_error",
-            "the session's investigation.md failed validation twice: " + "; ".join(errors or []),
+            "the session's reply failed validation twice: " + "; ".join(errors or []),
             usage=usage,
             turns=turns,
             tool_calls=calls,
@@ -480,7 +544,7 @@ class JobManager:
                 )
                 if plan_job
                 else prompt,
-                read_only=plan_job or req.kind == "investigate",
+                read_only=plan_job or req.kind in ("investigate", "shape"),
                 preflight=req.kind == "preflight",
             ),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s, self._s.max_turns or None),
@@ -603,6 +667,30 @@ async def reaper(manager: JobManager, interval_s: float = 5.0) -> None:
         await asyncio.sleep(interval_s)
         with contextlib.suppress(Exception):
             await manager.reap()
+
+
+def _head(name: str, content: str) -> dict:
+    """What the workflow may read of a stored artifact without fetching it: the front matter, or the open decisions."""
+    if name == "investigation.md":
+        return front_matter(content)[0]
+    if name == "decisions.json":
+        parsed = Decisions.model_validate_json(content)
+        return {"open": [d.id for d in parsed.decisions if d.status == "open"]}
+    return {}
+
+
+def _answered(store: ArtifactStore | None, run_id: str) -> list[set[str]]:
+    """The decision ids each round of answers covered, oldest first."""
+    if store is None:
+        return []
+    rounds = []
+    for entry in store.listing(run_id):
+        if entry["name"] != "answers.json":
+            continue
+        for v in entry["versions"]:
+            _, text = store.get(run_id, "answers.json", v["version"])
+            rounds.append({a["decision_id"] for a in json.loads(text)["answers"]})
+    return rounds
 
 
 def _add_usage(a: Usage, b: Usage) -> Usage:

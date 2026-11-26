@@ -76,9 +76,11 @@ class JobRequest(BaseModel):
     # A preflight job runs the workspace's own preflight script on the lab host, with no model and no checkout.
     # An investigate job is read only like a plan job: it works from `base_sha`, answers with `investigation.md`, and the
     # runner stores that as a session artifact of the run.
-    kind: Literal["implement", "plan", "preflight", "investigate"] = "implement"
+    kind: Literal["implement", "plan", "preflight", "investigate", "shape"] = "implement"
     digest: dict | None = None
     base_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,64}$")
+    # A shape job after the spec gate sent the spec back: revise the spec and open no new decisions.
+    revise: bool = False
 
     @field_validator("job_id")
     @classmethod
@@ -131,6 +133,8 @@ class JobResult(BaseModel):
     plan: dict | None = None
     # The artifact an investigate job stored: name, version and sha256, never the content.
     artifact: dict | None = None
+    # Every artifact the job stored, in order, each as name, version, sha256 and a small head the workflow can use.
+    artifacts: list[dict] = Field(default_factory=list)
 
 
 class JobState(BaseModel):

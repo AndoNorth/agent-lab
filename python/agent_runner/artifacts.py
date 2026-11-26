@@ -221,6 +221,46 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
             raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])
 
 
+SHAPE_MARKERS = ("decisions.json", "spec.md")
+
+
+def split_shape_reply(reply: str) -> dict[str, str]:
+    """The two artifacts of a shape reply, each under a line `=== <name> ===`, in that order."""
+    parts: dict[str, str] = {}
+    rest = reply
+    for i, name in enumerate(SHAPE_MARKERS):
+        marker = f"=== {name} ==="
+        head, found, tail = rest.partition(marker)
+        if not found or (i == 0 and head.strip()):
+            raise ArtifactError(
+                422,
+                "invalid_artifact",
+                [
+                    f'the reply must hold the sections "=== {n} ===" in this order'
+                    for n in SHAPE_MARKERS
+                ],
+            )
+        if i > 0:
+            parts[SHAPE_MARKERS[i - 1]] = head.strip()
+        rest = tail
+    parts[SHAPE_MARKERS[-1]] = rest.strip()
+    return parts
+
+
+def shape_errors(
+    decisions: Decisions, answered_before: set[str], answered_last: set[str]
+) -> list[str]:
+    """What a person's answers require of the next round: an answered decision is closed with its answer, and a
+    session never closes a decision nobody answered."""
+    errors = []
+    for d in decisions.decisions:
+        if d.id in answered_last and d.status != "closed":
+            errors.append(f"decision {d.id} was answered and must be closed")
+        if d.status == "closed" and d.id not in answered_before | answered_last:
+            errors.append(f"decision {d.id} is closed but no person answered it")
+    return errors
+
+
 # --- store -------------------------------------------------------------------------------------------------------
 
 

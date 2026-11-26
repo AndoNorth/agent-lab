@@ -1759,3 +1759,238 @@ async def test_approving_with_a_size_records_it_and_plan_actions_do_not_apply(
 
     (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
     assert json.loads(put["content"]) == {"gate": "investigation", "text": "", "size": "small"}
+
+
+DECISIONS_GATE = RunState.AWAITING_DECISIONS
+SPEC_GATE = RunState.AWAITING_SPEC_APPROVAL
+
+
+def shaping(job_result, opens: list[list[str]]):
+    """A runner that answers each shape job with the next list of open decisions (the last one repeats)."""
+    queue = list(opens)
+
+    def make(job: dict) -> dict:
+        if job["kind"] != "shape":
+            return job_result(job)
+        n = int(job["job_id"].rsplit("-", 1)[1])
+        open_ids = queue.pop(0) if len(queue) > 1 else queue[0]
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {"input_tokens": 400, "output_tokens": 200, "requests": 1, "model": "m"},
+            "artifacts": [
+                {
+                    "name": "decisions.json",
+                    "version": n,
+                    "sha256": f"d{n}",
+                    "head": {"open": open_ids},
+                },
+                {"name": "spec.md", "version": n, "sha256": f"s{n}", "head": {}},
+            ],
+        }
+
+    return make
+
+
+async def start_shaping(env):
+    return await env.client.start_workflow(
+        TicketToMrWorkflow.run,
+        RunInput("HOOK-102", "200k", target=TARGET, shape=True),
+        id=RUN_ID,
+        task_queue=QUEUE,
+    )
+
+
+def shape_jobs(runner):
+    return [j for j in runner.started if j["kind"] == "shape"]
+
+
+def answers_puts(runner):
+    return [json.loads(p["content"]) for p in runner.puts if p["name"] == "answers.json"]
+
+
+async def reach(handle, state, version=None):
+    """The view once the run is at `state` with the decisions or spec at `version`, since a gate repeats."""
+    for _ in range(200):
+        view = await view_of(handle)
+        if view.state == state and (
+            version is None or view.gate["artifacts"][0]["version"] == version
+        ):
+            return view
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"run never reached {state} v{version}, last {view.state}")
+
+
+async def test_a_round_of_decisions_is_answered_then_the_spec_is_approved(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [["d1", "d2"], []]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, DECISIONS_GATE)
+        assert view.gate == {
+            "kind": "decisions",
+            "round": 1,
+            "rounds_left": 3,
+            "open": ["d1", "d2"],
+            "artifacts": [
+                {"name": "decisions.json", "version": 1, "sha256": "d1"},
+                {"name": "spec.md", "version": 1, "sha256": "s1"},
+            ],
+        }
+        assert [r.step for r in view.steps] == ["fetch_ticket", "shape", "answer_decisions"]
+        await act(
+            handle,
+            "answer_decisions",
+            {
+                "answers": [
+                    {"decision_id": "d1", "option_id": "b"},
+                    {
+                        "decision_id": "d2",
+                        "text": "Use the header X-Sig",
+                        "kept_recommendation": False,
+                    },
+                ]
+            },
+        )
+        view = await reach(handle, SPEC_GATE)
+        assert view.gate["kind"] == "spec" and view.gate["open"] == []
+        assert view.gate["revisions_left"] == 3 and view.gate["artifacts"][0]["version"] == 2
+        await act(handle, "approve_spec")
+        await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+    (put,) = answers_puts(runner)
+    assert put["round"] == 1
+    assert put["answers"][0] == {
+        "decision_id": "d1",
+        "option_id": "b",
+        "text": None,
+        "kept_recommendation": False,
+    }
+    assert put["answers"][1]["text"] == "Use the header X-Sig"
+    assert [j["revise"] for j in shape_jobs(runner)] == [False, False]
+
+
+async def test_a_decision_nobody_answered_stays_open_into_the_next_round(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [["d1", "d2"], ["d2"], []]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, DECISIONS_GATE, 1)
+        await act(
+            handle, "answer_decisions", {"answers": [{"decision_id": "d1", "option_id": "a"}]}
+        )
+        view = await reach(handle, DECISIONS_GATE, 2)
+        assert (
+            view.gate["open"] == ["d2"]
+            and view.gate["round"] == 2
+            and view.gate["rounds_left"] == 2
+        )
+        await handle.cancel()
+
+
+async def test_answers_must_name_open_decisions_and_say_something(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [["d1", "d2"]]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, DECISIONS_GATE)
+        for bad in (
+            {},
+            {"answers": []},
+            {"answers": [{"decision_id": "d9", "option_id": "a"}]},
+            {"answers": [{"decision_id": "d1"}]},
+            {"answers": [{"decision_id": "d1", "text": "  "}]},
+            {
+                "answers": [
+                    {"decision_id": "d1", "option_id": "a"},
+                    {"decision_id": "d1", "option_id": "b"},
+                ]
+            },
+        ):
+            with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+                await act(handle, "answer_decisions", bad)
+            assert update_error(excinfo).type == "invalid_payload"
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "approve_spec")
+        assert update_error(excinfo).type == "invalid_state"
+        assert (await view_of(handle)).state == DECISIONS_GATE
+        await handle.cancel()
+    assert answers_puts(runner) == []
+
+
+async def test_after_three_rounds_the_spec_gate_opens_even_with_decisions_still_open(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [["d1"]]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        for round_no in range(1, 4):
+            view = await reach(handle, DECISIONS_GATE, round_no)
+            assert view.gate["rounds_left"] == 4 - round_no
+            await act(
+                handle, "answer_decisions", {"answers": [{"decision_id": "d1", "option_id": "a"}]}
+            )
+        view = await reach(handle, SPEC_GATE, 4)
+        assert view.gate["open"] == ["d1"]
+        await handle.cancel()
+    assert len(answers_puts(runner)) == 3
+
+
+async def test_sending_the_spec_back_revises_it_and_opens_no_new_round(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, SPEC_GATE, 1)
+        await act(handle, "request_changes", {"feedback": "Add a rollback section."})
+        view = await reach(handle, SPEC_GATE, 2)
+        assert view.gate["revisions_left"] == 2
+        await handle.cancel()
+
+    assert [j["revise"] for j in shape_jobs(runner)] == [False, True]
+    (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
+    assert json.loads(put["content"]) == {"gate": "spec", "text": "Add a rollback section."}
+
+
+async def test_after_three_revisions_the_spec_can_only_be_approved(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        for n in range(1, 4):
+            await reach(handle, SPEC_GATE, n)
+            await act(handle, "request_changes", {"feedback": f"again {n}"})
+        view = await reach(handle, SPEC_GATE, 4)
+        assert view.gate["revisions_left"] == 0
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "request_changes", {"feedback": "once more"})
+        assert update_error(excinfo).type == "invalid_state"
+        await act(handle, "approve_spec")
+        await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+
+async def test_a_run_cancelled_at_the_decisions_gate_stops_there(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [["d1"]]))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, DECISIONS_GATE)
+        await act(handle, "cancel")
+        view = await at_state(handle, RunState.CANCELLED)
+
+    assert view.gate is None and answers_puts(runner) == []
