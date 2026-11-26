@@ -47,6 +47,7 @@ mock merge-request "$(jq -nc --arg b "$BRANCH" '{branch: $b, pipeline: "success"
 expect "the run reaches the review gate once CI passes" '.state == "AWAITING_MR_REVIEW"'
 expect "the failure feedback names CI" '[.steps[] | select(.step == "implement" and .iteration == 2) | .feedback] | .[0] | tostring | contains("CI failed")'
 expect "the watch ended passing after one fix attempt" '[.steps[] | select(.step == "watch_ci")] | last | (.status == "done" and .detail.ci == "passing" and .detail.fix_attempts == 1)'
+expect "the step records the pipeline link the code host gave" '[.steps[] | select(.step == "watch_ci")] | last | .detail.pipeline_url | tostring | contains("/pipelines/")'
 expect "the merge request shows both commits" '.mr.commits == 2'
 act approve_mr
 expect "the run completes" '.state == "COMPLETED"'
