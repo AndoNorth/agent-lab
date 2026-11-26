@@ -49,12 +49,18 @@ It adds step types to the registry in `python/pipelines.py`: `prepare`, `investi
 The two gates and the decisions round are human gates, like `approve_plan`.
 After `approve_spec` the shaped pipeline continues into the existing `implement` step with the approved spec as its plan, so a shaped run still completes while the execution stage is built.
 The plan text is the whole spec without its front matter, and the `factory` block is ignored until the execution stage reads it.
-The workflow reads the resolved pipeline from `RunInput`, as it does for the registry steps today, and each new behaviour is behind `workflow.patched`.
+Today the workflow does not execute a pipeline: `TicketToMrWorkflow._execute` runs one fixed flow, the resolved pipeline is only recorded for the run page, and `Pipeline.runnable()` accepts a pipeline only when it lists exactly the built-in steps.
+Stage 1 therefore adds its steps to that flow behind flags on `RunInput`, not through a generic interpreter.
+`prepare` is an optional step: a pipeline that lists it stays runnable, the service sets `RunInput.prepare`, and the step runs right after `fetch_ticket`.
+The later steps (`investigate`, `shape` and the three gates) join the same way, as one branch of `_execute` chosen by the pipeline's id, with the step list in the file checked against what the branch runs.
+A generic interpreter that runs any listed step order is the remaining work of #73 and is not a prerequisite of this stage.
+Each new behaviour is behind `workflow.patched`, and the new `RunInput` fields are appended with defaults.
 
 **Prepare.**
 `prepare` records the base commit the run works from.
 The mirror is kept current by the operator's sync, which holds the GitLab token, so `prepare` does not fetch from GitLab by itself.
 `prepare` is a short request to the runner (`POST /prepare`), because the runner already mounts the mirrors read only at `/mirrors`.
+The worker passes the limit and records the pin: it writes `run.json` with the commit, and a retry or a later call reads the first pin back and never moves it.
 The runner reads the age of the sync from the `.last-sync` stamp in that directory, and the limit is `AIATM_MIRROR_MAX_AGE_H` on the wrapper, 24 hours by default like the workspace preflight.
 When the stamp is older than the limit, or the target's mirror is missing, the run fails with the sync instruction, and otherwise `prepare` pins the mirror's `main` SHA in `run.json`.
 Every later session clones the target at that SHA, so the investigation, the shaping rounds and the execution stage all see the same code.
