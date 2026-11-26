@@ -56,6 +56,8 @@ _ACTIVITY_STEP = {
     "prepare": Step.prepare,
     "investigate": Step.investigate,
     "record_feedback": Step.approve_investigation,
+    "shape": Step.shape,
+    "record_answers": Step.answer_decisions,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,
@@ -258,6 +260,10 @@ class RunService:
                     investigate=bool(
                         resolved_pipeline
                         and any(s["type"] == "investigate" for s in resolved_pipeline["steps"])
+                    ),
+                    shape=bool(
+                        resolved_pipeline
+                        and any(s["type"] == "shape" for s in resolved_pipeline["steps"])
                     ),
                     mirror_max_age_h=self._mirror_max_age_h,
                 ),

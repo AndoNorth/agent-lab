@@ -17,6 +17,8 @@ with workflow.unsafe.imports_passed_through():
 VALID_ACTIONS = {
     RunState.AWAITING_ANSWER: {"answer"},
     RunState.AWAITING_INVESTIGATION_APPROVAL: {"approve_investigation", "request_changes"},
+    RunState.AWAITING_DECISIONS: {"answer_decisions"},
+    RunState.AWAITING_SPEC_APPROVAL: {"approve_spec", "request_changes"},
     RunState.AWAITING_PLAN_APPROVAL: {"approve_plan", "reject_plan"},
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
     RunState.RUNNING: {"pause"},
@@ -34,6 +36,10 @@ FEEDBACK_ACTIONS = {"reject_plan", "request_changes"}
 FINISHED = {RunState.CANCELLED, RunState.COMPLETED, RunState.UNKNOWN}
 # How many times a person may send the findings back. After that they can approve or cancel.
 MAX_INVESTIGATION_REWORKS = 3
+# Rounds of decisions a person answers, and times the spec may be sent back. After either cap the spec can only be
+# approved, or the run cancelled.
+MAX_DECISION_ROUNDS = 3
+MAX_SPEC_REVISIONS = 3
 SIZES = ("small", "medium", "large")
 MAX_FEEDBACK_CHARS = 2000
 MAX_ANSWER_CHARS = 2000
@@ -124,6 +130,7 @@ class TicketToMrWorkflow:
         self._rounds = {"plan": 0, "implement": 0}
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
         self._investigation_reworks = 0
+        self._spec_revisions = 0
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -180,6 +187,8 @@ class TicketToMrWorkflow:
             and self._investigation_reworks >= MAX_INVESTIGATION_REWORKS
         ):
             valid = valid - {"request_changes"}
+        if state == RunState.AWAITING_SPEC_APPROVAL and self._spec_revisions >= MAX_SPEC_REVISIONS:
+            valid = valid - {"request_changes"}
         if action not in valid:
             raise ApplicationError(
                 f"{action} does not apply in {state.value}", state.value, type="invalid_state"
@@ -206,6 +215,8 @@ class TicketToMrWorkflow:
                 )
         if action == "answer":
             _check_answers(self._view.gate["questions"], payload)
+        if action == "answer_decisions":
+            _check_decision_answers(self._view.gate["open"], payload)
         if state == RunState.AWAITING_INVESTIGATION_APPROVAL:
             size = (payload or {}).get("size")
             if size is not None and size not in SIZES:
@@ -303,6 +314,9 @@ class TicketToMrWorkflow:
 
             if inp.investigate and workflow.patched("investigate-step"):
                 await self._investigate(ticket, inp)
+
+            if inp.shape and workflow.patched("shape-step"):
+                await self._shape(ticket, inp)
 
             feedback = None
             while True:
@@ -596,6 +610,70 @@ class TicketToMrWorkflow:
             self._investigation_reworks += 1
             await self._call("record_feedback", view.run_id, "investigation", feedback, size)
 
+    async def _shape(self, ticket: dict, inp: RunInput) -> None:
+        """Rounds of decisions for a person, then the spec for approval.
+
+        A round is a read only session that stores the decisions and the spec. Answers are stored by the engine, and
+        the next session reads them. After the round cap, or once the spec has been sent back, no new round opens."""
+        view = self._view
+        rounds, revise = 0, False
+        while True:
+            found = await self._step(
+                Step.shape,
+                lambda: self._call(
+                    "shape",
+                    view.run_id,
+                    self._job_id(Step.shape),
+                    ticket,
+                    revise,
+                    self._remaining("plan"),
+                    inp.secret_handle,
+                    inp.claude_model,
+                    self._target,
+                    inp.claude_effort,
+                    kind="implement",
+                ),
+                phase="plan",
+            )
+            refs = {a["name"]: a for a in found["artifacts"]}
+            open_ids = refs["decisions.json"]["head"]["open"]
+            artifacts = [
+                {k: a[k] for k in ("name", "version", "sha256")} for a in found["artifacts"]
+            ]
+            await self._sync(inp.ticket_id, "needs-input")
+            if open_ids and not revise and rounds < MAX_DECISION_ROUNDS:
+                _, payload = await self._gate(
+                    RunState.AWAITING_DECISIONS,
+                    Step.answer_decisions,
+                    {
+                        "kind": "decisions",
+                        "round": rounds + 1,
+                        "rounds_left": MAX_DECISION_ROUNDS - rounds,
+                        "open": open_ids,
+                        "artifacts": artifacts,
+                    },
+                )
+                await self._sync(inp.ticket_id, "running")
+                rounds += 1
+                await self._call("record_answers", view.run_id, rounds, payload["answers"])
+                continue
+            action, payload = await self._gate(
+                RunState.AWAITING_SPEC_APPROVAL,
+                Step.approve_spec,
+                {
+                    "kind": "spec",
+                    "open": open_ids,
+                    "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
+                    "artifacts": artifacts,
+                },
+            )
+            await self._sync(inp.ticket_id, "running")
+            if action == "approve_spec":
+                return
+            self._spec_revisions += 1
+            revise = True
+            await self._call("record_feedback", view.run_id, "spec", payload["feedback"], None)
+
     def _job_id(self, step: Step = Step.implement) -> str:
         """The id of the model-backed row being run. A retried attempt reuses it, and the next row gets a new one."""
         return f"{self._view.run_id}-{step.value}-{sum(r.step == step for r in self._view.steps)}"
@@ -841,6 +919,7 @@ class TicketToMrWorkflow:
                 "implement": IMPLEMENT_RETRY,
                 "plan_session": IMPLEMENT_RETRY,
                 "investigate": IMPLEMENT_RETRY,
+                "shape": IMPLEMENT_RETRY,
             }.get(err.activity_type, INTEGRATION_RETRY)
             row.attempts = policy.maximum_attempts
 
@@ -960,6 +1039,34 @@ def _check_answers(questions: list[dict], payload: dict | None) -> None:
         raise invalid
     if any(not a["text"].strip() or len(a["text"]) > MAX_ANSWER_CHARS for a in answers):
         raise invalid
+
+
+def _check_decision_answers(open_ids: list[str], payload: dict | None) -> None:
+    """One entry per decision answered: an option id or free text. A decision left out keeps the recommendation as a
+    proposal and stays open."""
+    invalid = ApplicationError(
+        "answer_decisions needs answers of an option id or text for the open decisions",
+        type="invalid_payload",
+    )
+    answers = (payload or {}).get("answers")
+    if not isinstance(answers, list) or not answers:
+        raise invalid
+    seen = set()
+    for a in answers:
+        if (
+            not isinstance(a, dict)
+            or a.get("decision_id") not in open_ids
+            or a["decision_id"] in seen
+        ):
+            raise invalid
+        seen.add(a["decision_id"])
+        option, text = a.get("option_id"), a.get("text")
+        if not (isinstance(option, str) and option.strip()) and not (
+            isinstance(text, str) and text.strip()
+        ):
+            raise invalid
+        if isinstance(text, str) and len(text) > MAX_ANSWER_CHARS:
+            raise invalid
 
 
 def _clean_questions(raw: Any) -> list[dict]:

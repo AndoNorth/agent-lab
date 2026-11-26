@@ -6,6 +6,8 @@ class RunState(StrEnum):
     RUNNING = "RUNNING"
     AWAITING_ANSWER = "AWAITING_ANSWER"
     AWAITING_INVESTIGATION_APPROVAL = "AWAITING_INVESTIGATION_APPROVAL"
+    AWAITING_DECISIONS = "AWAITING_DECISIONS"
+    AWAITING_SPEC_APPROVAL = "AWAITING_SPEC_APPROVAL"
     AWAITING_PLAN_APPROVAL = "AWAITING_PLAN_APPROVAL"
     AWAITING_MR_REVIEW = "AWAITING_MR_REVIEW"
     PAUSED = "PAUSED"
@@ -22,6 +24,9 @@ class Step(StrEnum):
     prepare = "prepare"
     investigate = "investigate"
     approve_investigation = "approve_investigation"
+    shape = "shape"
+    answer_decisions = "answer_decisions"
+    approve_spec = "approve_spec"
     plan = "plan"
     answer = "answer"
     approve_plan = "approve_plan"
@@ -36,6 +41,8 @@ class Step(StrEnum):
 ACTIONS = (
     "answer",
     "approve_investigation",
+    "answer_decisions",
+    "approve_spec",
     "approve_plan",
     "reject_plan",
     "approve_mr",
@@ -91,6 +98,8 @@ class RunInput:
     prepare: bool = False
     # Investigate the ticket and stop for a person to approve the findings, before the plan. Set when the pipeline lists it.
     investigate: bool = False
+    # Shape the ticket into decisions and a spec, with rounds of answers and a gate on the spec. Set when the pipeline lists it.
+    shape: bool = False
     mirror_max_age_h: float = 24.0
 
 

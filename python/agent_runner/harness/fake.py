@@ -65,11 +65,52 @@ class FakeHarness:
             )
         )
 
+    @staticmethod
+    def _shape_reply(inp: AdapterInput, label: str) -> str:
+        """Two decisions in the first round, and in a later round the ones a person answered are closed with their answer."""
+        staged = inp.workspace / ".factory" / "answers.json"
+        answers = {}
+        if staged.is_file():
+            for a in json.loads(staged.read_text())["answers"]:
+                answers[a["decision_id"]] = a.get("option_id") or a.get("text")
+        decisions = []
+        for did, title in (("d1", "Where to sign"), ("d2", "Which header name")):
+            option = {
+                "id": did,
+                "title": title,
+                "why": "It changes the public contract.",
+                "options": [
+                    {"id": "a", "label": "Option A", "tradeoff": "Simpler"},
+                    {"id": "b", "label": "Option B", "tradeoff": "More flexible"},
+                ],
+                "recommended": "a",
+            }
+            if did in answers:
+                option.update(status="closed", answer=answers[did])
+            else:
+                option.update(status="open", answer=None)
+            decisions.append(option)
+        body = {
+            "destination": f"Ship {label}",
+            "decisions": decisions,
+            "decided": [],
+            "fog": [],
+            "adr_candidates": [],
+        }
+        spec = (
+            "---\nfactory:\n  domains: [backend]\n  profile: backend\n  hot_reload: false\n  needs: []\n"
+            "  sensitivity: normal\n  validation: unit tests\n---\n\n"
+            f"## Spec\n\nFake spec for {label}, with {len(answers)} answered decision(s).\n"
+        )
+        return f"=== decisions.json ===\n{json.dumps(body)}\n=== spec.md ===\n{spec}"
+
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         await asyncio.sleep(0)
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
+        if task.read_only and task.prompt and "=== decisions.json ===" in task.prompt:
+            return AdapterOutput("done", self._shape_reply(inp, label), usage=usage, turns=1)
         if task.read_only and task.prompt and ".factory/in-flight.json" in task.prompt:
             sha = re.search(r"at commit ([0-9a-f]{7,64})", task.prompt)
             return AdapterOutput(

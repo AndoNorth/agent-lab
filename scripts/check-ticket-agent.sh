@@ -384,6 +384,35 @@ check "approving the findings continues to the plan gate" 200 '.state == "AWAITI
 act cancel
 wait_run "$RUN_ID" '.state == "CANCELLED"' || true
 
+echo "a run that shapes first"
+# The cancelled run above releases its ticket a moment after it reads CANCELLED.
+for _ in $(seq 1 30); do
+  req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\",\"pipeline\":\"shaped\"}"
+  [ "$(jq -r '.error // empty' <<<"$BODY")" != "ticket_busy" ] && break
+  sleep 1
+done
+check "a run on the shaped pipeline is accepted" 202 '.run_id | startswith("run-2-")'
+RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+wait_run "$RUN_ID" '.state == "AWAITING_DECISIONS"' || true
+check "the run stops at the decisions gate with the open decisions and stored artifacts" 200 '.state == "AWAITING_DECISIONS" and .gate.kind == "decisions" and .gate.round == 1 and .gate.rounds_left == 3 and (.gate.open | length) > 0 and ([.gate.artifacts[].name] == ["decisions.json", "spec.md"])'
+OPEN_IDS="$(jq -c '[.gate.open[] | {decision_id: ., option_id: "a"}]' <<<"$BODY")"
+act approve_spec
+check "an approve_spec action at the decisions gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_DECISIONS"'
+act answer_decisions '{"answers":[{"decision_id":"nope","option_id":"a"}]}'
+check "an answer to a decision that is not open is refused" 400 '.error == "invalid_payload"'
+act answer_decisions "{\"answers\":$OPEN_IDS}"
+wait_run "$RUN_ID" '.state == "AWAITING_SPEC_APPROVAL"' || true
+check "answering every open decision moves the run to the spec gate" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3'
+req GET "/webhook/run-artifact?id=$RUN_ID&name=answers.json"
+check "the answers are stored by the engine" 200 '.writer == "engine" and (.content | fromjson | .round == 1)'
+req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.md"
+check "the spec is a session artifact written by the shape step" 200 '.writer == "session" and .step == "shape" and (.content | startswith("---"))'
+act approve_spec
+wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
+check "approving the spec continues to the plan gate" 200 '.state == "AWAITING_PLAN_APPROVAL" and .gate.kind == "plan"'
+act cancel
+wait_run "$RUN_ID" '.state == "CANCELLED"' || true
+
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
 BAD_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
