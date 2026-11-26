@@ -255,6 +255,13 @@ async def test_an_error_result_or_nonzero_exit_is_a_harness_error(tmp_path):
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
 
 
+async def test_the_lab_side_timeout_exit_is_reported_as_a_timeout(tmp_path):
+    out = await harness(FakeHc(exit_code="124")).run(adapter_input(tmp_path, timeout_s=30))
+
+    assert out.outcome == "failed" and out.failure.reason == "timeout"
+    assert "did not finish within 30s" in out.failure.message
+
+
 async def test_no_run_token_fails_without_touching_hc(tmp_path):
     fake = FakeHc()
 
@@ -689,3 +696,17 @@ async def test_tool_calls_in_the_event_stream_land_in_the_trace(tmp_path):
     assert [(e.kind, e.tool) for e in entries] == [("tool_call", "Read"), ("tool_result", "Read")]
     assert entries[1].ref == 1 and entries[1].ok is True
     assert "stream-json" in fake.argv_text()
+
+
+async def test_a_failing_machine_ls_is_not_reported_as_an_unpaired_machine(monkeypatch, tmp_path):
+    hc = SubprocessHc("lab")
+
+    async def ls_fails(args, stdin=None):
+        return 255, b"ssh: connect to host timed out"
+
+    monkeypatch.setattr(hc, "_run", ls_fails)
+    out = await HcDispatchHarness(hc, machine="lab").run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "hc machine ls failed (status 255)" in out.failure.message
+    assert "timed out" in out.failure.message and "not paired" not in out.failure.message
