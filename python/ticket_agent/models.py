@@ -72,6 +72,8 @@ class RunInput:
     claude_effort: str | None = None
     # A label for who the run is for, shown on the run and beside its token usage. It is not an identity: nothing authenticates it.
     owner: str | None = None
+    # The resolved pipeline: {id, name, steps}. None means the built-in flow.
+    pipeline: dict | None = None
 
 
 @dataclass
@@ -132,6 +134,8 @@ class RunView:
     # True when the run was started with a per-run Claude token. The token itself is never kept on the view.
     own_claude_token: bool = False
     owner: str | None = None
+    # The pipeline the run started with, as {id, name, steps}. None means the built-in flow.
+    pipeline: dict | None = None
 
 
 @dataclass

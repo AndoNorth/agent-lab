@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from temporalio.client import Client
 
+import pipelines as pipelines_mod
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent.config import Settings
@@ -37,6 +38,7 @@ class StartRequest(BaseModel):
     workdir: str | None = None
     claude_effort: str | None = None
     owner: str | None = None
+    pipeline: str | None = None
 
 
 class SecretBody(BaseModel):
@@ -82,6 +84,9 @@ def create_app() -> FastAPI:
             min_llm_tokens=settings.min_llm_tokens,
             secrets=app.state.secrets,
             harness=settings.harness,
+            pipelines=pipelines_mod.load_dir(settings.pipelines_dir)
+            if settings.pipelines_dir
+            else None,
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
@@ -172,6 +177,7 @@ def create_app() -> FastAPI:
             body.workdir,
             body.claude_effort,
             body.owner,
+            body.pipeline,
         )
         return {"run_id": run_id}
 

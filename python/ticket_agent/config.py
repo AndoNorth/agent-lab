@@ -22,6 +22,8 @@ class Settings:
     inference_url: str
     rate_cap_per_hour: int
     min_llm_tokens: int
+    # The AI workspace's pipelines directory. Empty means every run uses the built-in flow.
+    pipelines_dir: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -46,6 +48,7 @@ class Settings:
             inference_url=os.environ.get("AIATM_INFERENCE_URL", "http://inference-gateway:8400"),
             rate_cap_per_hour=int(os.environ.get("AIATM_RATE_CAP_PER_HOUR", "5")),
             min_llm_tokens=int(os.environ.get("AIATM_MIN_LLM_TOKENS", "500")),
+            pipelines_dir=os.environ.get("AIATM_PIPELINES_DIR", ""),
         )
 
     @property

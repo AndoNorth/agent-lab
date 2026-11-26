@@ -15,6 +15,7 @@ from temporalio.client import (
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
+import pipelines as pipelines_mod
 import targets
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
@@ -127,7 +128,9 @@ class RunService:
         secrets: SecretStore | None = None,
         registry: targets.Registry | None = None,
         harness: str | None = None,
+        pipelines: pipelines_mod.Registry | None = None,
     ) -> None:
+        self._pipelines = pipelines
         self._secrets = secrets
         # The deployment's harness. None skips the checks that depend on it, which is what a test with no profile wants.
         self._harness = harness
@@ -165,6 +168,7 @@ class RunService:
         workdir: str | None = None,
         claude_effort: str | None = None,
         owner: str | None = None,
+        pipeline: str | None = None,
     ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
@@ -178,6 +182,7 @@ class RunService:
         resolved = self._resolve_target(target, workdir)
         if claude_effort is not None and claude_effort not in EFFORTS:
             raise InvalidRequest("invalid claude_effort")
+        resolved_pipeline = self._resolve_pipeline(pipeline)
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
@@ -229,6 +234,7 @@ class RunService:
                     resolved,
                     claude_effort,
                     owner,
+                    resolved_pipeline,
                 ),
                 id=run_id,
                 task_queue=self._task_queue,
@@ -244,6 +250,20 @@ class RunService:
         """The targets the Start page offers, without project paths or mirror names."""
         reg = self._registry or targets.load()
         return {"default": reg.default, "targets": [t.public() for t in reg.targets]}
+
+    def _resolve_pipeline(self, name: str | None) -> dict | None:
+        """The run's pipeline as plain values. None keeps the built-in flow, as before pipelines existed."""
+        if self._pipelines is None:
+            if name:
+                raise InvalidRequest("no pipelines are configured")
+            return None
+        try:
+            chosen = self._pipelines.get(name)
+        except pipelines_mod.PipelineError as err:
+            raise InvalidRequest(str(err)) from err
+        if not chosen.runnable():
+            raise InvalidRequest(f"pipeline {chosen.id} is not runnable yet")
+        return chosen.plain()
 
     def _resolve_target(self, target: str | None, workdir: str | None) -> dict | None:
         """The run's target as plain values for workflow input. Nothing is looked up from the client beyond an id."""

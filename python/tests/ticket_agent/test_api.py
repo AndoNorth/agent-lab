@@ -41,6 +41,7 @@ class FakeService:
         workdir=None,
         claude_effort=None,
         owner=None,
+        pipeline=None,
     ) -> str:
         self.targeting = (target, workdir)
         self.owner = owner
