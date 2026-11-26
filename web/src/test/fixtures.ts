@@ -215,3 +215,122 @@ export function awaitingInvestigation(overrides: Partial<RunView> = {}): RunView
     ...overrides,
   })
 }
+
+function artifactOf(name: string, version: number, content: string): ArtifactContent {
+  return {
+    name,
+    version,
+    sha256: `${name}-${version}`,
+    size: content.length,
+    writer: 'session',
+    step: 'shape',
+    job_id: `run-2-aaaaaaaa-shape-${version}`,
+    at: 1_790_000_000,
+    content,
+  }
+}
+
+export const decisionsGate: Extract<Gate, { kind: 'decisions' }> = {
+  kind: 'decisions',
+  round: 1,
+  rounds_left: 3,
+  open: ['d1', 'd2'],
+  artifacts: [
+    { name: 'decisions.json', version: 1, sha256: 'd1' },
+    { name: 'spec.md', version: 1, sha256: 's1' },
+  ],
+}
+
+export const decisionsArtifact = artifactOf(
+  'decisions.json',
+  1,
+  JSON.stringify({
+    destination: 'Sign webhook bodies so receivers can verify them.',
+    decisions: [
+      {
+        id: 'd1',
+        title: 'Which algorithm signs the body?',
+        why: 'Receivers must agree on it.',
+        options: [
+          { id: 'a', label: 'HMAC-SHA256', tradeoff: 'Shared secret, simple.' },
+          { id: 'b', label: 'Ed25519', tradeoff: 'No shared secret, more setup.' },
+        ],
+        recommended: 'a',
+        status: 'open',
+      },
+      {
+        id: 'd2',
+        title: 'Which header carries it?',
+        options: [
+          { id: 'a', label: 'X-Signature' },
+          { id: 'b', label: 'Authorization' },
+        ],
+        recommended: 'a',
+        status: 'open',
+      },
+      {
+        id: 'd3',
+        title: 'Already settled',
+        options: [
+          { id: 'a', label: 'Yes' },
+          { id: 'b', label: 'No' },
+        ],
+        recommended: 'a',
+        status: 'closed',
+        answer: 'a',
+      },
+    ],
+  }),
+)
+
+export const specV1 = artifactOf(
+  'spec.md',
+  1,
+  '---\nfactory:\n  domains: [hooks]\n---\n\n## Goal\n\nSign the body.\n\n## Scope\n\nOne file.\n\n<script>alert(1)</script>\n',
+)
+
+export const specV2 = artifactOf(
+  'spec.md',
+  2,
+  '---\nfactory:\n  domains: [hooks]\n---\n\n## Goal\n\nSign the body.\n\n## Scope\n\nTwo files.\n\n## Rollback\n\nRevert the commit.\n',
+)
+
+export function awaitingDecisions(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_DECISIONS',
+    current_step: 'answer_decisions',
+    result: null,
+    gate: decisionsGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'shape', duration_ms: 1000, tokens: 800 }),
+      stepRow({ step: 'answer_decisions', status: 'waiting', duration_ms: null }),
+    ],
+    ...overrides,
+  })
+}
+
+export const specGate: Extract<Gate, { kind: 'spec' }> = {
+  kind: 'spec',
+  open: [],
+  revisions_left: 3,
+  artifacts: [
+    { name: 'decisions.json', version: 2, sha256: 'd2' },
+    { name: 'spec.md', version: 2, sha256: 's2' },
+  ],
+}
+
+export function awaitingSpec(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_SPEC_APPROVAL',
+    current_step: 'approve_spec',
+    result: null,
+    gate: specGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'shape', duration_ms: 1000, tokens: 800 }),
+      stepRow({ step: 'approve_spec', status: 'waiting', duration_ms: null }),
+    ],
+    ...overrides,
+  })
+}

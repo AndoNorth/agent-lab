@@ -2,6 +2,8 @@ export type RunState =
   | 'RUNNING'
   | 'AWAITING_ANSWER'
   | 'AWAITING_INVESTIGATION_APPROVAL'
+  | 'AWAITING_DECISIONS'
+  | 'AWAITING_SPEC_APPROVAL'
   | 'AWAITING_PLAN_APPROVAL'
   | 'AWAITING_MR_REVIEW'
   | 'PAUSED'
@@ -17,6 +19,9 @@ export type Step =
   | 'prepare'
   | 'investigate'
   | 'approve_investigation'
+  | 'shape'
+  | 'answer_decisions'
+  | 'approve_spec'
   | 'plan'
   | 'answer'
   | 'approve_plan'
@@ -139,6 +144,14 @@ export interface ArtifactContent extends ArtifactVersion {
 export type Gate =
   | { kind: 'questions'; asked_by: 'plan' | 'implement'; round: number; questions: Question[] }
   | { kind: 'investigation'; artifact: ArtifactRef; reworks_left: number }
+  | {
+      kind: 'decisions'
+      round: number
+      rounds_left: number
+      open: string[]
+      artifacts: ArtifactRef[]
+    }
+  | { kind: 'spec'; open: string[]; revisions_left: number; artifacts: ArtifactRef[] }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | {
@@ -149,9 +162,42 @@ export type Gate =
       default_extend_tokens: number
     }
 
+/** One option of a decision, with what choosing it costs. */
+export interface DecisionOption {
+  id: string
+  label: string
+  tradeoff?: string
+}
+
+/** One question the shaping session put to the person. An answered decision comes back `closed`. */
+export interface Decision {
+  id: string
+  title: string
+  why?: string
+  options: DecisionOption[]
+  recommended: string
+  status: 'open' | 'closed'
+  answer?: string | null
+}
+
+export interface DecisionsFile {
+  destination: string
+  decisions: Decision[]
+}
+
+/** What a person answered for one decision: an option, or their own words. */
+export interface DecisionAnswer {
+  decision_id: string
+  option_id: string | null
+  text: string | null
+  kept_recommendation: boolean
+}
+
 export type GateAction =
   | 'answer'
   | 'approve_investigation'
+  | 'answer_decisions'
+  | 'approve_spec'
   | 'approve_plan'
   | 'reject_plan'
   | 'approve_mr'

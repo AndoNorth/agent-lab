@@ -32,7 +32,10 @@ export function badgeFor(state: RunState, retrying = false): BadgeSpec {
       return { label: 'Running', token: '--s-run', icon: Loader }
     case 'AWAITING_ANSWER':
       return { label: 'Waiting for your answer', token: '--s-wait', icon: CircleQuestionMark }
+    case 'AWAITING_DECISIONS':
+      return { label: 'Waiting for your decisions', token: '--s-wait', icon: CircleQuestionMark }
     case 'AWAITING_INVESTIGATION_APPROVAL':
+    case 'AWAITING_SPEC_APPROVAL':
     case 'AWAITING_PLAN_APPROVAL':
     case 'AWAITING_MR_REVIEW':
       return { label: 'Waiting for approval', token: '--s-wait', icon: Hourglass }

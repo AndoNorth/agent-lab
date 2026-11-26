@@ -8,7 +8,9 @@ import { useAct, useArtifact } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
 import type { ArtifactRef, RunView, Size } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
+import { DecisionsPanel } from './DecisionsPanel'
 import { PromptBox } from './PromptBox'
+import { SpecPreview } from './SpecPreview'
 
 const SIZES: Size[] = ['small', 'medium', 'large']
 
@@ -101,6 +103,25 @@ function GateContent({
       />
     )
   }
+  if (gate?.kind === 'spec') {
+    const spec = gate.artifacts.find((a) => a.name === 'spec.md')
+    return (
+      <div className="flex flex-col gap-3">
+        {gate.open.length > 0 ? (
+          <p className="text-[11px] text-muted-foreground">
+            {gate.open.length} {gate.open.length === 1 ? 'decision is' : 'decisions are'} still
+            open. The decision rounds are used up, so approve the spec as it stands or send it back.
+          </p>
+        ) : null}
+        {spec ? <SpecPreview runId={view.run_id} version={spec.version} /> : null}
+        <p className="text-[11px] text-muted-foreground">
+          {gate.revisions_left > 0
+            ? `You can send the spec back ${gate.revisions_left} more ${gate.revisions_left === 1 ? 'time' : 'times'}.`
+            : 'The spec was sent back as often as allowed. Approve it or cancel the run.'}
+        </p>
+      </div>
+    )
+  }
   if (gate?.kind === 'plan') {
     return (
       <div className="flex flex-col gap-2">
@@ -150,6 +171,7 @@ function GateContent({
 
 /** The thing waiting on the person: the agent's questions, or one of the two approval gates. */
 export function ActionPanel({ view }: { view: RunView }) {
+  if (view.state === 'AWAITING_DECISIONS') return <DecisionsPanel view={view} />
   return view.state === 'AWAITING_ANSWER' ? (
     <PromptBox view={view} />
   ) : (
@@ -166,7 +188,8 @@ function ApprovalPanel({ view }: { view: RunView }) {
         spec.action === 'request_changes' &&
         gate?.kind === 'investigation' &&
         gate.reworks_left === 0
-      ),
+      ) &&
+      !(spec.action === 'request_changes' && gate?.kind === 'spec' && gate.revisions_left === 0),
   )
   const act = useAct(view.run_id)
   const [size, setSize] = useState<Size | null>(null)
@@ -177,11 +200,14 @@ function ApprovalPanel({ view }: { view: RunView }) {
   if (actions.length === 0) return null
 
   const failed = view.state === 'FAILED'
+  const speccing = view.state === 'AWAITING_SPEC_APPROVAL'
   const waitingOn = investigating
     ? 'investigation'
-    : view.state === 'AWAITING_PLAN_APPROVAL'
-      ? 'plan'
-      : 'merge request'
+    : speccing
+      ? 'spec'
+      : view.state === 'AWAITING_PLAN_APPROVAL'
+        ? 'plan'
+        : 'merge request'
 
   function close() {
     setOpen(null)
@@ -235,18 +261,22 @@ function ApprovalPanel({ view }: { view: RunView }) {
       {open ? (
         <FeedbackDialog
           title={
-            investigating
-              ? 'Send the findings back'
-              : open.action === 'reject_plan'
-                ? 'Reject the plan'
-                : 'Request changes'
+            speccing
+              ? 'Send the spec back'
+              : investigating
+                ? 'Send the findings back'
+                : open.action === 'reject_plan'
+                  ? 'Reject the plan'
+                  : 'Request changes'
           }
           submitLabel={
-            investigating
-              ? 'Send and investigate again'
-              : open.action === 'reject_plan'
-                ? 'Send and re-plan'
-                : 'Send and rework'
+            speccing
+              ? 'Send and revise the spec'
+              : investigating
+                ? 'Send and investigate again'
+                : open.action === 'reject_plan'
+                  ? 'Send and re-plan'
+                  : 'Send and rework'
           }
           pending={act.isPending}
           error={act.isError ? actionError(act.error) : null}

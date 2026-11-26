@@ -5,6 +5,7 @@ import type {
   Size,
   FailureMode,
   FailureTarget,
+  DecisionAnswer,
   GateAction,
   Preset,
   RunState,
@@ -167,8 +168,9 @@ export function useArtifacts(runId: string, live: boolean) {
 }
 
 /** One stored version. A version never changes, so it is fetched once. */
-export function useArtifact(runId: string, name: string, version: number) {
+export function useArtifact(runId: string, name: string, version: number, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['artifact', runId, name, version],
     queryFn: () => api.artifact(runId, name, version),
     retry: retryNetworkErrors,
@@ -183,6 +185,7 @@ export function useAct(runId: string) {
       action,
       feedback,
       answers,
+      decisions,
       tokens,
       size,
     }: {
@@ -190,22 +193,25 @@ export function useAct(runId: string) {
       feedback?: string
       size?: Size
       answers?: { id: string; text: string }[]
+      decisions?: DecisionAnswer[]
       tokens?: number
     }) =>
       api.act(
         runId,
         action,
-        answers
-          ? { answers }
-          : tokens !== undefined
-            ? { tokens }
-            : feedback === undefined
-              ? size === undefined
-                ? undefined
-                : { size }
-              : size === undefined
-                ? { feedback }
-                : { feedback, size },
+        decisions
+          ? { answers: decisions }
+          : answers
+            ? { answers }
+            : tokens !== undefined
+              ? { tokens }
+              : feedback === undefined
+                ? size === undefined
+                  ? undefined
+                  : { size }
+                : size === undefined
+                  ? { feedback }
+                  : { feedback, size },
       ),
     onSuccess: ({ state }, { action }) => {
       // The list is read from an index that trails the run, so show the new state until the next poll agrees.
