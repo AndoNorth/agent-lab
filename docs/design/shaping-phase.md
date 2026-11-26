@@ -196,7 +196,7 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 - Workflow tests with the Temporal test environment: the shaped flow reaches each gate in order, a feedback loop reruns `investigate`, a decisions round folds answers and reopens fog, the round cap leaves only the approve and changes actions, restart after failure keeps earlier versions, and a replay of an existing history is unaffected by the new steps.
 - Runner tests: the `investigate` and `shape` jobs clone at the pinned SHA, stage and read back artifacts, repair once on a schema failure, and never write outside the artifact names.
 - Web tests: the investigation gate, the decision cards with a recommendation kept and overridden, the spec preview and its changed sections, the stacked narrow layout, and sanitising of markdown.
-- A mock stack run on the `shaped` pipeline with the fake harness producing canned artifacts, through `verify-aiatm-workflow` and `verify-aiatm-web`.
+- A mock stack run on the `shaped` pipeline with the fake harness producing canned artifacts, through `verify-sfct-workflow` and `verify-sfct-web`.
 - `scripts/check-token-leak.sh` extended to cover the artifact store.
 
 ## References

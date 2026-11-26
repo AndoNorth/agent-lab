@@ -84,22 +84,22 @@ It owns the prompts, agent definitions, skills, pipelines and the command guard 
 
 ## Testing a change
 
-Prove a change works with the `verify-aiatm-*` skills before opening a PR.
-Start with `.claude/skills/verify-aiatm-shared/SKILL.md`: it starts an isolated copy of the mock stack on spare ports
+Prove a change works with the `verify-sfct-*` skills before opening a PR.
+Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated copy of the mock stack on spare ports
 (never touching a stack it did not start), runs a domain verifier, and keeps redacted evidence.
-`.claude/skills/verify-aiatm-shared/scripts/list-domains.sh` lists the domains:
+`.claude/skills/verify-sfct-shared/scripts/list-domains.sh` lists the domains:
 
 | Domain | Proves |
 |--------|--------|
-| `verify-aiatm-ports` | tracker and code host operations against the port contract |
-| `verify-aiatm-workflow` | the ticket-to-MR run end to end, on the mock and the local backends |
-| `verify-aiatm-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
-| `verify-aiatm-guardrails` | env names, credentials, budget, retries, limits, worker offline |
-| `verify-aiatm-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
-| `verify-aiatm-workspace` | the AI workspace template in `workspace-template/`, with no stack |
-| `verify-aiatm-lab` | a running lab UI in a real browser, read-only (needs `AIATM_VERIFY_WEB_URL`) |
+| `verify-sfct-ports` | tracker and code host operations against the port contract |
+| `verify-sfct-workflow` | the ticket-to-MR run end to end, on the mock and the local backends |
+| `verify-sfct-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
+| `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
+| `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
+| `verify-sfct-workspace` | the AI workspace template in `workspace-template/`, with no stack |
+| `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `AIATM_VERIFY_WEB_URL`) |
 
-Run one with `.claude/skills/verify-aiatm-shared/scripts/run.sh <domain>`.
+Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.
 The UI drivers launch a private Chromium by default.
 Set `AIATM_VERIFY_CDP_URL` to drive a real browser that is already running with remote debugging on, see "Which browser" in the shared skill.
 
