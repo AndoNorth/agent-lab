@@ -19,6 +19,8 @@ export const RUN_FILTERS: { key: RunFilter; label: string; states: RunState[] | 
     states: [
       'AWAITING_ANSWER',
       'AWAITING_INVESTIGATION_APPROVAL',
+      'AWAITING_DECISIONS',
+      'AWAITING_SPEC_APPROVAL',
       'AWAITING_PLAN_APPROVAL',
       'AWAITING_MR_REVIEW',
       'BUDGET_EXCEEDED',
