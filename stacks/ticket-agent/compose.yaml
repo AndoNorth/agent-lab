@@ -37,6 +37,10 @@ services:
       - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       - AIATM_RATE_CAP_PER_HOUR=${AIATM_RATE_CAP_PER_HOUR:-5}
       - AIATM_MIN_LLM_TOKENS=${AIATM_MIN_LLM_TOKENS:-500}
+      # Waiting for the merge request's CI is off until AIATM_CI_WAIT_S is above zero.
+      - AIATM_CI_POLL_S=${AIATM_CI_POLL_S:-30}
+      - AIATM_CI_WAIT_S=${AIATM_CI_WAIT_S:-0}
+      - AIATM_CI_FIX_ATTEMPTS=${AIATM_CI_FIX_ATTEMPTS:-2}
       - AIATM_INFERENCE_URL=http://inference-gateway:8400
       # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml.
       - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}

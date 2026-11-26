@@ -11,6 +11,7 @@ def reset(request: Request):
     db = request.app.state.db
     db.reset()
     request.app.state.chaos.reset()
+    request.app.state.new_mr_pipeline = None
     return {"status": "reset", "tickets": db.count(), "issues": db.count_issues()}
 
 

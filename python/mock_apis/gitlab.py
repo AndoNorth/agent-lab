@@ -283,9 +283,17 @@ async def create_mr(project: str, request: Request, body: dict):
                 status_code=409,
             )
         cursor = conn.execute(
-            "INSERT INTO gl_mrs (title, description, source_branch, target_branch, created_at, updated_at)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (title, body.get("description", ""), source, target, now, now),
+            "INSERT INTO gl_mrs (title, description, source_branch, target_branch, pipeline, created_at,"
+            " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                title,
+                body.get("description", ""),
+                source,
+                target,
+                getattr(request.app.state, "new_mr_pipeline", None),
+                now,
+                now,
+            ),
         )
         row = conn.execute("SELECT * FROM gl_mrs WHERE iid = ?", (cursor.lastrowid,)).fetchone()
     return _mr_json(row, single=True)
@@ -376,6 +384,21 @@ async def project_route(rest: str, request: Request):
         int(form.get("push_access_level", 40)), int(form.get("merge_access_level", 40))
     )
     return JSONResponse(protected[form["name"]], status_code=201)
+
+
+@admin_router.post("/new-merge-request-pipeline")
+def set_new_merge_request_pipeline(request: Request, body: dict):
+    """Sets the pipeline status merge requests opened from now on start with (a GitLab status, or null for no CI).
+
+    A check uses it to have CI already failing or pending when the workflow first looks. `/_admin/reset` clears it.
+    """
+    status = body.get("pipeline")
+    if status is not None and status not in PIPELINE_STATUSES:
+        return JSONResponse(
+            {"error": f"pipeline is null or one of {PIPELINE_STATUSES}"}, status_code=400
+        )
+    request.app.state.new_mr_pipeline = status
+    return {"pipeline": status}
 
 
 @admin_router.post("/merge-request")

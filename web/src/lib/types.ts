@@ -17,6 +17,7 @@ export type Step =
   | 'approve_plan'
   | 'implement'
   | 'open_mr'
+  | 'watch_ci'
   | 'review_mr'
   | 'comment'
 
@@ -34,6 +35,9 @@ export interface StepDetail {
   model?: string | null
   /** The reasoning effort the step ran with, absent when the model's default applied. */
   effort?: string
+  /** The merge request's CI when the watch step looked: passing, failing, none or timeout, and the fix attempts used so far. */
+  ci?: string
+  fix_attempts?: number
   input_tokens?: number
   output_tokens?: number
   job_id?: string

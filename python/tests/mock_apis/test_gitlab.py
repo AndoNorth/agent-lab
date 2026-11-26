@@ -135,3 +135,17 @@ def test_the_first_merge_request_call_for_a_flaky_ticket_answers_500(client):
     retry = open_mr(client, branch="agent/8-aaaaaaaa")
 
     assert first.status_code == 500 and retry.status_code == 201
+
+
+def test_new_merge_requests_start_with_the_pipeline_the_admin_set_until_reset(client):
+    done = client.post("/_admin/gitlab/new-merge-request-pipeline", json={"pipeline": "failed"})
+    assert done.json() == {"pipeline": "failed"}
+
+    open_mr(client)
+    assert get(client, "/merge_requests/1").json()["head_pipeline"]["status"] == "failed"
+
+    client.post("/_admin/reset")
+    open_mr(client, branch="agent/3-bbbbbbbb")
+    assert get(client, "/merge_requests/1").json()["head_pipeline"] is None
+    bad = client.post("/_admin/gitlab/new-merge-request-pipeline", json={"pipeline": "green"})
+    assert bad.status_code == 400

@@ -82,6 +82,9 @@ def create_app() -> FastAPI:
             gateway=GatewayClient(settings.inference_url, settings.integration_key),
             rate_cap=settings.rate_cap_per_hour,
             min_llm_tokens=settings.min_llm_tokens,
+            ci_poll_s=settings.ci_poll_s,
+            ci_wait_s=settings.ci_wait_s,
+            ci_fix_attempts=settings.ci_fix_attempts,
             secrets=app.state.secrets,
             harness=settings.harness,
             pipelines=pipelines_mod.load_dir(settings.pipelines_dir)

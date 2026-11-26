@@ -124,6 +124,9 @@ class RunService:
         gateway: GatewayCaller | None = None,
         rate_cap: int = 5,
         min_llm_tokens: int = 500,
+        ci_poll_s: int = 30,
+        ci_wait_s: int = 0,
+        ci_fix_attempts: int = 2,
         check_worker: bool = True,
         secrets: SecretStore | None = None,
         registry: targets.Registry | None = None,
@@ -143,6 +146,7 @@ class RunService:
         self._harness_timeout_s = harness_timeout_s
         self._rate_cap = rate_cap
         self._min_llm_tokens = min_llm_tokens
+        self._ci = (ci_poll_s, ci_wait_s, ci_fix_attempts)
         # A test that starts runs against a server with no worker turns the poller check off.
         self._check_worker = check_worker
         self._rate_cache: tuple[float, dict] | None = None
@@ -235,6 +239,9 @@ class RunService:
                     claude_effort,
                     owner,
                     resolved_pipeline,
+                    ci_poll_s=self._ci[0],
+                    ci_wait_s=self._ci[1],
+                    ci_fix_attempts=self._ci[2],
                 ),
                 id=run_id,
                 task_queue=self._task_queue,
