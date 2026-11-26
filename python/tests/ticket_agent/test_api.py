@@ -644,3 +644,24 @@ def test_artifacts_with_the_runner_down_are_503_and_need_the_key(client, service
     service.unavailable = True
 
     assert client.get(f"/runs/{RUN}/artifacts", headers=HEADERS).status_code == 503
+
+
+def test_client_limiter_slides_per_client():
+    from ticket_agent.api import ClientLimiter
+
+    now = [0.0]
+    lim = ClientLimiter(2, clock=lambda: now[0])
+    assert lim.allow("a") and lim.allow("a")
+    assert not lim.allow("a")
+    assert lim.allow("b")
+    now[0] = 61
+    assert lim.allow("a")
+
+
+def test_post_secrets_is_rate_limited_per_client(client):
+    client.app.state.limiter._per_min = 2
+    h = {**HEADERS, "X-Client-Id": "1.2.3.4"}
+    codes = [client.post("/secrets", json={"value": "v"}, headers=h).status_code for _ in range(3)]
+    assert codes == [201, 201, 429]
+    other = {**HEADERS, "X-Client-Id": "5.6.7.8"}
+    assert client.post("/secrets", json={"value": "v"}, headers=other).status_code == 201
