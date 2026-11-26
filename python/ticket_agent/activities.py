@@ -523,6 +523,22 @@ class Activities:
         return {"recorded": True}
 
     @activity.defn
+    async def record_run(self, run_id: str, record: dict) -> dict:
+        """Stores the run's end record as the last `run.json` version, keeping what `prepare` pinned (base sha, target)."""
+        if not self._artifact_key:
+            return {"skipped": "no artifact key"}
+        try:
+            existing = await self._runner.artifact(run_id, "run.json")
+            pinned = json.loads(existing["content"]) if existing else {}
+            body = {**pinned, "run_id": run_id, **record}
+            await self._runner.put_artifact(
+                run_id, "run.json", json.dumps(body), "end", self._artifact_key
+            )
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return {"recorded": True}
+
+    @activity.defn
     async def record_feedback(
         self, run_id: str, gate: str, text: str, size: str | None = None
     ) -> dict:
@@ -691,6 +707,7 @@ class Activities:
             self.record_answers,
             self.check_spec,
             self.record_feedback,
+            self.record_run,
             self.preflight,
             self.plan_session,
             self.implement,

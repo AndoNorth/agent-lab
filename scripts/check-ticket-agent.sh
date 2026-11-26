@@ -202,7 +202,7 @@ check "a step that ran no agent has an empty trace" 200 '.entries == []'
 req GET "/webhook/run-trace?id=run-NOPE-aaaaaaaa"
 check "the trace of an unknown run is a 404" 404 '.error == "not_found"'
 req GET "/webhook/run-artifact?id=$RUN_ID"
-check "a run with no stage artifacts lists none, through the n8n route" 200 '.run_id != null and .artifacts == []'
+check "a run with no stage artifacts lists only its run record, through the n8n route" 200 '.run_id != null and all(.artifacts[]; .name == "run.json")'
 req GET "/webhook/run-artifact?id=run-NOPE-aaaaaaaa"
 check "the artifacts of an unknown run are a 404" 404 '.error == "not_found"'
 req GET "/webhook/run?id=$RUN_ID"

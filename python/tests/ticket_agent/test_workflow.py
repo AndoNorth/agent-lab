@@ -2100,3 +2100,70 @@ async def test_another_run_in_the_same_domain_is_a_warning_and_approval_still_wo
         await act(handle, "approve_spec")
         await at_state(handle, MR_GATE)
         await handle.cancel()
+
+
+def run_records(runner):
+    return [json.loads(p["content"]) for p in runner.puts if p["name"] == "run.json"]
+
+
+async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    record = run_records(runner)[-1]
+    assert record["outcome"] == "COMPLETED"
+    assert record["run_id"] == RUN_ID
+    assert [s["step"] for s in record["steps"]][:3] == ["fetch_ticket", "plan", "approve_plan"]
+    assert [g["action"] for g in record["gate_actions"]] == ["approve_plan", "approve_mr"]
+    assert record["tokens"] > 0
+
+
+async def test_a_cancelled_run_writes_its_record(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "cancel")
+        await handle.result()
+
+    record = run_records(runner)[-1]
+    assert record["outcome"] == "CANCELLED"
+    assert [g["action"] for g in record["gate_actions"]] == []
+
+
+async def test_a_failed_run_writes_its_record_while_it_waits_for_a_restart(skip_env, n8n_results):
+    def failed(job):
+        return {
+            "outcome": "failed",
+            "branch": job["repo"]["branch"],
+            "usage": {"input_tokens": 5, "output_tokens": 5},
+            "failure": {"reason": "no_changes", "message": "the harness changed nothing"},
+            "commit_count": 0,
+            "files_changed": [],
+        }
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(failed)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await failed_view(skip_env, handle)
+        for _ in range(100):
+            if run_records(runner):
+                break
+            await asyncio.sleep(0.05)
+
+    record = run_records(runner)[-1]
+    assert record["outcome"] == "FAILED"
+    assert record["error"] == {"step": "implement", "message": "the harness changed nothing"}
