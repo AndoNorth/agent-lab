@@ -1,0 +1,64 @@
+from pathlib import Path
+
+import pytest
+
+import pipelines
+from ticket_agent.service import InvalidRequest, RunService
+
+TEMPLATE = Path(__file__).resolve().parents[3] / "workspace-template" / "pipelines"
+TWO = """
+id: backend
+steps:
+  - type: fetch_ticket
+  - type: plan
+  - type: approve_plan
+  - type: implement
+  - type: validate
+    commands: [make test]
+  - type: open_mr
+"""
+
+
+class NoClient:
+    pass
+
+
+def service(registry):
+    return RunService(NoClient(), "q", check_worker=False, pipelines=registry)
+
+
+def test_without_a_pipelines_registry_a_run_uses_the_built_in_flow():
+    assert service(None)._resolve_pipeline(None) is None
+
+
+def test_the_default_pipeline_resolves_to_plain_values():
+    resolved = service(pipelines.load_dir(TEMPLATE))._resolve_pipeline(None)
+
+    assert resolved["id"] == "default"
+    assert [s["type"] for s in resolved["steps"]][:3] == ["fetch_ticket", "plan", "approve_plan"]
+    assert resolved["steps"][1] == {
+        "type": "plan",
+        "agent": "worker",
+        "may_ask": True,
+        "commands": [],
+        "on_fail": "fail",
+    }
+
+
+def test_an_unknown_pipeline_is_an_invalid_request():
+    with pytest.raises(InvalidRequest, match="unknown pipeline"):
+        service(pipelines.load_dir(TEMPLATE))._resolve_pipeline("nope")
+
+
+def test_naming_a_pipeline_with_no_registry_is_an_invalid_request():
+    with pytest.raises(InvalidRequest, match="no pipelines"):
+        service(None)._resolve_pipeline("default")
+
+
+def test_a_pipeline_the_workflow_cannot_run_yet_is_refused(tmp_path):
+    (tmp_path / "default.yaml").write_text(Path(TEMPLATE / "default.yaml").read_text())
+    (tmp_path / "backend.yaml").write_text(TWO)
+    reg = pipelines.load_dir(tmp_path)
+
+    with pytest.raises(InvalidRequest, match="not runnable"):
+        service(reg)._resolve_pipeline("backend")

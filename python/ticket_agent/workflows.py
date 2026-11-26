@@ -98,6 +98,7 @@ class TicketToMrWorkflow:
             budget=new_budget(inp.preset),
             own_claude_token=bool(inp.secret_handle),
             owner=inp.owner,
+            pipeline=inp.pipeline,
         )
         self._decision: tuple[str, dict] | None = None
         self._digest: dict | None = None

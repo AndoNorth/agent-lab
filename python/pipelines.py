@@ -29,6 +29,18 @@ STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
 }
 
 
+# The step order the workflow runs today. A pipeline is runnable only while it lists exactly these steps.
+BUILT_IN_FLOW = (
+    "fetch_ticket",
+    "plan",
+    "approve_plan",
+    "implement",
+    "open_mr",
+    "review_mr",
+    "comment",
+)
+
+
 class PipelineError(ValueError):
     """A pipeline file that is not valid, or a pipeline name that is not defined."""
 
@@ -47,6 +59,26 @@ class Pipeline:
     id: str
     name: str
     steps: tuple[PipelineStep, ...]
+
+    def runnable(self) -> bool:
+        return tuple(s.type for s in self.steps) == BUILT_IN_FLOW
+
+    def plain(self) -> dict:
+        """The pipeline as plain values, for workflow input and the run view."""
+        return {
+            "id": self.id,
+            "name": self.name,
+            "steps": [
+                {
+                    "type": s.type,
+                    "agent": s.agent,
+                    "may_ask": s.may_ask,
+                    "commands": list(s.commands),
+                    "on_fail": s.on_fail,
+                }
+                for s in self.steps
+            ],
+        }
 
 
 @dataclass(frozen=True)

@@ -40,8 +40,11 @@ services:
       - AIATM_INFERENCE_URL=http://inference-gateway:8400
       # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml.
       - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}
+      # Empty runs every ticket on the built-in flow. The mock profile reads the workspace template's pipelines.
+      - AIATM_PIPELINES_DIR=${AIATM_PIPELINES_DIR:-}
     volumes:
       - ../../seeds:/seeds:ro
+      - ../../workspace-template/pipelines:/workspace/pipelines:ro
     depends_on:
       inference-gateway:
         condition: service_healthy

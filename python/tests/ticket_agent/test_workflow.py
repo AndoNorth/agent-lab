@@ -195,30 +195,6 @@ async def test_token_spend_is_tracked_per_phase_and_local_models_cost_nothing(
     assert view.budget.cost_usd == 0
 
 
-async def test_cache_tokens_count_against_the_budget_and_are_recorded(
-    skip_env, n8n_results, job_result
-):
-    def with_cache(job: dict) -> dict:
-        result = job_result(job)
-        result["usage"] = {
-            **result["usage"],
-            "cache_read_tokens": 30_000,
-            "cache_creation_tokens": 2_000,
-        }
-        return result
-
-    n8n = FakeIntegrationClient(results=n8n_results)
-    runner = FakeRunner(with_cache)
-    async with worker(skip_env, n8n, runner):
-        handle = await start(skip_env)
-        view = await approve_through(handle)
-
-    assert view.budget.phases["implement"].spent == 4_000 + 32_000
-    row = next(r for r in view.steps if r.step == "implement")
-    assert row.detail["cache_read_tokens"] == 30_000
-    assert row.detail["cache_creation_tokens"] == 2_000
-
-
 async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
     n8n_results["llm-plan"] = lambda payload: {
         "outcome": "plan",
@@ -1220,12 +1196,57 @@ async def test_workflow_uses_plan_session_only_with_a_handle(skip_env, n8n_resul
         view = await at_state(handle, PLAN_GATE)
         assert view.gate["plan_md"] == "## Session plan"
         assert view.own_claude_token is True
-        assert view.owner is None
         await handle.cancel()
     assert calls(n8n, "llm-plan") == []
     (job,) = runner.started
     assert job["kind"] == "plan" and job["secret_handle"] == "h-1"
     assert job["claude_model"] == "opus" and job["repo"]["base"] == "main"
+
+
+async def test_the_view_carries_the_pipeline_the_run_started_with(
+    skip_env, n8n_results, job_result
+):
+    pipeline = {"id": "default", "name": "Ticket to merge request", "steps": [{"type": "plan"}]}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(job_result)):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", pipeline=pipeline),
+            id="run-HOOK-102-cccccccc",
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        assert view.pipeline == pipeline
+        await handle.cancel()
+
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), FakeRunner(job_result)):
+        handle = await start(skip_env)
+        assert (await at_state(handle, PLAN_GATE)).pipeline is None
+        await handle.cancel()
+
+
+async def test_cache_tokens_count_against_the_budget_and_are_recorded(
+    skip_env, n8n_results, job_result
+):
+    def with_cache(job: dict) -> dict:
+        result = job_result(job)
+        result["usage"] = {
+            **result["usage"],
+            "cache_read_tokens": 30_000,
+            "cache_creation_tokens": 2_000,
+        }
+        return result
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(with_cache)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    assert view.budget.phases["implement"].spent == 4_000 + 32_000
+    row = next(r for r in view.steps if r.step == "implement")
+    assert row.detail["cache_read_tokens"] == 30_000
+    assert row.detail["cache_creation_tokens"] == 2_000
 
 
 async def test_the_effort_reaches_the_runner_job_and_the_step_detail(

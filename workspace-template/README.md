@@ -11,3 +11,7 @@ Copy it, fill in `repos/` for your own repositories, and deploy the copy next to
 - `repos/` - an index and one card per target repository.
 
 Check the template with `.claude/skills/verify-aiatm-shared/scripts/run.sh workspace`.
+
+The wrapper reads `pipelines/` from `AIATM_PIPELINES_DIR` (empty means the built-in flow, as before).
+A run may name a pipeline with `pipeline` on `POST /runs`, and falls back to `default`.
+Until the workflow can drive other step lists, only a pipeline that lists the built-in steps in order can start a run.

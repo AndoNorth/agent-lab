@@ -191,6 +191,7 @@ act approve_mr
 check "approve_mr is accepted" 202 '.state == "RUNNING"'
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "the run completes after the comment step" 200 '.state == "COMPLETED" and .result.mr_url != null and .gate == null'
+check "the run view names the default pipeline and its seven steps" 200 '.pipeline.id == "default" and (.pipeline.steps | length) == 7'
 check "every step ended done" 200 '[.steps[].step] == ["fetch_ticket","plan","approve_plan","plan","approve_plan","implement","open_mr","review_mr","implement","open_mr","review_mr","comment"] and all(.steps[]; .status == "done")'
 check "plan tokens were counted, re-plan included, and the total adds up (the fake harness uses no model)" 200 '.budget.phases.plan.spent > 0 and .budget.spent_tokens == (.budget.phases.plan.spent + .budget.phases.implement.spent)'
 check "each step says which model ran, and the implement step names its agent job and counts its tool calls" 200 '(.steps[] | select(.step == "plan" and .iteration == 1) | .detail.model) == "mock/fixed" and (.steps[] | select(.step == "implement" and .iteration == 1) | .detail.job_id | endswith("-implement-1")) and (.steps[] | select(.step == "implement" and .iteration == 1) | .detail.tool_calls) > 0'
