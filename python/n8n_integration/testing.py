@@ -39,6 +39,8 @@ class FakeRunner:
         self.stored: dict[str, dict[str, dict]] = {}
         self.pins: dict[str, dict] = {}
         self.prepared: list[tuple[str, str, float]] = []
+        # Every artifact write in order, since `stored` keeps only the latest of a name.
+        self.puts: list[dict] = []
 
     async def prepare(self, run_id: str, target: str, max_age_h: float) -> dict:
         if self.error is not None:
@@ -51,6 +53,7 @@ class FakeRunner:
     ) -> dict:
         version = {"name": name, "version": 1, "content": content, "step": step, "key": key}
         self.stored.setdefault(run_id, {})[name] = version
+        self.puts.append({"run_id": run_id, **version})
         return version
 
     async def artifacts(self, run_id: str) -> list[dict]:

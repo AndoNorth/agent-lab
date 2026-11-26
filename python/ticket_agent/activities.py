@@ -370,6 +370,71 @@ class Activities:
             raise to_application_error(err) from err
 
     @activity.defn
+    async def investigate(
+        self,
+        run_id: str,
+        job_id: str,
+        ticket: dict,
+        feedback: str | None,
+        max_tokens: int,
+        secret_handle: str | None,
+        claude_model: str | None = None,
+        target: dict | None = None,
+        claude_effort: str | None = None,
+    ) -> dict:
+        """A read only session at the pinned commit that stores `investigation.md`. The result names the artifact."""
+        try:
+            pin = await self._runner.artifact(run_id, "run.json")
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        base_sha = json.loads(pin["content"]).get("base_sha") if pin else None
+        job = {
+            "job_id": job_id,
+            "run_id": run_id,
+            "kind": "investigate",
+            # An investigation never pushes, so this branch only has to be a valid name.
+            "repo": _repo("main", f"agent/{job_id}"[:100], target),
+            "ticket": ticket,
+            "plan_md": "",
+            "base_sha": base_sha,
+            "feedback": feedback,
+            "secret_handle": secret_handle,
+            "claude_model": claude_model,
+            "claude_effort": claude_effort,
+            "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
+        }
+        result = await self._run_job(run_id, job_id, job)
+        failure = result.get("failure") or {}
+        if result.get("outcome") == "interrupted":
+            if failure.get("reason") == "budget":
+                return {"outcome": "budget", "usage": result["usage"]}
+            if result.get("blocked_until"):
+                raise rate_limited(result["blocked_until"])
+        if result.get("outcome") != "done" or not result.get("artifact"):
+            raise ApplicationError(
+                f"the investigation failed: {failure.get('message') or result.get('outcome')}",
+                type="InvestigationFailed",
+                non_retryable=True,
+            )
+        return {"outcome": "done", "artifact": result["artifact"], "usage": result["usage"]}
+
+    @activity.defn
+    async def record_feedback(
+        self, run_id: str, gate: str, text: str, size: str | None = None
+    ) -> dict:
+        """Stores what a person said at a gate as the next `feedback` version, for the session that reruns to read."""
+        if not self._artifact_key:
+            return {"skipped": "no artifact key"}
+        body = {"gate": gate, "text": text, **({"size": size} if size else {})}
+        try:
+            await self._runner.put_artifact(
+                run_id, "feedback.json", json.dumps(body), f"approve_{gate}", self._artifact_key
+            )
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return {"recorded": True}
+
+    @activity.defn
     async def preflight(
         self, run_id: str, job_id: str, ticket: dict, target: dict | None = None
     ) -> dict:
@@ -517,6 +582,8 @@ class Activities:
             self.get_digest,
             self.llm_plan,
             self.prepare,
+            self.investigate,
+            self.record_feedback,
             self.preflight,
             self.plan_session,
             self.implement,

@@ -1607,3 +1607,155 @@ async def test_a_target_without_a_mirror_pins_nothing_and_does_not_write_run_jso
 
     assert (await acts.prepare(RUN_ID, TARGET, 24.0)) == {"skipped": "the target has no mirror"}
     assert RUN_ID not in runner.stored
+
+
+INVESTIGATION_GATE = RunState.AWAITING_INVESTIGATION_APPROVAL
+
+
+def investigating(job_result):
+    """A runner that answers an investigate job with a stored artifact and every other job as `job_result` does."""
+
+    def make(job: dict) -> dict:
+        if job["kind"] != "investigate":
+            return job_result(job)
+        n = int(job["job_id"].rsplit("-", 1)[1])
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {"input_tokens": 500, "output_tokens": 300, "requests": 1, "model": "m"},
+            "artifact": {"name": "investigation.md", "version": n, "sha256": f"sha{n}", "head": {}},
+        }
+
+    return make
+
+
+async def start_investigating(env, **over):
+    return await env.client.start_workflow(
+        TicketToMrWorkflow.run,
+        RunInput("HOOK-102", "200k", target=TARGET, investigate=True, **over),
+        id=RUN_ID,
+        task_queue=QUEUE,
+    )
+
+
+async def test_an_investigation_stops_at_its_own_gate_before_the_plan(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    runner.stored[RUN_ID] = {"run.json": {"content": '{"base_sha": "abc1234def5678"}'}}
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        view = await at_state(handle, INVESTIGATION_GATE)
+        assert view.gate == {
+            "kind": "investigation",
+            "artifact": {"name": "investigation.md", "version": 1, "sha256": "sha1", "head": {}},
+            "reworks_left": 3,
+        }
+        assert view.current_step == Step.approve_investigation
+        assert [r.step for r in view.steps] == [
+            "fetch_ticket",
+            "investigate",
+            "approve_investigation",
+        ]
+        assert await act(handle, "approve_investigation") == {"state": "RUNNING"}
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+    (job,) = [j for j in runner.started if j["kind"] == "investigate"]
+    assert job["base_sha"] == "abc1234def5678" and job["feedback"] is None
+    assert [r.step for r in view.steps][:5] == [
+        "fetch_ticket",
+        "investigate",
+        "approve_investigation",
+        "plan",
+        "approve_plan",
+    ]
+    assert view.budget.phases["plan"].spent > 0
+
+
+async def test_feedback_reruns_the_investigation_and_is_stored_as_feedback(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        await at_state(handle, INVESTIGATION_GATE)
+        await act(handle, "request_changes", {"feedback": "Look at retries.", "size": "large"})
+        view = await at_state(handle, INVESTIGATION_GATE)
+        await handle.cancel()
+
+    assert view.gate["artifact"]["version"] == 2 and view.gate["reworks_left"] == 2
+    jobs = [j for j in runner.started if j["kind"] == "investigate"]
+    assert [j["feedback"] for j in jobs] == [None, "Look at retries."]
+    assert jobs[0]["job_id"] != jobs[1]["job_id"]
+    (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
+    assert json.loads(put["content"]) == {
+        "gate": "investigation",
+        "text": "Look at retries.",
+        "size": "large",
+    }
+    assert put["key"] == "artifact-key"
+
+
+async def test_after_three_reworks_only_approve_or_cancel_remain(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        for round_no in range(3):
+            view = await at_state(handle, INVESTIGATION_GATE)
+            assert view.gate["reworks_left"] == 3 - round_no
+            await act(handle, "request_changes", {"feedback": f"again {round_no}"})
+            await asyncio.sleep(0.1)
+        view = await at_state(handle, INVESTIGATION_GATE)
+        # The gate is the same state a moment ago, so wait for the fourth artifact.
+        for _ in range(100):
+            view = await view_of(handle)
+            if view.state == INVESTIGATION_GATE and view.gate["artifact"]["version"] == 4:
+                break
+            await asyncio.sleep(0.05)
+        assert view.gate["reworks_left"] == 0
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "request_changes", {"feedback": "once more"})
+        assert update_error(excinfo).type == "invalid_state"
+        await act(handle, "approve_investigation")
+        await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+
+async def test_an_unknown_size_is_refused_at_the_investigation_gate(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        await at_state(handle, INVESTIGATION_GATE)
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "approve_investigation", {"size": "huge"})
+        assert update_error(excinfo).type == "invalid_payload"
+        assert (await view_of(handle)).state == INVESTIGATION_GATE
+        await handle.cancel()
+
+
+async def test_approving_with_a_size_records_it_and_plan_actions_do_not_apply(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        await at_state(handle, INVESTIGATION_GATE)
+        with pytest.raises(WorkflowUpdateFailedError) as excinfo:
+            await act(handle, "approve_plan")
+        assert update_error(excinfo).type == "invalid_state"
+        await act(handle, "approve_investigation", {"size": "small"})
+        await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+    (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
+    assert json.loads(put["content"]) == {"gate": "investigation", "text": "", "size": "small"}

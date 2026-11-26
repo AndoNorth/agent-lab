@@ -155,7 +155,7 @@ class SpecHead(BaseModel):
     factory: Factory
 
 
-def _front_matter(text: str) -> tuple[dict, str]:
+def front_matter(text: str) -> tuple[dict, str]:
     if not text.startswith("---\n"):
         raise ArtifactError(422, "invalid_artifact", ["front matter is missing"])
     end = text.find("\n---", 4)
@@ -190,8 +190,10 @@ def _json(content: str) -> object:
         raise ArtifactError(422, "invalid_artifact", [f"not valid json: {err}"]) from err
 
 
-def validate(name: str, content: str) -> None:
-    """Refuses content that does not match the name's schema. Raises ArtifactError(422)."""
+def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
+    """Refuses content that does not match the name's schema. Raises ArtifactError(422).
+
+    With `base_sha`, an investigation must name that commit, the one the run is pinned to."""
     if not content.strip():
         raise ArtifactError(422, "invalid_artifact", ["content is empty"])
     if name == "decisions.json":
@@ -204,12 +206,16 @@ def validate(name: str, content: str) -> None:
         if not isinstance(_json(content), dict):
             raise ArtifactError(422, "invalid_artifact", ["run.json must be an object"])
     elif name == "investigation.md":
-        head, body = _front_matter(content)
+        head, body = front_matter(content)
         _check(InvestigationHead, head)
+        if base_sha and head["base_sha"] != base_sha:
+            raise ArtifactError(
+                422, "invalid_artifact", [f"base_sha must be {base_sha}, not {head['base_sha']}"]
+            )
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the findings are empty"])
     elif name == "spec.md":
-        head, body = _front_matter(content)
+        head, body = front_matter(content)
         _check(SpecHead, head)
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])

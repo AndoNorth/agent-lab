@@ -54,6 +54,8 @@ _ACTIVITY_STEP = {
     "fetch_ticket": Step.fetch_ticket,
     "preflight": Step.preflight,
     "prepare": Step.prepare,
+    "investigate": Step.investigate,
+    "record_feedback": Step.approve_investigation,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,
@@ -252,6 +254,10 @@ class RunService:
                     prepare=bool(
                         resolved_pipeline
                         and any(s["type"] == "prepare" for s in resolved_pipeline["steps"])
+                    ),
+                    investigate=bool(
+                        resolved_pipeline
+                        and any(s["type"] == "investigate" for s in resolved_pipeline["steps"])
                     ),
                     mirror_max_age_h=self._mirror_max_age_h,
                 ),

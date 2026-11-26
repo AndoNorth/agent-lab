@@ -1,0 +1,19 @@
+# The default flow with an investigation first: a read only session reports what the ticket would touch,
+# and a person approves the findings, or sends them back, before the plan is written.
+id: investigate-first
+name: Investigate, then ticket to merge request
+steps:
+  - type: fetch_ticket
+  - type: investigate
+    agent: observer
+  - type: approve_investigation
+  - type: plan
+    agent: worker
+    may_ask: true
+  - type: approve_plan
+  - type: implement
+    agent: worker
+    may_ask: true
+  - type: open_mr
+  - type: review_mr
+  - type: comment

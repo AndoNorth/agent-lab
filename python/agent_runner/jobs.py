@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import shutil
@@ -10,11 +11,13 @@ from pathlib import Path
 import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
+from agent_runner.artifacts import ArtifactError, ArtifactStore, front_matter, validate
 from agent_runner.config import Settings
 from agent_runner.env import harness_env
 from agent_runner.gitops import Credentials, GitError, git
 from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
-from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState
+from agent_runner.investigate_prompt import build_investigate_prompt
+from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobState, Usage
 from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
@@ -44,8 +47,11 @@ class JobManager:
         clock: Callable[[], float] = time.time,
         environ: Mapping[str, str] | None = None,
         secrets: SecretsClient | None = None,
+        artifacts: ArtifactStore | None = None,
     ) -> None:
         self._s = settings
+        # Where an investigate job stores the artifact it wrote. None refuses such a job.
+        self.artifacts = artifacts
         self._harness = harness
         self._clock = clock
         environ = self._environ = os.environ if environ is None else environ
@@ -265,6 +271,8 @@ class JobManager:
         workdir = req.repo.workdir
         if req.kind == "preflight":
             return await self._preflight(req, workspace), False
+        if req.kind == "investigate":
+            return await self._investigate(req, publish, workspace), False
         try:
             source, upstream = self._clone_source(req)
         except targets.TargetError as err:
@@ -311,6 +319,82 @@ class JobManager:
             ), True
         return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
 
+    async def _investigate(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
+        """A read only session at the pinned commit. Its reply is `investigation.md`: it is checked against the
+        schema, given one repair attempt with the errors, and then stored as a session artifact of the run."""
+        if self.artifacts is None:
+            return self._failed(req, "harness_error", "the runner has no artifact store")
+        try:
+            source, _ = self._clone_source(req)
+            sha = await ws.clone_at(source, req.base_sha or f"origin/{req.repo.base}", publish)
+            await ws.make_workspace(publish, workspace)
+        except targets.TargetError as err:
+            return self._failed(req, "git_failed", str(err))
+        except GitError as err:
+            return self._failed(req, "git_failed", f"git could not prepare the workspace: {err}")
+        context = workspace / ".factory"
+        context.mkdir()
+        # The runs in flight, for the session to weigh. Nothing fills it until the domain state table exists.
+        (context / "in-flight.json").write_text(json.dumps({"runs": []}))
+        usage, turns, calls, errors, previous = Usage(), 0, 0, None, None
+        for _ in range(2):
+            prompt = build_investigate_prompt(req.ticket, sha, req.feedback, previous, errors)
+            out, made = await self._run_harness(req, workspace, 0, prompt=prompt)
+            usage, turns, calls = _add_usage(usage, out.usage), turns + out.turns, calls + made
+            if out.outcome != "done":
+                return self._failed(
+                    req,
+                    out.failure.reason if out.failure else "harness_error",
+                    out.failure.message if out.failure else "the investigation did not finish",
+                    usage=usage,
+                    turns=turns,
+                    tool_calls=calls,
+                )
+            content = _unfenced(out.summary)
+            try:
+                validate("investigation.md", content, base_sha=sha)
+            except ArtifactError as err:
+                errors, previous = err.detail or [err.reason], content
+                continue
+            try:
+                stored = self.artifacts.put(
+                    req.run_id,
+                    "investigation.md",
+                    content,
+                    writer="session",
+                    step="investigate",
+                    job_id=req.job_id,
+                    redact=(self._job_tokens.get(req.job_id) or "",),
+                )
+            except ArtifactError as err:
+                return self._failed(
+                    req, "harness_error", f"the artifact was refused: {err.reason}", usage=usage
+                )
+            return JobResult(
+                outcome="done",
+                summary=f"Stored investigation.md version {stored.version}.",
+                usage=usage,
+                cost_usd=out.cost_usd,
+                log_tail=out.log_tail[-2000:],
+                branch=req.repo.branch,
+                turns=turns,
+                tool_calls=calls,
+                artifact={
+                    "name": stored.name,
+                    "version": stored.version,
+                    "sha256": stored.sha256,
+                    "head": front_matter(content)[0],
+                },
+            )
+        return self._failed(
+            req,
+            "harness_error",
+            "the session's investigation.md failed validation twice: " + "; ".join(errors or []),
+            usage=usage,
+            turns=turns,
+            tool_calls=calls,
+        )
+
     async def _preflight(self, req: JobRequest, workspace: Path) -> JobResult:
         """Checks the lab host before any model runs. A harness that cannot run the script skips the check."""
         if not getattr(self._harness, "runs_preflight", False):
@@ -330,7 +414,7 @@ class JobManager:
         )
 
     async def _run_harness(
-        self, req: JobRequest, workspace: Path, branch_commits: int
+        self, req: JobRequest, workspace: Path, branch_commits: int, prompt: str | None = None
     ) -> tuple[AdapterOutput, int]:
         """Runs the harness under the job's wall clock. Returns its output and how many tool calls it made."""
         trace_path = self._dir(req.job_id) / "trace.jsonl"
@@ -395,8 +479,8 @@ class JobManager:
                     req.ticket, req.digest or {}, req.feedback, req.answers, req.allow_questions
                 )
                 if plan_job
-                else None,
-                read_only=plan_job,
+                else prompt,
+                read_only=plan_job or req.kind == "investigate",
                 preflight=req.kind == "preflight",
             ),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s, self._s.max_turns or None),
@@ -519,6 +603,27 @@ async def reaper(manager: JobManager, interval_s: float = 5.0) -> None:
         await asyncio.sleep(interval_s)
         with contextlib.suppress(Exception):
             await manager.reap()
+
+
+def _add_usage(a: Usage, b: Usage) -> Usage:
+    return Usage(
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        cache_read_tokens=a.cache_read_tokens + b.cache_read_tokens,
+        cache_creation_tokens=a.cache_creation_tokens + b.cache_creation_tokens,
+        requests=a.requests + b.requests,
+        model=b.model or a.model,
+        effort=b.effort or a.effort,
+    )
+
+
+def _unfenced(reply: str) -> str:
+    """The reply without a markdown code fence around all of it, which models add although they are told not to."""
+    text = reply.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0]
+    return text.strip()
 
 
 def _scrub_value(value, redact: Callable[[str], str]):

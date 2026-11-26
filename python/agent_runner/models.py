@@ -74,8 +74,11 @@ class JobRequest(BaseModel):
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     # A plan job reads the checkout and answers with a plan, and publishes nothing.
     # A preflight job runs the workspace's own preflight script on the lab host, with no model and no checkout.
-    kind: Literal["implement", "plan", "preflight"] = "implement"
+    # An investigate job is read only like a plan job: it works from `base_sha`, answers with `investigation.md`, and the
+    # runner stores that as a session artifact of the run.
+    kind: Literal["implement", "plan", "preflight", "investigate"] = "implement"
     digest: dict | None = None
+    base_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,64}$")
 
     @field_validator("job_id")
     @classmethod
@@ -126,6 +129,8 @@ class JobResult(BaseModel):
     tool_calls: int = 0
     # A plan job's parsed reply, see `agent_runner.plan_prompt.parse_plan_reply`.
     plan: dict | None = None
+    # The artifact an investigate job stored: name, version and sha256, never the content.
+    artifact: dict | None = None
 
 
 class JobState(BaseModel):
