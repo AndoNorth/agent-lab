@@ -36,6 +36,8 @@ DENIED_READS = "Read(//proc/**),Read(~/**)"
 # workspace's own `.claude/settings.json` allow list, and an unlisted command is refused in a headless session.
 BASH_TOOL = "Bash"
 STEP_TIMEOUT_S = 60.0
+# Copying the workspace in and out moves a whole tree, so it is not held to the short step limit.
+COPY_TIMEOUT_S = 600.0
 CLEANUP_STEP_TIMEOUT_S = 30.0
 POLL_S = 1.0
 WAIT_S = 30
@@ -201,10 +203,12 @@ class HcDispatchHarness:
 
     # -- hc plumbing
 
-    async def _rx(self, script: str, stdin: bytes | None = None, *, step: str) -> bytes:
+    async def _rx(
+        self, script: str, stdin: bytes | None = None, *, step: str, timeout: float | None = None
+    ) -> bytes:
         args = ["exec", "--on", self._machine] + (["-i"] if stdin is not None else [])
         code, out = await asyncio.wait_for(
-            self._hc.exec([*args, "sh", "-c", script], stdin), STEP_TIMEOUT_S
+            self._hc.exec([*args, "sh", "-c", script], stdin), timeout or STEP_TIMEOUT_S
         )
         if code != 0:
             raise _StepFailed(
@@ -268,7 +272,12 @@ class HcDispatchHarness:
         if inp.task.preflight:
             return await self._preflight(inp, sb, started)
         archive = await asyncio.to_thread(_pack, inp.workspace)
-        await self._rx(f"cd {d}/work/project && tar xzf -", archive, step="copy the workspace in")
+        await self._rx(
+            f"cd {d}/work/project && tar xzf -",
+            archive,
+            step="copy the workspace in",
+            timeout=COPY_TIMEOUT_S,
+        )
 
         prompt = _prompt(inp)
         await self._rx(
@@ -369,7 +378,9 @@ class HcDispatchHarness:
             return _failed("harness_error", message, log_tail=message[-1500:])
 
         back = await self._rx(
-            f"cd {d}/work/project && tar czf - --exclude=.git .", step="copy the workspace back"
+            f"cd {d}/work/project && tar czf - --exclude=.git .",
+            step="copy the workspace back",
+            timeout=COPY_TIMEOUT_S,
         )
         await asyncio.to_thread(_unpack, back, inp.workspace, inp.run_as)
 
