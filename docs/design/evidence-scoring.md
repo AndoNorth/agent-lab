@@ -73,6 +73,29 @@ Both the planner and the validator load it.
 Because the verdicts are data on the run, a pipeline step can later gate on them, for example `on_unmet: feedback` to send `not_met` criteria back to `implement` the way `validate` does.
 That is a follow-up, so this spec only fixes the data shape.
 
+## Judges
+
+The `validate_criteria` step asks one closed question per criterion: given this criterion and this evidence, is it `met`, `not_met` or `unverified`.
+The judge is the strict Claude validator described above, and it is the only judge in this design.
+The factory assumes Claude for now, so no other judge model is built, trialled or evaluated here.
+
+**Judge interface.**
+The step calls the judge through a small interface: it receives the criterion text, the evidence items and the answer options, and returns a verdict, a `judge_id` and a version.
+The interface exists so a cheaper first-pass judge can be added later without changing the step, the records or the run page.
+The judge never creates evidence.
+A `met` verdict still needs an evidence item of one of the three kinds.
+
+**Deferred: a local decision model.**
+A decision-only judge model, such as Jev, answers a closed question with a probability per option.
+The official Jev is hosted by TypeSafe and its weights are not released, so it is not used.
+Community open-weights reproductions exist, but their quality and licences are unchecked and the lab host's capacity for them is unknown.
+This design reserves the slot and commits to none of it.
+If it is picked up later, the first step is a shadow run beside the Claude validator, compared against the person's verdict at the merge request gate, before it affects any verdict.
+
+**Records.**
+Each criterion records the `judge_id` and version that set its verdict.
+The stored criteria, evidence, verdicts and the person's verdict at the gate are the data a later eval, or a later judge, would be measured against.
+
 ## Validation
 
 - Unit tests on the derived confidence: every verdict mix in the table, the cap on `not_met`, and that a `met` with no evidence is refused at the record boundary.
@@ -80,6 +103,7 @@ That is a follow-up, so this spec only fixes the data shape.
 - Workflow tests with the Temporal test environment: criteria stored before `implement`, the validator job receives no transcript, a `not_met` run still reaches the gate with its panel data, and a run started before this change replays unchanged.
 - Web tests for the Criteria panel and the "self reported" fallback.
 - A mock stack check where the fake harness returns a mix of verdicts, so the panel and the score are exercised with no account.
+- Unit tests on the judge interface: a `met` verdict with no evidence item is refused, and the record carries `judge_id` and version.
 - A comparison run, on a live pass, of the derived score against a person's verdict on the same runs, to see whether the score predicts what the reviewer accepts.
 
 ## References
@@ -87,6 +111,8 @@ That is a follow-up, so this spec only fixes the data shape.
 - `python/ticket_agent/activities.py` (`_CONFIDENCE`), `python/ticket_agent/workflows.py` (`TicketToMrWorkflow._execute`)
 - `docs/design/targets.md` (the reviewed-file pattern the pipeline registry copies)
 - cs-agent-lab `docs/factory-spike.md` (orchestrator and rounds: spec, decision ledger, execution, strict validation, merge)
+- Jev, TypeSafe's decision-only judge, and its Langfuse and Braintrust integrations (vendor sources, not independently measured)
+- `docs/design/shaping-phase.md` (run records the eval set comes from)
 - #67 (this spec), #73 (configurable pipelines and the `validate` step), #35 (CI watch), #26 (per step model and effort)
 
 ## Open Questions

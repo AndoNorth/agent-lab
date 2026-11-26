@@ -2,7 +2,7 @@
 status: draft
 date: 2026-11-26
 updated: 2026-11-26
-issues: []
+issues: [93]
 scope: [wrapper, workflow, workspace, runner]
 ---
 
@@ -76,7 +76,30 @@ An operator frees a lock from the System page, and the freed holder's next heart
 **State semantics.**
 State is advice from the last holder, not truth.
 Every read returns `set_by_run_id` and `set_at`, and the guidance for agents is to verify (for example `docker compose ps`) before reusing.
-State of an exclusive lock survives release by default, so the next holder can reuse the stack that was left up, and is cleared when an operator marks the resource gone.
+State of an exclusive lock survives release until it expires, so the next holder can reuse the stack that was left up, and is cleared early when an operator marks the resource gone.
+
+**Ephemeral by design.**
+Every state row carries `expires_at`, taken from a `ttl_s` on its state key in `locks.yaml` (one hour by default), and an expired row is ignored on read and deleted on the next write.
+Nothing in the registry is history: a run's own record is its artifact directory (see `shaping-phase.md`), and the registry holds only what is true enough to act on now.
+The file is SQLite in WAL mode with the wrapper as the only writer, so there is no daemon, no replication and no file locking between processes.
+
+**Domain state without a lock.**
+Some facts belong to a domain and not to a lock, for example "migration 0042 applied to the dev database".
+`domain_state(domain, key, value, set_by_run_id, set_by_job_id, set_at, expires_at)` holds them under the same rules: advice, with provenance, expiring.
+`lock_state` is the same table with the lock id as the domain, so one table serves both.
+Every row names the run and the job that wrote it, so an agent or a person can open that session's trace to see why the fact was recorded.
+
+**One agent at a time for now.**
+The lab dispatches a single run at once, so a lock is never contended yet.
+The order of delivery follows that: the state table, the in-flight snapshot and the spec checks below are useful with one agent, and contended acquire, queueing and `WAITING_FOR_LOCK` come when a second concurrent run is allowed.
+The acquire path is still built and tested with two simulated runs, so lifting the single run limit is a configuration change.
+
+**Integration with the shaped pipeline.**
+The approved spec decides which locks a run needs: its `factory.needs` and `factory.domains` are checked against `locks.yaml` when the spec is approved, a name that is not a declared lock type is refused, and the execution stage acquires them before it brings anything up.
+So the pipeline author does not hand write `needs:` per step for a shaped run.
+Before each `investigate` or `shape` job the engine stages a read-only `context/in-flight.json` into the sandbox: the other runs in flight, the domains their drafts or approved specs name, the locks held and the unexpired domain state.
+Sessions never call the wrapper, because they run headless and have no scoped credential yet (#61 to #63).
+When the domains of a spec overlap another run in flight, the spec gate shows a warning that names the other run, and approval is never blocked by it.
 
 **Order with the budget and the rate cap.**
 A run waiting on a lock spends no tokens and holds no run slot beyond the existing one.
@@ -94,6 +117,11 @@ The wait counts toward neither the agent time nor the waiting-on-a-person time o
 ## References
 
 - `python/inference_gateway/ledger.py`: the SQLite on a volume pattern.
+- `docs/design/shaping-phase.md`: the artifact store, the `factory` block of the spec and the in-flight snapshot.
+- [Zed's DeltaDB](https://zed.dev/blog/introducing-deltadb): fine grained operations with stable identities, linked to the agent conversation that produced them.
+  Adopted: provenance on every row (run id, job id, time) and reading prior state with its source.
+  Not adopted: CRDT style operation logs and sync.
+  They exist so many writers can edit one text buffer without conflicts, and here there is one writer, a few small facts and one machine, so last write wins with provenance is enough.
 - `python/targets.yaml` and `docs/design/targets.md`: the reviewed file pattern.
 - `python/ticket_agent/secrets.py` and `docs/design/per-run-token.md`: handles, and issues #61 to #63 for scoping them.
 - #73 pipelines as data, and #68 the factory components epic.
@@ -101,7 +129,8 @@ The wait counts toward neither the agent time nor the waiting-on-a-person time o
 
 ## Open Questions
 
-- Should the first slice be only the pipeline-declared lock (no agent command), since it needs no credential work and removes the most common clash?
+- With one agent at a time, should the first slice be only the state table, the in-flight snapshot and the spec checks, with the acquire path after them?
+- Should the pipeline-declared lock (no agent command) come before the agent command, since it needs no credential work and removes the most common clash?
 - Is a lease taken from `lease_s` of the type, or does the holder choose up to a maximum?
 - Should state of an exclusive lock survive release, as proposed, or be cleared unless the next holder confirms the stack is still theirs to use?
 - Where does the operator free a lock: the System page, or only a script, until the web has any operator controls?
