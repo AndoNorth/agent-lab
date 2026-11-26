@@ -21,6 +21,8 @@ STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
     "fetch_ticket": (set(), set()),
     # Runs only for a harness that dispatches to a lab host, so it is not part of the built-in flow below.
     "preflight": (set(), set()),
+    # Pins the commit the run works from. It may sit right after fetch_ticket, and the built-in flow does not need it.
+    "prepare": (set(), set()),
     "plan": (set(), set()),
     "approve_plan": (set(), set()),
     "implement": (set(), set()),
@@ -45,6 +47,10 @@ BUILT_IN_FLOW = (
 )
 
 
+# Steps a pipeline may add to the built-in flow, because the workflow runs them from a flag on the run.
+OPTIONAL_STEPS = {"prepare"}
+
+
 class PipelineError(ValueError):
     """A pipeline file that is not valid, or a pipeline name that is not defined."""
 
@@ -65,7 +71,7 @@ class Pipeline:
     steps: tuple[PipelineStep, ...]
 
     def runnable(self) -> bool:
-        return tuple(s.type for s in self.steps) == BUILT_IN_FLOW
+        return tuple(s.type for s in self.steps if s.type not in OPTIONAL_STEPS) == BUILT_IN_FLOW
 
     def plain(self) -> dict:
         """The pipeline as plain values, for workflow input and the run view."""

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import timedelta
 
 import pytest
@@ -20,7 +21,7 @@ MR_GATE = RunState.AWAITING_MR_REVIEW
 
 
 def worker(env, n8n, runner):
-    acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0)
+    acts = Activities(n8n, n8n, n8n, runner, poll_interval_s=0, artifact_key="artifact-key")
     return build_worker(env.client, acts, QUEUE)
 
 
@@ -1521,3 +1522,88 @@ async def test_a_passing_preflight_goes_on_to_the_plan(skip_env, n8n_results, jo
     assert [r.step for r in view.steps][:3] == ["fetch_ticket", "preflight", "plan"]
     assert [j["kind"] for j in runner.started][:2] == ["preflight", "plan"]
     assert runner.started[0]["limits"]["timeout_s"] == 120
+
+
+TARGET = {"id": "mono", "project": "g/mono", "workdir": ""}
+
+
+async def test_a_prepare_step_pins_the_commit_after_the_ticket_and_records_it_in_run_json(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    runner.pins["mono"] = {"base_sha": "abc1234def5678", "ref": "refs/heads/main"}
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True, mirror_max_age_h=6.0),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert [r.step for r in view.steps][:3] == ["fetch_ticket", "prepare", "plan"]
+    assert runner.prepared == [(RUN_ID, "mono", 6.0)]
+    pinned = json.loads(runner.stored[RUN_ID]["run.json"]["content"])
+    assert pinned["base_sha"] == "abc1234def5678" and pinned["target"] == "mono"
+
+
+async def test_a_stale_mirror_fails_the_run_at_prepare_with_the_sync_instruction(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    runner.error = IntegrationError(
+        409, "the mirror sync is 30 hours old. Run the mirror sync", False
+    )
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, RunState.FAILED)
+    row = next(r for r in view.steps if r.step == "prepare")
+    assert row.status == "failed" and "Run the mirror sync" in row.last_error
+    assert calls(n8n, "llm-plan") == []
+
+
+async def test_a_run_without_the_prepare_flag_never_calls_prepare(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert "prepare" not in [r.step for r in view.steps]
+    assert runner.prepared == []
+
+
+async def test_the_pin_is_never_moved_by_a_retry_or_a_later_prepare():
+    runner = FakeRunner()
+    runner.pins["mono"] = {"base_sha": "1111111aaaaaaa"}
+    acts = Activities(None, None, None, runner, artifact_key="k")
+
+    first = await acts.prepare(RUN_ID, TARGET, 24.0)
+    runner.pins["mono"] = {"base_sha": "2222222bbbbbbb"}
+    again = await acts.prepare(RUN_ID, TARGET, 24.0)
+
+    assert first["base_sha"] == again["base_sha"] == "1111111aaaaaaa"
+    assert len(runner.prepared) == 1
+
+
+async def test_a_target_without_a_mirror_pins_nothing_and_does_not_write_run_json():
+    runner = FakeRunner()
+    runner.pins["mono"] = {"skipped": "the target has no mirror"}
+    acts = Activities(None, None, None, runner, artifact_key="k")
+
+    assert (await acts.prepare(RUN_ID, TARGET, 24.0)) == {"skipped": "the target has no mirror"}
+    assert RUN_ID not in runner.stored

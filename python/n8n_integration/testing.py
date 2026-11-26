@@ -37,6 +37,21 @@ class FakeRunner:
         self.refusal: str | None = None
         self.traces: dict[str, list[dict]] = {}
         self.stored: dict[str, dict[str, dict]] = {}
+        self.pins: dict[str, dict] = {}
+        self.prepared: list[tuple[str, str, float]] = []
+
+    async def prepare(self, run_id: str, target: str, max_age_h: float) -> dict:
+        if self.error is not None:
+            raise self.error
+        self.prepared.append((run_id, target, max_age_h))
+        return self.pins.get(target, {"base_sha": "0123456789abcdef"})
+
+    async def put_artifact(
+        self, run_id: str, name: str, content: str, step: str, key: str, job_id: str = ""
+    ) -> dict:
+        version = {"name": name, "version": 1, "content": content, "step": step, "key": key}
+        self.stored.setdefault(run_id, {})[name] = version
+        return version
 
     async def artifacts(self, run_id: str) -> list[dict]:
         if self.error is not None:

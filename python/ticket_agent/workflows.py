@@ -265,6 +265,12 @@ class TicketToMrWorkflow:
             view.ticket = {k: ticket.get(k) for k in _SUMMARY_KEYS if ticket.get(k) is not None}
             await self._sync(inp.ticket_id, "running")
 
+            if inp.prepare and workflow.patched("prepare-step"):
+                await self._step(
+                    Step.prepare,
+                    lambda: self._call("prepare", view.run_id, self._target, inp.mirror_max_age_h),
+                )
+
             if inp.preflight and workflow.patched("preflight-step"):
                 await self._step(
                     Step.preflight,

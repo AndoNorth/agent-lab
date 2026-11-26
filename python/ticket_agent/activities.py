@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 
 import httpx
@@ -102,6 +103,7 @@ class Activities:
         poll_interval_s: float = 3.0,
         wrapper_url: str | None = None,
         wrapper_key: str = "",
+        artifact_key: str = "",
     ) -> None:
         # None leaves handles to expire on their own, which only a test without a wrapper wants.
         self._wrapper_url = wrapper_url.rstrip("/") if wrapper_url else None
@@ -115,6 +117,7 @@ class Activities:
         self._llm_timeout_s = llm_timeout_s
         self._harness_timeout_s = harness_timeout_s
         self._poll_interval_s = poll_interval_s
+        self._artifact_key = artifact_key
 
     @staticmethod
     async def _call(
@@ -348,6 +351,25 @@ class Activities:
             raise
 
     @activity.defn
+    async def prepare(self, run_id: str, target: dict | None, max_age_h: float) -> dict:
+        """Pins the commit the run works from and records it in run.json. A pin is never moved: a retry reads it back."""
+        if not target:
+            return {"skipped": "the run has no target"}
+        try:
+            existing = await self._runner.artifact(run_id, "run.json")
+            if existing and (pinned := json.loads(existing["content"])).get("base_sha"):
+                return pinned
+            pin = await self._runner.prepare(run_id, target["id"], max_age_h)
+            if pin.get("base_sha") and self._artifact_key:
+                record = {"run_id": run_id, "target": target["id"], **pin}
+                await self._runner.put_artifact(
+                    run_id, "run.json", json.dumps(record), "prepare", self._artifact_key
+                )
+            return pin
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+
+    @activity.defn
     async def preflight(
         self, run_id: str, job_id: str, ticket: dict, target: dict | None = None
     ) -> dict:
@@ -494,6 +516,7 @@ class Activities:
             self.revoke_secret,
             self.get_digest,
             self.llm_plan,
+            self.prepare,
             self.preflight,
             self.plan_session,
             self.implement,
