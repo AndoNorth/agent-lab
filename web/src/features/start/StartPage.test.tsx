@@ -361,6 +361,40 @@ describe('StartPage', () => {
       expect(JSON.stringify(vi.mocked(api.startRun).mock.calls)).not.toContain(TOKEN)
     })
 
+    it('reuses the stored handle when the server refuses the start, and stores no second token', async () => {
+      vi.mocked(api.startRun).mockRejectedValueOnce(new ApiError(503, { error: 'worker_offline' }))
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), TOKEN)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+      expect(await screen.findByText(/stored for one retry/i)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      await waitFor(() => expect(api.startRun).toHaveBeenCalledTimes(2))
+      expect(api.postSecret).toHaveBeenCalledTimes(1)
+      expect(vi.mocked(api.startRun).mock.calls[1]).toEqual([
+        'HOOK-102',
+        '200k',
+        { secretHandle: 'h-1', claudeModel: 'haiku' },
+      ])
+    })
+
+    it('drops a handle the server says it no longer knows, so a retry needs the token again', async () => {
+      vi.mocked(api.startRun).mockRejectedValueOnce(
+        new ApiError(400, { error: 'invalid secret_handle' }),
+      )
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), TOKEN)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+      await waitFor(() => expect(api.startRun).toHaveBeenCalledTimes(1))
+
+      expect(screen.queryByText(/stored for one retry/i)).not.toBeInTheDocument()
+    })
+
     it('uses a password field that does not autocomplete', async () => {
       renderAt('/')
       const input = await screen.findByLabelText(/claude token/i)

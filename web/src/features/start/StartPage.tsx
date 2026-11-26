@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { StateBadge } from '@/components/StateBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { api, busyRunId, errorMessage, startRefusal } from '@/lib/api'
+import { api, ApiError, busyRunId, errorMessage, startRefusal } from '@/lib/api'
 import { buildHomeRows, waitingOn, type HomeRow } from '@/lib/homeRows'
 import {
   useEvictTickets,
@@ -145,6 +145,8 @@ export function StartPage() {
   const [targetId, setTargetId] = useState<string | null>(null)
   const [workdir, setWorkdir] = useState('.')
   const [tokenError, setTokenError] = useState<string | null>(null)
+  // The handle of a token that was stored for a start the server then refused, kept so a retry reuses it and never stores a second.
+  const [held, setHeld] = useState<{ handle: string; ticketId: string } | null>(null)
   const [storing, setStoring] = useState(false)
   const rows = useMemo(
     () => buildHomeRows(tickets.data ?? [], runs.data ?? []),
@@ -183,8 +185,26 @@ export function StartPage() {
 
   async function onStart() {
     if (selected === null || preset === null) return
+    const begin = (handle: string) =>
+      start.mutate(
+        { ticketId: selected, preset, secretHandle: handle, claudeModel: model, ...where },
+        {
+          onSuccess: ({ run_id }) => {
+            setHeld(null)
+            navigate(`/runs/${run_id}`)
+          },
+          // A handle the server no longer knows (spent or past its lifetime) cannot be retried, so it is dropped.
+          onError: (error) =>
+            setHeld(
+              error instanceof ApiError && JSON.stringify(error.body).includes('secret_handle')
+                ? null
+                : { handle, ticketId: selected },
+            ),
+        },
+      )
     const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
     const value = token.trim()
+    if (!token && held?.ticketId === selected) return begin(held.handle)
     if (!token) return start.mutate({ ticketId: selected, preset, ...where }, options)
     if (!value.startsWith(TOKEN_PREFIX)) {
       setTokenError(`A Claude token starts with ${TOKEN_PREFIX}.`)
@@ -203,10 +223,7 @@ export function StartPage() {
       setToken('')
       setStoring(false)
     }
-    start.mutate(
-      { ticketId: selected, preset, secretHandle: handle, claudeModel: model, ...where },
-      options,
-    )
+    begin(handle)
   }
 
   return (
@@ -480,6 +497,12 @@ export function StartPage() {
             <p className="text-[11px] text-muted-foreground">
               With a token the run uses your Claude account. Without one it uses the shared model.
             </p>
+            {held?.ticketId === selected && start.isError ? (
+              <p className="text-[11px] text-muted-foreground">
+                Your token is stored for one retry of this start, so leave the field empty and press
+                Start again.
+              </p>
+            ) : null}
             {tokenError ? (
               <p role="alert" className="text-s-fail">
                 {tokenError}
