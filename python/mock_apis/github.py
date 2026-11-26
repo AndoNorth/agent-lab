@@ -80,6 +80,19 @@ def _require_headers(request: Request) -> None:
 
 
 router = APIRouter(prefix="/github/repos/{owner}/{repo}", dependencies=[Depends(_require_headers)])
+admin_router = APIRouter(prefix="/_admin/github")
+
+CHECK_STATUSES = ("queued", "in_progress", "completed")
+CHECK_CONCLUSIONS = (
+    None,
+    "success",
+    "failure",
+    "neutral",
+    "cancelled",
+    "skipped",
+    "timed_out",
+    "action_required",
+)
 
 
 def not_found() -> JSONResponse:
@@ -124,7 +137,7 @@ def pull_json(owner: str, repo: str, row: sqlite3.Row) -> dict:
         "html_url": _item_url(owner, repo, row),
         "head": {
             "ref": row["head"],
-            "sha": hashlib.sha1(row["head"].encode()).hexdigest(),
+            "sha": _head_sha(row["head"]),
             "label": f"{owner}:{row['head']}",
         },
         "base": {"ref": row["base"]},
@@ -449,6 +462,67 @@ async def get_pull(owner: str, repo: str, number: int, request: Request):
         return failed
     row = _item(request, number)
     return not_found() if row is None or row["kind"] != "pull" else pull_json(owner, repo, row)
+
+
+def _head_sha(head: str) -> str:
+    return hashlib.sha1(head.encode()).hexdigest()
+
+
+@router.get("/commits/{ref}/check-runs")
+async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
+    """The check runs of a pull request's head commit, as the checks API lists them. `ref` is the head sha."""
+    with request.app.state.db.conn() as conn:
+        heads = [
+            r["head"]
+            for r in conn.execute("SELECT head FROM gh_items WHERE kind = 'pull'").fetchall()
+        ]
+    head = next((h for h in heads if ref in (h, _head_sha(h))), None)
+    if head is None:
+        return not_found()
+    checks = getattr(request.app.state, "gh_checks", {})
+    runs = checks.get(head, checks.get("", []))
+    return {
+        "total_count": len(runs),
+        "check_runs": [
+            {
+                "id": 9000 + i,
+                "name": run["name"],
+                "status": run["status"],
+                "conclusion": run["conclusion"],
+                "html_url": f"{WEB_BASE}/{owner}/{repo}/runs/{9000 + i}",
+            }
+            for i, run in enumerate(runs)
+        ],
+    }
+
+
+@admin_router.post("/check-runs")
+def set_check_runs(request: Request, body: dict):
+    """Mock-only: sets the check runs of one pull request's branch, or of every pull request when no branch is given.
+
+    Each run is `{name, status, conclusion}`. `/_admin/reset` clears them.
+    """
+    runs = body.get("runs", [])
+    valid = isinstance(runs, list) and all(
+        isinstance(r, dict)
+        and isinstance(r.get("name"), str)
+        and r.get("status") in CHECK_STATUSES
+        and r.get("conclusion") in CHECK_CONCLUSIONS
+        for r in runs
+    )
+    if not valid:
+        return JSONResponse(
+            {
+                "error": f"runs are {{name, status in {CHECK_STATUSES}, conclusion in {CHECK_CONCLUSIONS}}}"
+            },
+            status_code=400,
+        )
+    checks = dict(getattr(request.app.state, "gh_checks", {}))
+    checks[body.get("branch") or ""] = [
+        {"name": r["name"], "status": r["status"], "conclusion": r.get("conclusion")} for r in runs
+    ]
+    request.app.state.gh_checks = checks
+    return {"runs": len(runs)}
 
 
 def _files() -> list[str]:
