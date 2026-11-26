@@ -14,6 +14,7 @@ import type { RunView } from '@/lib/types'
 import { useNarrow } from '@/lib/useNarrow'
 import { ActionPanel } from './ActionPanel'
 import { CancelRun } from './CancelRun'
+import { CiPanel } from './CiPanel'
 import { GuardrailPanel, PauseRun } from './GuardrailPanel'
 import { ToolCalls } from './ToolCalls'
 import { TrackerStrip } from './TrackerStrip'
@@ -183,6 +184,8 @@ export function RunPage() {
             ))}
 
           {view.ticket ? <TrackerStrip view={view} /> : null}
+
+          <CiPanel steps={view.steps} />
 
           {view.error ? (
             <div
