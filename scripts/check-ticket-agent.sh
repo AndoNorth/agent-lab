@@ -201,6 +201,10 @@ req GET "/webhook/run-trace?id=$RUN_ID&step=plan&iteration=1"
 check "a step that ran no agent has an empty trace" 200 '.entries == []'
 req GET "/webhook/run-trace?id=run-NOPE-aaaaaaaa"
 check "the trace of an unknown run is a 404" 404 '.error == "not_found"'
+req GET "/webhook/run-artifact?id=$RUN_ID"
+check "a run with no stage artifacts lists none, through the n8n route" 200 '.run_id != null and .artifacts == []'
+req GET "/webhook/run-artifact?id=run-NOPE-aaaaaaaa"
+check "the artifacts of an unknown run are a 404" 404 '.error == "not_found"'
 req GET "/webhook/run?id=$RUN_ID"
 check "the ticket and pull request are on the view" 200 '.ticket.id == "2" and .ticket.key == "#2" and .mr.url != null and .mr.commits == 2 and .warnings == []'
 req GET "/webhook/run-sync?id=$RUN_ID"
