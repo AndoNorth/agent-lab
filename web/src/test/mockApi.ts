@@ -70,6 +70,8 @@ export function apiMock() {
     run: vi.fn(),
     runSync: vi.fn().mockResolvedValue(inSync),
     runTrace: vi.fn().mockResolvedValue({ entries: [] }),
+    artifacts: vi.fn().mockResolvedValue({ run_id: 'run-2-aaaaaaaa', artifacts: [] }),
+    artifact: vi.fn(),
     reapplyStatus: vi.fn().mockResolvedValue(inSync),
     act: vi.fn(),
     rate: vi.fn().mockResolvedValue(idleRate),
@@ -92,6 +94,7 @@ export function restoreDefaults(api: ReturnType<typeof apiMock>) {
   api.runs.mockResolvedValue([])
   api.runSync.mockResolvedValue(inSync)
   api.runTrace.mockResolvedValue({ entries: [] })
+  api.artifacts.mockResolvedValue({ run_id: 'run-2-aaaaaaaa', artifacts: [] })
   api.reapplyStatus.mockResolvedValue(inSync)
   api.rate.mockResolvedValue(idleRate)
   api.devConfig.mockResolvedValue(mockDevConfig)

@@ -12,6 +12,10 @@ export interface ActionSpec {
 
 // The human gates and a failed run are actionable here. The other waiting states have their own panels.
 const BY_STATE: Partial<Record<RunState, ActionSpec[]>> = {
+  AWAITING_INVESTIGATION_APPROVAL: [
+    { action: 'approve_investigation', label: 'Approve', primary: true },
+    { action: 'request_changes', label: 'Send back', feedback: true },
+  ],
   AWAITING_PLAN_APPROVAL: [
     { action: 'approve_plan', label: 'Approve', primary: true },
     { action: 'reject_plan', label: 'Reject', feedback: true },

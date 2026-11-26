@@ -13,6 +13,7 @@ import { runTimes, STEP_LABELS } from '@/lib/steps'
 import type { RunView } from '@/lib/types'
 import { useNarrow } from '@/lib/useNarrow'
 import { ActionPanel } from './ActionPanel'
+import { ArtifactsPanel } from './ArtifactsPanel'
 import { CancelRun } from './CancelRun'
 import { CiPanel } from './CiPanel'
 import { GuardrailPanel, PauseRun } from './GuardrailPanel'
@@ -186,6 +187,8 @@ export function RunPage() {
           {view.ticket ? <TrackerStrip view={view} /> : null}
 
           <CiPanel steps={view.steps} />
+
+          <ArtifactsPanel view={view} />
 
           {view.error ? (
             <div

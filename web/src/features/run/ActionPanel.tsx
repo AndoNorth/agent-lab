@@ -1,14 +1,85 @@
 import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Markdown } from '@/components/Markdown'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
-import { useAct } from '@/lib/queries'
+import { splitFrontMatter } from '@/lib/frontMatter'
+import { useAct, useArtifact } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
-import type { RunView } from '@/lib/types'
+import type { ArtifactRef, RunView, Size } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
 import { PromptBox } from './PromptBox'
 
-function GateContent({ view }: { view: RunView }) {
+const SIZES: Size[] = ['small', 'medium', 'large']
+
+/** The findings of the investigation, with the size a person may change before approving. */
+function InvestigationGate({
+  runId,
+  artifact,
+  reworksLeft,
+  size,
+  onSize,
+}: {
+  runId: string
+  artifact: ArtifactRef
+  reworksLeft: number
+  size: Size | null
+  onSize: (size: Size) => void
+}) {
+  const found = useArtifact(runId, artifact.name, artifact.version)
+  if (found.isError) {
+    return (
+      <p role="alert" className="text-s-fail">
+        The findings could not be loaded. Reload the page to try again.
+      </p>
+    )
+  }
+  if (!found.data) return <p className="text-muted-foreground">Loading the findings...</p>
+  const { head, body } = splitFrontMatter(found.data.content)
+  const chosen = size ?? SIZES.find((s) => s === head.size) ?? null
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[11px] text-muted-foreground">
+        {head.tag ? `${head.tag} · ` : ''}version {artifact.version}
+        {head.base_sha ? ` · at ${head.base_sha.slice(0, 7)}` : ''}
+      </p>
+      <fieldset className="flex flex-wrap items-center gap-3">
+        <legend className="sr-only">Size of the change</legend>
+        <span className="text-[11px] text-muted-foreground">Size</span>
+        {SIZES.map((option) => (
+          <label key={option} className="flex items-center gap-1">
+            <input
+              type="radio"
+              name="size"
+              value={option}
+              checked={chosen === option}
+              onChange={() => onSize(option)}
+            />
+            {option}
+          </label>
+        ))}
+      </fieldset>
+      <div className="max-h-96 overflow-auto rounded-md border border-border bg-background p-3">
+        <Markdown>{body}</Markdown>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {reworksLeft > 0
+          ? `You can send the findings back ${reworksLeft} more ${reworksLeft === 1 ? 'time' : 'times'}.`
+          : 'The findings were sent back as often as allowed. Approve them or cancel the run.'}
+      </p>
+    </div>
+  )
+}
+
+function GateContent({
+  view,
+  size,
+  onSize,
+}: {
+  view: RunView
+  size: Size | null
+  onSize: (size: Size) => void
+}) {
   if (view.state === 'FAILED') {
     const step = view.error ? `the ${STEP_LABELS[view.error.step]} step` : 'the step that failed'
     return (
@@ -19,6 +90,17 @@ function GateContent({ view }: { view: RunView }) {
     )
   }
   const gate = view.gate
+  if (gate?.kind === 'investigation') {
+    return (
+      <InvestigationGate
+        runId={view.run_id}
+        artifact={gate.artifact}
+        reworksLeft={gate.reworks_left}
+        size={size}
+        onSize={onSize}
+      />
+    )
+  }
   if (gate?.kind === 'plan') {
     return (
       <div className="flex flex-col gap-2">
@@ -76,15 +158,30 @@ export function ActionPanel({ view }: { view: RunView }) {
 }
 
 function ApprovalPanel({ view }: { view: RunView }) {
-  const actions = actionsFor(view.state)
+  const gate = view.gate
+  // After the last rework the findings can only be approved, so the send back action goes.
+  const actions = actionsFor(view.state).filter(
+    (spec) =>
+      !(
+        spec.action === 'request_changes' &&
+        gate?.kind === 'investigation' &&
+        gate.reworks_left === 0
+      ),
+  )
   const act = useAct(view.run_id)
+  const [size, setSize] = useState<Size | null>(null)
+  const investigating = view.state === 'AWAITING_INVESTIGATION_APPROVAL'
   const [open, setOpen] = useState<ActionSpec | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
 
   if (actions.length === 0) return null
 
   const failed = view.state === 'FAILED'
-  const waitingOn = view.state === 'AWAITING_PLAN_APPROVAL' ? 'plan' : 'merge request'
+  const waitingOn = investigating
+    ? 'investigation'
+    : view.state === 'AWAITING_PLAN_APPROVAL'
+      ? 'plan'
+      : 'merge request'
 
   function close() {
     setOpen(null)
@@ -93,7 +190,10 @@ function ApprovalPanel({ view }: { view: RunView }) {
   }
 
   function send(spec: ActionSpec, feedback?: string) {
-    act.mutate({ action: spec.action, feedback }, { onSuccess: () => setOpen(null) })
+    act.mutate(
+      { action: spec.action, feedback, ...(investigating && size ? { size } : {}) },
+      { onSuccess: () => setOpen(null) },
+    )
   }
 
   return (
@@ -104,7 +204,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <GateContent view={view} />
+        <GateContent view={view} size={size} onSize={setSize} />
         {act.isError && !open ? (
           <p role="alert" className="text-s-fail">
             {actionError(act.error)}
@@ -134,8 +234,20 @@ function ApprovalPanel({ view }: { view: RunView }) {
       </CardContent>
       {open ? (
         <FeedbackDialog
-          title={open.action === 'reject_plan' ? 'Reject the plan' : 'Request changes'}
-          submitLabel={open.action === 'reject_plan' ? 'Send and re-plan' : 'Send and rework'}
+          title={
+            investigating
+              ? 'Send the findings back'
+              : open.action === 'reject_plan'
+                ? 'Reject the plan'
+                : 'Request changes'
+          }
+          submitLabel={
+            investigating
+              ? 'Send and investigate again'
+              : open.action === 'reject_plan'
+                ? 'Send and re-plan'
+                : 'Send and rework'
+          }
           pending={act.isPending}
           error={act.isError ? actionError(act.error) : null}
           onSubmit={(feedback) => send(open, feedback)}

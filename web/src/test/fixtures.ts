@@ -1,4 +1,4 @@
-import type { Gate, RunView, StepRow, TraceEntry } from '@/lib/types'
+import type { ArtifactContent, Gate, RunView, StepRow, TraceEntry } from '@/lib/types'
 
 export function stepRow(overrides: Partial<StepRow> = {}): StepRow {
   return {
@@ -178,6 +178,40 @@ export function implementRow(overrides: Partial<StepRow> = {}): StepRow {
       turns: 9,
       tool_calls: 12,
     },
+    ...overrides,
+  })
+}
+
+export const investigationGate: Extract<Gate, { kind: 'investigation' }> = {
+  kind: 'investigation',
+  artifact: { name: 'investigation.md', version: 2, sha256: 'abc' },
+  reworks_left: 3,
+}
+
+export const investigationArtifact: ArtifactContent = {
+  name: 'investigation.md',
+  version: 2,
+  sha256: 'abc',
+  size: 200,
+  writer: 'session',
+  step: 'investigate',
+  job_id: 'run-2-aaaaaaaa-investigate-2',
+  at: 1_790_000_000,
+  content:
+    '---\ntag: bug\nsize: medium\nbase_sha: 0123456789abcdef\ncandidates: [hooks.py]\n---\n\n## Findings\n\nThe hook signs at `hooks.py:12`.\n\n<script>alert(1)</script>\n\n![beacon](https://evil.test/p.png)\n',
+}
+
+export function awaitingInvestigation(overrides: Partial<RunView> = {}): RunView {
+  return runView({
+    state: 'AWAITING_INVESTIGATION_APPROVAL',
+    current_step: 'approve_investigation',
+    result: null,
+    gate: investigationGate,
+    steps: [
+      stepRow({ step: 'fetch_ticket' }),
+      stepRow({ step: 'investigate', duration_ms: 1000, tokens: 800 }),
+      stepRow({ step: 'approve_investigation', status: 'waiting', duration_ms: null }),
+    ],
     ...overrides,
   })
 }
