@@ -69,6 +69,7 @@ def create_app() -> FastAPI:
             rate_cap=settings.rate_cap_per_hour,
             min_llm_tokens=settings.min_llm_tokens,
             secrets=app.state.secrets,
+            harness=settings.harness,
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
