@@ -57,7 +57,7 @@ class JobManager:
             *(v for k, v in environ.items() if any(w in k.upper() for w in _SECRET_NAME)),
         ]
         self._secrets = secrets or (
-            SecretsClient(settings.wrapper_url, settings.integration_key)
+            SecretsClient(settings.wrapper_url, settings.redeem_key)
             if settings.wrapper_url
             else None
         )

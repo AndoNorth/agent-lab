@@ -561,3 +561,38 @@ def test_delete_secret_revokes_it_and_is_idempotent(client):
     assert client.delete(f"/secrets/{handle}", headers=HEADERS).status_code == 204
     assert client.post(f"/secrets/{handle}/redeem", headers=HEADERS).status_code == 404
     assert client.delete(f"/secrets/{handle}", headers=HEADERS).status_code == 204
+
+
+REDEEM_KEY = "redeem-only-key"
+REDEEM_HEADERS = {"X-Integration-Key": REDEEM_KEY}
+
+
+def test_the_redeem_key_opens_redeem_and_status_of_a_handle_and_nothing_else(client):
+    client.app.state.redeem_key = REDEEM_KEY
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+
+    assert client.get(f"/secrets/{handle}", headers=REDEEM_HEADERS).status_code == 200
+    redeemed = client.post(f"/secrets/{handle}/redeem", headers=REDEEM_HEADERS)
+    assert redeemed.json() == {"value": SECRET}
+
+    for method, path in [
+        ("post", "/secrets"),
+        ("post", "/runs"),
+        ("get", "/runs"),
+        ("get", "/runs/active"),
+        ("get", "/rate"),
+        ("get", "/config"),
+        ("delete", f"/secrets/{handle}"),
+    ]:
+        assert getattr(client, method)(path, headers=REDEEM_HEADERS).status_code == 403, path
+
+
+def test_the_integration_key_still_redeems_and_no_redeem_key_set_means_nothing_extra_opens(client):
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+    assert client.get(f"/secrets/{handle}", headers=REDEEM_HEADERS).status_code == 403
+    assert client.post(f"/secrets/{handle}/redeem", headers=HEADERS).json() == {"value": SECRET}
+
+
+def test_an_empty_header_never_matches_an_empty_redeem_key(client):
+    handle = client.post("/secrets", json={"value": SECRET}, headers=HEADERS).json()["handle"]
+    assert client.get(f"/secrets/{handle}", headers={"X-Integration-Key": ""}).status_code == 403

@@ -2,7 +2,7 @@ import httpx
 
 
 class SecretsClient:
-    """Redeems a single-use secret handle at the wrapper. The wrapper authenticates the runner by integration key."""
+    """Redeems a single-use secret handle at the wrapper. The wrapper authenticates the runner by the redeem-only key, which opens nothing else."""
 
     def __init__(
         self, base_url: str, key: str, transport: httpx.AsyncBaseTransport | None = None

@@ -38,7 +38,7 @@ make_env_files() {
 		cp "$AIATM_VERIFY_REPO_ROOT/stacks/n8n/.env.example" "$AIATM_N8N_ENV_FILE"
 		cp "$AIATM_VERIFY_REPO_ROOT/stacks/ticket-agent/.env.example" "$AIATM_AGENT_ENV_FILE"
 		sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/; s/^POSTGRES_NON_ROOT_PASSWORD=.*/POSTGRES_NON_ROOT_PASSWORD=$(openssl rand -hex 16)/" "$AIATM_N8N_ENV_FILE"
-		sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/" "$AIATM_AGENT_ENV_FILE"
+		sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^AIATM_REDEEM_KEY=.*/AIATM_REDEEM_KEY=$(openssl rand -hex 24)/" "$AIATM_AGENT_ENV_FILE"
 	)
 	echo "launch: made $AIATM_N8N_ENV_FILE and $AIATM_AGENT_ENV_FILE with fresh random keys"
 }
