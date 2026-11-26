@@ -329,6 +329,8 @@ class _Stream:
         usage = Usage(
             input_tokens=usage_raw.get("input_tokens") or 0,
             output_tokens=usage_raw.get("output_tokens") or 0,
+            cache_read_tokens=usage_raw.get("cache_read_input_tokens") or 0,
+            cache_creation_tokens=usage_raw.get("cache_creation_input_tokens") or 0,
             requests=len(self._messages),
             model=inp.model,
         )

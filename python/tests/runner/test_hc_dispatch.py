@@ -423,6 +423,34 @@ async def test_the_session_ignores_the_lab_users_claude_settings(tmp_path):
         assert flag in script
 
 
+async def test_cache_tokens_are_part_of_the_usage(tmp_path):
+    fake = FakeHc(
+        result={
+            **RESULT,
+            "usage": {
+                **RESULT["usage"],
+                "cache_read_input_tokens": 40_000,
+                "cache_creation_input_tokens": 7_000,
+            },
+        }
+    )
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    assert (out.usage.cache_read_tokens, out.usage.cache_creation_tokens) == (40_000, 7_000)
+
+
+async def test_the_session_is_bounded_by_a_turn_limit_when_one_is_set(tmp_path):
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.limits.max_turns = 30
+
+    await harness(fake).run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "--max-turns 30" in script
+
+
 async def test_the_session_is_bounded_by_a_lab_side_timeout(tmp_path):
     fake = FakeHc()
 
