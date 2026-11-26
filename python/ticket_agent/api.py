@@ -1,5 +1,8 @@
 import hmac
 import json
+import os
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
@@ -57,6 +60,33 @@ def require_key(request: Request, x_integration_key: str | None = Header(default
         raise HTTPException(status_code=403, detail={"error": "forbidden"})
 
 
+class ClientLimiter:
+    """Sliding one-minute window per client id, so one browser cannot flood the unauthenticated webhooks."""
+
+    def __init__(self, per_min: int, clock=time.monotonic) -> None:
+        self._per_min = per_min
+        self._clock = clock
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def allow(self, client: str) -> bool:
+        if self._per_min <= 0:
+            return True
+        now = self._clock()
+        hits = self._hits[client]
+        while hits and hits[0] <= now - 60:
+            hits.popleft()
+        if len(hits) >= self._per_min:
+            return False
+        hits.append(now)
+        return True
+
+
+def limit_client(request: Request, x_client_id: str | None = Header(default=None)) -> None:
+    """Counts only calls that carry an X-Client-Id, which n8n sets from the first x-forwarded-for hop."""
+    if x_client_id and not request.app.state.limiter.allow(x_client_id[:64]):
+        raise HTTPException(status_code=429, detail={"error": "rate_limited"})
+
+
 def require_redeem_access(
     request: Request, x_integration_key: str | None = Header(default=None)
 ) -> None:
@@ -99,6 +129,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="ticket-agent wrapper", lifespan=lifespan)
     app.state.secrets = SecretStore()
+    app.state.limiter = ClientLimiter(int(os.environ.get("AIATM_CLIENT_RATE_PER_MIN", "30")))
     app.state.redeem_key = ""
 
     @app.exception_handler(RequestValidationError)
@@ -170,7 +201,7 @@ def create_app() -> FastAPI:
     async def get_targets(request: Request):
         return request.app.state.service.targets()
 
-    @app.post("/runs", status_code=202, dependencies=[Depends(require_key)])
+    @app.post("/runs", status_code=202, dependencies=[Depends(require_key), Depends(limit_client)])
     async def start_run(body: StartRequest, request: Request):
         run_id = await request.app.state.service.start(
             body.ticket_id,
@@ -185,7 +216,7 @@ def create_app() -> FastAPI:
         )
         return {"run_id": run_id}
 
-    @app.post("/secrets", status_code=201, dependencies=[Depends(require_key)])
+    @app.post("/secrets", status_code=201, dependencies=[Depends(require_key), Depends(limit_client)])
     async def put_secret(body: SecretBody, request: Request):
         store: SecretStore = request.app.state.secrets
         try:
