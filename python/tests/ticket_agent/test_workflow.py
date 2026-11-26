@@ -1465,3 +1465,59 @@ async def test_the_owner_label_is_on_the_run_view(skip_env, n8n_results, job_res
         view = await at_state(handle, PLAN_GATE)
         assert view.owner == "ando"
         await handle.cancel()
+
+
+async def test_a_preflight_step_runs_before_the_plan_and_a_failure_stops_the_run(
+    skip_env, n8n_results, job_result
+):
+    failing = {
+        "outcome": "failed",
+        "branch": "agent/x",
+        "commit_count": 0,
+        "files_changed": [],
+        "usage": {},
+        "failure": {"reason": "harness_error", "message": "Preflight failed:\nFAIL  no kubeconfig"},
+    }
+
+    def runner_result(job):
+        return failing if job["kind"] == "preflight" else job_result(job)
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(runner_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", secret_handle="h-1", preflight=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, RunState.FAILED)
+    row = next(r for r in view.steps if r.step == "preflight")
+    assert row.status == "failed" and "no kubeconfig" in row.last_error
+    assert [j["kind"] for j in runner.started] == ["preflight"]
+    assert calls(n8n, "llm-plan") == []
+
+
+async def test_a_passing_preflight_goes_on_to_the_plan(skip_env, n8n_results, job_result):
+    def runner_result(job):
+        if job["kind"] == "preflight":
+            return {**job_result({**job, "feedback": None}), "summary": "PREFLIGHT OK"}
+        return {
+            **job_result(job),
+            "plan": {"outcome": "plan", "plan_md": "## Session plan", "confidence": "high"},
+        }
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(runner_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", secret_handle="h-1", preflight=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert [r.step for r in view.steps][:3] == ["fetch_ticket", "preflight", "plan"]
+    assert [j["kind"] for j in runner.started][:2] == ["preflight", "plan"]
+    assert runner.started[0]["limits"]["timeout_s"] == 120

@@ -63,6 +63,7 @@ class FakeHc:
         self.sessions: set[str] = set()
         self.fail_on: str | None = None
         self.base: str | None = None
+        self.preflight_out = b""
 
     async def exec(self, args, stdin=None):
         self.calls.append((list(args), stdin))
@@ -108,6 +109,8 @@ class FakeHc:
             return 0, self.back or tar_of({})
         if "stderr" in script and "tail" in script:
             return 0, b"claude: some error"
+        if "/out 2>" in script:
+            return 0, self.preflight_out
         if "exitcode" in script:
             if self.exit_code is None:
                 return 1, b""
@@ -742,3 +745,43 @@ async def test_a_failing_machine_ls_is_not_reported_as_an_unpaired_machine(monke
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
     assert "hc machine ls failed (status 255)" in out.failure.message
     assert "timed out" in out.failure.message and "not paired" not in out.failure.message
+
+
+def preflight_input(work: Path) -> AdapterInput:
+    inp = adapter_input(work, token=None)
+    inp.task.preflight = True
+    return inp
+
+
+async def test_preflight_runs_the_workspace_script_with_no_token_or_claude(tmp_path):
+    fake = FakeHc(exit_code="0")
+    fake.preflight_out = b"PASS  git is available\nPREFLIGHT OK\n"
+    out = await harness(fake).run(preflight_input(tmp_path))
+    assert out.outcome == "done" and "PREFLIGHT OK" in out.summary
+    run = next(a for a, _ in fake.calls if a[0] == "run")
+    assert "bash .claude/preflight.sh worker" in run[-1] and "claude -p" not in run[-1]
+    assert fake.project_tar is None and "tok" not in fake.files and "prompt" not in fake.files
+
+
+async def test_a_failed_preflight_check_reports_only_the_failing_lines(tmp_path):
+    fake = FakeHc(exit_code="1")
+    fake.preflight_out = (
+        b"PASS  git is available\nFAIL  git identity not set\nPREFLIGHT FAILED (1 failed)\n"
+    )
+    out = await harness(fake).run(preflight_input(tmp_path))
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "FAIL  git identity not set" in out.failure.message
+    assert "git is available" not in out.failure.message
+
+
+async def test_a_preflight_script_fault_is_not_reported_as_a_failed_check(tmp_path):
+    fake = FakeHc(exit_code="2")
+    fake.preflight_out = b"unknown profile"
+    out = await harness(fake).run(preflight_input(tmp_path))
+    assert out.outcome == "failed" and "status 2" in out.failure.message
+
+
+async def test_preflight_cleans_up_its_sandbox(tmp_path):
+    fake = FakeHc(exit_code="0")
+    await harness(fake).run(preflight_input(tmp_path))
+    assert fake.sandboxes == set() or any("worktree remove" in " ".join(a) for a, _ in fake.calls)

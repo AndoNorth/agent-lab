@@ -73,7 +73,8 @@ class JobRequest(BaseModel):
     claude_model: str | None = None
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     # A plan job reads the checkout and answers with a plan, and publishes nothing.
-    kind: Literal["implement", "plan"] = "implement"
+    # A preflight job runs the workspace's own preflight script on the lab host, with no model and no checkout.
+    kind: Literal["implement", "plan", "preflight"] = "implement"
     digest: dict | None = None
 
     @field_validator("job_id")

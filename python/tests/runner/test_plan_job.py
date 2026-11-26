@@ -161,3 +161,31 @@ def test_the_claude_session_for_a_plan_is_read_only(monkeypatch, tmp_path):
 def test_parse_plan_reply_skips_an_unrelated_fenced_object_and_keeps_zero_confidence():
     reply = '```json\n{"a": 1}\n```\n{"outcome": "plan", "plan_md": "P", "confidence": 0}'
     assert parse_plan_reply(reply) == {"outcome": "plan", "plan_md": "P", "confidence": "0"}
+
+
+def preflight_request():
+    r = request(job_id="run-2-aaaaaaaa-preflight-0", branch="agent/run-2-aaaaaaaa-preflight-0")
+    return r.model_copy(update={"kind": "preflight", "plan_md": ""})
+
+
+async def test_preflight_job_needs_no_checkout_and_no_token(settings, remote):
+    async def script(inp):
+        assert inp.task.preflight and inp.run_token is None
+        return AdapterOutput("done", "PREFLIGHT OK")
+
+    harness = ScriptedHarness(script)
+    harness.runs_preflight = True
+    manager = JobManager(settings, harness)
+    await manager.start(preflight_request())
+    result = (await finished(manager, "run-2-aaaaaaaa-preflight-0")).result
+    assert result.outcome == "done" and result.summary == "PREFLIGHT OK"
+    assert remote_branches(remote) == ["main"]
+
+
+async def test_preflight_is_skipped_by_a_harness_with_no_lab_host(settings):
+    harness = ScriptedHarness()
+    manager = JobManager(settings, harness)
+    await manager.start(preflight_request())
+    result = (await finished(manager, "run-2-aaaaaaaa-preflight-0")).result
+    assert result.outcome == "done" and "skipped" in result.summary
+    assert harness.inputs == []

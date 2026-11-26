@@ -265,6 +265,20 @@ class TicketToMrWorkflow:
             view.ticket = {k: ticket.get(k) for k in _SUMMARY_KEYS if ticket.get(k) is not None}
             await self._sync(inp.ticket_id, "running")
 
+            if inp.preflight and workflow.patched("preflight-step"):
+                await self._step(
+                    Step.preflight,
+                    lambda: self._call(
+                        "preflight",
+                        view.run_id,
+                        self._job_id(Step.preflight),
+                        ticket,
+                        self._target,
+                        kind="implement",
+                    ),
+                    check=_preflight_failure,
+                )
+
             feedback = None
             while True:
                 plan = await self._ask(
@@ -899,6 +913,12 @@ def _forced_plan(result: dict, questions: list[dict]) -> dict:
         f"These stayed open, and the work would have to assume an answer to each:\n{listed}"
     )
     return {**result, "outcome": "plan", "plan_md": plan_md, "confidence": 0.2}
+
+
+def _preflight_failure(result: dict) -> str | None:
+    if result["outcome"] == "done":
+        return None
+    return (result.get("failure") or {}).get("message") or "the preflight failed without a reason"
 
 
 def _implement_failure(result: dict, allow_questions: bool) -> str | None:

@@ -173,6 +173,9 @@ def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
 
 
 class HcDispatchHarness:
+    # The runner asks this before a preflight job: only a harness that dispatches to a lab host has one to check.
+    runs_preflight = True
+
     def __init__(
         self,
         runner: HcRunner,
@@ -210,7 +213,7 @@ class HcDispatchHarness:
     # -- the run
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
-        if not inp.run_token:
+        if not inp.run_token and not inp.task.preflight:
             return _failed("harness_error", "the hc dispatch harness needs a per-run Claude token")
         if inp.claude_model and not _MODEL.fullmatch(inp.claude_model):
             return _failed("harness_error", "the Claude model name is not a valid model id")
@@ -252,6 +255,8 @@ class HcDispatchHarness:
             f"{g} worktree add -q -b run/{n} {d} ) 9>{lock}; mkdir -p {d}/work/project",
             step="create the sandbox",
         )
+        if inp.task.preflight:
+            return await self._preflight(inp, sb, started)
         archive = await asyncio.to_thread(_pack, inp.workspace)
         await self._rx(f"cd {d}/work/project && tar xzf -", archive, step="copy the workspace in")
 
@@ -374,6 +379,58 @@ class HcDispatchHarness:
             ),
             log_tail=summary[-1500:],
             turns=turns,
+        )
+
+    async def _preflight(self, inp: AdapterInput, sb: "_Sandbox", started: float) -> AdapterOutput:
+        """Runs the workspace's `.claude/preflight.sh` in the sandbox, started like the session so it sees the same
+        environment. Exit 0 passes, exit 1 is a failed check whose FAIL lines are the message, anything else is a fault."""
+        n, d = sb.name, shlex.quote(sb.dir)
+        deadline = max(inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 1)
+        script = (
+            f"echo $$ > pid; [ -f .claude/preflight.sh ] || {{ echo 'no .claude/preflight.sh in the workspace' > out; echo 2 > exitcode; exit 2; }}; "
+            f"timeout {int(deadline)}s bash .claude/preflight.sh worker > out 2>&1; echo $? > exitcode"
+        )
+        await self._hc_call(
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", script,
+            step="start the preflight",
+        )  # fmt: skip
+        sb.started = True
+        remaining = max(deadline - (asyncio.get_running_loop().time() - started), 0.1)
+        try:
+            died = await asyncio.wait_for(self._wait_done(n, d), remaining)
+        except TimeoutError:
+            await self._quiet(self._hc_call("interrupt", f"{self._machine}/{n}", step="interrupt"))
+            return _failed(
+                "timeout", f"the preflight did not finish within {inp.limits.timeout_s:g}s"
+            )
+        text = (
+            await self._rx(f"cat {d}/out 2>/dev/null || true", step="read the preflight")
+        ).decode(errors="replace")
+        if died:
+            return _failed(
+                "harness_error", "the preflight ended without a result", log_tail=text[-1500:]
+            )
+        code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
+        if code == "0":
+            return AdapterOutput(
+                "done", text.strip()[-1500:] or "PREFLIGHT OK", log_tail=text[-1500:]
+            )
+        if code == "1":
+            lines = [x for x in text.splitlines() if x.startswith(("FAIL", "PREFLIGHT FAILED"))]
+            message = "\n".join(lines) or text.strip()
+            return _failed(
+                "harness_error",
+                "Preflight failed:\n" + message[-ERROR_TAIL * 3 :],
+                log_tail=text[-1500:],
+            )
+        if code == str(TIMEOUT_EXIT):
+            return _failed(
+                "timeout", f"the preflight did not finish within {inp.limits.timeout_s:g}s"
+            )
+        return _failed(
+            "harness_error",
+            f"the preflight script exited with status {code}: {text.strip()[-ERROR_TAIL:]}",
+            log_tail=text[-1500:],
         )
 
     async def _wait_done(self, name: str, d: str) -> bool:

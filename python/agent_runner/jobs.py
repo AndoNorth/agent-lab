@@ -263,6 +263,8 @@ class JobManager:
         publish, workspace = job_dir / "publish", job_dir / "workspace"
         base, branch = req.repo.base, req.repo.branch
         workdir = req.repo.workdir
+        if req.kind == "preflight":
+            return await self._preflight(req, workspace), False
         try:
             source, upstream = self._clone_source(req)
         except targets.TargetError as err:
@@ -309,6 +311,24 @@ class JobManager:
             ), True
         return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
 
+    async def _preflight(self, req: JobRequest, workspace: Path) -> JobResult:
+        """Checks the lab host before any model runs. A harness that cannot run the script skips the check."""
+        if not getattr(self._harness, "runs_preflight", False):
+            return JobResult(
+                outcome="done",
+                summary="Preflight skipped: this harness has no lab host to check.",
+                branch=req.repo.branch,
+            )
+        workspace.mkdir(parents=True, exist_ok=True)
+        out, _ = await self._run_harness(req, workspace, 0)
+        return JobResult(
+            outcome=out.outcome,
+            summary=out.summary,
+            failure=out.failure,
+            log_tail=out.log_tail[-2000:],
+            branch=req.repo.branch,
+        )
+
     async def _run_harness(
         self, req: JobRequest, workspace: Path, branch_commits: int
     ) -> tuple[AdapterOutput, int]:
@@ -316,7 +336,7 @@ class JobManager:
         trace_path = self._dir(req.job_id) / "trace.jsonl"
         trace_path.unlink(missing_ok=True)
         run_token = None
-        if req.secret_handle:
+        if req.secret_handle and req.kind != "preflight":
             if self._secrets is None:
                 return AdapterOutput(
                     "failed",
@@ -377,6 +397,7 @@ class JobManager:
                 if plan_job
                 else None,
                 read_only=plan_job,
+                preflight=req.kind == "preflight",
             ),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s, self._s.max_turns or None),
             model=self._s.model_implement,
