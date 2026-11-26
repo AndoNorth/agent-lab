@@ -216,7 +216,9 @@ def create_app() -> FastAPI:
         )
         return {"run_id": run_id}
 
-    @app.post("/secrets", status_code=201, dependencies=[Depends(require_key), Depends(limit_client)])
+    @app.post(
+        "/secrets", status_code=201, dependencies=[Depends(require_key), Depends(limit_client)]
+    )
     async def put_secret(body: SecretBody, request: Request):
         store: SecretStore = request.app.state.secrets
         try:
