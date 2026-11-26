@@ -1,4 +1,4 @@
-# AI Automation Workspace - Claude Context
+# Ticket-to-MR software factory - agent context
 
 ## Purpose
 This repository is a workspace for AI automation: no-code and low-code workflows (n8n),
@@ -63,6 +63,22 @@ Open issues carry one `theme:` label.
 - `seeds/`: data the mock and local stacks start from.
 - `evals/harness-bench/`: a benchmark that is meant to be rerun against other harnesses and models.
 - `docs/`: `design/` for current specs, `superpowers/` for the original PoC spec and plans, `archive/` for material kept for reference only.
+
+## Building the factory
+
+The factory has two parts that deploy together to one machine and stay separate in the repo.
+The engine is `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`.
+It owns the step types, schemas, gates, the run record and the UI.
+The AI workspace is `workspace-template/`, copied and filled in per environment.
+It owns the prompts, agent definitions, skills, pipelines and the command guard in `.claude/hooks/`.
+
+- Keep `workspace-template/` generic: no hosts, accounts or lab paths. `scripts/check-workspace-template.sh` fails on them.
+  An environment's own rules go in its copy, for example `.claude/hooks/local-patterns.txt`.
+- The template's `.claude/CLAUDE.md` is a symlink to `AGENTS.md`, because Claude Code loads `CLAUDE.md` and the check enforces the link.
+- A new run step is a registry entry in `python/pipelines.py` plus an activity, and a new workflow behaviour is behind `workflow.patched` so runs in flight replay.
+- Specs live in `docs/design/` and are updated in place, one per problem: `per-run-token.md`, `targets.md`, `shared-domain-locks.md`, `evidence-scoring.md`, `ui-theme.md`, `ui-user-story.md`.
+  Read the one for the area you touch before changing it, and the epic #68 for how the pieces fit.
+- Nothing here may depend on a contributor's personal skills, plugins or notes: every prompt, skill, agent and schema a run uses is a file in this repo or the workspace.
 
 ---
 
