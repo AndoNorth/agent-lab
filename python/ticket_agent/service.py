@@ -52,6 +52,7 @@ RATE_CACHE_S = 5
 # Which step a pending activity belongs to. The tracker sync belongs to whatever step is running.
 _ACTIVITY_STEP = {
     "fetch_ticket": Step.fetch_ticket,
+    "preflight": Step.preflight,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,
@@ -242,6 +243,9 @@ class RunService:
                     ci_poll_s=self._ci[0],
                     ci_wait_s=self._ci[1],
                     ci_fix_attempts=self._ci[2],
+                    preflight=bool(
+                        secret_handle and self._harness and "hc_dispatch" in self._harness
+                    ),
                 ),
                 id=run_id,
                 task_queue=self._task_queue,

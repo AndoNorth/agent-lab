@@ -3,6 +3,7 @@ import type { Step, StepRow } from '@/lib/types'
 /** The words a person reads for a step, wherever one is named: the timeline, the run list and failure messages. */
 export const STEP_LABELS: Record<Step, string> = {
   fetch_ticket: 'Fetch ticket',
+  preflight: 'Preflight',
   plan: 'Plan',
   answer: 'Answer',
   approve_plan: 'Approve plan',
@@ -13,8 +14,8 @@ export const STEP_LABELS: Record<Step, string> = {
   comment: 'Comment',
 }
 
-// The fixed path of a run. An answer round happens inside the plan slot, so it counts as the plan, and watching CI
-// is part of the merge request slot.
+// The fixed path of a run. An answer round happens inside the plan slot, so it counts as the plan, the preflight
+// check is part of the ticket slot, and watching CI is part of the merge request slot.
 const PATH: Step[] = [
   'fetch_ticket',
   'plan',
@@ -26,6 +27,7 @@ const PATH: Step[] = [
 ]
 
 function slot(step: Step): Step {
+  if (step === 'preflight') return 'fetch_ticket'
   return step === 'answer' ? 'plan' : step === 'watch_ci' ? 'open_mr' : step
 }
 

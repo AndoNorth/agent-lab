@@ -19,6 +19,8 @@ COMMON = {"type", "agent", "may_ask"}
 # Step type -> the extra settings it accepts, and the ones it requires.
 STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
     "fetch_ticket": (set(), set()),
+    # Runs only for a harness that dispatches to a lab host, so it is not part of the built-in flow below.
+    "preflight": (set(), set()),
     "plan": (set(), set()),
     "approve_plan": (set(), set()),
     "implement": (set(), set()),

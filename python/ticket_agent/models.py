@@ -17,6 +17,7 @@ class RunState(StrEnum):
 
 class Step(StrEnum):
     fetch_ticket = "fetch_ticket"
+    preflight = "preflight"
     plan = "plan"
     answer = "answer"
     approve_plan = "approve_plan"
@@ -79,6 +80,8 @@ class RunInput:
     ci_poll_s: int = 30
     ci_wait_s: int = 0
     ci_fix_attempts: int = 2
+    # Check the lab host before the plan. Set only for a deployment whose harness has a host to check.
+    preflight: bool = False
 
 
 @dataclass

@@ -16,6 +16,8 @@ _DIGEST_KEYS = ("default_branch", "files", "readme", "snippets")
 # `budget` is a plan call the gateway refused because the job's allowance was spent.
 _PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",), "budget": ()}
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
+# The preflight script only inspects the host, so it gets far less than a model session.
+PREFLIGHT_TIMEOUT_S = 120
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
 # Paths a ticket body names, so the plan prompt gets those files and not only the tree.
 _PATH = re.compile(
@@ -324,7 +326,7 @@ class Activities:
     async def _run_job(self, run_id: str, job_id: str, job: dict) -> dict:
         """Starts a runner job and polls it to its result."""
         # A job on its own Claude token never goes through the gateway, so the shared limit and its allowance do not apply.
-        if not job.get("secret_handle"):
+        if not job.get("secret_handle") and job.get("kind") != "preflight":
             await self._admit(run_id, job_id, job["limits"]["max_tokens"])
         try:
             await self._runner.start(job)
@@ -344,6 +346,22 @@ class Activities:
             # The workflow stopped waiting, so the harness must not keep running on the GPU.
             await asyncio.shield(self._runner.cancel(job_id))
             raise
+
+    @activity.defn
+    async def preflight(
+        self, run_id: str, job_id: str, ticket: dict, target: dict | None = None
+    ) -> dict:
+        """The lab host's own preflight check, run by the runner with no model. A failed check is a result, not a fault."""
+        job = {
+            "job_id": job_id,
+            "run_id": run_id,
+            "kind": "preflight",
+            "repo": _repo("main", f"agent/{job_id}"[:100], target),
+            "ticket": ticket,
+            "plan_md": "",
+            "limits": {"max_tokens": 1, "timeout_s": PREFLIGHT_TIMEOUT_S},
+        }
+        return await self._run_job(run_id, job_id, job)
 
     @activity.defn
     async def plan_session(
@@ -476,6 +494,7 @@ class Activities:
             self.revoke_secret,
             self.get_digest,
             self.llm_plan,
+            self.preflight,
             self.plan_session,
             self.implement,
             self.open_mr,
