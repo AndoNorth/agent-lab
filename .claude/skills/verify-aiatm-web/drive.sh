@@ -103,6 +103,7 @@ axi_wait_run_state "$run_id" COMPLETED 60
 curl -fs "$AIATM_N8N_URL/webhook/run?id=$run_id" >"$AXI_DIR/data/run-final.json"
 axi_check "API state" "$(jq -r .state "$AXI_DIR/data/run-final.json")" "COMPLETED"
 axi_check_match "the result links the merge request" "$(jq -r .result.mr_url "$AXI_DIR/data/run-final.json")" '^https?://'
+axi_check "the header shows the agent time and the waiting time" "$(axi_js "/Agent worked /.test(document.body.textContent) && /Waited on a person /.test(document.body.textContent)")" "true"
 axi_shot completed
 
 axi_click 'nav[aria-label=Main] a[href="/runs"]'

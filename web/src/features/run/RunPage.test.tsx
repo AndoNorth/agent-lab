@@ -173,6 +173,24 @@ describe('RunPage', () => {
   })
 })
 
+describe('RunPage timing', () => {
+  it('shows the time the agent worked apart from the time it waited on a person', async () => {
+    vi.mocked(api.run).mockResolvedValue(
+      runView({
+        steps: [
+          stepRow({ step: 'plan', duration_ms: 4_000 }),
+          stepRow({ step: 'approve_plan', duration_ms: 187_600 }),
+          stepRow({ step: 'implement', duration_ms: 60_000 }),
+        ],
+      }),
+    )
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByText('Agent worked 64.0s')).toBeInTheDocument()
+    expect(screen.getByText('Waited on a person 187.6s')).toBeInTheDocument()
+  })
+})
+
 describe('RunPage at a gate', () => {
   it('shows the waiting badge, the waiting step and the plan with its actions', async () => {
     vi.mocked(api.run).mockResolvedValue(awaitingPlan())

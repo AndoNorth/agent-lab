@@ -8,6 +8,7 @@
 - The merge request gate: the files changed on the page equal the API's.
 - Approve the merge request: the run ends COMPLETED, and the result links the pull request.
 - Step state and spend shown while the run goes.
+- The header totals: `Agent worked` (every step except the gates and answers) and `Waited on a person` (approve plan, review MR, answer).
 
 ## How to get to it (user POV)
 

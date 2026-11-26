@@ -1,4 +1,4 @@
-import type { Step } from '@/lib/types'
+import type { Step, StepRow } from '@/lib/types'
 
 /** The words a person reads for a step, wherever one is named: the timeline, the run list and failure messages. */
 export const STEP_LABELS: Record<Step, string> = {
@@ -33,4 +33,18 @@ export function stepProgress(current: Step | null, finished: number): string {
 /** Where a run is on its path, for a row of the home page: `Implement, step 4 of 7`. */
 export function stepPosition(step: Step): string {
   return `${STEP_LABELS[step]}, step ${PATH.indexOf(step === 'answer' ? 'plan' : step) + 1} of ${PATH.length}`
+}
+
+// Steps where the run waits on a person: a gate, or the answer to a question the agent asked.
+const WAITING: Step[] = ['approve_plan', 'review_mr', 'answer']
+
+/** The time the agent worked and the time the run waited on a person, or null when no step has a duration yet. */
+export function runTimes(steps: StepRow[]): { workingMs: number; waitingMs: number } | null {
+  const timed = steps.filter((row) => row.duration_ms !== null)
+  if (timed.length === 0) return null
+  const sum = (waiting: boolean) =>
+    timed
+      .filter((row) => WAITING.includes(row.step) === waiting)
+      .reduce((total, row) => total + (row.duration_ms ?? 0), 0)
+  return { workingMs: sum(false), waitingMs: sum(true) }
 }
