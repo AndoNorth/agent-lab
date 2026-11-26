@@ -1,0 +1,85 @@
+from pathlib import Path
+
+import pytest
+
+import pipelines
+from pipelines import PipelineError
+
+TEMPLATE = Path(__file__).resolve().parents[3] / "workspace-template"
+
+GOOD = """
+id: backend
+name: Backend
+steps:
+  - type: fetch_ticket
+  - type: plan
+    agent: worker
+    may_ask: true
+  - type: approve_plan
+  - type: implement
+  - type: validate
+    commands: [make test, make lint]
+    on_fail: feedback
+  - type: open_mr
+"""
+
+
+def test_the_template_default_pipeline_is_the_built_in_flow():
+    reg = pipelines.load_dir(TEMPLATE / "pipelines", agents={"worker", "observer"})
+    assert reg.default == "default"
+    assert [s.type for s in reg.get(None).steps] == [
+        "fetch_ticket",
+        "plan",
+        "approve_plan",
+        "implement",
+        "open_mr",
+        "review_mr",
+        "comment",
+    ]
+
+
+def test_a_validate_step_keeps_its_settings():
+    p = pipelines.parse(GOOD)
+    v = p.steps[4]
+    assert v.type == "validate" and v.on_fail == "feedback"
+    assert v.commands == ("make test", "make lint")
+    assert p.steps[1].agent == "worker" and p.steps[1].may_ask is True
+
+
+@pytest.mark.parametrize(
+    "mutate, message",
+    [
+        (lambda t: t.replace("type: plan", "type: bogus"), "unknown step type"),
+        (lambda t: t.replace("commands: [make test, make lint]", ""), "needs commands"),
+        (lambda t: t.replace("on_fail: feedback", "on_fail: shrug"), "on_fail"),
+        (lambda t: t.replace("agent: worker", "agent: ghost"), "unknown agent"),
+        (lambda t: t.replace("may_ask: true", "colour: red"), "unknown setting"),
+        (lambda t: t.replace("id: backend", "id: Bad Id"), "invalid pipeline id"),
+        (lambda t: t.split("steps:")[0] + "steps: []", "no steps"),
+    ],
+)
+def test_a_pipeline_that_is_not_valid_is_refused_at_load(mutate, message):
+    with pytest.raises(PipelineError, match=message):
+        pipelines.parse(mutate(GOOD), agents={"worker"})
+
+
+def test_a_directory_needs_a_default_and_unique_ids(tmp_path):
+    (tmp_path / "a.yaml").write_text(GOOD)
+    with pytest.raises(PipelineError, match="no pipeline with id default"):
+        pipelines.load_dir(tmp_path)
+    (tmp_path / "b.yaml").write_text(GOOD)
+    with pytest.raises(PipelineError, match="duplicate pipeline id"):
+        pipelines.load_dir(tmp_path, default="backend")
+
+
+def test_an_unknown_pipeline_name_is_an_error():
+    reg = pipelines.load_dir(TEMPLATE / "pipelines")
+    with pytest.raises(PipelineError, match="unknown pipeline"):
+        reg.get("nope")
+
+
+def test_every_built_in_step_has_a_registry_entry():
+    from ticket_agent.models import Step
+
+    # `answer` is the gate an agent question opens, not a step a pipeline lists.
+    assert {s.value for s in Step} - {"answer"} <= set(pipelines.STEP_TYPES)
