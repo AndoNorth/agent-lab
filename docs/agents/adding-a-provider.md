@@ -54,7 +54,7 @@ It is also the shortest model to copy for another backend that is not an n8n fol
 | `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. A read-only tracker answers the read-only result instead. |
 | `codehost-get-digest` | `hint_paths` | `default_branch`, `files`, `readme`, `snippets`: the repo digest the plan call reads |
 | `codehost-open-mr` | `ticket_id`, `branch`, `title`, `body` | an Mr: `id`, `url`, `branch`, `base`, `title`, `state`, `head_sha`. The same branch twice returns the one MR. |
-| `codehost-get-mr` | `mr_id` | the Mr |
+| `codehost-get-mr` | `mr_id` | the Mr. `ci` is `passing`, `failing` or `pending` and is left out when there is no CI. `pipeline_url` links to the pipeline and is left out with `ci`. |
 | `codehost-comment-mr` | `mr_id`, `body`, `marker` | `comment_id`, updated in place on a repeated `marker` |
 
 The status values are `ready`, `running`, `needs-input`, `in-review`, `done` and `failed`.
