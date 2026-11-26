@@ -18,7 +18,7 @@ gh pr view <N> --json title,body
 ## Who owns what
 
 Two delivery paths produce a PR, and each has one owner for the body and the screenshots.
-`.claude/skills/verify-aiatm-shared/reporting-evidence.md` states the same table, the owner of the body at each point, and the finalization pass below.
+`.claude/skills/verify-sfct-shared/reporting-evidence.md` states the same table, the owner of the body at each point, and the finalization pass below.
 
 | | Plain PR (`gh-axi pr create`, no pipeline) | Full no-mistakes pipeline (`git push no-mistakes`) |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ Two delivery paths produce a PR, and each has one owner for the body and the scr
   fine), then `gh pr edit` to add the PR number once assigned. Or check
   the next PR number in advance with `gh pr list --state all --limit 1`
   (highest number + 1) if you want it right the first time.
-- Check a title with `.claude/skills/verify-aiatm-shared/scripts/check-mr-body.sh --title "<title>"`.
+- Check a title with `.claude/skills/verify-sfct-shared/scripts/check-mr-body.sh --title "<title>"`.
 - Self-assign the PR (`gh pr create --assignee @me` or
   `gh pr edit <N> --add-assignee @me` after creation).
 
@@ -92,7 +92,7 @@ A checklist of what was actually verified, checked off (`- [x]`) because
 it already happened - not a TODO list for the reviewer to run. Each line
 names the concrete command or verification, not a vague claim.
 Proof is embedded or pasted, never a local file or path: see
-`.claude/skills/verify-aiatm-shared/reporting-evidence.md`, and lint the body with
+`.claude/skills/verify-sfct-shared/reporting-evidence.md`, and lint the body with
 `check-mr-body.sh <body-file>` before opening the PR:
 
 ```

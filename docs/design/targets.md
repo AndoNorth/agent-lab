@@ -98,7 +98,7 @@ These are proposals from the repo layout and are meant to be edited in `targets.
 - A harness test that the first prompt names the working directory and the context files.
 - A workflow test that the project comes from the request, falls back to the environment, and is refused when it is not allowed.
 - The leak check still passes.
-- `scripts/check-targets.sh` (run by the `verify-aiatm-workflow` skill) and the "Run targets" journey of `verify-aiatm-web` prove the route, the refusals, a targeted run and the Start page on the mock stack, with the `fake` harness and no Claude.
+- `scripts/check-targets.sh` (run by the `verify-sfct-workflow` skill) and the "Run targets" journey of `verify-sfct-web` prove the route, the refusals, a targeted run and the Start page on the mock stack, with the `fake` harness and no Claude.
 - E2E: the `ASCII-1` change on `syntrix-code` from the UI, with a draft merge request, and the sandbox run unchanged.
 
 ## Open Questions

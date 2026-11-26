@@ -1,7 +1,7 @@
 {
   "private": true,
   "type": "module",
-  "description": "Dependencies of the verify-aiatm-* skills. verify-aiatm-shared/scripts/setup.sh installs them.",
+  "description": "Dependencies of the verify-sfct-* skills. verify-sfct-shared/scripts/setup.sh installs them.",
   "devDependencies": {
     "@playwright/test": "1.63.0"
   }

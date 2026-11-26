@@ -13,7 +13,7 @@ Copy it, fill in `repos/` for your own repositories, and deploy the copy next to
 - `pipelines/` - one YAML file per pipeline, `default.yaml` reproduces the factory's built-in flow.
 - `repos/` - an index and one card per target repository.
 
-Check the template with `.claude/skills/verify-aiatm-shared/scripts/run.sh workspace`.
+Check the template with `.claude/skills/verify-sfct-shared/scripts/run.sh workspace`.
 
 The wrapper reads `pipelines/` from `AIATM_PIPELINES_DIR` (empty means the built-in flow, as before).
 A run may name a pipeline with `pipeline` on `POST /runs`, and falls back to `default`.
