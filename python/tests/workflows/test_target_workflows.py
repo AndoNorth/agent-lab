@@ -29,6 +29,15 @@ def test_targets_route_lists_the_wrapper_registry():
     assert node(wf, "List targets")["parameters"]["url"].endswith("/targets")
 
 
+def test_artifact_route_reads_the_run_artifacts_through_the_wrapper():
+    wf = load("api-run-artifact.json")
+    url = node(wf, "Get artifact")["parameters"]["url"]
+    assert node(wf, "Webhook")["parameters"]["path"] == "run-artifact"
+    assert node(wf, "Webhook")["parameters"]["httpMethod"] == "GET"
+    assert "/artifacts" in url and "query.name" in url and "query.version" in url
+    assert node(wf, "Get artifact")["credentials"]["httpHeaderAuth"]["name"] == "Integration Key"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the n8n code node")
 def test_gitlab_request_only_reaches_allowed_projects():
     wf = load("lib-gitlab-request.json")

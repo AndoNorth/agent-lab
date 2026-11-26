@@ -30,6 +30,11 @@ class Settings:
     git_host_url: str = "https://gitlab.com"
     # Model turns a harness session may take, for harnesses that can enforce it. 0 leaves it to the timeout.
     max_turns: int = 100
+    # Where run artifacts are kept, and the key the worker writes engine artifacts with. It is not the integration key,
+    # so the runner holds nothing broader. Past artifact_warn_days the runner warns about a run and deletes nothing.
+    artifacts_dir: Path = Path("/artifacts")
+    artifact_key: str = ""
+    artifact_warn_days: float = 90.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -54,6 +59,9 @@ class Settings:
             mirror_root=Path(os.environ.get("AIATM_MIRROR_ROOT", "/mirrors")),
             git_host_url=os.environ.get("AIATM_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
             max_turns=int(os.environ.get("AIATM_RUNNER_MAX_TURNS", "100")),
+            artifacts_dir=Path(os.environ.get("AIATM_ARTIFACTS_DIR", "/artifacts")),
+            artifact_key=os.environ.get("AIATM_ARTIFACT_KEY", ""),
+            artifact_warn_days=float(os.environ.get("AIATM_ARTIFACT_WARN_DAYS", "90")),
             harness_uid=int(os.environ["AIATM_HARNESS_UID"])
             if os.environ.get("AIATM_HARNESS_UID")
             else None,

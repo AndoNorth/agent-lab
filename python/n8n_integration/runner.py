@@ -11,6 +11,8 @@ class JobRunner(Protocol):
     async def cancel(self, job_id: str) -> None: ...
     async def ready(self) -> str | None: ...
     async def trace(self, job_id: str) -> list[dict]: ...
+    async def artifacts(self, run_id: str) -> list[dict]: ...
+    async def artifact(self, run_id: str, name: str, version: int | None = None) -> dict | None: ...
 
 
 class RunnerClient:
@@ -84,6 +86,36 @@ class RunnerClient:
         if not response.is_success:
             raise self._fail(response)
         return response.json()["entries"]
+
+    async def artifacts(self, run_id: str) -> list[dict]:
+        response = await self._send("GET", f"/artifacts/{run_id}")
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()["artifacts"]
+
+    async def artifact(self, run_id: str, name: str, version: int | None = None) -> dict | None:
+        """One artifact version with its content, or None when the run has no such artifact."""
+        params = {"version": version} if version else None
+        response = await self._send("GET", f"/artifacts/{run_id}/{name}", params=params)
+        if response.status_code == 404:
+            return None
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()
+
+    async def put_artifact(
+        self, run_id: str, name: str, content: str, step: str, key: str, job_id: str = ""
+    ) -> dict:
+        """The engine's write, with the runner's artifact key. A refusal's reason reaches the caller."""
+        response = await self._send(
+            "PUT",
+            f"/artifacts/{run_id}/{name}",
+            json={"content": content, "step": step, "job_id": job_id},
+            headers={"X-Artifact-Key": key},
+        )
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()
 
     async def aclose(self) -> None:
         await self._http.aclose()

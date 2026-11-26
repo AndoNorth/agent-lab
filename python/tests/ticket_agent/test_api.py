@@ -99,6 +99,18 @@ class FakeService:
             return None
         return [{"seq": 1, "kind": "tool_call", "tool": "Read", "summary": "Read a.py"}]
 
+    async def artifacts(self, run_id: str):
+        if self.unavailable:
+            raise RunnerUnavailable()
+        return [{"name": "spec.md", "current": 1, "versions": []}] if run_id in self.views else None
+
+    async def artifact(self, run_id: str, name: str, version: int | None):
+        if self.unavailable:
+            raise RunnerUnavailable()
+        if run_id not in self.views or name != "spec.md":
+            return None
+        return {"name": name, "version": version or 1, "content": "# Spec"}
+
     async def rate(self, fresh: bool = False):
         return {
             "used": 2,
@@ -608,3 +620,27 @@ def test_start_passes_the_owner_label_on_and_leaves_it_out_when_not_sent(client,
     assert service.owner == "ando"
     assert client.post("/runs", json=base, headers=HEADERS).status_code == 202
     assert service.owner is None
+
+
+def test_artifacts_are_listed_and_read_for_a_run(client, service):
+    service.views[RUN] = RunView(RUN, RunState.RUNNING, new_budget("200k"))
+
+    listed = client.get(f"/runs/{RUN}/artifacts", headers=HEADERS)
+    one = client.get(f"/runs/{RUN}/artifacts/spec.md?version=2", headers=HEADERS)
+
+    assert listed.json()["artifacts"][0]["name"] == "spec.md"
+    assert one.json()["version"] == 2 and one.json()["content"] == "# Spec"
+
+
+def test_artifacts_of_an_unknown_run_or_name_are_404(client, service):
+    service.views[RUN] = RunView(RUN, RunState.RUNNING, new_budget("200k"))
+
+    assert client.get("/runs/run-NOPE-1-aaaaaaaa/artifacts", headers=HEADERS).status_code == 404
+    assert client.get(f"/runs/{RUN}/artifacts/other.md", headers=HEADERS).status_code == 404
+
+
+def test_artifacts_with_the_runner_down_are_503_and_need_the_key(client, service):
+    assert client.get(f"/runs/{RUN}/artifacts").status_code == 403
+    service.unavailable = True
+
+    assert client.get(f"/runs/{RUN}/artifacts", headers=HEADERS).status_code == 503

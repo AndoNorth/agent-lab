@@ -240,6 +240,20 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return {"entries": entries}
 
+    @app.get("/runs/{run_id}/artifacts", dependencies=[Depends(require_key)])
+    async def run_artifacts(run_id: str, request: Request):
+        found = await request.app.state.service.artifacts(run_id)
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return {"run_id": run_id, "artifacts": found}
+
+    @app.get("/runs/{run_id}/artifacts/{name}", dependencies=[Depends(require_key)])
+    async def run_artifact(run_id: str, name: str, request: Request, version: int | None = None):
+        found = await request.app.state.service.artifact(run_id, name, version)
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return found
+
     @app.post(
         "/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)]
     )
