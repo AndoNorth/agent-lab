@@ -1,8 +1,9 @@
 import asyncio
 import os
+import re
 import shutil
 import stat
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from pathlib import Path
 
 from agent_runner.gitops import Credentials, GitError, git
@@ -200,6 +201,26 @@ def parse_numstat(output: str) -> list[FileChange]:
 async def stage(publish: Path) -> list[FileChange]:
     await git(["add", "--all"], cwd=publish)
     return parse_numstat(await git(["diff", "--cached", "--numstat"], cwd=publish))
+
+
+_ANTHROPIC_KEY = re.compile(r"sk-ant-[A-Za-z0-9_-]{8,}")
+
+
+async def staged_secret(publish: Path, secrets: Iterable[str]) -> str | None:
+    """What the staged content leaks, as a label that never holds the value, or None when it is clean.
+
+    Only added lines count. `secrets` are values this job must never commit (the run token, the runner's own
+    credentials), and an Anthropic key pattern is refused whether or not it is one of them."""
+    added = [
+        line[1:]
+        for line in (await git(["diff", "--cached", "--text", "-U0"], cwd=publish)).splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    ]
+    text = "\n".join(added)
+    for secret in secrets:
+        if len(secret) >= 8 and secret in text:
+            return "a secret value of this run"
+    return "an Anthropic key" if _ANTHROPIC_KEY.search(text) else None
 
 
 async def commit(publish: Path, message: str, job_id: str) -> str:

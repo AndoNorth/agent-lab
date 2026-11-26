@@ -176,7 +176,7 @@ services:
       - AIATM_HC_SSH_TARGET=${AIATM_HC_SSH_TARGET:-}
       - AIATM_HC_SSH_KEY=/run/hc/id
       - AIATM_HC_WORKSPACE=${AIATM_HC_WORKSPACE:-/opt/agent-lab/workspace}
-      - AIATM_HC_BASH=${AIATM_HC_BASH:-1}
+      - AIATM_HC_BASH=${AIATM_HC_BASH:-0}
       - AIATM_HC_NIX=${AIATM_HC_NIX:-0}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.
       - AIATM_WRAPPER_URL=http://wrapper:8100
