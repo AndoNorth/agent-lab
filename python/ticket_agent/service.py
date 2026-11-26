@@ -34,6 +34,8 @@ from ticket_agent.secrets import SecretStore
 from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 
 _TICKET_ID = re.compile(TICKET_ID)
+# The same shape the harness accepts for a model name, so a bad one is refused at start and not inside a job.
+_CLAUDE_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 _RUN_ID = re.compile(rf"run-{TICKET_ID}-[0-9a-f]{{8}}")
 # A run list shows the most recent runs, and every run that is still going even when it is older.
 LIST_RECENT = 50
@@ -121,8 +123,11 @@ class RunService:
         check_worker: bool = True,
         secrets: SecretStore | None = None,
         registry: targets.Registry | None = None,
+        harness: str | None = None,
     ) -> None:
         self._secrets = secrets
+        # The deployment's harness. None skips the checks that depend on it, which is what a test with no profile wants.
+        self._harness = harness
         self._registry = registry
         self._client = client
         self._runner = runner
@@ -135,6 +140,17 @@ class RunService:
         # A test that starts runs against a server with no worker turns the poller check off.
         self._check_worker = check_worker
         self._rate_cache: tuple[float, dict] | None = None
+
+    def _check_token_matches_harness(self, secret_handle: str | None) -> None:
+        """A token only works on the harness that runs a session on it, so refuse the mismatch at start, not after approval."""
+        if self._harness is None:
+            return
+        needs_token = "hc_dispatch" in self._harness
+        # The fake harness takes a handle so the token-leak check can run on the mock profile.
+        if secret_handle is not None and not needs_token and self._harness != "fake":
+            raise InvalidRequest("this deployment does not run on a Claude token")
+        if secret_handle is None and needs_token:
+            raise InvalidRequest("this deployment needs a Claude token to start a run")
 
     async def start(
         self,
@@ -149,6 +165,9 @@ class RunService:
             raise InvalidRequest("invalid ticket_id")
         if preset not in PRESETS:
             raise InvalidRequest("invalid budget_preset")
+        if claude_model is not None and not _CLAUDE_MODEL.fullmatch(claude_model):
+            raise InvalidRequest("invalid claude_model")
+        self._check_token_matches_harness(secret_handle)
         resolved = self._resolve_target(target, workdir)
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (

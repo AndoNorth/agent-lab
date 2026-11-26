@@ -68,3 +68,47 @@ async def test_partly_used_multi_use_handle_still_passes_the_check():
     store.redeem(handle)
     with pytest.raises(Reached):
         await service(store).start("HOOK-102", "200k", secret_handle=handle)
+
+
+def hc_service(store=None):
+    return RunService(
+        StubClient(),
+        "q",
+        check_worker=False,
+        secrets=store or SecretStore(),
+        harness="agent_runner.harness.hc_dispatch:factory",
+    )
+
+
+async def test_a_handle_on_a_harness_that_does_not_run_on_a_token_is_refused_at_start():
+    store = SecretStore()
+    handle = store.put("v")
+    svc = RunService(StubClient(), "q", check_worker=False, secrets=store, harness="claude_code")
+    with pytest.raises(InvalidRequest, match="does not run on a Claude token"):
+        await svc.start("HOOK-102", "200k", secret_handle=handle)
+
+
+async def test_no_handle_on_the_token_harness_is_refused_at_start():
+    with pytest.raises(InvalidRequest, match="needs a Claude token"):
+        await hc_service().start("HOOK-102", "200k")
+
+
+async def test_a_handle_on_the_token_harness_gets_past_the_check():
+    store = SecretStore()
+    handle = store.put("v")
+    with pytest.raises(Reached):
+        await hc_service(store).start("HOOK-102", "200k", secret_handle=handle)
+
+
+@pytest.mark.parametrize("model", ["", "-opus", "a b", "x" * 65, "o;pus"])
+async def test_a_bad_claude_model_is_refused_before_any_workflow_call(model):
+    with pytest.raises(InvalidRequest, match="invalid claude_model"):
+        await service(SecretStore()).start("HOOK-102", "200k", claude_model=model)
+
+
+async def test_the_fake_harness_still_takes_a_handle_for_the_leak_check():
+    store = SecretStore()
+    handle = store.put("v")
+    svc = RunService(StubClient(), "q", check_worker=False, secrets=store, harness="fake")
+    with pytest.raises(Reached):
+        await svc.start("HOOK-102", "200k", secret_handle=handle)
