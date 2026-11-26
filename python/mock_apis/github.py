@@ -490,6 +490,7 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
                 "status": run["status"],
                 "conclusion": run["conclusion"],
                 "html_url": f"{WEB_BASE}/{owner}/{repo}/runs/{9000 + i}",
+                "output": {"title": run["name"], "summary": run.get("summary")},
             }
             for i, run in enumerate(runs)
         ],
@@ -500,7 +501,7 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
 def set_check_runs(request: Request, body: dict):
     """Mock-only: sets the check runs of one pull request's branch, or of every pull request when no branch is given.
 
-    Each run is `{name, status, conclusion}`. `/_admin/reset` clears them.
+    Each run is `{name, status, conclusion, summary?}`. `/_admin/reset` clears them.
     """
     runs = body.get("runs", [])
     valid = isinstance(runs, list) and all(
@@ -508,6 +509,7 @@ def set_check_runs(request: Request, body: dict):
         and isinstance(r.get("name"), str)
         and r.get("status") in CHECK_STATUSES
         and r.get("conclusion") in CHECK_CONCLUSIONS
+        and isinstance(r.get("summary", ""), str)
         for r in runs
     )
     if not valid:
@@ -519,7 +521,13 @@ def set_check_runs(request: Request, body: dict):
         )
     checks = dict(getattr(request.app.state, "gh_checks", {}))
     checks[body.get("branch") or ""] = [
-        {"name": r["name"], "status": r["status"], "conclusion": r.get("conclusion")} for r in runs
+        {
+            "name": r["name"],
+            "status": r["status"],
+            "conclusion": r.get("conclusion"),
+            "summary": r.get("summary"),
+        }
+        for r in runs
     ]
     request.app.state.gh_checks = checks
     return {"runs": len(runs)}

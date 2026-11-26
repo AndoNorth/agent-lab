@@ -88,6 +88,10 @@ class _StepFailed(Exception):
     """Unwinds run() after the failure has been recorded on the view."""
 
 
+# The most of the failing checks' own summaries that goes back to the agent as feedback.
+_CI_SUMMARY_CHARS = 1500
+
+
 @workflow.defn
 class TicketToMrWorkflow:
     @workflow.init
@@ -419,6 +423,14 @@ class TicketToMrWorkflow:
             row.detail = {**result, "fix_attempts": attempts}
             names = ", ".join(c["name"] for c in result["checks"] if c.get("state") == "failing")
             feedback = f"CI failed{f' on {names}' if names else ''}. Fix the failing checks."
+            # What the code host said about each failing check, capped so a long log cannot swamp the prompt.
+            said = "\n".join(
+                f"{c['name']}: {c['summary']}"
+                for c in result["checks"]
+                if c.get("state") == "failing" and c.get("summary")
+            )
+            if said:
+                feedback += f"\n\n{said[:_CI_SUMMARY_CHARS]}\n"
             if result["pipeline_url"]:
                 feedback += f" Pipeline: {result['pipeline_url']}"
             impl = await self._ask(

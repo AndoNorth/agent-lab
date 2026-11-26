@@ -365,3 +365,11 @@ def test_check_runs_of_an_unknown_commit_are_not_found_and_bad_runs_are_refused(
     assert get(client, "/commits/deadbeef/check-runs").status_code == 404
     bad = client.post("/_admin/github/check-runs", json={"runs": [{"name": "x", "status": "done"}]})
     assert bad.status_code == 400
+
+
+def test_a_check_runs_summary_is_served_as_its_output(client):
+    pull = open_pull(client)
+    run = {"name": "lint", "status": "completed", "conclusion": "failure", "summary": "E501"}
+    client.post("/_admin/github/check-runs", json={"runs": [run]})
+    served = get(client, f"/commits/{pull['head']['sha']}/check-runs").json()["check_runs"][0]
+    assert served["output"] == {"title": "lint", "summary": "E501"}
