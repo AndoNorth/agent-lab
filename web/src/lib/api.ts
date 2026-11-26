@@ -83,6 +83,7 @@ export const api = {
       target?: string
       workdir?: string
       owner?: string
+      pipeline?: string
     },
   ) =>
     request<{ run_id: string }>('/webhook/runs', {
@@ -96,6 +97,7 @@ export const api = {
         target: opts?.target,
         workdir: opts?.workdir,
         owner: opts?.owner,
+        pipeline: opts?.pipeline,
       }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),

@@ -99,3 +99,19 @@ def test_a_pipeline_with_an_investigation_and_its_gate_is_runnable(tmp_path):
         "investigate",
         "approve_investigation",
     ]
+
+
+def test_the_targets_listing_offers_the_runnable_pipelines_and_the_default():
+    listing = service(pipelines.load_dir(TEMPLATE)).targets()
+
+    ids = [p["id"] for p in listing["pipelines"]]
+    assert listing["default_pipeline"] == "default"
+    assert "default" in ids
+    assert all(set(p) == {"id", "name"} for p in listing["pipelines"])
+
+
+def test_the_targets_listing_has_no_pipelines_when_none_are_configured():
+    listing = service(None).targets()
+
+    assert listing["pipelines"] == []
+    assert listing["default_pipeline"] is None

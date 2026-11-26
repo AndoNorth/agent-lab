@@ -27,7 +27,7 @@ import {
 } from '@/lib/types'
 
 const TOKEN_PREFIX = 'sk-ant-oat'
-const FIELD = 'h-7 rounded-md border border-border bg-background px-2'
+const FIELD = 'h-7 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2'
 // Keeps the front of the page short: more than this many tickets is a cue to pick a narrower view.
 const LIST_CAP = 40
 const VIEW_KEY = 'aiatm.ticketView'
@@ -145,6 +145,7 @@ export function StartPage() {
   const [owner, setOwner] = useState('')
   const [targetId, setTargetId] = useState<string | null>(null)
   const [workdir, setWorkdir] = useState('.')
+  const [pipelineId, setPipelineId] = useState<string | null>(null)
   const [tokenError, setTokenError] = useState<string | null>(null)
   // The handle of a token that was stored for a start the server then refused, kept so a retry reuses it and never stores a second.
   const [held, setHeld] = useState<{ handle: string; ticketId: string } | null>(null)
@@ -167,7 +168,14 @@ export function StartPage() {
   // The page only offers a choice when there is one. A lone sandbox target keeps the plain start request.
   const targetList = targets && targets.targets.length > 1 ? targets.targets : null
   const target = targetList?.find((t) => t.id === (targetId ?? targets?.default)) ?? null
-  const where = target ? { target: target.id, workdir } : {}
+  // Like the repo select, a pipeline choice shows only when there is one to make. An untouched select sends no pipeline.
+  const pipelineList = targets?.pipelines && targets.pipelines.length > 1 ? targets.pipelines : null
+  const pipeline =
+    pipelineList?.find((p) => p.id === (pipelineId ?? targets?.default_pipeline)) ?? null
+  const where = {
+    ...(target ? { target: target.id, workdir } : {}),
+    ...(pipelineId !== null && pipeline ? { pipeline: pipeline.id } : {}),
+  }
   const canStart =
     selected !== null &&
     preset !== null &&
@@ -428,6 +436,29 @@ export function StartPage() {
                   ? 'The agent works in this folder and reads the repo for context.'
                   : 'A run cannot change this repo yet.'}
               </p>
+            </div>
+          ) : null}
+          {pipelineList && pipeline ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="label" htmlFor="run-pipeline">
+                Pipeline
+              </label>
+              <select
+                id="run-pipeline"
+                value={pipeline.id}
+                disabled={start.isPending || storing}
+                onChange={(e) => {
+                  setPipelineId(e.target.value)
+                  start.reset()
+                }}
+                className={FIELD}
+              >
+                {pipelineList.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : null}
           <fieldset aria-label="Budget preset" className="flex flex-col gap-1.5">

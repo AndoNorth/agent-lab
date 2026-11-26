@@ -36,6 +36,8 @@ export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: st
 export interface TargetList {
 	default: string;
 	targets: { id: string; name: string; kind: string; workdirs: string[]; write: boolean }[];
+	pipelines?: { id: string; name: string }[];
+	default_pipeline?: string | null;
 }
 /** The repos a run can work in, as the Start page reads them. */
 export const targetList = (): Promise<TargetList> => getJson(`${base()}/webhook/targets`);

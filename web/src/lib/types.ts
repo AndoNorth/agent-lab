@@ -330,9 +330,17 @@ export interface Target {
   write: boolean
 }
 
+/** A pipeline the Start page offers: the runnable ones the wrapper loaded from the workspace. */
+export interface PipelineChoice {
+  id: string
+  name: string
+}
+
 export interface TargetList {
   default: string
   targets: Target[]
+  pipelines?: PipelineChoice[]
+  default_pipeline?: string | null
 }
 
 export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'] as const
