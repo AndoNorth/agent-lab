@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the AI workspace template: required files, agent frontmatter, pipelines that name known step types and
+# Checks the AI workspace template: required files, the CLAUDE.md link to AGENTS.md, agent frontmatter, pipelines that name known step types and
 # existing agents, no lab-specific paths, and a preflight that passes in a fresh copy.
 # Usage: check-workspace-template.sh [DIR]   (default: workspace-template/ in this repository)
 set -euo pipefail
@@ -12,6 +12,7 @@ ok() { echo "PASS  $*"; }
 for f in AGENTS.md README.md repos/INDEX.md pipelines/default.yaml .claude/preflight.sh .claude/settings.json .claude/agents/worker.md .claude/agents/observer.md; do
 	[ -f "$dir/$f" ] && ok "$f present" || fail "$f missing"
 done
+[ "$(readlink "$dir/.claude/CLAUDE.md" 2>/dev/null)" = "../AGENTS.md" ] && ok ".claude/CLAUDE.md links to AGENTS.md" || fail ".claude/CLAUDE.md must be a symlink to ../AGENTS.md, or Claude Code never loads AGENTS.md"
 [ -x "$dir/.claude/preflight.sh" ] && ok "preflight.sh is executable" || fail "preflight.sh is not executable"
 
 for a in "$dir"/.claude/agents/*.md; do
