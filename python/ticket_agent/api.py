@@ -53,6 +53,16 @@ def require_key(request: Request, x_integration_key: str | None = Header(default
         raise HTTPException(status_code=403, detail={"error": "forbidden"})
 
 
+def require_redeem_access(
+    request: Request, x_integration_key: str | None = Header(default=None)
+) -> None:
+    """The integration key, or the redeem-only key when one is set. Only the two handle routes use this."""
+    redeem = request.app.state.redeem_key
+    if redeem and x_integration_key and hmac.compare_digest(x_integration_key, redeem):
+        return
+    require_key(request, x_integration_key)
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -73,10 +83,12 @@ def create_app() -> FastAPI:
         )
         app.state.settings = settings
         app.state.key = settings.integration_key
+        app.state.redeem_key = settings.redeem_key
         yield
 
     app = FastAPI(title="ticket-agent wrapper", lifespan=lifespan)
     app.state.secrets = SecretStore()
+    app.state.redeem_key = ""
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
@@ -168,7 +180,7 @@ def create_app() -> FastAPI:
             return JSONResponse(status_code=503, content={"error": "secret_store_full"})
         return {"handle": handle, "expires_in_s": body.ttl_s or int(store.ttl_s)}
 
-    @app.post("/secrets/{handle}/redeem", dependencies=[Depends(require_key)])
+    @app.post("/secrets/{handle}/redeem", dependencies=[Depends(require_redeem_access)])
     async def redeem_secret(handle: str, request: Request):
         value = request.app.state.secrets.redeem(handle)
         if value is None:
@@ -180,7 +192,7 @@ def create_app() -> FastAPI:
         """Idempotent: a handle that is already gone is the state the caller wants."""
         request.app.state.secrets.revoke(handle)
 
-    @app.get("/secrets/{handle}", dependencies=[Depends(require_key)])
+    @app.get("/secrets/{handle}", dependencies=[Depends(require_redeem_access)])
     async def secret_status(handle: str, request: Request):
         """What is left of a handle, never its value: lets a check see that a runner redeemed it."""
         store: SecretStore = request.app.state.secrets

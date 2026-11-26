@@ -29,6 +29,8 @@ services:
       - TEMPORAL_ADDRESS=temporal:7233
       - AIATM_RUNNER_URL=http://agent-runner:8200
       - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
+      # The runner's own key, accepted only on the redeem and status routes of a token handle.
+      - AIATM_REDEEM_KEY=${AIATM_REDEEM_KEY:-}
       - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
       - AIATM_HARNESS=${AIATM_HARNESS:-fake}
       - AIATM_MODEL_PLAN=${AIATM_MODEL_PLAN:-ollama/gemma4:e2b}
@@ -161,7 +163,9 @@ services:
       - AIATM_HC_NIX=${AIATM_HC_NIX:-0}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.
       - AIATM_WRAPPER_URL=http://wrapper:8100
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
+      # A key that opens only the redeem and status routes of a token handle. With AIATM_REDEEM_KEY unset the runner
+      # falls back to the integration key, which is the wide key this exists to keep from it.
+      - AIATM_REDEEM_KEY=${AIATM_REDEEM_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
       - AIATM_HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
       # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.

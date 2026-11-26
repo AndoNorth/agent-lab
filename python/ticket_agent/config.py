@@ -12,6 +12,8 @@ class Settings:
     runner_url: str
     wrapper_url: str
     integration_key: str
+    # Opens only the redeem and status routes of a token handle, so the runner needs no more than that. Empty means not set.
+    redeem_key: str
     harness: str
     model_plan: str
     model_implement: str
@@ -35,6 +37,7 @@ class Settings:
             runner_url=os.environ.get("AIATM_RUNNER_URL", "http://agent-runner:8200"),
             wrapper_url=os.environ.get("AIATM_WRAPPER_URL", "http://wrapper:8100"),
             integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
+            redeem_key=os.environ.get("AIATM_REDEEM_KEY", ""),
             harness=os.environ.get("AIATM_HARNESS", "fake"),
             model_plan=os.environ.get("AIATM_MODEL_PLAN", "mock/fixed"),
             model_implement=os.environ.get("AIATM_MODEL_IMPLEMENT", "mock/fixed"),

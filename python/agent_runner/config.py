@@ -21,7 +21,8 @@ class Settings:
     inference_url: str = ""
     # The wrapper that holds per-run secret handles, and the key its redeem route needs. Empty disables redeeming.
     wrapper_url: str = ""
-    integration_key: str = ""
+    # Opens only the wrapper routes that redeem a token handle. The runner holds no other key.
+    redeem_key: str = ""
     harness_uid: int | None = None
     harness_gid: int | None = None
     # Where bare mirrors of the target repos are mounted, and the code host a target's project path is cloned from.
@@ -49,7 +50,7 @@ class Settings:
             retention_s=float(os.environ.get("AIATM_JOB_RETENTION_S", str(24 * 3600))),
             inference_url=os.environ.get("AIATM_INFERENCE_URL", ""),
             wrapper_url=os.environ.get("AIATM_WRAPPER_URL", ""),
-            integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
+            redeem_key=os.environ.get("AIATM_REDEEM_KEY", ""),
             mirror_root=Path(os.environ.get("AIATM_MIRROR_ROOT", "/mirrors")),
             git_host_url=os.environ.get("AIATM_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
             max_turns=int(os.environ.get("AIATM_RUNNER_MAX_TURNS", "100")),

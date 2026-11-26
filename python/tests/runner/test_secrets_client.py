@@ -8,7 +8,7 @@ def client(handler) -> SecretsClient:
     return SecretsClient("http://wrapper:8100", "the-key", transport=httpx.MockTransport(handler))
 
 
-async def test_redeem_posts_with_the_integration_key_header():
+async def test_redeem_posts_with_the_key_header():
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:

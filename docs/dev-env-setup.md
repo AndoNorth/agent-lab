@@ -62,6 +62,9 @@ cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env   # AIATM_INTEGRATI
 ```
 
 `AIATM_INTEGRATION_KEY` must match `stacks/n8n/.env`.
+`AIATM_REDEEM_KEY` is the only key the agent runner holds: the wrapper accepts it on `POST /secrets/{handle}/redeem` and `GET /secrets/{handle}` and nowhere else.
+`stack.sh` makes one with the other keys on a fresh clone.
+An `.env` made before it existed leaves it empty, and the runner then falls back to the integration key, so add one (`openssl rand -hex 24`) to narrow the runner.
 `AIATM_TRACKER_BACKEND` and `AIATM_CODEHOST_BACKEND` choose which backend serves each port, and default to `github`.
 Workflows for the other backends are not deployed, and the n8n workflows keep one name per operation whichever backend runs.
 Switching profile or backend recreates the Temporal volume, so the run list never mixes histories.
