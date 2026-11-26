@@ -9,6 +9,7 @@ This directory is the launch directory for every agent session, so it carries th
 - The pipeline a run follows: `pipelines/`, one file per pipeline, `default.yaml` unless the run names another.
 - Agents a step can use: `.claude/agents/`.
 - Skills: `.claude/skills/`, loaded on demand.
+- Shaping a ticket: `intent/` for what the product is for and its words, `adr/` for decisions already made, and `domains.yaml` for the domains a spec may name.
 
 ### Hard rules
 

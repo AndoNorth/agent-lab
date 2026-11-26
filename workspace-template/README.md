@@ -10,7 +10,11 @@ Copy it, fill in `repos/` for your own repositories, and deploy the copy next to
 - `.claude/hooks/` - the command guard: `dangerous-patterns.txt` is the denylist, `deny-dangerous.sh` is the PreToolUse hook on Bash, and `test-guard.sh` is its test suite.
   Put patterns that name your own hosts and paths in `.claude/hooks/local-patterns.txt`, which the guard reads too and the template leaves out.
   Edit the patterns file to tune it, add a block and an allow case to the tests, and run `.claude/hooks/test-guard.sh`.
-- `pipelines/` - one YAML file per pipeline, `default.yaml` reproduces the factory's built-in flow.
+- `pipelines/` - one YAML file per pipeline, `default.yaml` reproduces the factory's built-in flow, `investigate-first.yaml` and `shaped.yaml` add an investigation or a shaping phase before the code is written.
+- `domains.yaml` and `locks.yaml` - the domains and lock types a spec's `factory` block may name. The factory refuses a spec with a value that is not listed.
+- `.claude/skills/` - `grill-with-docs` and `to-spec`, adapted from Matt Pocock's skills (MIT, licence kept in `.claude/skills/LICENSE-mattpocock-skills`), which the `shaper` agent uses to open decisions and write the spec.
+- `intent/` - what each product is for and its vocabulary. Shaping sessions read it.
+- `adr/` - decisions a shaping session must not reopen.
 - `repos/` - an index and one card per target repository.
 
 Check the template with `.claude/skills/verify-sfct-shared/scripts/run.sh workspace`.
