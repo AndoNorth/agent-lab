@@ -151,7 +151,16 @@ export type Gate =
       open: string[]
       artifacts: ArtifactRef[]
     }
-  | { kind: 'spec'; open: string[]; revisions_left: number; artifacts: ArtifactRef[] }
+  | {
+      kind: 'spec'
+      open: string[]
+      revisions_left: number
+      artifacts: ArtifactRef[]
+      /** What is wrong with the spec's factory block. Approval is refused while any remain. */
+      problems: string[]
+      /** Other runs in flight that share a domain with this spec. A warning only. */
+      overlaps: { run_id: string; domains: string[] }[]
+    }
   | { kind: 'plan'; plan_md: string; confidence: number }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | {

@@ -58,6 +58,7 @@ _ACTIVITY_STEP = {
     "record_feedback": Step.approve_investigation,
     "shape": Step.shape,
     "record_answers": Step.answer_decisions,
+    "check_spec": Step.approve_spec,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,

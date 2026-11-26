@@ -147,4 +147,23 @@ describe('the spec gate', () => {
 
     expect(await screen.findByText(/1 decision is still open/)).toBeInTheDocument()
   })
+
+  it('refuses approval while the factory block has problems and still offers Send back', async () => {
+    renderPanel(awaitingSpec({ gate: { ...specGate, problems: ['unknown domain quantum'] } }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown domain quantum')
+    expect(screen.queryByRole('button', { name: 'Approve spec' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send back' })).toBeInTheDocument()
+  })
+
+  it('warns about other runs in the same domain and still allows approval', async () => {
+    renderPanel(
+      awaitingSpec({
+        gate: { ...specGate, overlaps: [{ run_id: 'run-9-bbbbbbbb', domains: ['backend'] }] },
+      }),
+    )
+
+    expect(await screen.findByRole('status')).toHaveTextContent('run-9-bbbbbbbb: backend')
+    expect(screen.getByRole('button', { name: 'Approve spec' })).toBeEnabled()
+  })
 })

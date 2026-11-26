@@ -402,14 +402,14 @@ act answer_decisions '{"answers":[{"decision_id":"nope","option_id":"a"}]}'
 check "an answer to a decision that is not open is refused" 400 '.error == "invalid_payload"'
 act answer_decisions "{\"answers\":$OPEN_IDS}"
 wait_run "$RUN_ID" '.state == "AWAITING_SPEC_APPROVAL"' || true
-check "answering every open decision moves the run to the spec gate" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3'
+check "answering every open decision moves the run to the spec gate, with no problems and no overlap" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3 and .gate.problems == [] and .gate.overlaps == []'
 req GET "/webhook/run-artifact?id=$RUN_ID&name=answers.json"
 check "the answers are stored by the engine" 200 '.writer == "engine" and (.content | fromjson | .round == 1)'
 req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.md"
 check "the spec is a session artifact written by the shape step" 200 '.writer == "session" and .step == "shape" and (.content | startswith("---"))'
 act approve_spec
-wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
-check "approving the spec continues to the plan gate" 200 '.state == "AWAITING_PLAN_APPROVAL" and .gate.kind == "plan"'
+wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+check "approving the spec makes it the plan: the run goes on to implement with no plan step" 200 '.state == "AWAITING_MR_REVIEW" and ([.steps[].step] | index("plan")) == null and ([.steps[].step] | index("implement")) != null'
 act cancel
 wait_run "$RUN_ID" '.state == "CANCELLED"' || true
 

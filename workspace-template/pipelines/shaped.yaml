@@ -1,5 +1,5 @@
 # The default flow with a shaping phase first: a read only session turns the ticket into decisions for a person to
-# answer in rounds, then a spec the person approves before the plan.
+# answer in rounds, then a spec the person approves. The approved spec is the plan, so there is no plan step.
 id: shaped
 name: Shape, then ticket to merge request
 steps:
@@ -8,10 +8,6 @@ steps:
     agent: observer
   - type: answer_decisions
   - type: approve_spec
-  - type: plan
-    agent: worker
-    may_ask: true
-  - type: approve_plan
   - type: implement
     agent: worker
     may_ask: true
