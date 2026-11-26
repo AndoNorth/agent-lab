@@ -835,3 +835,31 @@ def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
 
     monkeypatch.setenv("AIATM_HC_BASH", "1")
     assert hc_dispatch.factory()._bash is True
+
+
+async def test_copying_the_workspace_is_not_held_to_the_short_step_limit(tmp_path, monkeypatch):
+    class SlowCopy(FakeHc):
+        async def exec(self, args, stdin=None):
+            if "tar xzf" in args[-1] or "tar czf" in args[-1]:
+                await asyncio.sleep(0.2)
+            return await super().exec(args, stdin)
+
+    monkeypatch.setattr("agent_runner.harness.hc_dispatch.STEP_TIMEOUT_S", 0.05)
+
+    out = await harness(SlowCopy()).run(adapter_input(tmp_path))
+
+    assert out.outcome == "done"
+
+
+async def test_a_slow_step_that_is_not_a_copy_still_hits_the_short_limit(tmp_path, monkeypatch):
+    class SlowRead(FakeHc):
+        async def exec(self, args, stdin=None):
+            if "cat " in args[-1] and "exitcode" in args[-1]:
+                await asyncio.sleep(0.2)
+            return await super().exec(args, stdin)
+
+    monkeypatch.setattr("agent_runner.harness.hc_dispatch.STEP_TIMEOUT_S", 0.05)
+
+    out = await harness(SlowRead()).run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed"
