@@ -164,6 +164,11 @@ The aim is that a person can follow the worker and step in:
   Option 3 needs the least new machinery and is what version one already does between rounds.
   Options 1 and 2 keep one live session, which matters when a session holds a hot reload stack or a long build that a restart would throw away.
   The choice needs a spike against the pinned Claude Code version, because the session flags the harness uses today (`-p`, `--no-session-persistence`) shape what is possible.
+  **Spike result for option 2 (2026-11-27, Claude Code 2.1.328, one run on the owner's machine).**
+  `claude -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence` stayed alive after its first reply, took a second user message sent 12 seconds later on stdin, and answered it with a second `result` event, all in one process.
+  So a person's answer can be delivered as the next user message without ending the session, and `--no-session-persistence` does not get in the way.
+  Not yet checked: whether a run that is waiting for a person survives a runner restart (the process would not), whether `TodoWrite` events appear in the stream, how the agent's own question tool behaves under `-p`, and what the idle process costs.
+  The next step is to pick between option 2 and option 3 on those open points, and a build still waits for the execution stage.
 - **Hooks.**
   Claude Code hooks (tool use, task list and stop events) are the lightest way to produce the state feed without the SDK: a hook in the workspace `settings.json` appends an event to a file the runner tails.
   A hook only reports and never decides, so it adds no new way for a session to act.
