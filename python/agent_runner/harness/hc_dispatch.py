@@ -192,7 +192,7 @@ class HcDispatchHarness:
         self,
         runner: HcRunner,
         machine: str,
-        template: str = "/opt/agent-lab/workspace",
+        template: str,
         bash: bool = False,
         nix: bool = False,
     ) -> None:
@@ -582,7 +582,12 @@ def factory() -> HcDispatchHarness:
     machine = os.environ.get("SFCT_HC_MACHINE", "")
     if not machine:
         raise HarnessUnavailable(
-            "the hc dispatch harness needs SFCT_HC_MACHINE (the paired hc machine name)"
+            "SFCT_HC_MACHINE is not set (the paired hc machine name the harness dispatches to)"
+        )
+    workspace = os.environ.get("SFCT_HC_WORKSPACE", "")
+    if not workspace:
+        raise HarnessUnavailable(
+            "SFCT_HC_WORKSPACE is not set (the workspace path on the dispatch host)"
         )
     return HcDispatchHarness(
         SubprocessHc(
@@ -591,7 +596,7 @@ def factory() -> HcDispatchHarness:
             os.environ.get("SFCT_HC_SSH_KEY", ""),
         ),
         machine,
-        os.environ.get("SFCT_HC_WORKSPACE", "/opt/agent-lab/workspace"),
+        workspace,
         bash=os.environ.get("SFCT_HC_BASH", "0") == "1",
         nix=os.environ.get("SFCT_HC_NIX", "0") == "1",
     )

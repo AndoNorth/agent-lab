@@ -170,13 +170,14 @@ services:
       - SFCT_HARNESS_UID=10002
       # The hc dispatch harness: the paired machine name, the SSH target `hc machine add` uses when it is not paired
       # yet, and the template workspace the per-run sandbox is a worktree of. None of them is a secret.
+      # SFCT_HC_MACHINE and SFCT_HC_WORKSPACE have no default: the harness fails naming whichever is unset.
       # SFCT_HC_SSH_TARGET (user@host of the lab host) has no default: with no pairing and no target the harness
       # fails with "SFCT_HC_SSH_TARGET is not set". Pairing lives in the runner user's hc config under $HOME, which is
       # lost on a container re-create, so the first run after a re-create pairs again from this target.
-      - SFCT_HC_MACHINE=${SFCT_HC_MACHINE:-ozzy2}
+      - SFCT_HC_MACHINE=${SFCT_HC_MACHINE:-}
       - SFCT_HC_SSH_TARGET=${SFCT_HC_SSH_TARGET:-}
       - SFCT_HC_SSH_KEY=/run/hc/id
-      - SFCT_HC_WORKSPACE=${SFCT_HC_WORKSPACE:-/opt/agent-lab/workspace}
+      - SFCT_HC_WORKSPACE=${SFCT_HC_WORKSPACE:-}
       - SFCT_HC_BASH=${SFCT_HC_BASH:-0}
       - SFCT_HC_NIX=${SFCT_HC_NIX:-0}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.

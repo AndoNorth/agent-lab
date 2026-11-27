@@ -58,12 +58,12 @@ The runner then reaches the dispatch host over ssh, with `hc`, and starts `claud
 | `SFCT_HARNESS` | The harness. `fake` has no model and canned patches | `fake` |
 | `SFCT_HC_SSH_TARGET` | `user@host` of the dispatch host. With no pairing and no target the harness fails with `SFCT_HC_SSH_TARGET is not set` | None |
 | `SFCT_HC_SSH_KEY` | Host path of the dedicated key `hc` uses, mounted into the runner | None |
-| `SFCT_HC_MACHINE` | The name the machine has in `hc` | `ozzy2` |
-| `SFCT_HC_WORKSPACE` | Path of the workspace on the dispatch host, the template of each worktree | `/opt/agent-lab/workspace` |
+| `SFCT_HC_MACHINE` | The name the machine has in `hc` | None, required |
+| `SFCT_HC_WORKSPACE` | Path of the workspace on the dispatch host, the template of each worktree | None, required |
 | `SFCT_HC_NIX`, `SFCT_HC_BASH` | Run the session in the workspace's nix shell, or in bash | `0` |
 
-The last two defaults come from the first platform.
-Set `SFCT_HC_MACHINE` and `SFCT_HC_WORKSPACE` explicitly on any other platform.
+`SFCT_HC_MACHINE` and `SFCT_HC_WORKSPACE` have no default.
+The harness fails naming whichever one is unset.
 
 ### What a run reads and keeps
 

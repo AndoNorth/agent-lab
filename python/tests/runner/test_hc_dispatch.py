@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from agent_runner.harness import AdapterInput, Limits, Task
+from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task
 from agent_runner.harness.hc_dispatch import (
     HcDispatchHarness,
     SubprocessHc,
@@ -268,9 +268,20 @@ async def test_no_run_token_fails_without_touching_hc(tmp_path):
 
 
 def test_factory_builds_a_harness_from_the_environment(monkeypatch):
-    monkeypatch.setenv("SFCT_HC_MACHINE", "ozzy2")
+    monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.setenv("SFCT_HC_WORKSPACE", "/srv/workspace")
 
     assert isinstance(factory(), HcDispatchHarness)
+
+
+@pytest.mark.parametrize("unset", ["SFCT_HC_MACHINE", "SFCT_HC_WORKSPACE"])
+def test_factory_names_the_unset_setting(monkeypatch, unset):
+    monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.setenv("SFCT_HC_WORKSPACE", "/srv/workspace")
+    monkeypatch.delenv(unset)
+
+    with pytest.raises(HarnessUnavailable, match=f"{unset} is not set"):
+        factory()
 
 
 async def test_a_failing_hc_wait_check_in_does_not_fail_the_run(tmp_path):
@@ -502,7 +513,7 @@ async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeyp
         return 0, b""
 
     monkeypatch.setattr(hc, "_run", no_machines)
-    h = HcDispatchHarness(hc, machine="lab")
+    h = HcDispatchHarness(hc, machine="lab", template="/srv/workspace")
 
     out = await h.run(adapter_input(tmp_path))
 
@@ -637,6 +648,7 @@ async def test_nix_on_uses_the_observer_profile_for_a_read_only_step(tmp_path):
 
 def test_factory_turns_nix_on_only_when_asked(monkeypatch):
     monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.setenv("SFCT_HC_WORKSPACE", "/srv/workspace")
     monkeypatch.delenv("SFCT_HC_NIX", raising=False)
     assert factory()._nix is False
     monkeypatch.setenv("SFCT_HC_NIX", "1")
@@ -740,7 +752,9 @@ async def test_a_failing_machine_ls_is_not_reported_as_an_unpaired_machine(monke
         return 255, b"ssh: connect to host timed out"
 
     monkeypatch.setattr(hc, "_run", ls_fails)
-    out = await HcDispatchHarness(hc, machine="lab").run(adapter_input(tmp_path))
+    out = await HcDispatchHarness(hc, machine="lab", template="/srv/workspace").run(
+        adapter_input(tmp_path)
+    )
 
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
     assert "hc machine ls failed (status 255)" in out.failure.message
@@ -830,6 +844,7 @@ def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
     from agent_runner.harness import hc_dispatch
 
     monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.setenv("SFCT_HC_WORKSPACE", "/srv/workspace")
     monkeypatch.delenv("SFCT_HC_BASH", raising=False)
     assert hc_dispatch.factory()._bash is False
 
