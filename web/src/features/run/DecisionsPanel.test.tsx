@@ -117,11 +117,13 @@ describe('the decisions round', () => {
 })
 
 describe('the spec gate', () => {
-  it('marks the sections that changed since the last version', async () => {
+  it('marks what changed since the last version, in the text and on the scroll edge', async () => {
     renderPanel(awaitingSpec())
 
     expect(await screen.findByRole('heading', { name: 'Rollback' })).toBeInTheDocument()
-    expect(screen.getAllByText('Changed')).toHaveLength(2)
+    expect(screen.getAllByText('Added')).toHaveLength(3)
+    expect(screen.getByText('... removed: One file.')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Changes in this spec' })).toBeInTheDocument()
     expect(api.artifact).toHaveBeenCalledWith('run-2-aaaaaaaa', 'spec.md', 1)
   })
 
