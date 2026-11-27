@@ -111,6 +111,21 @@ async def test_two_invalid_replies_fail_the_job_and_store_nothing(settings, stor
     assert "failed validation twice" in result.failure.message
     assert len(harness.inputs) == 2
     assert store.listing("run-2-aaaaaaaa") == []
+    # The last rejected reply stays on the job, so a person can see what the session said.
+    assert "still no front matter" in result.log_tail
+
+
+async def test_a_rejected_reply_kept_for_diagnosis_is_cut_to_its_tail(settings, store, sha):
+    long_reply = "x" * 5000 + "THE-END"
+
+    async def script(inp):
+        return AdapterOutput("done", long_reply)
+
+    manager, _ = manager_for(settings, store, script)
+    await manager.start(job(sha))
+    result = (await finished(manager, JOB)).result
+
+    assert result.log_tail.endswith("THE-END") and len(result.log_tail) <= 2000
 
 
 async def test_an_investigation_that_names_another_commit_is_refused(settings, store, sha):
