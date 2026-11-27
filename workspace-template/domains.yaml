@@ -1,5 +1,6 @@
-# The domains a spec's `factory.domains` may name. Each deployment lists its own, and the engine refuses a spec that
-# names one that is not here.
+# The domains a spec's `factory.domains` should name. Each workspace extends this list itself, never the engine.
+# A domain that is not here does not block approval: the reviewer sees a warning, and overlaps are still matched by
+# name. Registering a domain only improves naming and tracking.
 domains:
   - id: backend
     description: Server code, APIs and workers

@@ -151,11 +151,31 @@ describe('the spec gate', () => {
   })
 
   it('refuses approval while the factory block has problems and still offers Send back', async () => {
-    renderPanel(awaitingSpec({ gate: { ...specGate, problems: ['unknown domain quantum'] } }))
+    renderPanel(awaitingSpec({ gate: { ...specGate, problems: ['unknown need crane'] } }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('unknown domain quantum')
+    expect(await screen.findByRole('alert')).toHaveTextContent('unknown need crane')
     expect(screen.queryByRole('button', { name: 'Approve spec' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send back' })).toBeInTheDocument()
+  })
+
+  it('shows an unregistered domain as a warning and still allows approval', async () => {
+    renderPanel(
+      awaitingSpec({
+        gate: { ...specGate, warnings: ['domain quantum is not in the workspace registry'] },
+      }),
+    )
+
+    expect(await screen.findByRole('status')).toHaveTextContent('domain quantum is not in')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve spec' })).toBeEnabled()
+  })
+
+  it('renders a stored gate that has no warnings list', async () => {
+    const { warnings: _omitted, ...stored } = specGate
+    renderPanel(awaitingSpec({ gate: stored }))
+
+    expect(await screen.findByRole('button', { name: 'Approve spec' })).toBeEnabled()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('warns about other runs in the same domain and still allows approval', async () => {

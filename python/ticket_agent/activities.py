@@ -488,7 +488,7 @@ class Activities:
 
     @activity.defn
     async def check_spec(self, run_id: str, version: int) -> dict:
-        """Reads a stored spec for its gate: the body that becomes the plan, what is wrong with its `factory` block
+        """Reads a stored spec for its gate: the body that becomes the plan, what blocks or warns about its `factory` block
         against the workspace registry, and the other runs in flight that share a domain."""
         try:
             stored = await self._runner.artifact(run_id, "spec.md", version)
@@ -501,11 +501,13 @@ class Activities:
         try:
             factory, body = spec_parts(stored["content"])
         except RegistryError as err:
-            return {"plan_md": "", "problems": [str(err)], "overlaps": []}
+            return {"plan_md": "", "problems": [str(err)], "warnings": [], "overlaps": []}
         problems = self._registry.problems(factory) if self._registry else []
+        warnings = self._registry.warnings(factory) if self._registry else []
         return {
             "plan_md": body,
             "problems": problems,
+            "warnings": warnings,
             "overlaps": overlapping(factory.get("domains") or [], self._in_flight(run_id)),
         }
 

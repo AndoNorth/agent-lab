@@ -315,6 +315,7 @@ export const specGate: Extract<Gate, { kind: 'spec' }> = {
   open: [],
   revisions_left: 3,
   problems: [],
+  warnings: [],
   overlaps: [],
   artifacts: [
     { name: 'decisions.json', version: 2, sha256: 'd2' },

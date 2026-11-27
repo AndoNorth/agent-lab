@@ -736,6 +736,8 @@ class TicketToMrWorkflow:
                     "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
                     "artifacts": artifacts,
                     "problems": checked["problems"],
+                    # A check recorded before warnings existed has no such key when its history replays.
+                    "warnings": checked.get("warnings", []),
                     "overlaps": checked["overlaps"],
                 },
             )

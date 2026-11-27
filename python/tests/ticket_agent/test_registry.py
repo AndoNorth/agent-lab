@@ -38,14 +38,23 @@ def test_a_malformed_file_is_refused_with_its_name(tmp_path, text):
         load(tmp_path)
 
 
-def test_unknown_domains_and_needs_are_named_with_what_is_declared():
+def test_unknown_needs_block_and_unknown_domains_only_warn():
     registry = Registry(frozenset({"backend", "ui"}), frozenset({"docker-stack"}))
+    ok = {"domains": ["backend"], "needs": ["docker-stack"]}
+    odd = {"domains": ["backend", "x"], "needs": ["y"]}
 
-    assert registry.problems({"domains": ["backend"], "needs": ["docker-stack"]}) == []
-    assert registry.problems({"domains": ["backend", "x"], "needs": ["y"]}) == [
-        "unknown domain x; the workspace declares backend, ui",
-        "unknown need y; the workspace declares docker-stack",
+    assert registry.problems(ok) == [] and registry.warnings(ok) == []
+    assert registry.problems(odd) == ["unknown need y; the workspace declares docker-stack"]
+    assert registry.warnings(odd) == [
+        "domain x is not in the workspace registry (declares backend, ui); "
+        "add it to domains.yaml to track overlaps by name"
     ]
+
+
+def test_overlap_matches_unregistered_domains_by_name():
+    others = [{"run_id": "a", "domains": ["i18n"]}]
+
+    assert overlapping(["i18n"], others) == [{"run_id": "a", "domains": ["i18n"]}]
 
 
 def test_overlap_lists_only_runs_that_share_a_domain():
