@@ -2122,6 +2122,9 @@ async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions
     record = run_records(runner)[-1]
     assert record["outcome"] == "COMPLETED"
     assert record["run_id"] == RUN_ID
+    assert record["ticket"]["key"] == "HOOK-102"
+    assert record["ticket"]["title"].startswith("Sign webhook")
+    assert "body" not in record["ticket"]
     assert [s["step"] for s in record["steps"]][:3] == ["fetch_ticket", "plan", "approve_plan"]
     assert [g["action"] for g in record["gate_actions"]] == ["approve_plan", "approve_mr"]
     assert record["tokens"] > 0

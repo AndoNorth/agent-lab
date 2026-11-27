@@ -273,6 +273,8 @@ class TicketToMrWorkflow:
             "outcome": view.state.value,
             "ticket_id": self._ticket_id,
             "owner": view.owner,
+            # The ticket as the run saw it, kept so a past run can be reviewed after the ticket has changed or left the tracker.
+            "ticket": view.ticket,
             "pipeline": (view.pipeline or {}).get("id"),
             "steps": [
                 {
