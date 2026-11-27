@@ -5,6 +5,7 @@
 - The Pipeline select lists the runnable pipelines of `GET /webhook/targets` (`pipelines`), with `default_pipeline` chosen.
 - With one pipeline the select does not show, and an untouched select sends no `pipeline`, so a plain start request is unchanged.
 - Choosing a pipeline sends `pipeline` in the start request, and the run's view carries that pipeline.
+- A repo whose registry entry names a `pipeline` preselects it, and the start request still names none, so the wrapper applies it.
 - The page has no horizontal scroll at 390px.
 
 ## How to get to it (user POV)

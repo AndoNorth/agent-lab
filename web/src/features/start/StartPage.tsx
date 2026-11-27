@@ -169,9 +169,15 @@ export function StartPage() {
   const targetList = targets && targets.targets.length > 1 ? targets.targets : null
   const target = targetList?.find((t) => t.id === (targetId ?? targets?.default)) ?? null
   // Like the repo select, a pipeline choice shows only when there is one to make. An untouched select sends no pipeline.
+  // The repo's own default pipeline wins over the global one, the same order the wrapper applies when none is sent.
+  const targetPipeline = targets?.targets.find(
+    (t) => t.id === (targetId ?? targets.default),
+  )?.pipeline
   const pipelineList = targets?.pipelines && targets.pipelines.length > 1 ? targets.pipelines : null
   const pipeline =
-    pipelineList?.find((p) => p.id === (pipelineId ?? targets?.default_pipeline)) ?? null
+    pipelineList?.find(
+      (p) => p.id === (pipelineId ?? targetPipeline ?? targets?.default_pipeline),
+    ) ?? null
   const where = {
     ...(target ? { target: target.id, workdir } : {}),
     ...(pipelineId !== null && pipeline ? { pipeline: pipeline.id } : {}),
