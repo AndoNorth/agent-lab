@@ -238,15 +238,37 @@ SHAPE_MARKERS = ("decisions.json", "spec.md")
 _VISUAL_MARKER = re.compile(r"^=== (visual-[a-z0-9][a-z0-9-]{0,39}\.html) ===[ \t]*$", re.M)
 
 
+def _unfence(text: str) -> str:
+    """The text without a code fence that a model put around it, or left open after it.
+
+    A fence that opens and closes inside the text (a spec's own code block) is kept."""
+    text = text.strip()
+    lines = text.split("\n")
+    fences = [i for i, line in enumerate(lines) if line.lstrip().startswith("```")]
+    if len(fences) % 2 == 1:
+        # An odd count means one fence belongs to a wrapper: the first line when it opens the text, else the last.
+        drop = 0 if fences[0] == 0 else fences[-1]
+        return "\n".join(lines[:drop] + lines[drop + 1 :]).strip()
+    if len(fences) >= 2 and fences[0] == 0 and fences[-1] == len(lines) - 1:
+        # A fence pair that wraps everything, unless the text is made of several separate blocks.
+        inner = lines[1:-1]
+        if not any(line.lstrip().startswith("```") for line in inner):
+            return "\n".join(inner).strip()
+    return text
+
+
 def split_shape_reply(reply: str) -> dict[str, str]:
     """The artifacts of a shape reply, each under a line `=== <name> ===`: decisions.json and spec.md in that order,
-    then any `visual-<id>.html` sections."""
+    then any `visual-<id>.html` sections.
+
+    Text before the first marker is ignored, and a code fence around the reply or around a section is removed,
+    because models add both although they are told not to."""
     parts: dict[str, str] = {}
     rest = reply
     for i, name in enumerate(SHAPE_MARKERS):
         marker = f"=== {name} ==="
         head, found, tail = rest.partition(marker)
-        if not found or (i == 0 and head.strip()):
+        if not found:
             raise ArtifactError(
                 422,
                 "invalid_artifact",
@@ -256,14 +278,14 @@ def split_shape_reply(reply: str) -> dict[str, str]:
                 ],
             )
         if i > 0:
-            parts[SHAPE_MARKERS[i - 1]] = head.strip()
+            parts[SHAPE_MARKERS[i - 1]] = _unfence(head)
         rest = tail
     pieces = _VISUAL_MARKER.split(rest)
-    parts[SHAPE_MARKERS[-1]] = pieces[0].strip()
+    parts[SHAPE_MARKERS[-1]] = _unfence(pieces[0])
     for name, body in zip(pieces[1::2], pieces[2::2], strict=True):
         if name in parts:
             raise ArtifactError(422, "invalid_artifact", [f"{name} appears twice"])
-        parts[name] = body.strip()
+        parts[name] = _unfence(body)
     return parts
 
 

@@ -489,7 +489,7 @@ class JobManager:
             usage=usage,
             turns=turns,
             tool_calls=calls,
-            log_tail=(previous or "")[-2000:],
+            log_tail=_head_and_tail(previous or ""),
         )
 
     async def _preflight(self, req: JobRequest, workspace: Path) -> JobResult:
@@ -736,6 +736,15 @@ def _add_usage(a: Usage, b: Usage) -> Usage:
         model=b.model or a.model,
         effort=b.effort or a.effort,
     )
+
+
+def _head_and_tail(text: str, limit: int = 2000) -> str:
+    """The text cut to `limit` characters, keeping the start, where a missing marker shows, and the end."""
+    if len(text) <= limit:
+        return text
+    mark = "\n...\n"
+    head = limit // 3
+    return text[:head] + mark + text[-(limit - head - len(mark)) :]
 
 
 def _unfenced(reply: str) -> str:

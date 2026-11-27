@@ -203,10 +203,37 @@ def test_split_shape_reply_needs_both_sections_in_order():
     for bad in (
         "",
         "=== spec.md ===\nx\n=== decisions.json ===\n{}",
-        "lead\n=== decisions.json ===\n{}\n=== spec.md ===\nx",
+        "no markers at all, only a spec",
     ):
         with pytest.raises(ArtifactError):
             split_shape_reply(bad)
+
+
+def test_split_shape_reply_ignores_text_before_the_first_marker():
+    lead = "I have what I need. Here is the final reply:\n\n"
+    parts = split_shape_reply(lead + "=== decisions.json ===\n{}\n=== spec.md ===\nbody")
+    assert parts == {"decisions.json": "{}", "spec.md": "body"}
+
+
+def test_split_shape_reply_strips_a_fence_around_the_whole_reply_or_a_section():
+    whole = "```markdown\n=== decisions.json ===\n{}\n=== spec.md ===\nbody\n```"
+    assert split_shape_reply(whole) == {"decisions.json": "{}", "spec.md": "body"}
+    per_section = (
+        "=== decisions.json ===\n```json\n{}\n```\n=== spec.md ===\n```markdown\nbody\n```"
+    )
+    assert split_shape_reply(per_section) == {"decisions.json": "{}", "spec.md": "body"}
+
+
+def test_split_shape_reply_keeps_the_fences_a_spec_uses_itself():
+    spec = "Run:\n\n```sh\ngo test ./...\n```\n\nDone."
+    parts = split_shape_reply(f"=== decisions.json ===\n{{}}\n=== spec.md ===\n{spec}")
+    assert parts["spec.md"] == spec
+
+
+def test_split_shape_reply_says_why_an_out_of_order_reply_is_refused():
+    with pytest.raises(ArtifactError) as err:
+        split_shape_reply("=== spec.md ===\nx\n=== decisions.json ===\n{}")
+    assert any("in this order" in line for line in err.value.detail)
 
 
 def test_split_shape_reply_reads_visual_sections():
