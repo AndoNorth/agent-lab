@@ -43,8 +43,7 @@ describe('Tracker and MR strip', () => {
   it('shows the ticket status and the pull request, both in sync', async () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
-    // The first render of the file loads the whole page, which takes longer than the default second on a busy machine.
-    const ticket = await screen.findByRole('link', { name: 'done' }, { timeout: 5000 })
+    const ticket = await screen.findByRole('link', { name: 'done' })
     expect(ticket).toHaveAttribute('href', 'https://github.com/acme/sandbox/issues/2')
     expect(screen.getByRole('link', { name: 'open' })).toHaveAttribute(
       'href',

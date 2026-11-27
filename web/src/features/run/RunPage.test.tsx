@@ -240,25 +240,25 @@ describe('RunPage at a gate', () => {
 
   it('shows the prompt box for the agent questions, and the plan after they are answered', async () => {
     const user = userEvent.setup()
-    vi.mocked(api.run)
-      .mockResolvedValueOnce(awaitingAnswer())
-      .mockResolvedValue(
-        awaitingPlan({
-          steps: [
-            stepRow({ step: 'answer' }),
-            stepRow({
-              step: 'plan',
-              iteration: 2,
-              answers: [{ question: 'q', answer: 'a' }],
-            }),
-            stepRow({
-              step: 'approve_plan',
-              status: 'waiting',
-              duration_ms: null,
-            }),
-          ],
+    // The run moves on only once the answers are sent, however often the page polls it first.
+    const afterAnswer = awaitingPlan({
+      steps: [
+        stepRow({ step: 'answer' }),
+        stepRow({
+          step: 'plan',
+          iteration: 2,
+          answers: [{ question: 'q', answer: 'a' }],
         }),
-      )
+        stepRow({
+          step: 'approve_plan',
+          status: 'waiting',
+          duration_ms: null,
+        }),
+      ],
+    })
+    vi.mocked(api.run).mockImplementation(async () =>
+      vi.mocked(api.act).mock.calls.length ? afterAnswer : awaitingAnswer(),
+    )
     vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
     renderAt('/runs/run-2-aaaaaaaa')
 
@@ -267,14 +267,16 @@ describe('RunPage at a gate', () => {
       name: /Use your best judgement/,
     }))
       await user.click(chip)
-    await user.click(screen.getByRole('button', { name: 'Send answers' }))
+    await user.click(await screen.findByRole('button', { name: 'Send answers' }))
 
-    expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
-      answers: [
-        { id: 'q1', text: 'Use your best judgement.' },
-        { id: 'q2', text: 'Use your best judgement.' },
-      ],
-    })
+    await waitFor(() =>
+      expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'answer', {
+        answers: [
+          { id: 'q1', text: 'Use your best judgement.' },
+          { id: 'q2', text: 'Use your best judgement.' },
+        ],
+      }),
+    )
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument()
     expect(screen.queryByText('The agent has questions')).not.toBeInTheDocument()
   })
@@ -402,7 +404,7 @@ describe('cancelling a run', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
     expect(api.act).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+    await user.click(await screen.findByRole('button', { name: 'Yes, cancel it' }))
 
     expect(api.act).toHaveBeenCalledWith('run-2-aaaaaaaa', 'cancel', undefined)
     expect(await screen.findByText('Cancelled')).toBeInTheDocument()
@@ -430,7 +432,7 @@ describe('cancelling a run', () => {
     renderAt('/runs/run-2-aaaaaaaa')
 
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+    await user.click(await screen.findByRole('button', { name: 'Yes, cancel it' }))
 
     expect(
       await screen.findByText(/Could not cancel: That no longer applies to the run as it is now\./),
@@ -486,7 +488,7 @@ describe('the Runs count after a run action', () => {
 
     expect(await screen.findByLabelText('1 open')).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }))
-    await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+    await user.click(await screen.findByRole('button', { name: 'Yes, cancel it' }))
 
     await waitFor(() => expect(screen.queryByLabelText('1 open')).not.toBeInTheDocument())
   })
