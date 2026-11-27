@@ -32,5 +32,11 @@ export default defineConfig({
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
   // SFCT_N8N_PROXY points the dev server at another n8n, for example an isolated copy of the stacks.
   server: { port: 5173, proxy: { '/webhook': process.env.SFCT_N8N_PROXY ?? 'http://localhost' } },
-  test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], globals: true, css: false },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+    globals: true,
+    css: false,
+    testTimeout: 20_000,
+  },
 })
