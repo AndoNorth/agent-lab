@@ -26,3 +26,12 @@ targets:
     base: main
     workdirs: ["."]
     write: false
+
+  - id: mock-shaped
+    name: Mock shaped
+    kind: sandbox
+    base: main
+    workdirs: ["."]
+    context: ["README.md"]
+    write: true
+    pipeline: shaped

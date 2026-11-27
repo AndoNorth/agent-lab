@@ -328,6 +328,8 @@ export interface Target {
   kind: 'sandbox' | 'real'
   workdirs: string[]
   write: boolean
+  /** The pipeline a run on this repo uses by default, when the registry names one. */
+  pipeline?: string
 }
 
 /** A pipeline the Start page offers: the runnable ones the wrapper loaded from the workspace. */

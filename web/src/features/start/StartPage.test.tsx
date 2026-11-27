@@ -747,4 +747,32 @@ describe('StartPage pipelines', () => {
       expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', { pipeline: 'shaped' }),
     )
   })
+
+  it('preselects the repo default pipeline and sends none until the person changes it', async () => {
+    vi.mocked(api.targets).mockResolvedValue({
+      default: 'sandbox',
+      targets: [
+        {
+          id: 'sandbox',
+          name: 'Sandbox',
+          kind: 'sandbox',
+          workdirs: ['.'],
+          write: true,
+          pipeline: 'shaped',
+        },
+        { id: 'other', name: 'Other', kind: 'real', workdirs: ['.'], write: true },
+      ],
+      pipelines: [
+        { id: 'default', name: 'Default' },
+        { id: 'shaped', name: 'Shaped' },
+      ],
+      default_pipeline: 'default',
+    })
+    const user = userEvent.setup()
+    renderAt('/')
+
+    expect(await screen.findByLabelText('Pipeline')).toHaveValue('shaped')
+    await user.selectOptions(screen.getByLabelText('Repo'), 'other')
+    expect(screen.getByLabelText('Pipeline')).toHaveValue('default')
+  })
 })
