@@ -356,6 +356,36 @@ test("Run pipelines: Start offers the pipelines the workspace defines, and the c
 	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
+test("Claude run options: the Start page offers a reasoning effort next to the model, and it stays inside a narrow window", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+
+	await ev.step("The Reasoning effort select lists the efforts the wrapper accepts, with the model default chosen", async () => {
+		await page.goto("/");
+		const effort = page.getByLabel("Reasoning effort");
+		await expect(effort).toBeVisible();
+		await expect(page.locator("input[name=ticket]").first()).toBeVisible();
+		ev.check("options are the model default and the five efforts", await effort.locator("option").allTextContents(), ["model default", "low", "medium", "high", "xhigh", "max"]);
+		ev.check("the model default is chosen", await effort.inputValue(), "");
+		await effort.selectOption("high");
+		ev.check("a chosen effort is kept", await effort.inputValue(), "high");
+		await ev.shot(page, "effort-high");
+	});
+
+	await ev.step("The Start page stays inside a narrow window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto("/");
+		await expect(page.getByLabel("Reasoning effort")).toBeVisible();
+		ev.check("narrow Start page has no horizontal scroll", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "effort-narrow");
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
 test("A failed run waits for Restart or Cancel: Restart runs the failed step again, Cancel ends the run", async ({ page }) => {
 	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
 	test.setTimeout(420_000);

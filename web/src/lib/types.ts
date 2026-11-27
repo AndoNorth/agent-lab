@@ -348,6 +348,10 @@ export interface TargetList {
 export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'] as const
 export type ClaudeModel = (typeof CLAUDE_MODELS)[number]
 
+// The wrapper validates the same list. An empty choice leaves the model's own default.
+export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
+
 export type Preset = '100k' | '200k' | '400k'
 
 // The agent resends the whole conversation on every model call, so a small edit costs tens of thousands of tokens.

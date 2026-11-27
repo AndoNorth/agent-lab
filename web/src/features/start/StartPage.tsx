@@ -17,8 +17,10 @@ import {
 } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
 import {
+  CLAUDE_EFFORTS,
   CLAUDE_MODELS,
   PRESETS,
+  type ClaudeEffort,
   type ClaudeModel,
   type Preset,
   type RunSummary,
@@ -142,6 +144,7 @@ export function StartPage() {
   // The token lives only in this field's state until it is handed to /secrets, then it is dropped.
   const [token, setToken] = useState('')
   const [model, setModel] = useState<ClaudeModel>('haiku')
+  const [effort, setEffort] = useState<ClaudeEffort | ''>('')
   const [owner, setOwner] = useState('')
   const [targetId, setTargetId] = useState<string | null>(null)
   const [workdir, setWorkdir] = useState('.')
@@ -208,6 +211,7 @@ export function StartPage() {
           preset,
           secretHandle: handle,
           claudeModel: model,
+          ...(effort ? { claudeEffort: effort } : {}),
           ...where,
           ...label,
         },
@@ -538,6 +542,21 @@ export function StartPage() {
             >
               {CLAUDE_MODELS.map((m) => (
                 <option key={m}>{m}</option>
+              ))}
+            </select>
+            <label className="label" htmlFor="claude-effort">
+              Reasoning effort
+            </label>
+            <select
+              id="claude-effort"
+              value={effort}
+              disabled={start.isPending || storing}
+              onChange={(e) => setEffort(e.target.value as ClaudeEffort | '')}
+              className={FIELD}
+            >
+              <option value="">model default</option>
+              {CLAUDE_EFFORTS.map((x) => (
+                <option key={x}>{x}</option>
               ))}
             </select>
             <label className="label" htmlFor="run-owner">
