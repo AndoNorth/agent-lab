@@ -23,7 +23,7 @@ Writer = Literal["session", "engine"]
 RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 VISUAL = re.compile(r"visual-[a-z0-9][a-z0-9-]{0,39}\.html")
 
-# Which writer owns each name. A visual is session written, and the run page does not render it yet.
+# Which writer owns each name. A visual is session written and shown on the run page in a sandboxed frame.
 WRITERS: dict[str, Writer] = {
     "investigation.md": "session",
     "decisions.json": "session",
@@ -72,6 +72,16 @@ class Option(_Strict):
     tradeoff: str = ""
 
 
+class VisualRef(_Strict):
+    artifact: str
+
+    @model_validator(mode="after")
+    def _is_a_visual_name(self) -> "VisualRef":
+        if not VISUAL.fullmatch(self.artifact):
+            raise ValueError(f"visual {self.artifact!r} must be named visual-<id>.html")
+        return self
+
+
 class Decision(_Strict):
     id: str = Field(min_length=1, max_length=40)
     title: str = Field(min_length=1)
@@ -80,6 +90,7 @@ class Decision(_Strict):
     recommended: str
     status: Literal["open", "closed"] = "open"
     answer: str | None = None
+    visual: VisualRef | None = None
 
     @model_validator(mode="after")
     def _recommended_is_an_option(self) -> "Decision":
@@ -224,8 +235,12 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
 SHAPE_MARKERS = ("decisions.json", "spec.md")
 
 
+_VISUAL_MARKER = re.compile(r"^=== (visual-[a-z0-9][a-z0-9-]{0,39}\.html) ===[ \t]*$", re.M)
+
+
 def split_shape_reply(reply: str) -> dict[str, str]:
-    """The two artifacts of a shape reply, each under a line `=== <name> ===`, in that order."""
+    """The artifacts of a shape reply, each under a line `=== <name> ===`: decisions.json and spec.md in that order,
+    then any `visual-<id>.html` sections."""
     parts: dict[str, str] = {}
     rest = reply
     for i, name in enumerate(SHAPE_MARKERS):
@@ -243,7 +258,12 @@ def split_shape_reply(reply: str) -> dict[str, str]:
         if i > 0:
             parts[SHAPE_MARKERS[i - 1]] = head.strip()
         rest = tail
-    parts[SHAPE_MARKERS[-1]] = rest.strip()
+    pieces = _VISUAL_MARKER.split(rest)
+    parts[SHAPE_MARKERS[-1]] = pieces[0].strip()
+    for name, body in zip(pieces[1::2], pieces[2::2], strict=True):
+        if name in parts:
+            raise ArtifactError(422, "invalid_artifact", [f"{name} appears twice"])
+        parts[name] = body.strip()
     return parts
 
 

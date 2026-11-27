@@ -5,6 +5,7 @@ import { actionError } from '@/lib/actions'
 import { useAct, useArtifact } from '@/lib/queries'
 import type { Decision, DecisionsFile, RunView } from '@/lib/types'
 import { SpecPreview } from './SpecPreview'
+import { VisualFrame } from './VisualFrame'
 
 import { answersFrom, type Draft } from './answersFrom'
 
@@ -12,7 +13,11 @@ function DecisionCard({
   decision,
   draft,
   onChange,
+  runId,
+  decisionsVersion,
 }: {
+  runId: string
+  decisionsVersion: number
   decision: Decision
   draft: Draft
   onChange: (draft: Draft) => void
@@ -22,6 +27,14 @@ function DecisionCard({
     <fieldset className="flex flex-col gap-2 rounded-md border border-border p-3">
       <legend className="px-1 font-medium">{decision.title}</legend>
       {decision.why ? <p className="text-muted-foreground">{decision.why}</p> : null}
+      {decision.visual ? (
+        <VisualFrame
+          runId={runId}
+          name={decision.visual.artifact}
+          decisionsVersion={decisionsVersion}
+          title={`Picture for ${decision.title}`}
+        />
+      ) : null}
       {decision.options.map((option) => (
         <label key={option.id} className="flex items-start gap-2">
           <input
@@ -105,6 +118,8 @@ export function DecisionsPanel({ view }: { view: RunView }) {
                 <DecisionCard
                   key={decision.id}
                   decision={decision}
+                  runId={view.run_id}
+                  decisionsVersion={decisionsRef.version}
                   draft={drafts[decision.id] ?? { option: decision.recommended, text: '' }}
                   onChange={(draft) => setDrafts((all) => ({ ...all, [decision.id]: draft }))}
                 />

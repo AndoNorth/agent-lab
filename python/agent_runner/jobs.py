@@ -373,7 +373,21 @@ class JobManager:
             before = set().union(*answered) if answered else set()
             if errors := shape_errors(decisions, before, last):
                 raise ArtifactError(422, "invalid_artifact", errors)
-            return [("decisions.json", parts["decisions.json"]), ("spec.md", parts["spec.md"])]
+            wanted = {d.visual.artifact for d in decisions.decisions if d.visual}
+            sent = {n for n in parts if n not in ("decisions.json", "spec.md")}
+            if wanted != sent:
+                raise ArtifactError(
+                    422,
+                    "invalid_artifact",
+                    [
+                        f"{n}: a decision names it but the reply has no such section"
+                        for n in sorted(wanted - sent)
+                    ]
+                    + [f"{n}: no decision names this section" for n in sorted(sent - wanted)],
+                )
+            for n in sorted(sent):
+                validate(n, parts[n])
+            return [(n, parts[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
 
         names = ("investigation.md", "decisions.json", "answers.json", "feedback.json")
         return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)

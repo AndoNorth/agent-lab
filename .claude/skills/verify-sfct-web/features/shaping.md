@@ -5,6 +5,8 @@
 - A run on the `shaped` pipeline stops at "Waiting for your decisions, round N of 3", before any plan.
 - One card per open decision: the title, why it matters, the options as radios with their trade-offs, a Recommended badge, and a box for the person's own words.
   The recommendation is preselected, so Send answers with no changes keeps every recommendation.
+- A decision that carries a picture shows it in a frame under its why.
+  The frame has an empty `sandbox` and a CSP of `default-src 'none'`, so the agent written HTML runs no script and loads nothing.
 - The draft spec is shown as sanitised markdown beside the cards, and below them on a narrow screen.
   At the spec gate a section that is new or different from the previous version carries a Changed mark.
 - Answering moves the run to "Waiting for your approval of the spec", which offers Approve spec and Send back.
@@ -26,5 +28,5 @@ chrome-devtools-axi has no journey for it yet.
 
 ## Gotchas
 
-- The mock stack runs the `fake` harness, so the decisions are a canned pair (d1, d2), and the spec is a canned draft.
+- The mock stack runs the `fake` harness, so the decisions are a canned pair (d1, d2), d1 with a small client and server picture, and the spec is a canned draft.
 - A run on this pipeline holds its ticket like any other run, and the journey cancels it at the end through `cancelOpenRuns`.
