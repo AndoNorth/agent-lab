@@ -1,0 +1,86 @@
+# Provisioning a platform
+
+A platform is one deployment of the factory: a host that runs the stack, a workspace that agents are dispatched into, and the repos they work on.
+This page says which repo owns which part, and which settings tie them together.
+`docs/dev-env-setup.md` covers a developer machine, and `docs/agents/adding-a-provider.md` covers adding a tracker, code host, harness or model.
+
+## Three repos, three jobs
+
+| Repo | Holds | Generic or specific |
+| ---- | ----- | ------------------- |
+| The factory (this repo) | The wrapper, the Temporal workflow, the agent runner, the n8n workflows, the web app and `workspace-template/` | Generic. It names no host, account or product. |
+| The AI workspace | What a dispatched session starts in: `AGENTS.md`, agents, pipelines, `domains.yaml`, `locks.yaml`, skills, repo cards, permissions | Specific to the platform, started from `workspace-template/` |
+| The operator repo | Runbooks, the inventory of hosts, ports and accounts, and the scripts that stage, start and check the stack | Specific to the platform |
+
+The workspace is deployed to the dispatch host.
+The operator repo stays with the people who run the platform, and it is what sets the settings below.
+
+## The workspace
+
+Start a workspace by copying `workspace-template/`, then fill in `repos/` and the permissions in `.claude/settings.json`.
+Keep `.claude/preflight.sh` as the template has it, and put what your platform needs in `.claude/platform-preflight.sh`.
+The template preflight runs that file after the generic checks, so a template update replaces the generic part cleanly.
+`workspace-template/README.md` has the full contract and lists every file.
+
+What the factory reads from a workspace:
+
+| File or directory | Read by | Without it |
+| ----------------- | ------- | ---------- |
+| `pipelines/` | The wrapper, to list pipelines and to run a ticket on one | Every ticket runs the built-in flow |
+| `domains.yaml` and `locks.yaml` | The worker, to check an approved spec | Any domain and lock is accepted |
+| `.claude/agents/`, `.claude/skills/`, `AGENTS.md` | The dispatched session | The session has no roster or instructions |
+| `.claude/preflight.sh` | The Preflight step, in the session's own environment | The run has no preflight |
+
+## The settings that wire a platform
+
+Set these where the stack is started, which is the operator repo's launch script, or the env files `scripts/stack.sh` reads.
+Secrets (`SFCT_INTEGRATION_KEY`, `SFCT_REDEEM_KEY`, `SFCT_GIT_TOKEN`) belong in the gitignored env files and are never written down here.
+
+### Where the factory finds the workspace
+
+| Setting | Meaning | Default |
+| ------- | ------- | ------- |
+| `SFCT_WORKSPACE_DIR` | Host path of the workspace, mounted read-only at `/workspace` in the worker and at `/workspace/pipelines` in the wrapper | `workspace-template/` in this repo |
+| `SFCT_PIPELINES_DIR` | Where the wrapper reads pipelines inside its container. Use `/workspace/pipelines` | Empty, the built-in flow |
+| `SFCT_REGISTRY_DIR` | Where the worker reads `domains.yaml` and `locks.yaml` inside its container. Use `/workspace` | Empty, any domain is accepted |
+| `SFCT_TARGETS_FILE` | The registry of repos a run may target | Empty, the registry shipped in the image |
+
+`SFCT_WORKSPACE_DIR` moves the pipelines and the registries together.
+The mock profile sets the other two in `stacks/ticket-agent/mock.env`, so a platform copies those two lines.
+
+### How an agent is dispatched
+
+Dispatch uses `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`.
+The runner then reaches the dispatch host over ssh, with `hc`, and starts `claude -p` in a per-run worktree cut from the workspace.
+
+| Setting | Meaning | Default |
+| ------- | ------- | ------- |
+| `SFCT_HARNESS` | The harness. `fake` has no model and canned patches | `fake` |
+| `SFCT_HC_SSH_TARGET` | `user@host` of the dispatch host. With no pairing and no target the harness fails with `SFCT_HC_SSH_TARGET is not set` | None |
+| `SFCT_HC_SSH_KEY` | Host path of the dedicated key `hc` uses, mounted into the runner | None |
+| `SFCT_HC_MACHINE` | The name the machine has in `hc` | `ozzy2` |
+| `SFCT_HC_WORKSPACE` | Path of the workspace on the dispatch host, the template of each worktree | `/opt/agent-lab/workspace` |
+| `SFCT_HC_NIX`, `SFCT_HC_BASH` | Run the session in the workspace's nix shell, or in bash | `0` |
+
+The last two defaults come from the first platform.
+Set `SFCT_HC_MACHINE` and `SFCT_HC_WORKSPACE` explicitly on any other platform.
+
+### What a run reads and keeps
+
+| Setting | Meaning | Default |
+| ------- | ------- | ------- |
+| `SFCT_MIRROR_DIR` | Host directory of bare mirrors, mounted read-only at `/mirrors` in the runner | `./data/mirrors` |
+| `SFCT_MIRROR_MAX_AGE_H` | How old a mirror may be before a run is refused | `24` |
+| `SFCT_ARTIFACTS_VOLUME` | Where run artifacts and `run.json` are kept, mounted at `/artifacts` | A Docker volume, which `compose down -v` deletes |
+| `SFCT_TRACKER_BACKEND`, `SFCT_CODEHOST_BACKEND` | Which tracker and code host the stack uses | `github` |
+
+Point `SFCT_ARTIFACTS_VOLUME` at a host directory on any platform that wants its run records to outlive the containers.
+Create it before the stack starts, and keep it outside the workspace, because a workspace deploy deletes files that are not in its source.
+
+## Bringing up a new platform
+
+1. Copy `workspace-template/` into a new workspace repo, fill in `repos/`, set the permissions, and add `.claude/platform-preflight.sh` for the platform's own checks.
+2. Create the operator repo, with an inventory of the hosts, ports and accounts and a launch script that sets the settings above.
+3. Deploy the workspace to the dispatch host, at the path `SFCT_HC_WORKSPACE` names.
+4. Start the stack with `SFCT_WORKSPACE_DIR`, `SFCT_PIPELINES_DIR`, `SFCT_REGISTRY_DIR` and the dispatch settings set.
+5. Start a run on a small ticket, check that Preflight passes and that the run reaches its first gate.

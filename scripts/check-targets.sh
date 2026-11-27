@@ -69,8 +69,8 @@ echo "run targets check against $SFCT_N8N_URL"
 
 echo "the targets route"
 req GET /webhook/targets
-check "lists the mock targets with sandbox as the default" 200 '.default == "sandbox" and ([.targets[].id] == ["sandbox","mock-service","mock-deploy"])'
-check "gives the Start page ids, names, working directories and write flags only" 200 'all(.targets[]; (keys | sort) == ["id","kind","name","workdirs","write"])'
+check "lists the mock targets with sandbox as the default" 200 '.default == "sandbox" and ([.targets[].id] == ["sandbox","mock-service","mock-deploy","mock-shaped"])'
+check "gives the Start page ids, names, working directories and write flags, and a pipeline only where one is named" 200 'all(.targets[]; ((keys - ["pipeline"]) | sort) == ["id","kind","name","workdirs","write"]) and ([.targets[] | select(has("pipeline")) | .id] == ["mock-shaped"]) and ((.targets[] | select(.id == "mock-shaped") | .pipeline) == "shaped")'
 check "a read only target says so" 200 '(.targets[] | select(.id == "mock-deploy") | .write) == false'
 
 echo "what a run start refuses"

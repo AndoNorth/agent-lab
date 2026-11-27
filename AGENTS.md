@@ -34,6 +34,7 @@ Config lives in `stacks/n8n/`, `stacks/temporal/` and `stacks/ticket-agent/`. Cr
 (gitignored — never commit this file).
 
 Adding a tracker, code host, harness or model: [docs/agents/adding-a-provider.md](docs/agents/adding-a-provider.md).
+Bringing up a new platform (workspace, operator repo and the settings that wire them): [docs/platform-provisioning.md](docs/platform-provisioning.md).
 
 Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) then
 [docs/dev-env-setup.md](docs/dev-env-setup.md) (stacks up, MCP connected, gotchas).
