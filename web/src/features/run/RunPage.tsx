@@ -150,7 +150,11 @@ export function RunPage() {
       </div>
 
       <div
-        className={view.degraded ? 'grid gap-6' : 'grid gap-6 md:grid-cols-[240px_minmax(0,1fr)]'}
+        className={
+          view.degraded
+            ? 'grid grid-cols-[minmax(0,1fr)] gap-6'
+            : 'grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[240px_minmax(0,1fr)]'
+        }
       >
         {view.degraded || narrow ? null : (
           <Card className="h-fit">
