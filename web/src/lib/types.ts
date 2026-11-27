@@ -158,6 +158,8 @@ export type Gate =
       artifacts: ArtifactRef[]
       /** What is wrong with the spec's factory block. Approval is refused while any remain. */
       problems: string[]
+      /** What the reviewer should know about the factory block, such as an unregistered domain. Never blocks. */
+      warnings: string[]
       /** Other runs in flight that share a domain with this spec. A warning only. */
       overlaps: { run_id: string; domains: string[] }[]
     }

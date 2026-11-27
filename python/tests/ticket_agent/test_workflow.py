@@ -2040,7 +2040,7 @@ async def test_the_approved_spec_is_the_plan_and_no_plan_step_runs(
     assert calls(n8n, "llm-plan") == []
 
 
-async def test_a_domain_the_workspace_does_not_declare_blocks_approval(
+async def test_an_unknown_need_blocks_approval_and_an_unknown_domain_only_warns(
     skip_env, n8n_results, job_result
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -2053,9 +2053,10 @@ async def test_a_domain_the_workspace_does_not_declare_blocks_approval(
     async with worker(skip_env, n8n, runner, registry=registry):
         handle = await start_shaping(skip_env)
         view = await reach(handle, SPEC_GATE)
-        assert view.gate["problems"] == [
-            "unknown domain quantum; the workspace declares backend, ui",
-            "unknown need crane; the workspace declares none",
+        assert view.gate["problems"] == ["unknown need crane; the workspace declares none"]
+        assert view.gate["warnings"] == [
+            "domain quantum is not in the workspace registry (declares backend, ui); "
+            "add it to domains.yaml to track overlaps by name"
         ]
         with pytest.raises(WorkflowUpdateFailedError) as excinfo:
             await act(handle, "approve_spec")
@@ -2067,7 +2068,22 @@ async def test_a_domain_the_workspace_does_not_declare_blocks_approval(
 
     (put,) = [p for p in runner.puts if p["name"] == "feedback.json"]
     text = json.loads(put["content"])["text"]
-    assert text.startswith("Fix the names.") and "unknown domain quantum" in text
+    assert (
+        text.startswith("Fix the names.") and "unknown need crane" in text and "quantum" not in text
+    )
+
+
+async def test_an_unknown_domain_alone_does_not_block_approval(skip_env, n8n_results, job_result):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner, SPEC.replace("[backend]", "[quantum]"))
+    registry = Registry(frozenset({"backend"}), frozenset())
+    async with worker(skip_env, n8n, runner, registry=registry):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE)
+        assert view.gate["problems"] == [] and len(view.gate["warnings"]) == 1
+        await act(handle, "approve_spec")
+        await handle.cancel()
 
 
 async def test_a_spec_with_declared_values_has_no_problems(skip_env, n8n_results, job_result):
@@ -2080,7 +2096,9 @@ async def test_a_spec_with_declared_values_has_no_problems(skip_env, n8n_results
         view = await reach(handle, SPEC_GATE)
         await handle.cancel()
 
-    assert view.gate["problems"] == [] and view.gate["overlaps"] == []
+    assert (
+        view.gate["problems"] == [] and view.gate["warnings"] == [] and view.gate["overlaps"] == []
+    )
 
 
 async def test_another_run_in_the_same_domain_is_a_warning_and_approval_still_works(

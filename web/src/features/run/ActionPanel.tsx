@@ -126,6 +126,16 @@ function GateContent({
             </ul>
           </div>
         ) : null}
+        {gate.warnings.length > 0 ? (
+          <div role="status" className="rounded-md border border-s-wait p-3">
+            <p>The spec's factory block has warnings. You can still approve.</p>
+            <ul className="list-disc pl-5">
+              {gate.warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {gate.overlaps.length > 0 ? (
           <div role="status" className="rounded-md border border-s-wait p-3">
             <p>Other runs in flight work in the same domains. You can still approve.</p>

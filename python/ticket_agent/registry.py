@@ -20,19 +20,26 @@ class Registry:
     locks: frozenset[str] = field(default_factory=frozenset)
 
     def problems(self, factory: dict) -> list[str]:
-        """What is wrong with a spec's `factory` block, one sentence each. An empty list means it is accepted."""
+        """What blocks a spec's `factory` block, one sentence each. An empty list means it is accepted.
+
+        Only unknown locks block, because locks gate concurrency. Unknown domains are `warnings`."""
         found = []
-        unknown = sorted(set(factory.get("domains") or []) - self.domains)
-        if unknown:
-            found.append(
-                f"unknown domain {', '.join(unknown)}; the workspace declares {_listed(self.domains)}"
-            )
         missing = sorted(set(factory.get("needs") or []) - self.locks)
         if missing:
             found.append(
                 f"unknown need {', '.join(missing)}; the workspace declares {_listed(self.locks)}"
             )
         return found
+
+    def warnings(self, factory: dict) -> list[str]:
+        """What a reviewer should know about a spec's `factory` block without it blocking approval."""
+        unknown = sorted(set(factory.get("domains") or []) - self.domains)
+        if not unknown:
+            return []
+        return [
+            f"domain {', '.join(unknown)} is not in the workspace registry (declares "
+            f"{_listed(self.domains)}); add it to domains.yaml to track overlaps by name"
+        ]
 
 
 def _listed(values: frozenset[str]) -> str:

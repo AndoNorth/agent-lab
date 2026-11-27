@@ -27,7 +27,7 @@ What the factory reads from a workspace:
 | File or directory | Read by | Without it |
 | ----------------- | ------- | ---------- |
 | `pipelines/` | The wrapper, to list pipelines and to run a ticket on one | Every ticket runs the built-in flow |
-| `domains.yaml` and `locks.yaml` | The worker, to check an approved spec | Any domain and lock is accepted |
+| `domains.yaml` and `locks.yaml` | The worker, to check a spec at its gate. The workspace extends them, never the engine. An unregistered domain only warns the reviewer (a registered one improves naming and overlap tracking); an unknown lock blocks approval | Any domain and lock is accepted |
 | `.claude/agents/`, `.claude/skills/`, `AGENTS.md` | The dispatched session | The session has no roster or instructions |
 | `.claude/preflight.sh` | The Preflight step, in the session's own environment | The run has no preflight |
 
@@ -42,7 +42,7 @@ Secrets (`SFCT_INTEGRATION_KEY`, `SFCT_REDEEM_KEY`, `SFCT_GIT_TOKEN`) belong in 
 | ------- | ------- | ------- |
 | `SFCT_WORKSPACE_DIR` | Host path of the workspace, mounted read-only at `/workspace` in the worker and at `/workspace/pipelines` in the wrapper | `workspace-template/` in this repo |
 | `SFCT_PIPELINES_DIR` | Where the wrapper reads pipelines inside its container. Use `/workspace/pipelines` | Empty, the built-in flow |
-| `SFCT_REGISTRY_DIR` | Where the worker reads `domains.yaml` and `locks.yaml` inside its container. Use `/workspace` | Empty, any domain is accepted |
+| `SFCT_REGISTRY_DIR` | Where the worker reads `domains.yaml` and `locks.yaml` inside its container. Use `/workspace` | Empty, any domain and lock is accepted |
 | `SFCT_TARGETS_FILE` | The registry of repos a run may target | Empty, the registry shipped in the image |
 
 `SFCT_WORKSPACE_DIR` moves the pipelines and the registries together.

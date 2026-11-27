@@ -402,7 +402,7 @@ act answer_decisions '{"answers":[{"decision_id":"nope","option_id":"a"}]}'
 check "an answer to a decision that is not open is refused" 400 '.error == "invalid_payload"'
 act answer_decisions "{\"answers\":$OPEN_IDS}"
 wait_run "$RUN_ID" '.state == "AWAITING_SPEC_APPROVAL"' || true
-check "answering every open decision moves the run to the spec gate, with no problems and no overlap" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3 and .gate.problems == [] and .gate.overlaps == []'
+check "answering every open decision moves the run to the spec gate, with no problems and no overlap" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3 and .gate.problems == [] and .gate.warnings == [] and .gate.overlaps == []'
 req GET "/webhook/run-artifact?id=$RUN_ID&name=answers.json"
 check "the answers are stored by the engine" 200 '.writer == "engine" and (.content | fromjson | .round == 1)'
 req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.md"

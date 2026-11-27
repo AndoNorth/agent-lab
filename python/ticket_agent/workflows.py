@@ -734,6 +734,7 @@ class TicketToMrWorkflow:
                     "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
                     "artifacts": artifacts,
                     "problems": checked["problems"],
+                    "warnings": checked["warnings"],
                     "overlaps": checked["overlaps"],
                 },
             )
