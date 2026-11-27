@@ -18,6 +18,7 @@ import { CancelRun } from './CancelRun'
 import { CiPanel } from './CiPanel'
 import { GuardrailPanel, PauseRun } from './GuardrailPanel'
 import { ToolCalls } from './ToolCalls'
+import { UsagePanel } from './UsagePanel'
 import { TrackerStrip } from './TrackerStrip'
 
 /** A run that never read its ticket (it is just starting, or failed on the first call) is named by its ticket id. */
@@ -181,6 +182,8 @@ export function RunPage() {
               budgetStopped={view.state === 'BUDGET_EXCEEDED'}
             />
           ) : null}
+
+          <UsagePanel view={view} />
 
           {view.steps
             .filter((row) => row.detail?.job_id)

@@ -121,6 +121,8 @@ class TicketToMrWorkflow:
         self._flow: asyncio.Future | None = None
         self._cancelled = False
         self._ticket_id = inp.ticket_id
+        # With a run token the plan is a harness session, so its row has a tool-call trace like the other sessions.
+        self._plan_session = bool(inp.secret_handle)
         self._target = inp.target
         # Marks the runs that started with the guardrails, so a history recorded before them still replays.
         self._guardrails = workflow.patched("guardrails")
@@ -920,9 +922,11 @@ class TicketToMrWorkflow:
                     continue
             started = workflow.now()
             row = self._new_row(step, StepStatus.running, feedback, answers)
-            if step == Step.implement:
+            if step in (Step.implement, Step.investigate, Step.shape) or (
+                step == Step.plan and self._plan_session
+            ):
                 # Known before the job starts, so the run page can follow the trace of a job that is still running.
-                row.detail = {"job_id": self._job_id()}
+                row.detail = {"job_id": self._job_id(step)}
             failure = None
             stop = None
             try:

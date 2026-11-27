@@ -58,6 +58,8 @@ export interface StepDetail {
   pipeline_url?: string | null
   input_tokens?: number
   output_tokens?: number
+  cache_read_tokens?: number
+  cache_creation_tokens?: number
   job_id?: string
   turns?: number
   tool_calls?: number
