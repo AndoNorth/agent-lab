@@ -322,6 +322,28 @@ test("Run pipelines: Start offers the pipelines the workspace defines, and the c
 		await ev.shot(page, "pipelines-decisions-gate");
 	});
 
+	await ev.step("A repo that names a default pipeline preselects it, and a run started there carries it", async () => {
+		await cancelOpenRuns();
+		await page.goto("/");
+		const withDefault = api.targets.find((t) => (t as { pipeline?: string }).pipeline);
+		if (!withDefault) throw new Error("the mock registry needs a target that names a default pipeline");
+		const wanted = (withDefault as { pipeline?: string }).pipeline as string;
+		await page.getByLabel("Repo").selectOption(withDefault.id);
+		ev.check("the Pipeline select shows the repo's default", await page.getByLabel("Pipeline").inputValue(), wanted);
+		await page.getByRole("radio", { name: TICKET_TITLE }).check();
+		await page.getByRole("radio", { name: "200k tokens" }).check();
+		await ev.shot(page, "pipelines-repo-default");
+		const sent = page.waitForRequest((r) => r.method() === "POST" && /\/webhook\/runs$/.test(r.url()));
+		await page.getByRole("button", { name: "Start run" }).click();
+		const body = (await sent).postDataJSON() as { pipeline?: string };
+		ev.check("the start request names no pipeline, the wrapper applies the repo's", body.pipeline, undefined);
+		await page.waitForURL(/\/runs\/[^/]+$/);
+		runId = new URL(page.url()).pathname.split("/").pop() as string;
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("the run used the repo's default pipeline", view.pipeline?.id, wanted);
+		await cancelOpenRuns();
+	});
+
 	await ev.step("The Start page stays inside a narrow window", async () => {
 		await page.setViewportSize({ width: 390, height: 800 });
 		await page.goto("/");

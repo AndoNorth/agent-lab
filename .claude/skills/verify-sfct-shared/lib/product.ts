@@ -35,7 +35,7 @@ export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: st
 	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);
 export interface TargetList {
 	default: string;
-	targets: { id: string; name: string; kind: string; workdirs: string[]; write: boolean }[];
+	targets: { id: string; name: string; kind: string; workdirs: string[]; write: boolean; pipeline?: string }[];
 	pipelines?: { id: string; name: string }[];
 	default_pipeline?: string | null;
 }

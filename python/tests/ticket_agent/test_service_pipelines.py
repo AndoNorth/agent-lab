@@ -115,3 +115,24 @@ def test_the_targets_listing_has_no_pipelines_when_none_are_configured():
 
     assert listing["pipelines"] == []
     assert listing["default_pipeline"] is None
+
+
+def test_a_run_without_a_named_pipeline_uses_its_targets_default():
+    import targets as targets_mod
+
+    registry = targets_mod.parse(
+        "default: a\ntargets:\n  - {id: a, name: A, kind: sandbox, pipeline: shaped}\n  - {id: b, name: B, kind: sandbox}\n"
+    )
+    svc = RunService(
+        NoClient(),
+        "q",
+        check_worker=False,
+        pipelines=pipelines.load_dir(TEMPLATE),
+        registry=registry,
+    )
+
+    assert svc._target_pipeline("a") == "shaped"
+    assert svc._target_pipeline(None) == "shaped"
+    assert svc._target_pipeline("b") is None
+    assert svc._target_pipeline("nope") is None
+    assert svc._resolve_pipeline(svc._target_pipeline("a"))["id"] == "shaped"

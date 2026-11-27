@@ -42,6 +42,8 @@ class Target:
     context: tuple[str, ...] = ()
     read_repos: tuple[str, ...] = ()
     write: bool = True
+    # The pipeline a run on this target uses when the request names none. Empty means the pipelines' own default.
+    pipeline: str = ""
 
     def public(self) -> dict:
         """What the Start page needs. No project path or mirror name leaves the server."""
@@ -51,6 +53,7 @@ class Target:
             "kind": self.kind,
             "workdirs": list(self.workdirs),
             "write": self.write,
+            **({"pipeline": self.pipeline} if self.pipeline else {}),
         }
 
 
@@ -104,6 +107,9 @@ def _target(raw: dict) -> Target:
     mirror = str(raw.get("mirror") or "")
     if mirror and not MIRROR.fullmatch(mirror):
         raise TargetError(f"target {tid}: invalid mirror")
+    pipeline = str(raw.get("pipeline") or "")
+    if pipeline and not TARGET_ID.fullmatch(pipeline):
+        raise TargetError(f"target {tid}: invalid pipeline")
     workdirs = tuple(check_workdir(w) or "." for w in raw.get("workdirs") or ())
     return Target(
         id=tid,
@@ -116,6 +122,7 @@ def _target(raw: dict) -> Target:
         context=tuple(str(c) for c in raw.get("context") or ()),
         read_repos=tuple(str(r) for r in raw.get("read_repos") or ()),
         write=bool(raw.get("write", True)),
+        pipeline=pipeline,
     )
 
 

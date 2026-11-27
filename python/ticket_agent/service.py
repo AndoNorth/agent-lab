@@ -195,7 +195,7 @@ class RunService:
         resolved = self._resolve_target(target, workdir)
         if claude_effort is not None and claude_effort not in EFFORTS:
             raise InvalidRequest("invalid claude_effort")
-        resolved_pipeline = self._resolve_pipeline(pipeline)
+        resolved_pipeline = self._resolve_pipeline(pipeline or self._target_pipeline(target))
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
@@ -302,6 +302,13 @@ class RunService:
         if not chosen.runnable():
             raise InvalidRequest(f"pipeline {chosen.id} is not runnable yet")
         return chosen.plain()
+
+    def _target_pipeline(self, target: str | None) -> str | None:
+        """The pipeline a target names as its default, for a request that names none."""
+        try:
+            return (self._registry or targets.load()).get(target).pipeline or None
+        except targets.TargetError:
+            return None
 
     def _resolve_target(self, target: str | None, workdir: str | None) -> dict | None:
         """The run's target as plain values for workflow input. Nothing is looked up from the client beyond an id."""
