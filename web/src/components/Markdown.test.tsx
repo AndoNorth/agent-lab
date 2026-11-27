@@ -35,4 +35,12 @@ describe('Markdown', () => {
     expect(link).toHaveAttribute('rel', 'noreferrer')
     expect(screen.queryByRole('link', { name: 'bad' })).toBeNull()
   })
+
+  it('renders a GFM table as a table', () => {
+    render(<Markdown>{'| File | Change |\n|---|---|\n| a.py | edit |'}</Markdown>)
+
+    expect(screen.getByRole('table')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'File' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'a.py' })).toBeInTheDocument()
+  })
 })
