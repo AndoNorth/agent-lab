@@ -1679,6 +1679,24 @@ async def test_an_investigation_stops_at_its_own_gate_before_the_plan(
     assert view.budget.phases["plan"].spent > 0
 
 
+async def test_every_harness_session_row_carries_its_job_id_for_the_tool_call_list(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(investigating(job_result))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        await at_state(handle, INVESTIGATION_GATE)
+        await act(handle, "approve_investigation")
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+
+    by_step = {r.step: (r.detail or {}).get("job_id") for r in view.steps}
+    assert by_step[Step.investigate] == f"{RUN_ID}-investigate-1"
+    # The plan here is a gateway call without a run token, so it has no session to trace.
+    assert by_step[Step.plan] is None
+
+
 async def test_feedback_reruns_the_investigation_and_is_stored_as_feedback(
     skip_env, n8n_results, job_result
 ):
