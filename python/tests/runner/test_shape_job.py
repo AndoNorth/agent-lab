@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import pytest
@@ -254,3 +255,28 @@ async def test_a_visual_without_its_section_is_refused(settings, store, sha):
     result = await settle(manager, job(sha))
 
     assert result.outcome == "failed"
+
+
+async def test_a_session_job_clones_a_remote_with_the_stack_credentials(
+    settings, store, sha, monkeypatch
+):
+    """A target with no mirror is cloned from the code host, which refuses an anonymous clone of a private repo."""
+    from agent_runner import workspace as ws
+
+    seen = {}
+    real = ws.clone_at
+
+    async def spy(url, ref, dest, creds=None):
+        seen["creds"] = creds
+        return await real(url, ref, dest, creds)
+
+    monkeypatch.setattr(ws, "clone_at", spy)
+    settings = dataclasses.replace(settings, git_username="oauth2", git_token="tok-123")
+
+    async def script(inp):
+        return AdapterOutput("done", reply(decision("d1")))
+
+    manager, _ = run_shape(settings, store, script, None)
+    await settle(manager, job(sha))
+
+    assert (seen["creds"].username, seen["creds"].token) == ("oauth2", "tok-123")

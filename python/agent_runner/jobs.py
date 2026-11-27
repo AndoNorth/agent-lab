@@ -400,8 +400,13 @@ class JobManager:
         if self.artifacts is None:
             return self._failed(req, "harness_error", "the runner has no artifact store")
         try:
-            source, _ = self._clone_source(req)
-            sha = await ws.clone_at(source, req.base_sha or f"origin/{req.repo.base}", publish)
+            source, upstream = self._clone_source(req)
+            sha = await ws.clone_at(
+                source,
+                req.base_sha or f"origin/{req.repo.base}",
+                publish,
+                None if upstream else self._creds,
+            )
             await ws.make_workspace(publish, workspace)
         except targets.TargetError as err:
             return self._failed(req, "git_failed", str(err))
