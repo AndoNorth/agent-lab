@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_TRACKER_BASE_URL }}/tracker-cache-evict",
+        "url": "={{ $env.SFCT_TRACKER_BASE_URL }}/tracker-cache-evict",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

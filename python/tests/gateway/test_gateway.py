@@ -301,7 +301,7 @@ async def test_an_anthropic_model_without_a_key_stops_the_startup_naming_the_var
         1,
         1.0,
         1.0,
-        {"AIATM_MODEL_PLAN": "anthropic/claude-haiku-5-5"},
+        {"SFCT_MODEL_PLAN": "anthropic/claude-haiku-5-5"},
     )
     app = create_app(settings, {})
 

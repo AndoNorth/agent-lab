@@ -1,19 +1,19 @@
-# A variable this repository introduced is named AIATM_<NAME>. A variable a tool or platform defines keeps that
+# A variable this repository introduced is named SFCT_<NAME>. A variable a tool or platform defines keeps that
 # tool's name and is never owned here. Source this file, do not run it.
 #
 # OLD_ENV_NAMES lists the names the repository used before that prefix. A name here is now read by nothing, so
 # `reject_old_env_names` fails loudly when one is still set, rather than letting a stale .env change nothing.
-# The new name is AIATM_ plus the old one, except AI_ATM_NETWORK, which is now AIATM_NETWORK.
+# The new name is SFCT_ plus the old one, except AI_ATM_NETWORK, which is now SFCT_NETWORK.
 #
 # To migrate a stack's .env files (and the "env" block of .claude/settings.local.json), prefix each name listed by
-# the error with AIATM_ (docs/dev-env-setup.md#env-names).
+# the error with SFCT_ (docs/dev-env-setup.md#env-names).
 #
 # AMBIENT_ENV_NAMES are old names that an ordinary shell may also set for another tool (an Ollama client reads
 # OLLAMA_HOST). They are refused in an env file and ignored in the shell.
 #
 # STALE_ENV_NAMES are "stale:replacement" pairs. The first prefixing pass also prefixed names that a tool defines
-# (AIATM_GITHUB_API_URL, AIATM_DOMAIN_NAME, ...), and the token had two names. They are refused in the shell and in
-# an env file. GITHUB_TOKEN and GITLAB_TOKEN are the tool variables that AIATM_GIT_TOKEN fills (export_git_tool_token),
+# (SFCT_GITHUB_API_URL, SFCT_DOMAIN_NAME, ...), and the token had two names. They are refused in the shell and in
+# an env file. GITHUB_TOKEN and GITLAB_TOKEN are the tool variables that SFCT_GIT_TOKEN fills (export_git_tool_token),
 # so they are refused in an env file, and ignored in the shell where the gh CLI may set them.
 
 OLD_ENV_NAMES=(
@@ -111,32 +111,32 @@ AMBIENT_ENV_NAMES=(
 )
 
 STALE_ENV_NAMES=(
-  AIATM_GITHUB_TOKEN:AIATM_GIT_TOKEN
-  GITHUB_TOKEN:AIATM_GIT_TOKEN
-  GITLAB_TOKEN:AIATM_GIT_TOKEN
-  AIATM_GITHUB_API_URL:GITHUB_API_URL
-  AIATM_GITLAB_URL:GITLAB_URL
-  AIATM_GITLAB_PROJECT:GITLAB_PROJECT
-  AIATM_GITLAB_TOKEN:AIATM_GIT_TOKEN
-  AIATM_DOMAIN_NAME:DOMAIN_NAME
-  AIATM_SUBDOMAIN:SUBDOMAIN
-  AIATM_SSL_EMAIL:SSL_EMAIL
-  AIATM_POSTGRES_NON_ROOT_USER:POSTGRES_NON_ROOT_USER
-  AIATM_POSTGRES_NON_ROOT_PASSWORD:POSTGRES_NON_ROOT_PASSWORD
+  SFCT_GITHUB_TOKEN:SFCT_GIT_TOKEN
+  GITHUB_TOKEN:SFCT_GIT_TOKEN
+  GITLAB_TOKEN:SFCT_GIT_TOKEN
+  SFCT_GITHUB_API_URL:GITHUB_API_URL
+  SFCT_GITLAB_URL:GITLAB_URL
+  SFCT_GITLAB_PROJECT:GITLAB_PROJECT
+  SFCT_GITLAB_TOKEN:SFCT_GIT_TOKEN
+  SFCT_DOMAIN_NAME:DOMAIN_NAME
+  SFCT_SUBDOMAIN:SUBDOMAIN
+  SFCT_SSL_EMAIL:SSL_EMAIL
+  SFCT_POSTGRES_NON_ROOT_USER:POSTGRES_NON_ROOT_USER
+  SFCT_POSTGRES_NON_ROOT_PASSWORD:POSTGRES_NON_ROOT_PASSWORD
 )
 
-# The one token a person sets is AIATM_GIT_TOKEN. The code host backend decides which tool variable it fills: GITHUB_TOKEN
+# The one token a person sets is SFCT_GIT_TOKEN. The code host backend decides which tool variable it fills: GITHUB_TOKEN
 # for github, which the deploy script writes into n8n's "GitHub Token" credential (the tracker uses it too when it is
 # github), and GITLAB_TOKEN for gitlab, which it writes into "GitLab Token". No other file sets a tool token variable.
 export_git_tool_token() {
-  if [ "${AIATM_CODEHOST_BACKEND:-github}" = github ] || [ "${AIATM_TRACKER_BACKEND:-github}" = github ]; then
-    export GITHUB_TOKEN="${AIATM_GIT_TOKEN:-}"
+  if [ "${SFCT_CODEHOST_BACKEND:-github}" = github ] || [ "${SFCT_TRACKER_BACKEND:-github}" = github ]; then
+    export GITHUB_TOKEN="${SFCT_GIT_TOKEN:-}"
   fi
-  if [ "${AIATM_CODEHOST_BACKEND:-github}" = gitlab ]; then export GITLAB_TOKEN="${AIATM_GIT_TOKEN:-}"; fi
+  if [ "${SFCT_CODEHOST_BACKEND:-github}" = gitlab ]; then export GITLAB_TOKEN="${SFCT_GIT_TOKEN:-}"; fi
 }
 
 new_env_name() {
-  if [ "$1" = AI_ATM_NETWORK ]; then echo AIATM_NETWORK; else echo "AIATM_$1"; fi
+  if [ "$1" = AI_ATM_NETWORK ]; then echo SFCT_NETWORK; else echo "SFCT_$1"; fi
 }
 
 # reject_old_env_names <file>...: exits 1, naming each replacement, when an old or stale name is set in the shell or
@@ -168,8 +168,21 @@ reject_old_env_names() {
       esac; then hit+="  $stale in $file: use ${pair#*:}"$'\n'; fi
     done
   done
+  # The working-title prefix this project used before SFCT_. Nothing reads these any more.
+  local prev names
+  while IFS= read -r prev; do
+    [ -z "$prev" ] || hit+="  $prev is set in the shell: use SFCT_${prev#AIATM_}"$'\n'
+  done < <(compgen -e | grep '^AIATM_' || true)
+  for file in "$@"; do
+    [ -f "$file" ] || continue
+    case "$file" in
+      *.json) names="$(jq -r '(.env // {}) | keys[] | select(startswith("AIATM_"))' "$file" 2>/dev/null || true)" ;;
+      *) names="$(grep -oE '^(export +)?AIATM_[A-Z0-9_]+=' "$file" | sed -E 's/^(export +)?//; s/=$//' || true)" ;;
+    esac
+    for prev in $names; do hit+="  $prev in $file: use SFCT_${prev#AIATM_}"$'\n'; done
+  done
   [ -z "$hit" ] || {
-    printf 'refusing: this repository prefixes only the variables it introduced with AIATM_, and these names are not read any more:\n%s' "$hit" >&2
+    printf 'refusing: this repository prefixes only the variables it introduced with SFCT_, and these names are not read any more:\n%s' "$hit" >&2
     echo "Rename them (docs/dev-env-setup.md#env-names)." >&2
     exit 1
   }

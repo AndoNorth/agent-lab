@@ -20,7 +20,7 @@ targets:
 def registry(tmp_path, monkeypatch):
     file = tmp_path / "targets.yaml"
     file.write_text(REGISTRY)
-    monkeypatch.setenv("AIATM_TARGETS_FILE", str(file))
+    monkeypatch.setenv("SFCT_TARGETS_FILE", str(file))
 
 
 @pytest.fixture

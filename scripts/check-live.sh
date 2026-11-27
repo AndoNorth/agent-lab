@@ -12,18 +12,18 @@
 # --cancel-only skips the first run and does only that.
 #
 # It needs the three stacks up on the live profile, which needs a GPU and the sandbox token (see docs/dev-env-setup.md):
-#   AIATM_OLLAMA=host ./scripts/stack.sh live up
+#   SFCT_OLLAMA=host ./scripts/stack.sh live up
 # A run takes a few minutes on a small GPU, and it spends only local inference.
 #
 # Usage:
 #   ./scripts/check-live.sh [--ticket ID] [--answer] [--cancel | --cancel-only]
 #
 #   --ticket ID   the issue number (default: the first ready ticket the tracker offers)
-#   --answer      answer the clarifying questions with AIATM_ANSWER_TEXT instead of waiting for a person
+#   --answer      answer the clarifying questions with SFCT_ANSWER_TEXT instead of waiting for a person
 #
-# Environment: AIATM_N8N_URL, AIATM_STACK_SUFFIX (a second copy of the stacks), AIATM_HARNESS_WAIT_S (default 1500),
-# AIATM_HUMAN_WAIT_S (how long to wait for a person to answer, default 900), AIATM_ANSWER_TEXT (the answer given with --answer,
-# a fix for the checkout ticket by default) and AIATM_ANSWER_KEYWORD (the word the plan must contain once answered,
+# Environment: SFCT_N8N_URL, SFCT_STACK_SUFFIX (a second copy of the stacks), SFCT_HARNESS_WAIT_S (default 1500),
+# SFCT_HUMAN_WAIT_S (how long to wait for a person to answer, default 900), SFCT_ANSWER_TEXT (the answer given with --answer,
+# a fix for the checkout ticket by default) and SFCT_ANSWER_KEYWORD (the word the plan must contain once answered,
 # default "retr"), and N8N_API_KEY as every script in this folder.
 
 set -euo pipefail
@@ -43,21 +43,21 @@ while [ $# -gt 0 ]; do
     *) echo "usage: $0 [--ticket ID] [--answer] [--cancel | --cancel-only]" >&2; exit 2 ;;
   esac
 done
-WAIT_S="${AIATM_HARNESS_WAIT_S:-1500}"
-HUMAN_S="${AIATM_HUMAN_WAIT_S:-900}"
-AIATM_ANSWER_TEXT="${AIATM_ANSWER_TEXT:-The pay function in src/acme/checkout.py raises a TimeoutError about one call in ten. Retry the payment up to 3 times when it times out, then raise the error.}"
-AIATM_ANSWER_KEYWORD="${AIATM_ANSWER_KEYWORD:-retr}"
+WAIT_S="${SFCT_HARNESS_WAIT_S:-1500}"
+HUMAN_S="${SFCT_HUMAN_WAIT_S:-900}"
+SFCT_ANSWER_TEXT="${SFCT_ANSWER_TEXT:-The pay function in src/acme/checkout.py raises a TimeoutError about one call in ten. Retry the payment up to 3 times when it times out, then raise the error.}"
+SFCT_ANSWER_KEYWORD="${SFCT_ANSWER_KEYWORD:-retr}"
 VERIFY="$(dirname "${BASH_SOURCE[0]}")/verify-sandbox.sh"
-RUNNER_CONTAINER="ticket-agent${AIATM_STACK_SUFFIX:-}-agent-runner-1"
+RUNNER_CONTAINER="ticket-agent${SFCT_STACK_SUFFIX:-}-agent-runner-1"
 
 FAILS=0
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { if [ "$2" = true ]; then pass "$1"; else fail "$1${3:+ ($3)}"; fi; }
 j() { curl -s -m 30 "$@"; }
-run_view() { j "$AIATM_N8N_URL/webhook/run?id=$1"; }
+run_view() { j "$SFCT_N8N_URL/webhook/run?id=$1"; }
 act() {  # act RUN_ID ACTION [PAYLOAD_JSON]
-  j -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' \
+  j -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' \
     -d "$(jq -nc --arg id "$1" --arg a "$2" --argjson p "${3:-null}" '{run_id: $id, action: $a, payload: ($p // {})}')"
 }
 
@@ -88,21 +88,21 @@ wait_state() {
 
 harness_processes() { docker exec "$RUNNER_CONTAINER" sh -c 'n=0; for c in /proc/[0-9]*/comm; do case "$(cat "$c" 2>/dev/null)" in claude) n=$((n+1)) ;; esac; done; echo $n' 2>/dev/null || echo "?"; }
 
-echo "live check against $AIATM_N8N_URL"
+echo "live check against $SFCT_N8N_URL"
 
-PROFILE="$(j "$AIATM_N8N_URL/webhook/profile")"
+PROFILE="$(j "$SFCT_N8N_URL/webhook/profile")"
 check "the profile is live, with the claude_code harness and a local model" "$(jq -r '.profile == "live" and .harness == "claude_code" and (.model_implement | startswith("ollama/"))' <<<"$PROFILE")" "$PROFILE"
 [ "$(jq -r '.profile' <<<"$PROFILE")" = live ] || { echo "not on the live profile, stopping"; exit 1; }
 MODEL="$(jq -r '.model_implement' <<<"$PROFILE")"
 
 if [ -z "$TICKET_ID" ]; then
   # The first ticket the tracker offers as ready, which on the sandbox repo is a seeded one.
-  TICKET_ID="$(j "$AIATM_N8N_URL/webhook/tickets" | jq -r '.[0].id // empty')"
+  TICKET_ID="$(j "$SFCT_N8N_URL/webhook/tickets" | jq -r '.[0].id // empty')"
 fi
 [ -n "$TICKET_ID" ] || { echo "no ready ticket to run on" >&2; exit 2; }
 echo "ticket $TICKET_ID, model $MODEL"
 
-start_run() { j -X POST "$AIATM_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$1\",\"budget_preset\":\"${2:-200k}\"}" | jq -r '.run_id // empty'; }
+start_run() { j -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$1\",\"budget_preset\":\"${2:-200k}\"}" | jq -r '.run_id // empty'; }
 
 if ! $SKIP_RUN; then
   echo "a run to a pull request"
@@ -122,9 +122,9 @@ if ! $SKIP_RUN; then
     check "the questions are in the run view, each with an id and a text" "$(jq -r '.gate.kind == "questions" and (.gate.questions | length) > 0 and all(.gate.questions[]; (.id | length) > 0 and (.text | length) > 0)' <<<"$VIEW")"
     github_is "the ticket is labelled needs-input while it waits for the answers" '.issue.status == "needs-input"'
     if $ANSWER; then
-      act "$RUN_ID" answer "$(jq -c --arg t "$AIATM_ANSWER_TEXT" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$VIEW")" >/dev/null
+      act "$RUN_ID" answer "$(jq -c --arg t "$SFCT_ANSWER_TEXT" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$VIEW")" >/dev/null
     else
-      echo "  waiting up to ${HUMAN_S}s for a person to answer on the run page (mention \"$AIATM_ANSWER_KEYWORD\" in an answer so the plan check can find it)"
+      echo "  waiting up to ${HUMAN_S}s for a person to answer on the run page (mention \"$SFCT_ANSWER_KEYWORD\" in an answer so the plan check can find it)"
     fi
     for _ in $(seq 1 $((HUMAN_S / 3))); do
       NOW="$(run_view "$RUN_ID")"
@@ -139,7 +139,7 @@ if ! $SKIP_RUN; then
   check "the plan step names the local model and its tokens" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "plan")][-1] | .detail.model == $m and .tokens > 0' <<<"$VIEW")"
   if $ANSWERED; then
     check "the plan step that followed the answers carries them" "$(jq -r '[.steps[] | select(.step == "plan" and (.answers | length) > 0)] | length > 0' <<<"$VIEW")"
-    check "the plan reflects the answers (it mentions \"$AIATM_ANSWER_KEYWORD\")" "$(jq -r --arg k "$AIATM_ANSWER_KEYWORD" '.gate.plan_md | test($k; "i")' <<<"$VIEW")" "$(jq -r '.gate.plan_md' <<<"$VIEW" | head -c 300)"
+    check "the plan reflects the answers (it mentions \"$SFCT_ANSWER_KEYWORD\")" "$(jq -r --arg k "$SFCT_ANSWER_KEYWORD" '.gate.plan_md | test($k; "i")' <<<"$VIEW")" "$(jq -r '.gate.plan_md' <<<"$VIEW" | head -c 300)"
   fi
   github_is "the ticket is labelled needs-input at the plan gate" '.issue.status == "needs-input"'
   act "$RUN_ID" approve_plan >/dev/null
@@ -150,13 +150,13 @@ if ! $SKIP_RUN; then
   check "the run reaches the merge request gate" "$([ "$STATE" = AWAITING_MR_REVIEW ] && echo true || echo false)" "$(jq -c '.error' <<<"$VIEW")"
   check "the pull request is a real https link with files changed" "$(jq -r '(.gate.mr_url | startswith("https://")) and (.gate.files_changed | length) > 0' <<<"$VIEW")"
   check "the implement step shows the model, its turns and its tool calls" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "implement")][0] | .detail.model == $m and .detail.turns > 0 and .detail.tool_calls > 0 and (.detail.job_id | length) > 0' <<<"$VIEW")"
-  TRACE="$(j "$AIATM_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1")"
+  TRACE="$(j "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1")"
   check "the trace lists the tool calls, each with its arguments, and results with output" "$(jq -r '[.entries[] | select(.kind == "tool_call")] as $c | ($c | length) > 0 and all($c[]; .args != null and (.summary | length) > 0) and any(.entries[]; .kind == "tool_result")' <<<"$TRACE")"
   check "an edit is among the tool calls" "$(jq -r 'any(.entries[]; .kind == "tool_call" and (.category == "edit" or .category == "write"))' <<<"$TRACE")"
   check "the trace holds no token" "$(jq -r '[.entries[] | (.args // {} | tostring), (.result // "")] | all(test("ghp_|github_pat_|sk-ant-") | not)' <<<"$TRACE")"
   # Implement is not stopped at its allowance yet (the guardrails slice), and the harness counts every turn's whole prompt, so only the count is checked.
   check "the budget counted the agent's tokens" "$(jq -r '.budget.phases.implement.spent > 0' <<<"$VIEW")" "$(jq -c '.budget.phases' <<<"$VIEW")"
-  SYNC="$(j "$AIATM_N8N_URL/webhook/run-sync?id=$RUN_ID")"
+  SYNC="$(j "$SFCT_N8N_URL/webhook/run-sync?id=$RUN_ID")"
   check "the tracker and the pull request agree with the run" "$(jq -r '.in_sync == true and .mr.state == "open"' <<<"$SYNC")" "$SYNC"
   MR_URL="$(jq -r '.gate.mr_url' <<<"$VIEW")"
   FILES="$(jq -c '[.gate.files_changed[] | {path, additions, deletions}] | sort_by(.path)' <<<"$VIEW")"
@@ -180,13 +180,13 @@ if $CANCEL; then
   echo "cancel while the agent is working"
   CANCEL_TICKET="$TICKET_ID"
   # After a full run the first ticket holds a pull request, so the cancel takes another one.
-  $SKIP_RUN || CANCEL_TICKET="$(j "$AIATM_N8N_URL/webhook/tickets" | jq -r --arg t "$TICKET_ID" '[.[] | select(.id != $t)][0].id // empty')"
+  $SKIP_RUN || CANCEL_TICKET="$(j "$SFCT_N8N_URL/webhook/tickets" | jq -r --arg t "$TICKET_ID" '[.[] | select(.id != $t)][0].id // empty')"
   [ -n "$CANCEL_TICKET" ] || { fail "no second ready ticket to cancel a run on"; echo; echo "$FAILS check(s) failed."; exit 1; }
   CANCEL_RUN="$(start_run "$CANCEL_TICKET")"
   wait_state "$CANCEL_RUN" 300 AWAITING_PLAN_APPROVAL >/dev/null
   act "$CANCEL_RUN" approve_plan >/dev/null
   for _ in $(seq 1 120); do
-    [ "$(j "$AIATM_N8N_URL/webhook/run-trace?id=$CANCEL_RUN&step=implement&iteration=1" | jq -r '[.entries[]? | select(.kind == "tool_call")] | length')" -ge 1 ] && break
+    [ "$(j "$SFCT_N8N_URL/webhook/run-trace?id=$CANCEL_RUN&step=implement&iteration=1" | jq -r '[.entries[]? | select(.kind == "tool_call")] | length')" -ge 1 ] && break
     sleep 2
   done
   check "the harness process is running before the cancel" "$([ "$(harness_processes)" != 0 ] && echo true || echo false)" "processes: $(harness_processes)"
@@ -203,10 +203,10 @@ if $CANCEL; then
   STATE="$(wait_state "$CANCEL_RUN" 20 CANCELLED)"
   check "the run is CANCELLED" "$([ "$STATE" = CANCELLED ] && echo true || echo false)" "$STATE"
   for _ in $(seq 1 20); do
-    [ "$(j "$AIATM_N8N_URL/webhook/tickets" | jq -r --arg t "$CANCEL_TICKET" 'any(.[]; .id == $t)')" = true ] && break
+    [ "$(j "$SFCT_N8N_URL/webhook/tickets" | jq -r --arg t "$CANCEL_TICKET" 'any(.[]; .id == $t)')" = true ] && break
     sleep 1
   done
-  check "the ticket is ready again" "$(j "$AIATM_N8N_URL/webhook/tickets" | jq -r --arg t "$CANCEL_TICKET" 'any(.[]; .id == $t and .status == "ready")')"
+  check "the ticket is ready again" "$(j "$SFCT_N8N_URL/webhook/tickets" | jq -r --arg t "$CANCEL_TICKET" 'any(.[]; .id == $t and .status == "ready")')"
 fi
 
 echo

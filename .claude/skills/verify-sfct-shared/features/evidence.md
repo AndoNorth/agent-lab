@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- The run directory `$AIATM_VERIFY_EVIDENCE_DIR/<domain>/<run-id>/` with the transcript, the summary, the stack listing, container logs on a failure, and each driver's screenshots, data and traces.
+- The run directory `$SFCT_VERIFY_EVIDENCE_DIR/<domain>/<run-id>/` with the transcript, the summary, the stack listing, container logs on a failure, and each driver's screenshots, data and traces.
 - Redaction: `scripts/secrets.sh` replaces every secret value in a stream with `<redacted:NAME>`.
 - The secret scan: `secrets.sh --scan <dir>` fails when a secret value is in any file under the directory.
 - Publishing: `publish-evidence.sh` puts chosen files on the `verify-evidence` branch and prints commit-pinned links.
@@ -14,15 +14,15 @@ The owner reads the console output of a check script and looks at the app.
 Here the same output is kept:
 
 ```bash
-ls $AIATM_VERIFY_EVIDENCE_DIR/ports/latest/
-jq . $AIATM_VERIFY_EVIDENCE_DIR/web/latest/summary.json
+ls $SFCT_VERIFY_EVIDENCE_DIR/ports/latest/
+jq . $SFCT_VERIFY_EVIDENCE_DIR/web/latest/summary.json
 ```
 
 ## Driving it with the harness
 
 `run.sh` does all of it.
 The secrets it knows are the ones named in `secrets.sh`: the integration key, the n8n and database secrets, the git tokens, the Anthropic keys and the JIRA token, read from the env files of the copy (on the live profile, the owner's own env files, see `verify-sfct-sandbox`) and from the environment.
-To check the redaction by hand: `echo "$AIATM_INTEGRATION_KEY" | $S/secrets.sh` prints `<redacted:AIATM_INTEGRATION_KEY>`.
+To check the redaction by hand: `echo "$SFCT_INTEGRATION_KEY" | $S/secrets.sh` prints `<redacted:SFCT_INTEGRATION_KEY>`.
 To put a run in a PR, follow [../reporting-evidence.md](../reporting-evidence.md).
 
 ## Gotchas

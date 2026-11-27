@@ -9,7 +9,7 @@ from mock_apis.db import Database
 
 def create_app(db_path: str | None = None) -> FastAPI:
     app = FastAPI(title="mock-apis")
-    db = Database(db_path or os.environ.get("AIATM_MOCK_DB_PATH", "mock.db"))
+    db = Database(db_path or os.environ.get("SFCT_MOCK_DB_PATH", "mock.db"))
     db.init()
     app.state.db = db
     app.state.llm = llm.LlmState()

@@ -12,14 +12,14 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
-: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+: "${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 cleanup() { cancel_open_runs || true; }
 trap cleanup EXIT
 cancel_open_runs
 
 # The tracker decides the ticket id: the file tracker keys tickets by their key, the GitHub mock by issue number.
 # HOOK-102 is the seeded ticket with a canned patch on both.
-case "${AIATM_TRACKER_BACKEND:-github}" in file) TICKET=HOOK-102 ;; *) TICKET=2 ;; esac
+case "${SFCT_TRACKER_BACKEND:-github}" in file) TICKET=HOOK-102 ;; *) TICKET=2 ;; esac
 FAILS=0
 STATUS=""
 BODY=""
@@ -28,7 +28,7 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 
 req() {
   local method="$1" path="$2" data="${3:-}" out
-  local args=(-s -w $'\n%{http_code}' -X "$method" "$AIATM_N8N_URL$path" -H 'Content-Type: application/json')
+  local args=(-s -w $'\n%{http_code}' -X "$method" "$SFCT_N8N_URL$path" -H 'Content-Type: application/json')
   [ -n "$data" ] && args+=(-d "$data")
   out="$(curl "${args[@]}")"
   STATUS="${out##*$'\n'}"
@@ -65,7 +65,7 @@ begin() {
 }
 act() { req POST /webhook/run-action "$(jq -nc --arg id "$1" --arg a "$2" '{run_id: $id, action: $a}')"; }
 
-echo "run targets check against $AIATM_N8N_URL"
+echo "run targets check against $SFCT_N8N_URL"
 
 echo "the targets route"
 req GET /webhook/targets

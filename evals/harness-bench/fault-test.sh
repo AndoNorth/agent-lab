@@ -5,9 +5,9 @@
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
 STATUS="$1"; RA="${2:-}"; ETYPE="${3:-}"
-PORT="${AIATM_FAULT_PORT:-11501}"; LOG="$DATA/fault-$STATUS${RA:+-ra$RA}.jsonl"; CTL="$DATA/fault-control-$PORT.json"
+PORT="${SFCT_FAULT_PORT:-11501}"; LOG="$DATA/fault-$STATUS${RA:+-ra$RA}.jsonl"; CTL="$DATA/fault-control-$PORT.json"
 rm -f "$LOG"
-if [ -n "${AIATM_FAULT_JSON:-}" ]; then echo "$AIATM_FAULT_JSON" >"$CTL"
+if [ -n "${SFCT_FAULT_JSON:-}" ]; then echo "$SFCT_FAULT_JSON" >"$CTL"
 elif [ "$STATUS" = pass ]; then echo '{"mode":"pass"}' >"$CTL"
 else python3 - "$STATUS" "$RA" "$ETYPE" >"$CTL" <<'PY'
 import json,sys
@@ -18,16 +18,16 @@ if et: d["error_type"]=et
 print(json.dumps(d))
 PY
 fi
-python3 "$SPIKE_DIR/proxy.py" --port $PORT --upstream "$AIATM_OLLAMA_URL" --log "$LOG" --control "$CTL" --idle-timeout "${AIATM_FAULT_IDLE_S:-300}" >/dev/null 2>&1 &
+python3 "$SPIKE_DIR/proxy.py" --port $PORT --upstream "$SFCT_OLLAMA_URL" --log "$LOG" --control "$CTL" --idle-timeout "${SFCT_FAULT_IDLE_S:-300}" >/dev/null 2>&1 &
 PX=$!; sleep 1
 WS="$DATA/fault-ws"; rm -rf "$WS"; mkdir -p "$WS"; cd "$WS"
 START=$(date +%s.%N)
 env -u ANTHROPIC_AUTH_TOKEN HOME="$DATA/home" CLAUDE_CONFIG_DIR="$DATA/claude-config" \
   ANTHROPIC_BASE_URL="http://127.0.0.1:$PORT/run/fault-test" ANTHROPIC_API_KEY=ollama \
-  ANTHROPIC_MODEL="${AIATM_FAULT_MODEL:-falanx-qwen-coder-16k}" ANTHROPIC_DEFAULT_HAIKU_MODEL="${AIATM_FAULT_MODEL:-falanx-qwen-coder-16k}" \
+  ANTHROPIC_MODEL="${SFCT_FAULT_MODEL:-falanx-qwen-coder-16k}" ANTHROPIC_DEFAULT_HAIKU_MODEL="${SFCT_FAULT_MODEL:-falanx-qwen-coder-16k}" \
   ANTHROPIC_CUSTOM_HEADERS=$'X-Run-Id: run-42\nX-Job-Id: job-7' CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
-  timeout --signal=TERM --kill-after=5 "${AIATM_FAULT_TIMEOUT_S:-240}" \
-  claude -p "say hi" --bare ${AIATM_FAULT_CLAUDE_FLAGS:-} --output-format json --no-session-persistence >"$DATA/fault-$STATUS${RA:+-ra$RA}.out" 2>"$DATA/fault-$STATUS${RA:+-ra$RA}.err" </dev/null
+  timeout --signal=TERM --kill-after=5 "${SFCT_FAULT_TIMEOUT_S:-240}" \
+  claude -p "say hi" --bare ${SFCT_FAULT_CLAUDE_FLAGS:-} --output-format json --no-session-persistence >"$DATA/fault-$STATUS${RA:+-ra$RA}.out" 2>"$DATA/fault-$STATUS${RA:+-ra$RA}.err" </dev/null
 RC=$?
 END=$(date +%s.%N)
 kill $PX 2>/dev/null

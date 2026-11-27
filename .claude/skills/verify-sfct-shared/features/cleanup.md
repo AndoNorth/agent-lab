@@ -22,7 +22,7 @@ $S/cleanup.sh --volumes     # also remove the copy's Docker volumes
 
 Run it when the work is done, not between domains: a running copy is reused, which saves about 30 seconds a run.
 It stops a stack only when `stack/owned.env` records it, and removes the record after.
-Afterwards `docker ps` shows no container of the suffix, and `$AIATM_VERIFY_EVIDENCE_DIR/<domain>/latest` still opens.
+Afterwards `docker ps` shows no container of the suffix, and `$SFCT_VERIFY_EVIDENCE_DIR/<domain>/latest` still opens.
 
 ## Gotchas
 

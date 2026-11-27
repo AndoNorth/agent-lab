@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # check-ci-watch.sh
 #
-# End-to-end check of the watch_ci step on the mock GitHub or GitLab (whichever AIATM_CODEHOST_BACKEND names, github when unset): a merge request whose CI fails is sent back to the
+# End-to-end check of the watch_ci step on the mock GitHub or GitLab (whichever SFCT_CODEHOST_BACKEND names, github when unset): a merge request whose CI fails is sent back to the
 # implement step with the failing checks as feedback, and the run reaches the review gate once CI passes.
 # The stack must run with CI waiting on and a short poll, on the same code host:
-#   AIATM_CODEHOST_BACKEND=gitlab AIATM_CI_WAIT_S=120 AIATM_CI_POLL_S=2 AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+#   SFCT_CODEHOST_BACKEND=gitlab SFCT_CI_WAIT_S=120 SFCT_CI_POLL_S=2 SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 # The mock is reset first, and the CI it was told to report is cleared again when the script ends.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
 llm_mode_fixed
-CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
+CODEHOST="${SFCT_CODEHOST_BACKEND:-github}"
 # ci_default failed|none: the CI every new merge request starts with. ci_for BRANCH success: the CI of one branch.
 ci_default() {
   case "$CODEHOST" in
@@ -36,14 +36,14 @@ cleanup() {
 }
 trap cleanup EXIT
 cancel_open_runs
-curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service" >&2; exit 2; }
+curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service" >&2; exit 2; }
 
 FAILS=0
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
-mock() { curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/$1/$2" -H 'Content-Type: application/json' -d "$3" >/dev/null; }
-view() { curl -s "$AIATM_N8N_URL/webhook/run?id=$RUN_ID"; }
-act() { curl -s -o /dev/null -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$(jq -nc --arg id "$RUN_ID" --arg a "$1" '{run_id: $id, action: $a}')"; }
+mock() { curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/$1/$2" -H 'Content-Type: application/json' -d "$3" >/dev/null; }
+view() { curl -s "$SFCT_N8N_URL/webhook/run?id=$RUN_ID"; }
+act() { curl -s -o /dev/null -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$(jq -nc --arg id "$RUN_ID" --arg a "$1" '{run_id: $id, action: $a}')"; }
 wait_run() {
   for _ in $(seq 1 "${2:-90}"); do
     [ "$(view | jq -r "$1" 2>/dev/null)" = true ] && return 0
@@ -55,7 +55,7 @@ expect() { if wait_run "$2" "${3:-90}"; then pass "$1"; else fail "$1 (run is $(
 
 echo "CI fails on the first merge request, then passes after the fix"
 ci_default failed
-RUN_ID="$(curl -s -X POST "$AIATM_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_id":"2","budget_preset":"200k"}' | jq -r '.run_id // empty')"
+RUN_ID="$(curl -s -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_id":"2","budget_preset":"200k"}' | jq -r '.run_id // empty')"
 [ -n "$RUN_ID" ] && pass "run started ($RUN_ID)" || { fail "no run id"; exit 1; }
 expect "the run stops at the plan gate" '.state == "AWAITING_PLAN_APPROVAL"'
 act approve_plan

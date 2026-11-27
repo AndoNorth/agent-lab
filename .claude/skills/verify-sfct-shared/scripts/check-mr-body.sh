@@ -47,7 +47,7 @@ check() { # <file>
 	grep -noE 'https?://[^ )>"'"'"'`]*\?[^ )>"'"'"'`]*' "$f" | grep -v '?raw=true$' \
 		| sed "s|^\([0-9]*\):.*|$f:\1: URL with a query string; strip it before pasting|" | grep . && bad=1
 
-	hit "$f" 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|(CLIENT_SECRET|AUTH_SECRET|client_secret|AIATM_INTEGRATION_KEY|N8N_ENCRYPTION_KEY|N8N_API_KEY|AIATM_GIT_TOKEN|POSTGRES_PASSWORD)[ ]*[=:][ ]*[^ ]{8,}' "looks like a secret; redact it" && bad=1
+	hit "$f" 'ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|(CLIENT_SECRET|AUTH_SECRET|client_secret|SFCT_INTEGRATION_KEY|N8N_ENCRYPTION_KEY|N8N_API_KEY|SFCT_GIT_TOKEN|POSTGRES_PASSWORD)[ ]*[=:][ ]*[^ ]{8,}' "looks like a secret; redact it" && bad=1
 
 	size="$(wc -m < "$f")"
 	if [ "$size" -gt 65000 ]; then
@@ -89,7 +89,7 @@ self_test() {
 	expect "short sha blob link" fail "[code](https://github.com/o/r/blob/0123456/apps/web/a.ts#L1)"
 	expect "relative image" fail "![shot](screenshots/a.png)"
 	expect "query string" fail "opened http://localhost:3100/auth?client_id=abc"
-	expect "secret" fail "AIATM_INTEGRATION_KEY=supersecretvalue123"
+	expect "secret" fail "SFCT_INTEGRATION_KEY=supersecretvalue123"
 	expect "oversize" fail "$(head -c 66000 /dev/zero | tr '\0' 'a')"
 	expect "table names a file" fail "| Scenario | Result | Evidence |
 | --- | --- | --- |

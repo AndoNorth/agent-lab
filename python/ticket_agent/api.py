@@ -102,7 +102,7 @@ def create_app() -> FastAPI:
     async def lifespan(app: FastAPI):
         settings = Settings.from_env()
         if not settings.integration_key:
-            raise RuntimeError("AIATM_INTEGRATION_KEY must be set")
+            raise RuntimeError("SFCT_INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
         app.state.service = RunService(
             client,
@@ -129,7 +129,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="ticket-agent wrapper", lifespan=lifespan)
     app.state.secrets = SecretStore()
-    app.state.limiter = ClientLimiter(int(os.environ.get("AIATM_CLIENT_RATE_PER_MIN", "30")))
+    app.state.limiter = ClientLimiter(int(os.environ.get("SFCT_CLIENT_RATE_PER_MIN", "30")))
     app.state.redeem_key = ""
 
     @app.exception_handler(RequestValidationError)

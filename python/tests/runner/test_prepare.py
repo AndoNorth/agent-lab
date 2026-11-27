@@ -25,7 +25,7 @@ RUN = "run-STX-1-aaaaaaaa"
 def mirrors(tmp_path, remote, monkeypatch):
     file = tmp_path / "targets.yaml"
     file.write_text(REGISTRY)
-    monkeypatch.setenv("AIATM_TARGETS_FILE", str(file))
+    monkeypatch.setenv("SFCT_TARGETS_FILE", str(file))
     root = tmp_path / "mirrors"
     root.mkdir()
     sh("clone", "--mirror", str(remote), str(root / "mono.git"))

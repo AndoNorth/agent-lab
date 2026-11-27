@@ -3,7 +3,7 @@
 source "$(dirname "$0")/lib.sh"
 [ -e "$DATA/proxy.pid" ] && kill "$(cat "$DATA/proxy.pid")" 2>/dev/null
 mkdir -p "$DATA/req-dumps"
-nohup python3 "$SPIKE_DIR/proxy.py" --port "$AIATM_PROXY_PORT" --upstream "$AIATM_OLLAMA_URL" --log "$DATA/proxy.jsonl" \
+nohup python3 "$SPIKE_DIR/proxy.py" --port "$SFCT_PROXY_PORT" --upstream "$SFCT_OLLAMA_URL" --log "$DATA/proxy.jsonl" \
   --control "$DATA/proxy-control.json" --dump-dir "$DATA/req-dumps" "$@" >"$DATA/proxy.stderr" 2>&1 &
 echo $! >"$DATA/proxy.pid"
 sleep 1; cat "$DATA/proxy.stderr"

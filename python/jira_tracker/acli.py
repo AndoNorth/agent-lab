@@ -113,7 +113,7 @@ class AcliRunner:
         self._timeout_s = timeout_s
         self._env = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
         # The fake acli of the mock profile reads its own settings, nothing else crosses.
-        self._env.update({k: v for k, v in os.environ.items() if k.startswith("AIATM_FAKE_ACLI_")})
+        self._env.update({k: v for k, v in os.environ.items() if k.startswith("SFCT_FAKE_ACLI_")})
         if home is not None:
             self._env["HOME"] = str(home)
             if login_dir is not None:

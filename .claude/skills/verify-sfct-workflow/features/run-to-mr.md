@@ -17,13 +17,13 @@ The web skill drives the same journey through the browser.
 
 ## Driving it with the script driver
 
-`run.sh workflow script` calls `check-ticket-agent.sh` with the environment of the copy (`AIATM_N8N_URL`, `AIATM_MOCK_ADMIN_DIRECT_URL`, the integration key from the copy's env file).
+`run.sh workflow script` calls `check-ticket-agent.sh` with the environment of the copy (`SFCT_N8N_URL`, `SFCT_MOCK_ADMIN_DIRECT_URL`, the integration key from the copy's env file).
 It resets the mock tracker to its seeds and switches the mock LLM to its fixed-reply mode, and puts the mode back when it ends.
 Each phase prints `ok` or `FAIL` with the value it expected.
 
 ## Gotchas
 
-- It starts more runs than the default hourly cap of 5, so the copy runs with `AIATM_RATE_CAP_PER_HOUR=50`.
+- It starts more runs than the default hourly cap of 5, so the copy runs with `SFCT_RATE_CAP_PER_HOUR=50`.
   `launch.sh` sets it, and a stack that was brought up by hand with the default fails this check at once.
 - Takes about 2 minutes.
 - No model is called: the replies are canned, so this proves the plumbing, not the quality of a plan.

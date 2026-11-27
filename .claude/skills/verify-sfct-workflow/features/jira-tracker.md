@@ -12,7 +12,7 @@
 
 ## How to get to it (user POV)
 
-`AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up`, then `./scripts/check-jira-tracker.sh`.
+`SFCT_TRACKER_BACKEND=jira ./scripts/stack.sh mock up`, then `./scripts/check-jira-tracker.sh`.
 In the mock profile the `jira-tracker` service runs a fake `acli` over the mock JIRA, so no account, login or network is involved.
 `run.sh workflow` does the switch and the check.
 

@@ -25,8 +25,8 @@ async def main() -> None:
     settings = Settings.from_env()
     # The gateway holds the provider keys and checks them at its own startup, so only the spelling is checked here.
     for setting, spec in {
-        "AIATM_MODEL_PLAN": settings.model_plan,
-        "AIATM_MODEL_IMPLEMENT": settings.model_implement,
+        "SFCT_MODEL_PLAN": settings.model_plan,
+        "SFCT_MODEL_IMPLEMENT": settings.model_implement,
     }.items():
         try:
             resolve_model(spec)

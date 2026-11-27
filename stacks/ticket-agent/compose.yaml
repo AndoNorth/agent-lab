@@ -6,9 +6,9 @@ name: ticket-agent
 # Every model call goes through the inference gateway (the plan call from n8n, the coding harness from the runner),
 # which counts tokens, enforces each job's allowance and the shared limit, and holds the provider keys.
 # and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
-#   file-tracker  - tickets in a json or yaml file (AIATM_TRACKER_BACKEND=file), served by local-backend
-#   local-git     - a bare repo and an MR record per branch (AIATM_CODEHOST_BACKEND=local), served by local-backend
-#   jira-tracker  - tickets from JIRA through acli, read-only (AIATM_TRACKER_BACKEND=jira), served by jira-tracker
+#   file-tracker  - tickets in a json or yaml file (SFCT_TRACKER_BACKEND=file), served by local-backend
+#   local-git     - a bare repo and an MR record per branch (SFCT_CODEHOST_BACKEND=local), served by local-backend
+#   jira-tracker  - tickets from JIRA through acli, read-only (SFCT_TRACKER_BACKEND=jira), served by jira-tracker
 # Start it with scripts/stack.sh, which picks the profile and the env files for all three stacks.
 # Needs the shared network: docker network create ai-atm
 x-python: &python
@@ -27,26 +27,26 @@ services:
       - agent-net
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - AIATM_RUNNER_URL=http://agent-runner:8200
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
+      - SFCT_RUNNER_URL=http://agent-runner:8200
+      - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
       # The runner's own key, accepted only on the redeem and status routes of a token handle.
-      - AIATM_REDEEM_KEY=${AIATM_REDEEM_KEY:-}
-      - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
-      - AIATM_HARNESS=${AIATM_HARNESS:-fake}
-      - AIATM_MODEL_PLAN=${AIATM_MODEL_PLAN:-ollama/gemma4:e2b}
-      - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
-      - AIATM_RATE_CAP_PER_HOUR=${AIATM_RATE_CAP_PER_HOUR:-5}
-      - AIATM_MIN_LLM_TOKENS=${AIATM_MIN_LLM_TOKENS:-500}
-      - AIATM_MIRROR_MAX_AGE_H=${AIATM_MIRROR_MAX_AGE_H:-24}
-      # Waiting for the merge request's CI is off until AIATM_CI_WAIT_S is above zero.
-      - AIATM_CI_POLL_S=${AIATM_CI_POLL_S:-30}
-      - AIATM_CI_WAIT_S=${AIATM_CI_WAIT_S:-0}
-      - AIATM_CI_FIX_ATTEMPTS=${AIATM_CI_FIX_ATTEMPTS:-2}
-      - AIATM_INFERENCE_URL=http://inference-gateway:8400
+      - SFCT_REDEEM_KEY=${SFCT_REDEEM_KEY:-}
+      - SFCT_HARNESS_TIMEOUT_S=${SFCT_HARNESS_TIMEOUT_S:-900}
+      - SFCT_HARNESS=${SFCT_HARNESS:-fake}
+      - SFCT_MODEL_PLAN=${SFCT_MODEL_PLAN:-ollama/gemma4:e2b}
+      - SFCT_MODEL_IMPLEMENT=${SFCT_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - SFCT_RATE_CAP_PER_HOUR=${SFCT_RATE_CAP_PER_HOUR:-5}
+      - SFCT_MIN_LLM_TOKENS=${SFCT_MIN_LLM_TOKENS:-500}
+      - SFCT_MIRROR_MAX_AGE_H=${SFCT_MIRROR_MAX_AGE_H:-24}
+      # Waiting for the merge request's CI is off until SFCT_CI_WAIT_S is above zero.
+      - SFCT_CI_POLL_S=${SFCT_CI_POLL_S:-30}
+      - SFCT_CI_WAIT_S=${SFCT_CI_WAIT_S:-0}
+      - SFCT_CI_FIX_ATTEMPTS=${SFCT_CI_FIX_ATTEMPTS:-2}
+      - SFCT_INFERENCE_URL=http://inference-gateway:8400
       # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml.
-      - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}
+      - SFCT_TARGETS_FILE=${SFCT_TARGETS_FILE:-}
       # Empty runs every ticket on the built-in flow. The mock profile reads the workspace template's pipelines.
-      - AIATM_PIPELINES_DIR=${AIATM_PIPELINES_DIR:-}
+      - SFCT_PIPELINES_DIR=${SFCT_PIPELINES_DIR:-}
     volumes:
       - ../../seeds:/seeds:ro
       - ../../workspace-template/pipelines:/workspace/pipelines:ro
@@ -54,7 +54,7 @@ services:
       inference-gateway:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${AIATM_WRAPPER_PORT:-8100}:8100"   # direct access for debugging
+      - "127.0.0.1:${SFCT_WRAPPER_PORT:-8100}:8100"   # direct access for debugging
 
   # Joins both networks: it reaches n8n and Temporal on ai-atm and the runner on agent-net.
   worker:
@@ -65,25 +65,25 @@ services:
       - agent-net
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
-      - AIATM_N8N_BASE_URL=http://n8n:5678
-      - AIATM_TRACKER_BASE_URL=${AIATM_TRACKER_BASE_URL:-}
-      - AIATM_CODEHOST_BASE_URL=${AIATM_CODEHOST_BASE_URL:-}
-      - AIATM_RUNNER_URL=http://agent-runner:8200
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
-      - AIATM_ARTIFACT_KEY=${AIATM_ARTIFACT_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
-      - AIATM_MIRROR_MAX_AGE_H=${AIATM_MIRROR_MAX_AGE_H:-24}
-      - AIATM_HARNESS=${AIATM_HARNESS:-fake}
-      - AIATM_MODEL_PLAN=${AIATM_MODEL_PLAN:-ollama/gemma4:e2b}
-      - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
-      - AIATM_LLM_PLAN_TIMEOUT_S=${AIATM_LLM_PLAN_TIMEOUT_S:-300}
-      - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
-      - AIATM_INFERENCE_URL=http://inference-gateway:8400
-      - AIATM_WRAPPER_URL=http://wrapper:8100
+      - SFCT_N8N_BASE_URL=http://n8n:5678
+      - SFCT_TRACKER_BASE_URL=${SFCT_TRACKER_BASE_URL:-}
+      - SFCT_CODEHOST_BASE_URL=${SFCT_CODEHOST_BASE_URL:-}
+      - SFCT_RUNNER_URL=http://agent-runner:8200
+      - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
+      - SFCT_ARTIFACT_KEY=${SFCT_ARTIFACT_KEY:-${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}}
+      - SFCT_MIRROR_MAX_AGE_H=${SFCT_MIRROR_MAX_AGE_H:-24}
+      - SFCT_HARNESS=${SFCT_HARNESS:-fake}
+      - SFCT_MODEL_PLAN=${SFCT_MODEL_PLAN:-ollama/gemma4:e2b}
+      - SFCT_MODEL_IMPLEMENT=${SFCT_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - SFCT_LLM_PLAN_TIMEOUT_S=${SFCT_LLM_PLAN_TIMEOUT_S:-300}
+      - SFCT_HARNESS_TIMEOUT_S=${SFCT_HARNESS_TIMEOUT_S:-900}
+      - SFCT_INFERENCE_URL=http://inference-gateway:8400
+      - SFCT_WRAPPER_URL=http://wrapper:8100
       # The AI workspace directory with domains.yaml and locks.yaml, which an approved spec is checked against.
       # Empty accepts any domain. The mock profile reads the workspace template.
-      - AIATM_REGISTRY_DIR=${AIATM_REGISTRY_DIR:-}
+      - SFCT_REGISTRY_DIR=${SFCT_REGISTRY_DIR:-}
     volumes:
-      - ${AIATM_WORKSPACE_DIR:-../../workspace-template}:/workspace:ro
+      - ${SFCT_WORKSPACE_DIR:-../../workspace-template}:/workspace:ro
     depends_on:
       inference-gateway:
         condition: service_healthy
@@ -100,21 +100,21 @@ services:
       - ai-atm
       - agent-net
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # only used when AIATM_OLLAMA_HOST points at an Ollama on the host
+      - "host.docker.internal:host-gateway"   # only used when SFCT_OLLAMA_HOST points at an Ollama on the host
     volumes:
       - gateway_data:/data
     environment:
-      - AIATM_GATEWAY_DB_PATH=/data/gateway.db
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
-      - AIATM_MODEL_PLAN=${AIATM_MODEL_PLAN:-ollama/gemma4:e2b}
-      - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - SFCT_GATEWAY_DB_PATH=/data/gateway.db
+      - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
+      - SFCT_MODEL_PLAN=${SFCT_MODEL_PLAN:-ollama/gemma4:e2b}
+      - SFCT_MODEL_IMPLEMENT=${SFCT_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
       # One shared token window and one call at a time, since a local GPU serves a single request at once.
-      - AIATM_INFERENCE_TPM_LIMIT=${AIATM_INFERENCE_TPM_LIMIT:-600000}
-      - AIATM_INFERENCE_MAX_CONCURRENT=${AIATM_INFERENCE_MAX_CONCURRENT:-1}
-      - AIATM_INFERENCE_QUEUE_WAIT_S=${AIATM_INFERENCE_QUEUE_WAIT_S:-120}
-      - AIATM_INFERENCE_UPSTREAM_TIMEOUT_S=${AIATM_INFERENCE_UPSTREAM_TIMEOUT_S:-300}
-      - AIATM_OLLAMA_HOST=${AIATM_OLLAMA_HOST:-http://ollama:11434}
-      - AIATM_MOCK_LLM_URL=${AIATM_MOCK_LLM_URL:-http://mock-apis:8000/llm}
+      - SFCT_INFERENCE_TPM_LIMIT=${SFCT_INFERENCE_TPM_LIMIT:-600000}
+      - SFCT_INFERENCE_MAX_CONCURRENT=${SFCT_INFERENCE_MAX_CONCURRENT:-1}
+      - SFCT_INFERENCE_QUEUE_WAIT_S=${SFCT_INFERENCE_QUEUE_WAIT_S:-120}
+      - SFCT_INFERENCE_UPSTREAM_TIMEOUT_S=${SFCT_INFERENCE_UPSTREAM_TIMEOUT_S:-300}
+      - SFCT_OLLAMA_HOST=${SFCT_OLLAMA_HOST:-http://ollama:11434}
+      - SFCT_MOCK_LLM_URL=${SFCT_MOCK_LLM_URL:-http://mock-apis:8000/llm}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8400/healthz')"]
@@ -122,11 +122,11 @@ services:
       timeout: 3s
       retries: 30
     ports:
-      - "127.0.0.1:${AIATM_GATEWAY_PORT:-8400}:8400"   # direct access for debugging
+      - "127.0.0.1:${SFCT_GATEWAY_PORT:-8400}:8400"   # direct access for debugging
 
   # Runs the coding harness. It is on agent-net only, so it cannot call the n8n webhooks or Temporal. Its own process
   # holds the git token and the integration key (to redeem a per-run token at the wrapper), the harness holds neither.
-  # It starts as root with only the capabilities it needs to hand the harness process to uid 10002 (AIATM_HARNESS_UID),
+  # It starts as root with only the capabilities it needs to hand the harness process to uid 10002 (SFCT_HARNESS_UID),
   # so the harness cannot read the runner's environment, which holds the git token.
   agent-runner:
     <<: *python
@@ -143,58 +143,58 @@ services:
     networks:
       - agent-net
     extra_hosts:
-      - "host.docker.internal:host-gateway"   # the lab host, for AIATM_HC_SSH_TARGET=<user>@host.docker.internal
+      - "host.docker.internal:host-gateway"   # the lab host, for SFCT_HC_SSH_TARGET=<user>@host.docker.internal
     volumes:
       - runner_jobs:/jobs
-      # Run artifacts. On the lab host this is /opt/agent-lab/workspace-state, set with AIATM_ARTIFACTS_VOLUME.
-      - ${AIATM_ARTIFACTS_VOLUME:-runner_artifacts}:/artifacts
+      # Run artifacts. On the lab host this is /opt/agent-lab/workspace-state, set with SFCT_ARTIFACTS_VOLUME.
+      - ${SFCT_ARTIFACTS_VOLUME:-runner_artifacts}:/artifacts
       # The git remote. The local code host swaps this for its repo volume alone (never the MR records).
-      - ${AIATM_RUNNER_GIT_MOUNT:-git_data:/git}
+      - ${SFCT_RUNNER_GIT_MOUNT:-git_data:/git}
       - ../../seeds:/seeds:ro
       # Read-only bare mirrors of the repos a run target names (scripts/syntrix-mirror-sync.sh on the lab host keeps them current).
-      - ${AIATM_MIRROR_DIR:-./data/mirrors}:/mirrors:ro
-      # The dedicated SSH key `hc` uses to reach the lab host, for AIATM_HARNESS=agent_runner.harness.hc_dispatch:factory.
+      - ${SFCT_MIRROR_DIR:-./data/mirrors}:/mirrors:ro
+      # The dedicated SSH key `hc` uses to reach the lab host, for SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory.
       # Unset, it mounts an empty file and nothing uses it. It must be mode 0600 on the host.
-      - ${AIATM_HC_SSH_KEY:-/dev/null}:/run/hc/id:ro
+      - ${SFCT_HC_SSH_KEY:-/dev/null}:/run/hc/id:ro
     environment:
-      - AIATM_GIT_CLONE_URL=${AIATM_GIT_CLONE_URL:-https://github.com/${AIATM_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
-      - AIATM_GIT_USERNAME=${AIATM_GIT_USERNAME:-x-access-token}
-      - AIATM_MIRROR_ROOT=/mirrors
-      - AIATM_TARGETS_FILE=${AIATM_TARGETS_FILE:-}
-      - AIATM_GIT_HOST_URL=${AIATM_GIT_HOST_URL:-${GITLAB_URL:-https://gitlab.com}}
-      # AIATM_RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
-      - AIATM_GIT_TOKEN=${AIATM_RUNNER_GIT_TOKEN-${AIATM_GIT_TOKEN:-}}
-      - AIATM_HARNESS=${AIATM_HARNESS:-fake}
-      - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
-      - AIATM_HARNESS_UID=10002
+      - SFCT_GIT_CLONE_URL=${SFCT_GIT_CLONE_URL:-https://github.com/${SFCT_GITHUB_REPO:-AndoNorth/ai-atm-sandbox}.git}
+      - SFCT_GIT_USERNAME=${SFCT_GIT_USERNAME:-x-access-token}
+      - SFCT_MIRROR_ROOT=/mirrors
+      - SFCT_TARGETS_FILE=${SFCT_TARGETS_FILE:-}
+      - SFCT_GIT_HOST_URL=${SFCT_GIT_HOST_URL:-${GITLAB_URL:-https://gitlab.com}}
+      # SFCT_RUNNER_GIT_TOKEN set but empty (the local code host) leaves the runner with no token at all.
+      - SFCT_GIT_TOKEN=${SFCT_RUNNER_GIT_TOKEN-${SFCT_GIT_TOKEN:-}}
+      - SFCT_HARNESS=${SFCT_HARNESS:-fake}
+      - SFCT_MODEL_IMPLEMENT=${SFCT_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - SFCT_HARNESS_UID=10002
       # The hc dispatch harness: the paired machine name, the SSH target `hc machine add` uses when it is not paired
       # yet, and the template workspace the per-run sandbox is a worktree of. None of them is a secret.
-      # AIATM_HC_SSH_TARGET (user@host of the lab host) has no default: with no pairing and no target the harness
-      # fails with "AIATM_HC_SSH_TARGET is not set". Pairing lives in the runner user's hc config under $HOME, which is
+      # SFCT_HC_SSH_TARGET (user@host of the lab host) has no default: with no pairing and no target the harness
+      # fails with "SFCT_HC_SSH_TARGET is not set". Pairing lives in the runner user's hc config under $HOME, which is
       # lost on a container re-create, so the first run after a re-create pairs again from this target.
-      - AIATM_HC_MACHINE=${AIATM_HC_MACHINE:-ozzy2}
-      - AIATM_HC_SSH_TARGET=${AIATM_HC_SSH_TARGET:-}
-      - AIATM_HC_SSH_KEY=/run/hc/id
-      - AIATM_HC_WORKSPACE=${AIATM_HC_WORKSPACE:-/opt/agent-lab/workspace}
-      - AIATM_HC_BASH=${AIATM_HC_BASH:-0}
-      - AIATM_HC_NIX=${AIATM_HC_NIX:-0}
+      - SFCT_HC_MACHINE=${SFCT_HC_MACHINE:-ozzy2}
+      - SFCT_HC_SSH_TARGET=${SFCT_HC_SSH_TARGET:-}
+      - SFCT_HC_SSH_KEY=/run/hc/id
+      - SFCT_HC_WORKSPACE=${SFCT_HC_WORKSPACE:-/opt/agent-lab/workspace}
+      - SFCT_HC_BASH=${SFCT_HC_BASH:-0}
+      - SFCT_HC_NIX=${SFCT_HC_NIX:-0}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.
-      - AIATM_WRAPPER_URL=http://wrapper:8100
-      # A key that opens only the redeem and status routes of a token handle. With AIATM_REDEEM_KEY unset the runner
+      - SFCT_WRAPPER_URL=http://wrapper:8100
+      # A key that opens only the redeem and status routes of a token handle. With SFCT_REDEEM_KEY unset the runner
       # falls back to the integration key, which is the wide key this exists to keep from it.
-      - AIATM_REDEEM_KEY=${AIATM_REDEEM_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
+      - SFCT_REDEEM_KEY=${SFCT_REDEEM_KEY:-${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}}
       # The only key that writes engine artifacts. It defaults to the integration key and can be a narrower one.
-      - AIATM_ARTIFACT_KEY=${AIATM_ARTIFACT_KEY:-${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}}
-      - AIATM_ARTIFACT_WARN_DAYS=${AIATM_ARTIFACT_WARN_DAYS:-90}
-      - AIATM_HARNESS_GID=10002
+      - SFCT_ARTIFACT_KEY=${SFCT_ARTIFACT_KEY:-${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}}
+      - SFCT_ARTIFACT_WARN_DAYS=${SFCT_ARTIFACT_WARN_DAYS:-90}
+      - SFCT_HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
       # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.
       - CLAUDE_CODE_OAUTH_TOKEN=${CLAUDE_CODE_OAUTH_TOKEN:-}
       - ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN:-}
       # Every model call of the harness goes here, so the job's allowance and the shared limit apply inside the job.
-      - AIATM_INFERENCE_URL=http://inference-gateway:8400
-      - AIATM_CANNED_PATCH_DIR=/seeds/canned-patches
-      - AIATM_HARNESS_TIMEOUT_S=${AIATM_HARNESS_TIMEOUT_S:-900}
+      - SFCT_INFERENCE_URL=http://inference-gateway:8400
+      - SFCT_CANNED_PATCH_DIR=/seeds/canned-patches
+      - SFCT_HARNESS_TIMEOUT_S=${SFCT_HARNESS_TIMEOUT_S:-900}
     depends_on:
       inference-gateway:
         condition: service_healthy
@@ -217,7 +217,7 @@ services:
     volumes:
       - ollama_models:/root/.ollama
     environment:
-      - OLLAMA_CONTEXT_LENGTH=${AIATM_OLLAMA_CONTEXT_LENGTH:-32768}
+      - OLLAMA_CONTEXT_LENGTH=${SFCT_OLLAMA_CONTEXT_LENGTH:-32768}
     healthcheck:
       test: ["CMD", "ollama", "list"]
       interval: 5s
@@ -225,7 +225,7 @@ services:
       retries: 20
     # A GPU is added by compose.gpu.yaml, which scripts/stack.sh includes when nvidia-smi is present.
 
-  # Pulls the model tags AIATM_MODEL_PLAN and AIATM_MODEL_IMPLEMENT name, then exits.
+  # Pulls the model tags SFCT_MODEL_PLAN and SFCT_MODEL_IMPLEMENT name, then exits.
   ollama-pull:
     image: ollama/ollama:0.20.5
     profiles: [live]
@@ -234,12 +234,12 @@ services:
       - ai-atm
     environment:
       - OLLAMA_HOST=http://ollama:11434
-      - AIATM_MODEL_PLAN=${AIATM_MODEL_PLAN:-ollama/gemma4:e2b}
-      - AIATM_MODEL_IMPLEMENT=${AIATM_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
+      - SFCT_MODEL_PLAN=${SFCT_MODEL_PLAN:-ollama/gemma4:e2b}
+      - SFCT_MODEL_IMPLEMENT=${SFCT_MODEL_IMPLEMENT:-ollama/gemma4:e2b}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        for m in "$$AIATM_MODEL_PLAN" "$$AIATM_MODEL_IMPLEMENT"; do
+        for m in "$$SFCT_MODEL_PLAN" "$$SFCT_MODEL_IMPLEMENT"; do
           case "$$m" in ollama/*) ollama pull "$${m#ollama/}" || exit 1 ;; esac
         done
     depends_on:
@@ -249,13 +249,13 @@ services:
   # ── profile host-ollama ───────────────────────────────────────────────────────
   # A stock Ollama listens on 127.0.0.1 only, which a container cannot reach. This forwards the docker0
   # address of the host to it, so Ollama on the host works without reconfiguring it. Not exposed beyond
-  # this machine. scripts/stack.sh points AIATM_OLLAMA_HOST and AIATM_LLM_URL at it. AIATM_OLLAMA_HOST_PORT is the port of the host's Ollama.
+  # this machine. scripts/stack.sh points SFCT_OLLAMA_HOST and SFCT_LLM_URL at it. SFCT_OLLAMA_HOST_PORT is the port of the host's Ollama.
   ollama-relay:
     image: alpine/socat
     profiles: [host-ollama]
     restart: unless-stopped
     network_mode: host
-    command: TCP-LISTEN:${AIATM_OLLAMA_HOST_PORT:-11434},fork,reuseaddr,bind=${AIATM_OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:${AIATM_OLLAMA_HOST_PORT:-11434}
+    command: TCP-LISTEN:${SFCT_OLLAMA_HOST_PORT:-11434},fork,reuseaddr,bind=${SFCT_OLLAMA_RELAY_BIND:-172.17.0.1} TCP:127.0.0.1:${SFCT_OLLAMA_HOST_PORT:-11434}
 
   # ── profile mock ──────────────────────────────────────────────────────────────
   mock-apis:
@@ -268,12 +268,12 @@ services:
       - mock_data:/data
       - ../../seeds:/seeds:ro
     environment:
-      - AIATM_MOCK_DB_PATH=/data/mock.db
-      - AIATM_SEEDS_DIR=/seeds
-      - AIATM_SANDBOX_DIR=/seeds/sandbox-package
-      - AIATM_MOCK_LLM_MODE=${AIATM_MOCK_LLM_MODE:-fixed}
+      - SFCT_MOCK_DB_PATH=/data/mock.db
+      - SFCT_SEEDS_DIR=/seeds
+      - SFCT_SANDBOX_DIR=/seeds/sandbox-package
+      - SFCT_MOCK_LLM_MODE=${SFCT_MOCK_LLM_MODE:-fixed}
     ports:
-      - "127.0.0.1:${AIATM_MOCK_APIS_PORT:-8000}:8000"   # direct access for debugging and failure injection
+      - "127.0.0.1:${SFCT_MOCK_APIS_PORT:-8000}:8000"   # direct access for debugging and failure injection
 
   # Creates the bare repo the mock profile pushes to, from the same package the sandbox repo is seeded
   # with, so a mock run and a live run edit the same files. Runs once and exits.
@@ -307,9 +307,9 @@ services:
 
   # ── profiles file-tracker and local-git ───────────────────────────────────────
   # Serves the two ports that need no outside account. It answers the same operations as the n8n workflows
-  # of a backend, so the worker and n8n reach it through AIATM_TRACKER_BASE_URL and AIATM_CODEHOST_BASE_URL, and
-  # AIATM_TRACKER_BACKEND and AIATM_CODEHOST_BACKEND decide which group of routes it exposes. It runs as the host user
-  # (AIATM_LOCAL_UID), so the ticket file a person edits on the host stays theirs after a rewrite. It never joins
+  # of a backend, so the worker and n8n reach it through SFCT_TRACKER_BASE_URL and SFCT_CODEHOST_BASE_URL, and
+  # SFCT_TRACKER_BACKEND and SFCT_CODEHOST_BACKEND decide which group of routes it exposes. It runs as the host user
+  # (SFCT_LOCAL_UID), so the ticket file a person edits on the host stays theirs after a rewrite. It never joins
   # agent-net, so the harness cannot reach it, and the runner does not mount `mrs`.
   local-backend:
     <<: *python
@@ -317,22 +317,22 @@ services:
       context: ../../python
       target: runner   # it reads the repo with git
     profiles: [file-tracker, local-git]
-    user: "${AIATM_LOCAL_UID:-10001}:${AIATM_LOCAL_GID:-10001}"
+    user: "${SFCT_LOCAL_UID:-10001}:${SFCT_LOCAL_GID:-10001}"
     command: uvicorn local_backend.app:from_env --factory --host 0.0.0.0 --port 8300
     networks:
       - ai-atm
     volumes:
-      - ${AIATM_TICKETS_DIR:-./data/tickets}:/tickets   # a directory, because a rewrite replaces the file by rename
+      - ${SFCT_TICKETS_DIR:-./data/tickets}:/tickets   # a directory, because a rewrite replaces the file by rename
       - local_repo:/local-git/repo.git
       - local_mrs:/local-git/mrs
     environment:
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
-      - AIATM_TRACKER_BACKEND=${AIATM_TRACKER_BACKEND:-github}
-      - AIATM_CODEHOST_BACKEND=${AIATM_CODEHOST_BACKEND:-github}
-      - AIATM_TRACKER_FILE=/tickets/${AIATM_TRACKER_FILE_NAME:-tickets.yaml}
-      - AIATM_LOCAL_GIT_DIR=/local-git
+      - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
+      - SFCT_TRACKER_BACKEND=${SFCT_TRACKER_BACKEND:-github}
+      - SFCT_CODEHOST_BACKEND=${SFCT_CODEHOST_BACKEND:-github}
+      - SFCT_TRACKER_FILE=/tickets/${SFCT_TRACKER_FILE_NAME:-tickets.yaml}
+      - SFCT_LOCAL_GIT_DIR=/local-git
     ports:
-      - "127.0.0.1:${AIATM_LOCAL_BACKEND_PORT:-8300}:8300"   # direct access for check-ports.sh and debugging
+      - "127.0.0.1:${SFCT_LOCAL_BACKEND_PORT:-8300}:8300"   # direct access for check-ports.sh and debugging
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/healthz')"]
       interval: 2s
@@ -344,12 +344,12 @@ services:
         required: false
 
   # ── profile jira-tracker ──────────────────────────────────────────────────────
-  # The JIRA tracker (AIATM_TRACKER_BACKEND=jira): the four tracker operations over acli, reading only. It holds the one
-  # copy of the owner's acli login, mounted read-only from AIATM_ACLI_CONFIG_DIR, and the only process that starts acli
+  # The JIRA tracker (SFCT_TRACKER_BACKEND=jira): the four tracker operations over acli, reading only. It holds the one
+  # copy of the owner's acli login, mounted read-only from SFCT_ACLI_CONFIG_DIR, and the only process that starts acli
   # refuses every command that is not on its allowlist of reads (python/jira_tracker/acli.py). It is on ai-atm only, so
   # the harness cannot reach it, and it has no token in its environment: the login is the credential. It runs as the host
   # user, because the login files are that user's and private to it. In the mock profile the mount is an empty directory
-  # and AIATM_ACLI_BIN is the fake acli of the image, which reads the mock JIRA. Any other profile never starts it, and
+  # and SFCT_ACLI_BIN is the fake acli of the image, which reads the mock JIRA. Any other profile never starts it, and
   # the default path only lets `down --profile "*"` read this file.
   jira-tracker:
     <<: *python
@@ -359,40 +359,40 @@ services:
       additional_contexts:
         acli-vendor: ../../vendor/acli
     profiles: [jira-tracker]
-    user: "${AIATM_LOCAL_UID:-10001}:${AIATM_LOCAL_GID:-10001}"
+    user: "${SFCT_LOCAL_UID:-10001}:${SFCT_LOCAL_GID:-10001}"
     networks:
       - ai-atm
     volumes:
-      - ${AIATM_ACLI_CONFIG_DIR:-./data/acli-none}:/acli-login:ro
-      # The scope file and a snapshot to replay (AIATM_JIRA_CONFIG_FILE, AIATM_JIRA_CACHE_FILE), read-only.
-      - ${AIATM_JIRA_CONFIG_DIR:-./data/jira-none}:/jira-config:ro
+      - ${SFCT_ACLI_CONFIG_DIR:-./data/acli-none}:/acli-login:ro
+      # The scope file and a snapshot to replay (SFCT_JIRA_CONFIG_FILE, SFCT_JIRA_CACHE_FILE), read-only.
+      - ${SFCT_JIRA_CONFIG_DIR:-./data/jira-none}:/jira-config:ro
     # acli works on a private copy of the login, made at start, so nothing it writes reaches the mount.
     tmpfs:
-      - /acli-home:uid=${AIATM_LOCAL_UID:-10001},gid=${AIATM_LOCAL_GID:-10001},mode=0700
-      # Where the read cache is written when AIATM_JIRA_CACHE_FILE names a file in it.
-      - /jira-cache:uid=${AIATM_LOCAL_UID:-10001},gid=${AIATM_LOCAL_GID:-10001},mode=0700
+      - /acli-home:uid=${SFCT_LOCAL_UID:-10001},gid=${SFCT_LOCAL_GID:-10001},mode=0700
+      # Where the read cache is written when SFCT_JIRA_CACHE_FILE names a file in it.
+      - /jira-cache:uid=${SFCT_LOCAL_UID:-10001},gid=${SFCT_LOCAL_GID:-10001},mode=0700
     environment:
-      - AIATM_INTEGRATION_KEY=${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY must be set}
-      - AIATM_ACLI_BIN=${AIATM_ACLI_BIN:-acli}
-      - AIATM_ACLI_LOGIN_DIR=${AIATM_ACLI_LOGIN_DIR:-}
-      - AIATM_ACLI_HOME=/acli-home
-      - AIATM_ACLI_TIMEOUT_S=${AIATM_ACLI_TIMEOUT_S:-25}
-      - AIATM_JIRA_BASE_JQL=${AIATM_JIRA_BASE_JQL:-}
-      - AIATM_JIRA_SANDBOX_LABEL=${AIATM_JIRA_SANDBOX_LABEL:-}
-      - AIATM_PROFILE=${AIATM_PROFILE:-}
-      - AIATM_JIRA_DEMO_NO_LABEL=${AIATM_JIRA_DEMO_NO_LABEL:-}
-      - AIATM_JIRA_CONFIG_FILE=${AIATM_JIRA_CONFIG_FILE:-}
-      - AIATM_JIRA_SOURCE=${AIATM_JIRA_SOURCE:-}
-      - AIATM_JIRA_GROUP=${AIATM_JIRA_GROUP:-}
-      - AIATM_JIRA_SPRINT=${AIATM_JIRA_SPRINT:-}
-      - AIATM_JIRA_CACHE_TTL_S=${AIATM_JIRA_CACHE_TTL_S:-}
-      - AIATM_JIRA_LIST_LIMIT=${AIATM_JIRA_LIST_LIMIT:-}
-      - AIATM_JIRA_CACHE_FILE=${AIATM_JIRA_CACHE_FILE:-}
-      - AIATM_JIRA_SITE_URL=${AIATM_JIRA_SITE_URL:-}
-      - AIATM_JIRA_ACCEPTANCE_FIELD=${AIATM_JIRA_ACCEPTANCE_FIELD:-}
-      - AIATM_FAKE_ACLI_JIRA_URL=${AIATM_FAKE_ACLI_JIRA_URL:-http://mock-apis:8000/jira}
+      - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
+      - SFCT_ACLI_BIN=${SFCT_ACLI_BIN:-acli}
+      - SFCT_ACLI_LOGIN_DIR=${SFCT_ACLI_LOGIN_DIR:-}
+      - SFCT_ACLI_HOME=/acli-home
+      - SFCT_ACLI_TIMEOUT_S=${SFCT_ACLI_TIMEOUT_S:-25}
+      - SFCT_JIRA_BASE_JQL=${SFCT_JIRA_BASE_JQL:-}
+      - SFCT_JIRA_SANDBOX_LABEL=${SFCT_JIRA_SANDBOX_LABEL:-}
+      - SFCT_PROFILE=${SFCT_PROFILE:-}
+      - SFCT_JIRA_DEMO_NO_LABEL=${SFCT_JIRA_DEMO_NO_LABEL:-}
+      - SFCT_JIRA_CONFIG_FILE=${SFCT_JIRA_CONFIG_FILE:-}
+      - SFCT_JIRA_SOURCE=${SFCT_JIRA_SOURCE:-}
+      - SFCT_JIRA_GROUP=${SFCT_JIRA_GROUP:-}
+      - SFCT_JIRA_SPRINT=${SFCT_JIRA_SPRINT:-}
+      - SFCT_JIRA_CACHE_TTL_S=${SFCT_JIRA_CACHE_TTL_S:-}
+      - SFCT_JIRA_LIST_LIMIT=${SFCT_JIRA_LIST_LIMIT:-}
+      - SFCT_JIRA_CACHE_FILE=${SFCT_JIRA_CACHE_FILE:-}
+      - SFCT_JIRA_SITE_URL=${SFCT_JIRA_SITE_URL:-}
+      - SFCT_JIRA_ACCEPTANCE_FIELD=${SFCT_JIRA_ACCEPTANCE_FIELD:-}
+      - SFCT_FAKE_ACLI_JIRA_URL=${SFCT_FAKE_ACLI_JIRA_URL:-http://mock-apis:8000/jira}
     ports:
-      - "127.0.0.1:${AIATM_JIRA_TRACKER_PORT:-8310}:8300"   # direct access for check-ports.sh and debugging
+      - "127.0.0.1:${SFCT_JIRA_TRACKER_PORT:-8310}:8300"   # direct access for check-ports.sh and debugging
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/healthz')"]
       interval: 2s
@@ -424,13 +424,13 @@ services:
       - --root=/local-git
       - --sandbox=/seeds/sandbox-package
       - --repo-uid=10001
-      - --mrs-uid=${AIATM_LOCAL_UID:-10001}
+      - --mrs-uid=${SFCT_LOCAL_UID:-10001}
 
 networks:
   # Shared with stacks/n8n and stacks/temporal (docker network create ai-atm).
-  # AIATM_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
+  # SFCT_NETWORK renames it, so a second, isolated copy of the stacks can run beside the first.
   ai-atm:
-    name: ${AIATM_NETWORK:-ai-atm}
+    name: ${SFCT_NETWORK:-ai-atm}
     external: true
   # The runner's own network: ordinary outbound access, but none of n8n, Temporal or the wrapper.
   agent-net: {}

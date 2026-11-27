@@ -604,14 +604,14 @@ describe('StartPage targets', () => {
       await waitFor(() =>
         expect(api.tickets).toHaveBeenLastCalledWith({ group: 'infra', sprint: 'backlog' }),
       )
-      expect(JSON.parse(sessionStorage.getItem('aiatm.ticketView') ?? '{}')).toEqual({
+      expect(JSON.parse(sessionStorage.getItem('sfct.ticketView') ?? '{}')).toEqual({
         group: 'infra',
         sprint: 'backlog',
       })
     })
 
     it('starts from the choice remembered for the session', async () => {
-      sessionStorage.setItem('aiatm.ticketView', JSON.stringify({ group: 'backend' }))
+      sessionStorage.setItem('sfct.ticketView', JSON.stringify({ group: 'backend' }))
       vi.mocked(api.trackerViews).mockResolvedValue(views)
       renderAt('/')
 

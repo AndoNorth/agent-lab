@@ -32,7 +32,7 @@ _AUTH_MARKERS = (
 _BASE_CONFIG = ["-c", "core.hooksPath=/dev/null", "-c", "advice.detachedHead=false"]
 # The only config file git reads. It sets `safe.directory`, which git honours from a file but ignores on the command line.
 _GITCONFIG = "/etc/runner-gitconfig"
-_HELPER = '!f() { echo "username=$AIATM_GIT_USERNAME"; echo "password=$AIATM_GIT_TOKEN"; }; f'
+_HELPER = '!f() { echo "username=$SFCT_GIT_USERNAME"; echo "password=$SFCT_GIT_TOKEN"; }; f'
 
 
 def _env(creds: Credentials | None) -> dict[str, str]:
@@ -46,7 +46,7 @@ def _env(creds: Credentials | None) -> dict[str, str]:
         "GIT_ASKPASS": "/bin/false",
     }
     if creds:
-        env["AIATM_GIT_USERNAME"], env["AIATM_GIT_TOKEN"] = creds.username, creds.token
+        env["SFCT_GIT_USERNAME"], env["SFCT_GIT_TOKEN"] = creds.username, creds.token
     return env
 
 

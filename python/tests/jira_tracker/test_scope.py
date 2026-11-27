@@ -174,7 +174,7 @@ def test_a_replay_serves_only_what_was_cached_and_never_calls_acli(tmp_path):
 
 
 def test_only_the_demo_setting_waives_the_opt_in_label(monkeypatch):
-    monkeypatch.delenv("AIATM_PROFILE", raising=False)
+    monkeypatch.delenv("SFCT_PROFILE", raising=False)
     with pytest.raises(ValueError, match="opt-in label"):
         scope(labels=()).validate()
     with pytest.raises(ValueError, match="opt-in label"):
@@ -183,16 +183,16 @@ def test_only_the_demo_setting_waives_the_opt_in_label(monkeypatch):
 
 
 def test_the_demo_setting_is_refused_in_the_live_profile(monkeypatch):
-    monkeypatch.setenv("AIATM_PROFILE", "live")
+    monkeypatch.setenv("SFCT_PROFILE", "live")
 
     with pytest.raises(ValueError, match="live profile"):
         scope(labels=(), demo_no_label=True).validate()
     with pytest.raises(ValueError, match="live profile"):
         scope_file.load(
             {
-                "AIATM_JIRA_BASE_JQL": "project = STX",
-                "AIATM_JIRA_DEMO_NO_LABEL": "1",
-                "AIATM_JIRA_SANDBOX_LABEL": "",
+                "SFCT_JIRA_BASE_JQL": "project = STX",
+                "SFCT_JIRA_DEMO_NO_LABEL": "1",
+                "SFCT_JIRA_SANDBOX_LABEL": "",
             }
         ).validate()
 
@@ -230,7 +230,7 @@ sprints: {active: 'sprint in openSprints()'}
 default_sprint: active
 """
     )
-    loaded = scope_file.load({"AIATM_JIRA_CONFIG_FILE": str(path), "AIATM_JIRA_GROUP": "backend"})
+    loaded = scope_file.load({"SFCT_JIRA_CONFIG_FILE": str(path), "SFCT_JIRA_GROUP": "backend"})
 
     assert loaded.labels == ("aiatm-sandbox", "claude-ticket")
     assert (loaded.group, loaded.sprint, loaded.team_field) == (
@@ -239,7 +239,7 @@ default_sprint: active
         "customfield_10001",
     )
     with pytest.raises(ValueError, match="not defined"):
-        scope_file.load({"AIATM_JIRA_CONFIG_FILE": str(path), "AIATM_JIRA_GROUP": "nope"})
+        scope_file.load({"SFCT_JIRA_CONFIG_FILE": str(path), "SFCT_JIRA_GROUP": "nope"})
 
 
 @pytest.mark.parametrize(

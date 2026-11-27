@@ -11,7 +11,7 @@
 
 ## How to get to it (user POV)
 
-Set `AIATM_CODEHOST_BACKEND=gitlab` and bring the stack up: `AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up`, then `AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh`.
+Set `SFCT_CODEHOST_BACKEND=gitlab` and bring the stack up: `SFCT_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up`, then `SFCT_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh`.
 The live profile also needs `GITLAB_PROJECT` and a token, see `docs/dev-env-setup.md`.
 
 ## Driving it with the script driver

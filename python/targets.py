@@ -138,6 +138,6 @@ def parse(text: str) -> Registry:
 
 
 def load(path: str | os.PathLike | None = None) -> Registry:
-    """The registry from AIATM_TARGETS_FILE, or the file shipped beside this module."""
-    file = Path(path or os.environ.get("AIATM_TARGETS_FILE") or DEFAULT_FILE)
+    """The registry from SFCT_TARGETS_FILE, or the file shipped beside this module."""
+    file = Path(path or os.environ.get("SFCT_TARGETS_FILE") or DEFAULT_FILE)
     return parse(file.read_text())

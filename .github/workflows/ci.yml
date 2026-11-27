@@ -65,8 +65,8 @@ jobs:
           key="$(openssl rand -hex 24)"
           cp stacks/n8n/.env.example stacks/n8n/.env
           cp stacks/ticket-agent/.env.example stacks/ticket-agent/.env
-          sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/" stacks/n8n/.env
-          sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/" stacks/ticket-agent/.env
+          sed -i "s/^SFCT_INTEGRATION_KEY=.*/SFCT_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/" stacks/n8n/.env
+          sed -i "s/^SFCT_INTEGRATION_KEY=.*/SFCT_INTEGRATION_KEY=$key/" stacks/ticket-agent/.env
 
       # stack.sh deploys the workflows with an n8n API key, which normally comes from the setup wizard.
       # Start n8n alone first, create the owner and the key, then let stack.sh bring up everything.
@@ -74,11 +74,11 @@ jobs:
         run: |
           docker network create ai-atm
           docker compose -f stacks/n8n/compose.yaml up -d --wait
-          echo "N8N_API_KEY=$(AIATM_N8N_URL=http://localhost:5678 ./scripts/bootstrap-n8n-owner.sh)" >> "$GITHUB_ENV"
+          echo "N8N_API_KEY=$(SFCT_N8N_URL=http://localhost:5678 ./scripts/bootstrap-n8n-owner.sh)" >> "$GITHUB_ENV"
 
       # check-ticket-agent.sh starts more runs an hour than the default run-start cap of 5 allows.
       - name: Mock stack up
-        run: AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+        run: SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 
       - name: Port contract and ticket-agent system
         run: |
@@ -86,22 +86,22 @@ jobs:
           ./scripts/check-ticket-agent.sh
 
       - name: GitLab code host up
-        run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
+        run: SFCT_RATE_CAP_PER_HOUR=50 SFCT_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
 
       - name: GitLab code host - port contract, its own checks and the mixed run
         run: |
           ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
           ./scripts/check-gitlab.sh
-          AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
+          SFCT_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
 
       - name: File tracker and local code host up
-        run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+        run: SFCT_RATE_CAP_PER_HOUR=50 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 
       - name: Local backends check
         run: ./scripts/check-local-backends.sh
 
       - name: JIRA tracker (a fake acli over the mock JIRA) up
-        run: AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+        run: SFCT_RATE_CAP_PER_HOUR=50 SFCT_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
 
       - name: JIRA tracker check
         run: |

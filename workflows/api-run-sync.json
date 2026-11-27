@@ -53,7 +53,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs/{{ encodeURIComponent((($('Webhook POST').isExecuted ? ($('Webhook POST').first().json.body || {}).run_id : ($('Webhook GET').first().json.query || {}).id) || 'missing')) }}",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/runs/{{ encodeURIComponent((($('Webhook POST').isExecuted ? ($('Webhook POST').first().json.body || {}).run_id : ($('Webhook GET').first().json.query || {}).id) || 'missing')) }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -164,7 +164,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_TRACKER_BASE_URL }}/tracker-set-status",
+        "url": "={{ $env.SFCT_TRACKER_BASE_URL }}/tracker-set-status",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { ticket_id: $('Expected').first().json.ticketId, status: $('Expected').first().json.expected } }}",
@@ -199,7 +199,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_TRACKER_BASE_URL }}/tracker-get-issue",
+        "url": "={{ $env.SFCT_TRACKER_BASE_URL }}/tracker-get-issue",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { ticket_id: $('Expected').first().json.ticketId } }}",
@@ -267,7 +267,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_CODEHOST_BASE_URL }}/codehost-get-mr",
+        "url": "={{ $env.SFCT_CODEHOST_BASE_URL }}/codehost-get-mr",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { mr_id: $('Expected').first().json.mrId } }}",

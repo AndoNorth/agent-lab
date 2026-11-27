@@ -76,15 +76,15 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 
 | Variable | Meaning | Default |
 | -------- | ------- | ------- |
-| `AIATM_HARNESS` | Harness factory, `agent_runner.harness.hc_dispatch:factory` for per-user token runs | the model gateway harness |
-| `AIATM_HC_MACHINE` | Name of the paired `hc` machine, required | none |
-| `AIATM_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
-| `AIATM_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
-| `AIATM_HC_WORKSPACE` | Template workspace the worktree is cut from | `/opt/agent-lab/workspace` |
-| `AIATM_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, Bash is never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | off |
-| `AIATM_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
+| `SFCT_HARNESS` | Harness factory, `agent_runner.harness.hc_dispatch:factory` for per-user token runs | the model gateway harness |
+| `SFCT_HC_MACHINE` | Name of the paired `hc` machine, required | none |
+| `SFCT_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
+| `SFCT_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
+| `SFCT_HC_WORKSPACE` | Template workspace the worktree is cut from | `/opt/agent-lab/workspace` |
+| `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, Bash is never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | off |
+| `SFCT_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
 
-`factory()` raises `HarnessUnavailable` when `AIATM_HC_MACHINE` is empty.
+`factory()` raises `HarnessUnavailable` when `SFCT_HC_MACHINE` is empty.
 The guard still refuses an ambient OAuth token, and allows only one redeemed from a handle for that run.
 
 ### Start page flow
@@ -111,7 +111,7 @@ It covers the mock harness only, because a fake token cannot authenticate a real
 
 - Unit tests for the secret store (use counts, ttl, ranges), the `hc_dispatch` harness with an injected `HcRunner`, and the redactor.
 - A workflow test for `api-secrets` that checks execution saving is off.
-- The leak check on an isolated mock copy (`AIATM_STACK_SUFFIX=-leak`), run in both directions.
+- The leak check on an isolated mock copy (`SFCT_STACK_SUFFIX=-leak`), run in both directions.
 - A live smoke test: `E2E / Manual QA` below.
 
 ## Open Questions

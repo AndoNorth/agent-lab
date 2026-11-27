@@ -1,4 +1,4 @@
-# The GitLab half of scripts/seed-sandbox.sh, chosen by AIATM_CODEHOST_BACKEND=gitlab. Source it, do not run it.
+# The GitLab half of scripts/seed-sandbox.sh, chosen by SFCT_CODEHOST_BACKEND=gitlab. Source it, do not run it.
 #
 # Seeds the GitLab sandbox project the live profile works on:
 #   1. the default branch, as one commit of seeds/sandbox-package/, when the project has no commits
@@ -11,8 +11,8 @@
 # Environment (the environment first, then a stack .env):
 #   GITLAB_PROJECT        group/name path of the project, required
 #   GITLAB_URL            default https://gitlab.com
-#   AIATM_GIT_TOKEN       a project access token, see docs/dev-env-setup.md#the-gitlab-sandbox-project-live
-#   AIATM_GIT_CLONE_URL   where the first commit is pushed, default $GITLAB_URL/$GITLAB_PROJECT.git
+#   SFCT_GIT_TOKEN       a project access token, see docs/dev-env-setup.md#the-gitlab-sandbox-project-live
+#   SFCT_GIT_CLONE_URL   where the first commit is pushed, default $GITLAB_URL/$GITLAB_PROJECT.git
 
 GL_PROJECT="${GITLAB_PROJECT:-}"
 [ -n "$GL_PROJECT" ] || GL_PROJECT="$(env_file_value GITLAB_PROJECT)"
@@ -23,9 +23,9 @@ GL_URL="${GL_URL%/}"
 [ -n "$GL_PROJECT" ] || { echo "GITLAB_PROJECT is not set, in the environment or in a stack .env: use the group/name path of the sandbox project" >&2; exit 1; }
 [[ "$GL_PROJECT" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$ ]] || { echo "GITLAB_PROJECT must look like group/name" >&2; exit 1; }
 GL_ENC="${GL_PROJECT//\//%2F}"
-TOKEN="${AIATM_GIT_TOKEN:-}"
-[ -n "$TOKEN" ] || TOKEN="$(env_file_value AIATM_GIT_TOKEN)"
-[ -n "$TOKEN" ] || { echo "AIATM_GIT_TOKEN is not set, in the environment or in a stack .env" >&2; exit 1; }
+TOKEN="${SFCT_GIT_TOKEN:-}"
+[ -n "$TOKEN" ] || TOKEN="$(env_file_value SFCT_GIT_TOKEN)"
+[ -n "$TOKEN" ] || { echo "SFCT_GIT_TOKEN is not set, in the environment or in a stack .env" >&2; exit 1; }
 
 STATUS=""
 BODY=""
@@ -60,7 +60,7 @@ echo "seeding $GL_PROJECT"
 
 # ---------------------------------------------------------------------------- 1. the first commit
 if [ "$(jq -r '.empty_repo' <<<"$BODY")" = "true" ]; then
-  if seed_push_first_commit "${AIATM_GIT_CLONE_URL:-$GL_URL/$GL_PROJECT.git}" oauth2; then
+  if seed_push_first_commit "${SFCT_GIT_CLONE_URL:-$GL_URL/$GL_PROJECT.git}" oauth2; then
     echo "  created main from seeds/sandbox-package"
     CREATED=$((CREATED + 1))
   else

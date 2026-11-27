@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs/{{ encodeURIComponent($json.body.run_id || 'missing') }}/actions/{{ encodeURIComponent($json.body.action || 'missing') }}",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/runs/{{ encodeURIComponent($json.body.run_id || 'missing') }}/actions/{{ encodeURIComponent($json.body.action || 'missing') }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

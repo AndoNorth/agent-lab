@@ -1,4 +1,4 @@
-# The run targets of the mock profile (AIATM_TARGETS_FILE). Every target clones the one mock sandbox repo, because the
+# The run targets of the mock profile (SFCT_TARGETS_FILE). Every target clones the one mock sandbox repo, because the
 # mock profile has no mirrors and no network, so these exercise the target plumbing and the Start page without a real repo.
 default: sandbox
 targets:

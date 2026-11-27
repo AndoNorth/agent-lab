@@ -268,7 +268,7 @@ async def test_no_run_token_fails_without_touching_hc(tmp_path):
 
 
 def test_factory_builds_a_harness_from_the_environment(monkeypatch):
-    monkeypatch.setenv("AIATM_HC_MACHINE", "ozzy2")
+    monkeypatch.setenv("SFCT_HC_MACHINE", "ozzy2")
 
     assert isinstance(factory(), HcDispatchHarness)
 
@@ -294,7 +294,7 @@ async def test_the_snapshot_and_worktree_add_run_under_a_flock(tmp_path):
     await harness(fake).run(adapter_input(tmp_path))
 
     script = next(a[-1] for a, _ in fake.calls if "worktree add" in a[-1])
-    assert "flock -w" in script and "9>/opt/agent-lab/workspace/.git/aiatm-dispatch.lock" in script
+    assert "flock -w" in script and "9>/opt/agent-lab/workspace/.git/sfct-dispatch.lock" in script
     assert script.index("flock") < script.index("add -A") < script.index("worktree add")
     assert "commit -q -m 'dispatch snapshot' 2>/dev/null || true" not in script
 
@@ -473,8 +473,8 @@ async def test_every_instruction_points_at_the_project_directory(tmp_path):
 
 
 async def test_hc_gets_a_minimal_environment(monkeypatch):
-    monkeypatch.setenv("AIATM_GIT_TOKEN", "g")
-    monkeypatch.setenv("AIATM_INTEGRATION_KEY", "k")
+    monkeypatch.setenv("SFCT_GIT_TOKEN", "g")
+    monkeypatch.setenv("SFCT_INTEGRATION_KEY", "k")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "t")
     seen = {}
 
@@ -492,7 +492,7 @@ async def test_hc_gets_a_minimal_environment(monkeypatch):
         pass
 
     assert seen["env"]["LANG"] == "C.UTF-8" and "PATH" in seen["env"]
-    assert not any(k.startswith("AIATM_") or "TOKEN" in k or "KEY" in k for k in seen["env"])
+    assert not any(k.startswith("SFCT_") or "TOKEN" in k or "KEY" in k for k in seen["env"])
 
 
 async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeypatch, tmp_path):
@@ -507,7 +507,7 @@ async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeyp
     out = await h.run(adapter_input(tmp_path))
 
     assert out.outcome == "failed" and out.failure.reason == "harness_error"
-    assert "AIATM_HC_SSH_TARGET is not set" in out.failure.message
+    assert "SFCT_HC_SSH_TARGET is not set" in out.failure.message
 
 
 LS_PAIRED = json.dumps(
@@ -636,10 +636,10 @@ async def test_nix_on_uses_the_observer_profile_for_a_read_only_step(tmp_path):
 
 
 def test_factory_turns_nix_on_only_when_asked(monkeypatch):
-    monkeypatch.setenv("AIATM_HC_MACHINE", "lab")
-    monkeypatch.delenv("AIATM_HC_NIX", raising=False)
+    monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.delenv("SFCT_HC_NIX", raising=False)
     assert factory()._nix is False
-    monkeypatch.setenv("AIATM_HC_NIX", "1")
+    monkeypatch.setenv("SFCT_HC_NIX", "1")
     assert factory()._nix is True
 
 
@@ -829,11 +829,11 @@ async def test_a_session_may_not_read_proc_or_the_lab_users_home(tmp_path):
 def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
     from agent_runner.harness import hc_dispatch
 
-    monkeypatch.setenv("AIATM_HC_MACHINE", "lab")
-    monkeypatch.delenv("AIATM_HC_BASH", raising=False)
+    monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.delenv("SFCT_HC_BASH", raising=False)
     assert hc_dispatch.factory()._bash is False
 
-    monkeypatch.setenv("AIATM_HC_BASH", "1")
+    monkeypatch.setenv("SFCT_HC_BASH", "1")
     assert hc_dispatch.factory()._bash is True
 
 

@@ -3,7 +3,7 @@ import path from "node:path";
 import { type Page, type TestInfo, expect, test } from "@playwright/test";
 
 /**
- * Evidence for one domain run: <AIATM_VERIFY_EVIDENCE_DIR>/<domain>/<run-id>/
+ * Evidence for one domain run: <SFCT_VERIFY_EVIDENCE_DIR>/<domain>/<run-id>/
  *   transcript.log   every step and assertion, in order, with the observed values
  *   screenshots/     NN-<name>.png, numbered in capture order
  *   data/            JSON dumps (DB rows, emails, domain-code output)
@@ -16,9 +16,9 @@ export class Evidence {
 
 	constructor(readonly domain: string) {
 		this.dir = path.join(
-			process.env.AIATM_VERIFY_EVIDENCE_DIR as string,
+			process.env.SFCT_VERIFY_EVIDENCE_DIR as string,
 			domain,
-			process.env.AIATM_VERIFY_RUN_ID as string,
+			process.env.SFCT_VERIFY_RUN_ID as string,
 		);
 		mkdirSync(path.join(this.dir, "screenshots"), { recursive: true });
 		mkdirSync(path.join(this.dir, "data"), { recursive: true });

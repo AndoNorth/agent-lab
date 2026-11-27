@@ -2,7 +2,7 @@
 # A live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with scripts/live-pass.sh: a private Ollama,
 # scripts/reset-sandbox.sh, the isolated live stacks, scripts/check-live.sh per ticket (which approves both gates and
 # compares every step with what GitHub holds, through scripts/verify-sandbox.sh), then a reset again.
-# It spends local inference and writes only to the repo named by AIATM_GITHUB_REPO. It needs a GPU and the sandbox token,
+# It spends local inference and writes only to the repo named by SFCT_GITHUB_REPO. It needs a GPU and the sandbox token,
 # so it is for the machine that has them. Run doctor.sh first: it refuses a sandbox that holds someone else's leftovers.
 # Usage: verify.sh [--ticket KEY|NUMBER]... [--answer] [--cancel] [--allow-reset] [--keep-stack]
 #        verify.sh --rehearse
@@ -33,23 +33,23 @@ done
 if [ "$rehearse" = 1 ]; then
 	source "$here/../verify-sfct-shared/scripts/env.sh"
 	# A stand-in token and the mock's repo: nothing here can reach GitHub.
-	export GITHUB_API_URL="http://localhost:$AIATM_MOCK_APIS_PORT/github" AIATM_GITHUB_REPO=mock/sandbox AIATM_GIT_TOKEN=mock-token-not-a-secret
-	cd "$AIATM_VERIFY_REPO_ROOT"
+	export GITHUB_API_URL="http://localhost:$SFCT_MOCK_APIS_PORT/github" SFCT_GITHUB_REPO=mock/sandbox SFCT_GIT_TOKEN=mock-token-not-a-secret
+	cd "$SFCT_VERIFY_REPO_ROOT"
 	echo "== seed-sandbox.sh against the mock service"
 	./scripts/seed-sandbox.sh
 	echo "== seed-sandbox.sh again, which changes nothing"
 	./scripts/seed-sandbox.sh
 	echo "== the mock service back at its seeds"
-	curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
+	curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
 	echo "verify: the seed script ran against the mock service, and is idempotent"
 	exit 0
 fi
 
-export AIATM_VERIFY_PROFILE=live
+export SFCT_VERIFY_PROFILE=live
 source "$here/../verify-sfct-shared/scripts/env.sh"
 source "$here/live-env.sh"
 [ "$keep_stack" = 1 ] || live+=(--down)
-cd "$AIATM_VERIFY_REPO_ROOT"
+cd "$SFCT_VERIFY_REPO_ROOT"
 echo "== live-pass.sh ${live[*]}"
 ./scripts/live-pass.sh "${live[@]}"
 echo "verify: the live pass passed"

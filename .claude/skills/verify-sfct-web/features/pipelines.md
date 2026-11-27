@@ -21,5 +21,5 @@ It skips itself on a stack that offers one pipeline and on the JIRA tracker.
 ## Gotchas
 
 - Select by the label `Pipeline`.
-- The mock stack reads pipelines from `workspace-template/pipelines` through `AIATM_PIPELINES_DIR`.
+- The mock stack reads pipelines from `workspace-template/pipelines` through `SFCT_PIPELINES_DIR`.
 - The run is left at the decisions gate and cancelled at the end, because an open run keeps its ticket busy.

@@ -12,13 +12,13 @@
 
 In the web app, choose a small budget, start a run on a large ticket, and watch the run stop at "Budget exceeded", then press Extend.
 The Dev drawer shows the rate and lets the owner trigger the limits on demand.
-The owner's script is `./scripts/check-guardrails.sh` on a stack brought up with `AIATM_RATE_CAP_PER_HOUR=50`.
+The owner's script is `./scripts/check-guardrails.sh` on a stack brought up with `SFCT_RATE_CAP_PER_HOUR=50`.
 
 ## Driving it with the script driver
 
 `verify.sh` runs `check-guardrails.sh` against the copy.
 The check re-runs `stack.sh mock up` with a cap one above what the last hour used, so the environment must stay exported: it is, through `env.sh`.
-The ledger comparison reads the gateway on `$AIATM_GATEWAY_DIRECT_URL`.
+The ledger comparison reads the gateway on `$SFCT_GATEWAY_DIRECT_URL`.
 
 ## Gotchas
 

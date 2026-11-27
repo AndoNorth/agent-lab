@@ -41,7 +41,7 @@ The map is in [features/README.md](features/README.md).
 
 ## Evidence
 
-`$AIATM_VERIFY_EVIDENCE_DIR/web/<run-id>/` holds:
+`$SFCT_VERIFY_EVIDENCE_DIR/web/<run-id>/` holds:
 
 - `screenshots/NN-<name>.png` from Playwright, and `axi/screenshots/` from chrome-devtools-axi, numbered in the order they were taken.
 - `data/*.json` and `axi/data/`: the run as `GET /webhook/runs/<id>` reports it after each action, including `run-final.json`.
@@ -54,5 +54,5 @@ Web is the one domain where screenshots are expected.
 ## When it fails
 
 The failing step names what it expected and what the page held.
-Look at the screenshot taken just before, the matching `data/*.json`, and `$AIATM_VERIFY_EVIDENCE_DIR/stack/web-<port>.log`.
+Look at the screenshot taken just before, the matching `data/*.json`, and `$SFCT_VERIFY_EVIDENCE_DIR/stack/web-<port>.log`.
 Run `$S/doctor.sh --web` if the page does not load or the proxy does not reach n8n.

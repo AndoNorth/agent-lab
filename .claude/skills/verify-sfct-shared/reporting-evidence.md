@@ -2,7 +2,7 @@
 
 Proof that only exists on the machine that ran the verifier is not proof for a reviewer.
 Every `verify-sfct-<domain>` skill points here for how its evidence reaches the pull request.
-Write the report after the run, from the files the run kept under `$AIATM_VERIFY_EVIDENCE_DIR`.
+Write the report after the run, from the files the run kept under `$SFCT_VERIFY_EVIDENCE_DIR`.
 The PR title and body follow the `pr-format` skill.
 The evidence goes in the body: in `## Test plan` on a plain PR, and in `## Validation` on the pipeline path (see below).
 
@@ -163,9 +163,9 @@ On the pipeline path the finalization pass replaces steps 3 to 5, and `publish-e
 
 ```bash
 S=.claude/skills/verify-sfct-shared/scripts
-$S/publish-evidence.sh --evidence-dir "$AIATM_VERIFY_EVIDENCE_DIR" \
-  "$AIATM_VERIFY_EVIDENCE_DIR/web/<run-id>/screenshots/03-plan-gate.png" \
-  "$AIATM_VERIFY_EVIDENCE_DIR/web/<run-id>/transcript.log"
+$S/publish-evidence.sh --evidence-dir "$SFCT_VERIFY_EVIDENCE_DIR" \
+  "$SFCT_VERIFY_EVIDENCE_DIR/web/<run-id>/screenshots/03-plan-gate.png" \
+  "$SFCT_VERIFY_EVIDENCE_DIR/web/<run-id>/transcript.log"
 ```
 
 It copies the files to the orphan branch `verify-evidence` on origin under `<code-branch>/<path inside the evidence directory>`, in one new commit, and prints one line per file: the relative path, a tab, and the markdown to paste.

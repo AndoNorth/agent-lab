@@ -38,7 +38,7 @@ FOLLOW_UP = [
 class LlmState:
     """Runtime settings of the mock LLM. `mode` is toggled through the admin endpoint."""
 
-    mode: str = field(default_factory=lambda: os.environ.get("AIATM_MOCK_LLM_MODE", "fixed"))
+    mode: str = field(default_factory=lambda: os.environ.get("SFCT_MOCK_LLM_MODE", "fixed"))
 
 
 class Message(BaseModel):

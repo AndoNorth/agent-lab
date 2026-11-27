@@ -14,7 +14,7 @@
 
 ## How to get to it (user POV)
 
-Start the stack with `AIATM_TRACKER_BACKEND=jira`, open Home, pick a ticket, start a run and approve both gates.
+Start the stack with `SFCT_TRACKER_BACKEND=jira`, open Home, pick a ticket, start a run and approve both gates.
 In the mock profile `acli` is a fake over the mock JIRA, so this needs no account and no login.
 
 ## Driving it with Playwright and chrome-devtools-axi
@@ -34,9 +34,9 @@ Both compare the page with `GET /webhook/run` (`ticket.read_only`, `skipped`, th
 ### A team-grouped board from a snapshot
 
 A snapshot of a real board replays with no login: put a scope file and the cache file in a directory and start the stack with
-`AIATM_JIRA_CONFIG_DIR=<dir> AIATM_JIRA_CONFIG_FILE=scope.yaml AIATM_JIRA_CACHE_FILE=cache.json AIATM_JIRA_SOURCE=cache AIATM_JIRA_DEMO_NO_LABEL=1 AIATM_JIRA_BASE_JQL=<the base_jql of the file>`
+`SFCT_JIRA_CONFIG_DIR=<dir> SFCT_JIRA_CONFIG_FILE=scope.yaml SFCT_JIRA_CACHE_FILE=cache.json SFCT_JIRA_SOURCE=cache SFCT_JIRA_DEMO_NO_LABEL=1 SFCT_JIRA_BASE_JQL=<the base_jql of the file>`
 through `launch.sh --web --tracker jira`.
-The environment's `AIATM_JIRA_BASE_JQL` outranks the file, and the mock profile sets one that the snapshot does not match, so set it to the file's.
+The environment's `SFCT_JIRA_BASE_JQL` outranks the file, and the mock profile sets one that the snapshot does not match, so set it to the file's.
 Check that `GET /webhook/tickets` has `team` and `tracker_status` on each ticket, that the page's sections equal the teams in it, and compare the badges with the board.
 Keep the snapshot and its screenshots out of git: they hold real ticket titles.
 

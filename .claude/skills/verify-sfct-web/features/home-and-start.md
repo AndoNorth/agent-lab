@@ -10,7 +10,7 @@
 
 ## How to get to it (user POV)
 
-Open the web app at `$AIATM_VERIFY_WEB_URL` (`http://localhost:<base+7>`).
+Open the web app at `$SFCT_VERIFY_WEB_URL` (`http://localhost:<base+7>`).
 The Start page is the home page: pick a ticket card, pick a budget, press Start run.
 
 ## Driving it with Playwright and chrome-devtools-axi
@@ -22,12 +22,12 @@ By hand:
 
 ```bash
 source $S/env.sh
-chrome-devtools-axi open "$AIATM_VERIFY_WEB_URL"
+chrome-devtools-axi open "$SFCT_VERIFY_WEB_URL"
 ```
 
 ## Gotchas
 
 - The app upper-cases many labels with CSS, so match on `textContent`, not `innerText`.
-- The dev server proxies `/webhook` to the copy's n8n through `AIATM_N8N_PROXY`.
+- The dev server proxies `/webhook` to the copy's n8n through `SFCT_N8N_PROXY`.
   Without it the page loads and the ticket list is empty, which `doctor.sh --web` reports as a failed proxy check.
 - Both drivers reset the mock tracker, so a ticket you started by hand is back at its seed.

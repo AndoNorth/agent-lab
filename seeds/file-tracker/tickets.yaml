@@ -1,4 +1,4 @@
-# The file tracker (AIATM_TRACKER_BACKEND=file). Same seeds as the live GitHub sandbox, one item each.
+# The file tracker (SFCT_TRACKER_BACKEND=file). Same seeds as the live GitHub sandbox, one item each.
 # Edit it by hand while the stack runs: the service reads it on every request, so a new item shows on
 # the Start page after a refresh, and comments in this file survive the agent's own writes.
 #

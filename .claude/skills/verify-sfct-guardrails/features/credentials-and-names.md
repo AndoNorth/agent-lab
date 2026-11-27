@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Env names: every variable this repo introduces is `AIATM_*`, tool-defined names keep their own, and `GITHUB_TOKEN` and `GITLAB_TOKEN` are assigned only by the deploy script.
+- Env names: every variable this repo introduces is `SFCT_*`, tool-defined names keep their own, and `GITHUB_TOKEN` and `GITLAB_TOKEN` are assigned only by the deploy script.
 - The harness holds no git token or remote: the runner's environment and workspace carry neither.
 - The credential is passed inline to the publish step and never written to its config.
 - The runner refuses a Claude subscription token (`CLAUDE_CODE_OAUTH_TOKEN`).

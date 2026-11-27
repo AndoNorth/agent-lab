@@ -37,34 +37,34 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        n8n = os.environ.get("AIATM_N8N_BASE_URL", "http://n8n:5678")
+        n8n = os.environ.get("SFCT_N8N_BASE_URL", "http://n8n:5678")
         default_ports = f"{n8n.rstrip('/')}/webhook/int"
         return cls(
             temporal_address=os.environ.get("TEMPORAL_ADDRESS", "localhost:7233"),
-            task_queue=os.environ.get("AIATM_TASK_QUEUE", "ticket-to-mr"),
+            task_queue=os.environ.get("SFCT_TASK_QUEUE", "ticket-to-mr"),
             n8n_base_url=n8n,
             # Both ports default to n8n's webhooks, and point at local-backend for the file and local backends.
-            tracker_base_url=os.environ.get("AIATM_TRACKER_BASE_URL") or default_ports,
-            codehost_base_url=os.environ.get("AIATM_CODEHOST_BASE_URL") or default_ports,
-            runner_url=os.environ.get("AIATM_RUNNER_URL", "http://agent-runner:8200"),
-            wrapper_url=os.environ.get("AIATM_WRAPPER_URL", "http://wrapper:8100"),
-            integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
-            redeem_key=os.environ.get("AIATM_REDEEM_KEY", ""),
-            harness=os.environ.get("AIATM_HARNESS", "fake"),
-            model_plan=os.environ.get("AIATM_MODEL_PLAN", "mock/fixed"),
-            model_implement=os.environ.get("AIATM_MODEL_IMPLEMENT", "mock/fixed"),
-            llm_plan_timeout_s=float(os.environ.get("AIATM_LLM_PLAN_TIMEOUT_S", "300")),
-            harness_timeout_s=float(os.environ.get("AIATM_HARNESS_TIMEOUT_S", "900")),
-            inference_url=os.environ.get("AIATM_INFERENCE_URL", "http://inference-gateway:8400"),
-            rate_cap_per_hour=int(os.environ.get("AIATM_RATE_CAP_PER_HOUR", "5")),
-            min_llm_tokens=int(os.environ.get("AIATM_MIN_LLM_TOKENS", "500")),
-            pipelines_dir=os.environ.get("AIATM_PIPELINES_DIR", ""),
-            registry_dir=os.environ.get("AIATM_REGISTRY_DIR", ""),
-            ci_poll_s=int(os.environ.get("AIATM_CI_POLL_S", "30")),
-            ci_wait_s=int(os.environ.get("AIATM_CI_WAIT_S", "0")),
-            ci_fix_attempts=int(os.environ.get("AIATM_CI_FIX_ATTEMPTS", "2")),
-            mirror_max_age_h=float(os.environ.get("AIATM_MIRROR_MAX_AGE_H", "24")),
-            artifact_key=os.environ.get("AIATM_ARTIFACT_KEY", ""),
+            tracker_base_url=os.environ.get("SFCT_TRACKER_BASE_URL") or default_ports,
+            codehost_base_url=os.environ.get("SFCT_CODEHOST_BASE_URL") or default_ports,
+            runner_url=os.environ.get("SFCT_RUNNER_URL", "http://agent-runner:8200"),
+            wrapper_url=os.environ.get("SFCT_WRAPPER_URL", "http://wrapper:8100"),
+            integration_key=os.environ.get("SFCT_INTEGRATION_KEY", ""),
+            redeem_key=os.environ.get("SFCT_REDEEM_KEY", ""),
+            harness=os.environ.get("SFCT_HARNESS", "fake"),
+            model_plan=os.environ.get("SFCT_MODEL_PLAN", "mock/fixed"),
+            model_implement=os.environ.get("SFCT_MODEL_IMPLEMENT", "mock/fixed"),
+            llm_plan_timeout_s=float(os.environ.get("SFCT_LLM_PLAN_TIMEOUT_S", "300")),
+            harness_timeout_s=float(os.environ.get("SFCT_HARNESS_TIMEOUT_S", "900")),
+            inference_url=os.environ.get("SFCT_INFERENCE_URL", "http://inference-gateway:8400"),
+            rate_cap_per_hour=int(os.environ.get("SFCT_RATE_CAP_PER_HOUR", "5")),
+            min_llm_tokens=int(os.environ.get("SFCT_MIN_LLM_TOKENS", "500")),
+            pipelines_dir=os.environ.get("SFCT_PIPELINES_DIR", ""),
+            registry_dir=os.environ.get("SFCT_REGISTRY_DIR", ""),
+            ci_poll_s=int(os.environ.get("SFCT_CI_POLL_S", "30")),
+            ci_wait_s=int(os.environ.get("SFCT_CI_WAIT_S", "0")),
+            ci_fix_attempts=int(os.environ.get("SFCT_CI_FIX_ATTEMPTS", "2")),
+            mirror_max_age_h=float(os.environ.get("SFCT_MIRROR_MAX_AGE_H", "24")),
+            artifact_key=os.environ.get("SFCT_ARTIFACT_KEY", ""),
         )
 
     @property

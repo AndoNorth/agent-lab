@@ -16,7 +16,7 @@ The owner runs `./scripts/live-pass.sh --ticket BUG-403`, or uses the web app ag
 ## Driving it with the harness
 
 ```bash
-export AIATM_VERIFY_PROFILE=live
+export SFCT_VERIFY_PROFILE=live
 $S/run.sh sandbox script -- --ticket BUG-403 [--ticket BUG-404 --answer] [--cancel]
 ```
 

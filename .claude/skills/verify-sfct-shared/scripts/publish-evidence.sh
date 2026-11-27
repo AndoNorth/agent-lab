@@ -3,7 +3,7 @@
 # markdown links, so a reviewer can see the proof inside the pull request instead of on this machine.
 #
 # Usage: publish-evidence.sh [--dry-run] [--branch <code-branch>] [--evidence-dir <dir>]... <file>...
-#   --evidence-dir  root(s) the files must live in (repeatable). Default: $AIATM_VERIFY_EVIDENCE_DIR.
+#   --evidence-dir  root(s) the files must live in (repeatable). Default: $SFCT_VERIFY_EVIDENCE_DIR.
 #   --branch        code branch the evidence belongs to. Default: the current branch.
 #   --dry-run       validate and list what would be published, push nothing.
 #
@@ -20,17 +20,17 @@
 #   - Appends to the tip of verify-evidence with a plain (fast-forward) push, never forces, retries once on a lost race,
 #     and refuses to use a branch whose tip lacks the .verify-evidence marker file.
 #   - Existing evidence is immutable: re-publishing identical content is a no-op, different content at the same path is refused.
-# Env: AIATM_VERIFY_EVIDENCE_BRANCH (default verify-evidence), AIATM_VERIFY_EVIDENCE_REMOTE (default origin).
+# Env: SFCT_VERIFY_EVIDENCE_BRANCH (default verify-evidence), SFCT_VERIFY_EVIDENCE_REMOTE (default origin).
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-EVIDENCE_BRANCH="${AIATM_VERIFY_EVIDENCE_BRANCH:-verify-evidence}"
-REMOTE="${AIATM_VERIFY_EVIDENCE_REMOTE:-origin}"
+EVIDENCE_BRANCH="${SFCT_VERIFY_EVIDENCE_BRANCH:-verify-evidence}"
+REMOTE="${SFCT_VERIFY_EVIDENCE_REMOTE:-origin}"
 MARKER=".verify-evidence"
 MAX_BYTES=$((10 * 1024 * 1024))
 
 die() { echo "publish-evidence: $*" >&2; exit 1; }
-git_() { git -C "$AIATM_VERIFY_REPO_ROOT" "$@"; }
+git_() { git -C "$SFCT_VERIFY_REPO_ROOT" "$@"; }
 
 dry_run=0
 branch=""
@@ -48,7 +48,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ ${#files[@]} -gt 0 ] || die "no files given"
-[ ${#roots[@]} -gt 0 ] || roots=("$AIATM_VERIFY_EVIDENCE_DIR")
+[ ${#roots[@]} -gt 0 ] || roots=("$SFCT_VERIFY_EVIDENCE_DIR")
 [ -n "$branch" ] || branch="$(git_ branch --show-current)"
 [ -n "$branch" ] || die "not on a branch; pass --branch"
 [ "$EVIDENCE_BRANCH" != "$branch" ] || die "refusing to publish evidence onto the code branch $branch"

@@ -1,9 +1,9 @@
 /**
  * The product's own HTTP API through this copy's n8n, read as a second view beside the page: what a verifier saw on
- * screen is only proof when the API agrees. Every call goes to AIATM_N8N_URL, the isolated stack, never to a default port.
+ * screen is only proof when the API agrees. Every call goes to SFCT_N8N_URL, the isolated stack, never to a default port.
  */
-const base = (): string => process.env.AIATM_N8N_URL as string;
-const mockAdmin = (): string => process.env.AIATM_MOCK_ADMIN_DIRECT_URL as string;
+const base = (): string => process.env.SFCT_N8N_URL as string;
+const mockAdmin = (): string => process.env.SFCT_MOCK_ADMIN_DIRECT_URL as string;
 
 async function getJson<T>(url: string): Promise<T> {
 	const res = await fetch(url, { signal: AbortSignal.timeout(30_000) });

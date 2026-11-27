@@ -1,9 +1,9 @@
 """The slice of the GitLab REST API that the GitLab backend and scripts/seed-sandbox.sh call, with GitLab's field names.
 
-One project is served (`mock/sandbox`, or AIATM_MOCK_GITLAB_PROJECT). Any other project path answers 404, as an
+One project is served (`mock/sandbox`, or SFCT_MOCK_GITLAB_PROJECT). Any other project path answers 404, as an
 unreachable project does. Merge requests and notes are records in SQLite beside the GitHub ones, and a merge request
 never reads the git remote the runner pushes to. The repository tree and raw files come from the sandbox package, the
-same files the GitHub mock serves. When AIATM_MOCK_GITLAB_REPO names a bare git repo (the seed tests), that repo decides
+same files the GitHub mock serves. When SFCT_MOCK_GITLAB_REPO names a bare git repo (the seed tests), that repo decides
 whether the project is empty, and a push to it is what makes it non-empty. Branch protection is a record, and a push to
 the bare repo is not refused by it.
 
@@ -24,7 +24,7 @@ from mock_apis.chaos import inject
 from mock_apis.github import SANDBOX_ROOT, _flaky_mr_fails, _now, _page
 from mock_apis.github import _files as sandbox_files
 
-PROJECT = os.environ.get("AIATM_MOCK_GITLAB_PROJECT", "mock/sandbox")
+PROJECT = os.environ.get("SFCT_MOCK_GITLAB_PROJECT", "mock/sandbox")
 BRANCH = "main"
 WEB_BASE = "http://mock-gitlab.test"
 LEVELS = {0: "No one", 30: "Developers + Maintainers", 40: "Maintainers"}
@@ -55,7 +55,7 @@ PIPELINE_STATUSES = (
 
 
 def _repo_has_main() -> bool:
-    repo = os.environ.get("AIATM_MOCK_GITLAB_REPO")
+    repo = os.environ.get("SFCT_MOCK_GITLAB_REPO")
     if not repo:
         return True
     done = subprocess.run(

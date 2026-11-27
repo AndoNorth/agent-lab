@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 
-data = os.environ.get("AIATM_SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
+data = os.environ.get("SFCT_SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
 out = sys.argv[1]
 args = sys.argv[2:]
 issue = args[args.index("--issue") + 1] if "--issue" in args else "truncate-suffix"

@@ -44,7 +44,7 @@ class Scope:
     def validate(self) -> "Scope":
         if not self.base_jql.strip():
             raise ValueError(
-                "AIATM_JIRA_BASE_JQL is required: it scopes every read to a team or project"
+                "SFCT_JIRA_BASE_JQL is required: it scopes every read to a team or project"
             )
         bad = [x for x in self.labels if not LABEL.fullmatch(x)]
         if bad:
@@ -52,9 +52,9 @@ class Scope:
         if not self.labels and not self.demo_no_label:
             # Without the label every ticket of the scope would be in play, so only the loud demo setting may waive it.
             raise ValueError("an opt-in label is required: it is what puts a ticket in play")
-        if self.demo_no_label and os.environ.get("AIATM_PROFILE") == "live":
+        if self.demo_no_label and os.environ.get("SFCT_PROFILE") == "live":
             raise ValueError(
-                "AIATM_JIRA_DEMO_NO_LABEL is refused in the live profile: real runs always filter by label"
+                "SFCT_JIRA_DEMO_NO_LABEL is refused in the live profile: real runs always filter by label"
             )
         if not self.dispatch_statuses or any(not x.strip() for x in self.dispatch_statuses):
             raise ValueError("dispatch_statuses must name at least one JIRA status")
@@ -83,10 +83,10 @@ class Scope:
 
 
 def load(env: dict[str, str] | None = None) -> Scope:
-    """The scope from the file named by AIATM_JIRA_CONFIG_FILE, if any, over the plain AIATM_JIRA_* settings."""
+    """The scope from the file named by SFCT_JIRA_CONFIG_FILE, if any, over the plain SFCT_JIRA_* settings."""
     env = dict(os.environ if env is None else env)
     data: dict = {}
-    path = env.get("AIATM_JIRA_CONFIG_FILE")
+    path = env.get("SFCT_JIRA_CONFIG_FILE")
     if path:
         loaded = YAML(typ="safe").load(Path(path).read_text())
         if not isinstance(loaded, dict):
@@ -97,28 +97,28 @@ def load(env: dict[str, str] | None = None) -> Scope:
         return env.get(name) or data.get(key) or default
 
     labels = data.get("opt_in_labels")
-    if env.get("AIATM_JIRA_SANDBOX_LABEL"):
+    if env.get("SFCT_JIRA_SANDBOX_LABEL"):
         # One label, or several separated by commas: a ticket with any of them is in play.
-        labels = [x.strip() for x in env["AIATM_JIRA_SANDBOX_LABEL"].split(",") if x.strip()]
-    cache_file = pick("AIATM_JIRA_CACHE_FILE", "cache_file")
+        labels = [x.strip() for x in env["SFCT_JIRA_SANDBOX_LABEL"].split(",") if x.strip()]
+    cache_file = pick("SFCT_JIRA_CACHE_FILE", "cache_file")
     fields = data.get("fields") or {}
     return Scope(
-        base_jql=str(pick("AIATM_JIRA_BASE_JQL", "base_jql", "")),
+        base_jql=str(pick("SFCT_JIRA_BASE_JQL", "base_jql", "")),
         labels=tuple(str(x) for x in (labels if labels is not None else ["aiatm-sandbox"])),
         dispatch_statuses=tuple(str(x) for x in (data.get("dispatch_statuses") or ["To Do"])),
-        site_url=pick("AIATM_JIRA_SITE_URL", "site_url"),
-        acceptance_field=env.get("AIATM_JIRA_ACCEPTANCE_FIELD") or fields.get("acceptance"),
+        site_url=pick("SFCT_JIRA_SITE_URL", "site_url"),
+        acceptance_field=env.get("SFCT_JIRA_ACCEPTANCE_FIELD") or fields.get("acceptance"),
         team_field=fields.get("team"),
         status_map={str(k): str(v) for k, v in (data.get("status_map") or {}).items()},
         groups={str(k): str(v) for k, v in (data.get("groups") or {}).items()},
         sprints={str(k): str(v) for k, v in (data.get("sprints") or {}).items()},
-        group=env.get("AIATM_JIRA_GROUP") or None,
-        sprint=env.get("AIATM_JIRA_SPRINT") or data.get("default_sprint") or None,
-        list_limit=int(env.get("AIATM_JIRA_LIST_LIMIT") or data.get("list_limit") or 0),
-        cache_ttl_s=float(env.get("AIATM_JIRA_CACHE_TTL_S") or data.get("cache_ttl_s") or 0),
+        group=env.get("SFCT_JIRA_GROUP") or None,
+        sprint=env.get("SFCT_JIRA_SPRINT") or data.get("default_sprint") or None,
+        list_limit=int(env.get("SFCT_JIRA_LIST_LIMIT") or data.get("list_limit") or 0),
+        cache_ttl_s=float(env.get("SFCT_JIRA_CACHE_TTL_S") or data.get("cache_ttl_s") or 0),
         cache_file=Path(cache_file) if cache_file else None,
-        replay=(env.get("AIATM_JIRA_SOURCE") or data.get("source") or "acli") == "cache",
-        demo_no_label=(env.get("AIATM_JIRA_DEMO_NO_LABEL") or str(data.get("demo_no_label", "")))
+        replay=(env.get("SFCT_JIRA_SOURCE") or data.get("source") or "acli") == "cache",
+        demo_no_label=(env.get("SFCT_JIRA_DEMO_NO_LABEL") or str(data.get("demo_no_label", "")))
         .strip()
         .lower()
         in ("1", "true", "yes"),

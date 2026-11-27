@@ -201,9 +201,9 @@ async def stack_of(tmp_path, up: Upstream, clock: Clock, **overrides):
             models={},
         )
         env = {
-            "AIATM_MOCK_LLM_URL": f"{up_url}/llm",
-            "AIATM_OLLAMA_HOST": f"{up_url}/ollama",
-            "AIATM_ANTHROPIC_API_URL": up_url,
+            "SFCT_MOCK_LLM_URL": f"{up_url}/llm",
+            "SFCT_OLLAMA_HOST": f"{up_url}/ollama",
+            "SFCT_ANTHROPIC_API_URL": up_url,
             "ANTHROPIC_API_KEY": "sk-ant-real",
             **overrides,
         }

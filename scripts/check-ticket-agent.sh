@@ -12,36 +12,36 @@
 # to completion without repeating a done step.
 # The port operations themselves are checked by scripts/check-ports.sh.
 #
-# It expects the backends the stack runs, which it reads from AIATM_TRACKER_BACKEND and AIATM_CODEHOST_BACKEND (github
-# when unset), so bring the stack up with the same values: AIATM_CODEHOST_BACKEND=gitlab runs this check as a mixed run
+# It expects the backends the stack runs, which it reads from SFCT_TRACKER_BACKEND and SFCT_CODEHOST_BACKEND (github
+# when unset), so bring the stack up with the same values: SFCT_CODEHOST_BACKEND=gitlab runs this check as a mixed run
 # (GitHub tracker, GitLab code host), and adds the checks of the merge request on GitLab: one merge request after a change
 # request, one rework note, and the pipeline status that the Tracker and MR check shows as ci.
 #
-# A run counts against the hourly run-start cap (AIATM_RATE_CAP_PER_HOUR, 5 by default), and this script starts more than
-# that, so bring the stack up with the cap raised: AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+# A run counts against the hourly run-start cap (SFCT_RATE_CAP_PER_HOUR, 5 by default), and this script starts more than
+# that, so bring the stack up with the cap raised: SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 # The mock tracker is reset to its seeds first. The mock LLM is switched to its fixed-reply mode for the
 # checks, so none of them needs Ollama, and put back to the mode it was in when the script ends.
 #
 # Usage:
 #   ./scripts/check-ticket-agent.sh
-#   AIATM_N8N_URL=http://localhost:15678 AIATM_MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin ./scripts/check-ticket-agent.sh
+#   SFCT_N8N_URL=http://localhost:15678 SFCT_MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin ./scripts/check-ticket-agent.sh
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
-: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+: "${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 llm_mode_fixed
 # Nothing an earlier script left open may hold a ticket here, and nothing this one starts may outlive it.
 cleanup() { cancel_open_runs || true; restore_llm_mode; }
 trap cleanup EXIT
 cancel_open_runs
-AIATM_GATEWAY_DIRECT_URL="${AIATM_GATEWAY_DIRECT_URL:-http://localhost:8400}"
+SFCT_GATEWAY_DIRECT_URL="${SFCT_GATEWAY_DIRECT_URL:-http://localhost:8400}"
 # Start from the seeded mock tracker, so the check gives the same answer on a second run.
-curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $AIATM_MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
+curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $SFCT_MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
 # The seeded ticket the run works on: mock issue 2, "Sign webhook payloads", which has a canned patch.
 TICKET_ID=2
-WANT_TRACKER="${AIATM_TRACKER_BACKEND:-github}"
-WANT_CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
+WANT_TRACKER="${SFCT_TRACKER_BACKEND:-github}"
+WANT_CODEHOST="${SFCT_CODEHOST_BACKEND:-github}"
 
 FAILS=0
 STATUS=""
@@ -52,7 +52,7 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 # req METHOD PATH [JSON] [KEY]  ->  sets STATUS and BODY
 req() {
   local method="$1" path="$2" data="${3:-}" key="${4:-}" out
-  local args=(-s -w $'\n%{http_code}' -X "$method" "$AIATM_N8N_URL$path" -H 'Content-Type: application/json')
+  local args=(-s -w $'\n%{http_code}' -X "$method" "$SFCT_N8N_URL$path" -H 'Content-Type: application/json')
   [ -n "$data" ] && args+=(-d "$data")
   [ -n "$key" ] && args+=(-H "X-Integration-Key: $key")
   out="$(curl "${args[@]}")"
@@ -70,7 +70,7 @@ check() {
   fi
 }
 
-echo "ticket-agent check against $AIATM_N8N_URL"
+echo "ticket-agent check against $SFCT_N8N_URL"
 
 echo "web-facing workflows"
 req GET /webhook/profile
@@ -88,20 +88,20 @@ check "run-sync on an unknown run is a 404" 404 '.error == "not_found"'
 
 echo "plan call"
 # Every model call goes through the inference gateway, which refuses a job that has no token allowance.
-curl -fs -X PUT "$AIATM_GATEWAY_DIRECT_URL/runs/run-2-aaaaaaaa/allowance" -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -H 'Content-Type: application/json' \
-  -d '{"job_id":"run-2-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $AIATM_GATEWAY_DIRECT_URL" >&2; exit 2; }
-TICKET="$(curl -s -X POST "$AIATM_N8N_URL/webhook/int/tracker-get-issue" -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\"}")"
-DIGEST="$(curl -s -X POST "$AIATM_N8N_URL/webhook/int/codehost-get-digest" -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"hint_paths":["src/acme/webhooks.py"]}')"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+curl -fs -X PUT "$SFCT_GATEWAY_DIRECT_URL/runs/run-2-aaaaaaaa/allowance" -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -H 'Content-Type: application/json' \
+  -d '{"job_id":"run-2-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $SFCT_GATEWAY_DIRECT_URL" >&2; exit 2; }
+TICKET="$(curl -s -X POST "$SFCT_N8N_URL/webhook/int/tracker-get-issue" -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET_ID\"}")"
+DIGEST="$(curl -s -X POST "$SFCT_N8N_URL/webhook/int/codehost-get-digest" -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -H 'Content-Type: application/json' -d '{"hint_paths":["src/acme/webhooks.py"]}')"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "llm-plan returns a plan, a confidence and usage with the model" 200 '.outcome == "plan" and (.plan_md | contains("## Plan")) and .confidence == 0.9 and .usage.input_tokens > 0 and .usage.output_tokens > 0 and .usage.model == "mock/fixed"'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: "too vague", max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "llm-plan passes the feedback into the next plan" 200 '(.plan_md | contains("too vague"))'
 req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')"
 [ "$STATUS" = "403" ] && pass "llm-plan without an integration key is rejected with 403" || fail "llm-plan without a key returned $STATUS"
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "llm-plan puts the answers into the prompt, and the plan reflects them" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 set_llm_mode fail
-req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson t "$TICKET" --argjson d "$DIGEST" '{run_id: "run-2-aaaaaaaa", job_id: "run-2-aaaaaaaa-plan-1", ticket: $t, digest: $d, feedback: null, max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "a failing LLM gives a retryable 500 contract error" 500 '.error.retryable == true and .error.status == 500'
 set_llm_mode fixed
 
@@ -172,18 +172,18 @@ if [ "$WANT_CODEHOST" = gitlab ]; then
   # What GitLab holds, read straight from the mock, and what the strip shows of it. The merge request has had two
   # commits and one change request, and the rework comment is a note found again by its marker.
   MR_BRANCH="$(jq -r '.mr.branch' <<<"$BODY")"
-  GITLAB_API="${AIATM_MOCK_ADMIN_DIRECT_URL%/_admin}/gitlab/api/v4/projects/mock%2Fsandbox"
+  GITLAB_API="${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}/gitlab/api/v4/projects/mock%2Fsandbox"
   gitlab() { curl -s -H 'PRIVATE-TOKEN: mock-token-not-a-secret' "$GITLAB_API/$1"; }
   GL_MRS="$(gitlab "merge_requests?source_branch=$MR_BRANCH&state=all")"
   if [ "$(jq 'length' <<<"$GL_MRS")" = 1 ] && [ "$(jq -r '.[0].state' <<<"$GL_MRS")" = opened ]; then pass "GitLab holds the one open merge request for the branch"; else fail "GitLab holds ${GL_MRS:0:200}"; fi
   GL_NOTES="$(gitlab "merge_requests/$(jq -r '.[0].iid' <<<"$GL_MRS")/notes")"
   if [ "$(jq 'length' <<<"$GL_NOTES")" = 1 ] && jq -e '.[0].body | contains("Rework 1")' <<<"$GL_NOTES" >/dev/null; then pass "GitLab holds the one rework note, updated in place"; else fail "the notes on GitLab are ${GL_NOTES:0:200}"; fi
   for pair in success:passing failed:failing running:pending; do
-    curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":\"${pair%%:*}\"}" >/dev/null
+    curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":\"${pair%%:*}\"}" >/dev/null
     req GET "/webhook/run-sync?id=$RUN_ID"
     check "a ${pair%%:*} pipeline shows as ci ${pair##*:} in the Tracker and MR check, with the merge request open and in sync" 200 '.in_sync == true and .mr.state == "open" and .mr.ci == "'"${pair##*:}"'"'
   done
-  curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":null}" >/dev/null
+  curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/gitlab/merge-request" -H 'Content-Type: application/json' -d "{\"branch\":\"$MR_BRANCH\",\"pipeline\":null}" >/dev/null
   req GET "/webhook/run-sync?id=$RUN_ID"
   check "with no pipeline the Tracker and MR check has no ci" 200 '.in_sync == true and (.mr | has("ci") | not)'
 fi
@@ -225,7 +225,7 @@ check "cancel at the plan gate is accepted and the run is CANCELLED at once" 202
 wait_run "$RUN_ID" '.state == "CANCELLED" and .steps[-1].status == "failed"' || true
 check "the cancelled run has no gate and no error, and its open step is closed as cancelled" 200 '.state == "CANCELLED" and .gate == null and .error == null and .steps[-1].last_error == "Cancelled"'
 for _ in $(seq 1 20); do
-  req POST /webhook/int/tracker-get-issue '{"ticket_id":"3"}' "$AIATM_INTEGRATION_KEY"
+  req POST /webhook/int/tracker-get-issue '{"ticket_id":"3"}' "$SFCT_INTEGRATION_KEY"
   [ "$(jq -r '.status // empty' <<<"$BODY")" = "ready" ] && break
   sleep 1
 done
@@ -234,17 +234,17 @@ act cancel
 check "cancelling a cancelled run is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "CANCELLED"'
 
 # The vague ticket, found by its title. Its sim:ambiguous label makes the mock LLM ask before it plans.
-VAGUE_ID="$(curl -s "$AIATM_N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("BUG-404")) | .id')"
+VAGUE_ID="$(curl -s "$SFCT_N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("BUG-404")) | .id')"
 [ -n "$VAGUE_ID" ] || { echo "no BUG-404 among the mock tickets" >&2; exit 2; }
 # answer_with TEXT  ->  answers every question of the run's gate with the same text
 answer_with() { act answer "$(jq -c --arg t "$1" '{answers: [.gate.questions[] | {id, text: $t}]}' <<<"$BODY")"; }
 
 echo "clarifying questions"
-curl -fs -X PUT "$AIATM_GATEWAY_DIRECT_URL/runs/run-q-aaaaaaaa/allowance" -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -H 'Content-Type: application/json' \
-  -d '{"job_id":"run-q-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $AIATM_GATEWAY_DIRECT_URL" >&2; exit 2; }
-req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" --arg id "$VAGUE_ID" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, allow_questions: true, max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+curl -fs -X PUT "$SFCT_GATEWAY_DIRECT_URL/runs/run-q-aaaaaaaa/allowance" -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -H 'Content-Type: application/json' \
+  -d '{"job_id":"run-q-aaaaaaaa-plan-1","tokens":1000000}' >/dev/null || { echo "could not set an allowance at $SFCT_GATEWAY_DIRECT_URL" >&2; exit 2; }
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" --arg id "$VAGUE_ID" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, allow_questions: true, max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "llm-plan returns numbered questions with ids for the vague ticket" 200 '.outcome == "questions" and (.questions | length) == 3 and .questions[0].id == "q1" and (.questions[0].text | length) > 0 and .plan_md == null and .usage.output_tokens > 0'
-req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$AIATM_INTEGRATION_KEY"
+req POST /webhook/int/llm-plan "$(jq -nc --argjson d "$DIGEST" '{run_id: "run-q-aaaaaaaa", job_id: "run-q-aaaaaaaa-plan-1", ticket: {key: "BUG-404", title: "Fix the flaky thing in checkout", body: "Checkout sometimes fails.", labels: ["sim:ambiguous"], acceptance_criteria: []}, digest: $d, feedback: null, answers: [{question: "Which step?", answer: "the payment"}], allow_questions: true, max_tokens: 3000}')" "$SFCT_INTEGRATION_KEY"
 check "llm-plan plans once the questions are answered" 200 '.outcome == "plan" and (.plan_md | contains("the payment"))'
 
 req POST /webhook/runs "{\"ticket_id\":\"$VAGUE_ID\",\"budget_preset\":\"200k\"}"
@@ -262,7 +262,7 @@ act answer '{"answers":[{"id":"q1","text":"a"},{"id":"q2","text":"b"},{"id":"q9"
 check "an answer for an unknown question is a 400" 400 '.error == "invalid_payload"'
 act answer '{"answers":[{"id":"q1","text":"a"},{"id":"q2","text":""},{"id":"q3","text":"c"}]}'
 check "an empty answer is a 400" 400 '.error == "invalid_payload"'
-WORKER="$(docker ps -q --filter "label=com.docker.compose.project=ticket-agent${AIATM_STACK_SUFFIX:-}" --filter "label=com.docker.compose.service=worker")"
+WORKER="$(docker ps -q --filter "label=com.docker.compose.project=ticket-agent${SFCT_STACK_SUFFIX:-}" --filter "label=com.docker.compose.service=worker")"
 if [ -n "$WORKER" ]; then
   docker restart "$WORKER" >/dev/null
   echo "  (worker restarted; waiting for it to poll again)"

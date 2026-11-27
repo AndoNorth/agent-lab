@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/runs",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

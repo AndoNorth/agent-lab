@@ -44,7 +44,7 @@ def ticket_file(request, tmp_path) -> Path:
 
 @pytest.fixture
 def git_root(tmp_path) -> Path:
-    """AIATM_LOCAL_GIT_DIR as the seed step makes it, owned by the test user."""
+    """SFCT_LOCAL_GIT_DIR as the seed step makes it, owned by the test user."""
     import asyncio
 
     root = tmp_path / "local-git"
