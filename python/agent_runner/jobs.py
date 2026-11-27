@@ -489,6 +489,7 @@ class JobManager:
             usage=usage,
             turns=turns,
             tool_calls=calls,
+            log_tail=(previous or "")[-2000:],
         )
 
     async def _preflight(self, req: JobRequest, workspace: Path) -> JobResult:
