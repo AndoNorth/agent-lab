@@ -105,6 +105,8 @@ function GateContent({
   }
   if (gate?.kind === 'spec') {
     const spec = gate.artifacts.find((a) => a.name === 'spec.md')
+    // A run view stored before warnings existed has no list.
+    const warnings = gate.warnings ?? []
     return (
       <div className="flex flex-col gap-3">
         {gate.open.length > 0 ? (
@@ -126,11 +128,11 @@ function GateContent({
             </ul>
           </div>
         ) : null}
-        {gate.warnings.length > 0 ? (
+        {warnings.length > 0 ? (
           <div role="status" className="rounded-md border border-s-wait p-3">
             <p>The spec's factory block has warnings. You can still approve.</p>
             <ul className="list-disc pl-5">
-              {gate.warnings.map((warning) => (
+              {warnings.map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>

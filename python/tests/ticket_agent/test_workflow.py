@@ -2086,6 +2086,30 @@ async def test_an_unknown_domain_alone_does_not_block_approval(skip_env, n8n_res
         await handle.cancel()
 
 
+async def test_a_check_recorded_without_warnings_still_reaches_the_gate(
+    skip_env, n8n_results, job_result
+):
+    from temporalio import activity
+
+    class Legacy(Activities):
+        @activity.defn(name="check_spec")
+        async def check_spec(self, run_id: str, version: int) -> dict:
+            result = await super().check_spec(run_id, version)
+            del result["warnings"]
+            return result
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    acts = Legacy(n8n, n8n, n8n, runner, poll_interval_s=0, artifact_key="artifact-key")
+    async with build_worker(skip_env.client, acts, QUEUE):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE)
+        await handle.cancel()
+
+    assert view.gate["warnings"] == []
+
+
 async def test_a_spec_with_declared_values_has_no_problems(skip_env, n8n_results, job_result):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(shaping(job_result, [[]]))

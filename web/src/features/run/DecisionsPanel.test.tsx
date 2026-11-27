@@ -168,6 +168,14 @@ describe('the spec gate', () => {
     expect(screen.getByRole('button', { name: 'Approve spec' })).toBeEnabled()
   })
 
+  it('renders a stored gate that has no warnings list', async () => {
+    const { warnings: _omitted, ...stored } = specGate
+    renderPanel(awaitingSpec({ gate: stored }))
+
+    expect(await screen.findByRole('button', { name: 'Approve spec' })).toBeEnabled()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
   it('warns about other runs in the same domain and still allows approval', async () => {
     renderPanel(
       awaitingSpec({
