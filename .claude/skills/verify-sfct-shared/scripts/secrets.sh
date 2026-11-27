@@ -7,16 +7,16 @@
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-SECRET_NAMES=(AIATM_INTEGRATION_KEY N8N_ENCRYPTION_KEY N8N_API_KEY POSTGRES_PASSWORD POSTGRES_NON_ROOT_PASSWORD
-	AIATM_GIT_TOKEN GITHUB_TOKEN GITLAB_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN AIATM_JIRA_API_TOKEN)
+SECRET_NAMES=(SFCT_INTEGRATION_KEY N8N_ENCRYPTION_KEY N8N_API_KEY POSTGRES_PASSWORD POSTGRES_NON_ROOT_PASSWORD
+	SFCT_GIT_TOKEN GITHUB_TOKEN GITLAB_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN SFCT_JIRA_API_TOKEN)
 
 # NAME<TAB>value lines, one per secret that is set and long enough.
 verify_secret_values() {
-	local file name value key_file="$AIATM_VERIFY_REPO_ROOT/stacks/.n8n-api-key$AIATM_STACK_SUFFIX"
+	local file name value key_file="$SFCT_VERIFY_REPO_ROOT/stacks/.n8n-api-key$SFCT_STACK_SUFFIX"
 	for name in "${SECRET_NAMES[@]}"; do
 		value="${!name:-}"
 		[ "${#value}" -lt 8 ] || printf '%s\t%s\n' "$name" "$value"
-		for file in "${AIATM_N8N_ENV_FILE:-}" "${AIATM_AGENT_ENV_FILE:-}"; do
+		for file in "${SFCT_N8N_ENV_FILE:-}" "${SFCT_AGENT_ENV_FILE:-}"; do
 			value="$(_verify_env_value "$file" "$name" 2>/dev/null || true)"
 			[ "${#value}" -lt 8 ] || printf '%s\t%s\n' "$name" "$value"
 		done

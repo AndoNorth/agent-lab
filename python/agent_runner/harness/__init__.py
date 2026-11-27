@@ -95,12 +95,12 @@ def resolve_harness(name: str, canned_patch_dir: Path) -> Harness:
     if name == "tool_loop":
         # The spike showed Claude Code drives the default model, so the fallback loop was not built.
         raise HarnessUnavailable(
-            "AIATM_HARNESS=tool_loop is not built, use AIATM_HARNESS=claude_code or AIATM_HARNESS=fake"
+            "SFCT_HARNESS=tool_loop is not built, use SFCT_HARNESS=claude_code or SFCT_HARNESS=fake"
         )
     module, sep, factory = name.partition(":")
     if not sep or not module or not factory:
-        raise HarnessUnavailable(f"AIATM_HARNESS={name!r} must be fake or module:factory")
+        raise HarnessUnavailable(f"SFCT_HARNESS={name!r} must be fake or module:factory")
     try:
         return getattr(importlib.import_module(module), factory)()
     except (ImportError, AttributeError) as err:
-        raise HarnessUnavailable(f"AIATM_HARNESS={name!r} could not be loaded: {err}") from err
+        raise HarnessUnavailable(f"SFCT_HARNESS={name!r} could not be loaded: {err}") from err

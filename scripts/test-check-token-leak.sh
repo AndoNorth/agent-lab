@@ -86,7 +86,7 @@ run_case() {
   shift 3
   mkdir -p "$T/stub"
   rm -f "$T/stub/approved" "$T/stub/token"
-  out="$(env STUB="$T/stub" PATH="$T/bin:$PATH" N8N_API_KEY=k AIATM_INTEGRATION_KEY=i AIATM_N8N_ENV_FILE=/nonexistent "$@" "$HERE/check-token-leak.sh" 2>&1)" || rc=$?
+  out="$(env STUB="$T/stub" PATH="$T/bin:$PATH" N8N_API_KEY=k SFCT_INTEGRATION_KEY=i SFCT_N8N_ENV_FILE=/nonexistent "$@" "$HERE/check-token-leak.sh" 2>&1)" || rc=$?
   if [ "$rc" != "$want" ]; then echo "FAIL $name: exit $rc, wanted $want"; echo "$out"; FAILS=$((FAILS + 1)); return; fi
   if [ -n "$pat" ] && ! grep -q -- "$pat" <<<"$out"; then echo "FAIL $name: output lacks '$pat'"; echo "$out"; FAILS=$((FAILS + 1)); return; fi
   if grep -q 'LEAKCHECK' <<<"$out"; then echo "FAIL $name: the token was printed"; FAILS=$((FAILS + 1)); return; fi
@@ -100,7 +100,7 @@ run_case "leak in docker inspect exits 1 naming it" 1 "LEAK: docker inspect tick
 run_case "leak in n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions
 run_case "leak on the second page of n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions2 PAGED=1
 run_case "leak in the MR body exits 1" 1 "LEAK: merge request body (mock github)" LEAK_IN=pulls
-run_case "leak in the gitlab MR body exits 1" 1 "LEAK: merge request body (mock gitlab)" LEAK_IN=pulls AIATM_CODEHOST_BACKEND=gitlab
+run_case "leak in the gitlab MR body exits 1" 1 "LEAK: merge request body (mock gitlab)" LEAK_IN=pulls SFCT_CODEHOST_BACKEND=gitlab
 run_case "leak in the run trace exits 1" 1 "LEAK: wrapper run trace" LEAK_IN=trace
 run_case "leak in the wrapper run view exits 1" 1 "LEAK: wrapper run view" LEAK_IN=runview
 run_case "leak in temporal history exits 1" 1 "LEAK: temporal history for run run-2-aaaaaaaa" LEAK_IN=temporal
@@ -120,7 +120,7 @@ run_case "empty runner log exits 2" 2 "NOT CHECKED: docker logs ticket-agent-age
 run_case "no MR for the run exits 2" 2 "NOT CHECKED: merge request body" NO_MR=1
 run_case "a run without an implement step exits 2" 2 "no implement step" NO_IMPLEMENT=1
 run_case "a run that fails exits 2 at once" 2 "ended in FAILED" RUN_FAILS=1
-run_case "no stack containers exits 2" 2 "no stack containers" AIATM_STACK_SUFFIX=-none
+run_case "no stack containers exits 2" 2 "no stack containers" SFCT_STACK_SUFFIX=-none
 
 # Base64 patterns match whatever bytes surround the token, at every alignment.
 source "$HERE/lib/leak-patterns.sh"
@@ -148,7 +148,7 @@ for tool in bash env git dirname mktemp chmod rm cat head tr grep sed awk seq sl
 done
 ln -s "$T/bin/curl" "$T/nodocker/curl"
 rc=0
-out="$(env STUB="$T/stub" PATH="$T/nodocker" N8N_API_KEY=k AIATM_INTEGRATION_KEY=i AIATM_N8N_ENV_FILE=/nonexistent "$HERE/check-token-leak.sh" 2>&1)" || rc=$?
+out="$(env STUB="$T/stub" PATH="$T/nodocker" N8N_API_KEY=k SFCT_INTEGRATION_KEY=i SFCT_N8N_ENV_FILE=/nonexistent "$HERE/check-token-leak.sh" 2>&1)" || rc=$?
 if [ "$rc" = 2 ] && grep -q "docker is required" <<<"$out"; then echo "PASS missing docker exits 2"; else echo "FAIL missing docker: exit $rc: $out"; FAILS=$((FAILS + 1)); fi
 
 [ "$FAILS" -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; exit 1; }

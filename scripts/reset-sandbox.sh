@@ -9,15 +9,15 @@
 #   3. the open pull requests from an agent/* branch are closed, and every agent/* branch is deleted
 # It never edits a title or a body, and never touches main, other issues, other labels or other branches (it only
 # warns when main has moved past the seed). It is idempotent: a second run finds nothing to do.
-# Every write goes to the one repo named by AIATM_GITHUB_REPO and nowhere else.
+# Every write goes to the one repo named by SFCT_GITHUB_REPO and nowhere else.
 #
 # Usage:
 #   ./scripts/reset-sandbox.sh [--dry-run] [--repo owner/name]
 #
 #   --dry-run   print what would change and change nothing
-#   --repo      refuses to run unless it is the repo AIATM_GITHUB_REPO names, so a pasted command cannot reach another one
+#   --repo      refuses to run unless it is the repo SFCT_GITHUB_REPO names, so a pasted command cannot reach another one
 #
-# Environment: AIATM_GITHUB_REPO (default AndoNorth/ai-atm-sandbox), AIATM_GIT_TOKEN, also read from the
+# Environment: SFCT_GITHUB_REPO (default AndoNorth/ai-atm-sandbox), SFCT_GIT_TOKEN, also read from the
 # stacks' gitignored .env files and never printed, and GITHUB_API_URL (default https://api.github.com).
 # Permissions the token needs: Issues, Pull requests and Contents (all read and write).
 
@@ -33,7 +33,7 @@ while [ $# -gt 0 ]; do
     *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
 done
-[ -z "$WANT_REPO" ] || [ "$WANT_REPO" = "$REPO" ] || { echo "refusing: --repo $WANT_REPO is not the repo AIATM_GITHUB_REPO names ($REPO)" >&2; exit 1; }
+[ -z "$WANT_REPO" ] || [ "$WANT_REPO" = "$REPO" ] || { echo "refusing: --repo $WANT_REPO is not the repo SFCT_GITHUB_REPO names ($REPO)" >&2; exit 1; }
 
 CHANGES=0
 # change DESCRIPTION METHOD PATH [JSON]: one write, or its description under --dry-run

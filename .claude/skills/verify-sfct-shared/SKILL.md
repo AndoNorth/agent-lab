@@ -54,21 +54,21 @@ $S/cleanup.sh [--keep-stack] [--volumes]
 
 ## The isolated copy
 
-One checkout gets one isolated copy of the stacks, named from the checkout's path: a compose suffix such as `-v79e0a5`, a block of ten ports from `AIATM_VERIFY_PORT_BASE` (default derived from the path, between 20000 and 31990), and a state directory in the evidence directory.
-It is the `AIATM_STACK_SUFFIX` mechanism of `scripts/stack.sh`, so Traefik is left out and n8n answers on `AIATM_N8N_HOST_PORT`.
+One checkout gets one isolated copy of the stacks, named from the checkout's path: a compose suffix such as `-v79e0a5`, a block of ten ports from `SFCT_VERIFY_PORT_BASE` (default derived from the path, between 20000 and 31990), and a state directory in the evidence directory.
+It is the `SFCT_STACK_SUFFIX` mechanism of `scripts/stack.sh`, so Traefik is left out and n8n answers on `SFCT_N8N_HOST_PORT`.
 The ports of the block are, in order: n8n, Temporal, Temporal UI, wrapper, mock service, local-backend, gateway, web app, jira-tracker.
 
 Rules that hold for every script here:
 
 - It never stops, resets or removes a stack it did not start.
-  `launch.sh` records the stack it started in `$AIATM_VERIFY_EVIDENCE_DIR/stack/owned.env`, and refuses when a compose project of the copy or a port of the block exists without that record.
+  `launch.sh` records the stack it started in `$SFCT_VERIFY_EVIDENCE_DIR/stack/owned.env`, and refuses when a compose project of the copy or a port of the block exists without that record.
   `cleanup.sh` stops only a recorded stack, through `scripts/stack.sh`, and never by process name or by port alone.
 - It never prints a secret value.
   Output goes through `scripts/secrets.sh`, which replaces every secret value with `<redacted:NAME>`, and a run fails when a value is found anywhere in its evidence.
   The doctor prints whether a variable is set, not what it holds.
 - The default ports (80, 5678, 7233, 8100, 8000, 8400) are a developer's own stack and are never used.
 
-To drive a script of the repository by hand against the copy, `source $S/env.sh` first: it exports the suffix, the ports, `AIATM_N8N_URL`, `AIATM_MOCK_ADMIN_DIRECT_URL`, `AIATM_GATEWAY_DIRECT_URL` and the env file paths the scripts read.
+To drive a script of the repository by hand against the copy, `source $S/env.sh` first: it exports the suffix, the ports, `SFCT_N8N_URL`, `SFCT_MOCK_ADMIN_DIRECT_URL`, `SFCT_GATEWAY_DIRECT_URL` and the env file paths the scripts read.
 
 ## Doctor
 
@@ -79,7 +79,7 @@ Run it first, and again whenever a result looks strange.
 
 ## Evidence
 
-Every run writes to `$AIATM_VERIFY_EVIDENCE_DIR/<domain>/<run-id>/`, default `.verify-evidence/` at the repo root, which is gitignored.
+Every run writes to `$SFCT_VERIFY_EVIDENCE_DIR/<domain>/<run-id>/`, default `.verify-evidence/` at the repo root, which is gitignored.
 
 | Path | What it holds |
 | --- | --- |
@@ -113,14 +113,14 @@ chrome-devtools-axi has two modes, chosen by one variable:
 | Mode | When | How |
 | --- | --- | --- |
 | Launch (default) | Anyone, nothing to set up | `env.sh` starts a private session with that Chromium and `--no-sandbox`, because the default bridge does not start under WSL |
-| Attach | You want a real browser, or the UI is only reachable from another browser | `export AIATM_VERIFY_CDP_URL=http://<host>:<port>` of a browser started with remote debugging on |
+| Attach | You want a real browser, or the UI is only reachable from another browser | `export SFCT_VERIFY_CDP_URL=http://<host>:<port>` of a browser started with remote debugging on |
 
 In attach mode `env.sh` sets `CHROME_DEVTOOLS_AXI_BROWSER_URL` and drops the launch settings, and `doctor.sh` checks that the endpoint answers the DevTools protocol.
 Any Chromium browser started with `--remote-debugging-port` works.
-If you use the `browser-cdp` helper, `eval "$(browser-cdp ensure)"` starts one and prints the endpoint for `AIATM_VERIFY_CDP_URL`.
-Launch mode clears any inherited `CHROME_DEVTOOLS_AXI_BROWSER_URL`, so a verifier never drives your own browser unless you set `AIATM_VERIFY_CDP_URL`.
+If you use the `browser-cdp` helper, `eval "$(browser-cdp ensure)"` starts one and prints the endpoint for `SFCT_VERIFY_CDP_URL`.
+Launch mode clears any inherited `CHROME_DEVTOOLS_AXI_BROWSER_URL`, so a verifier never drives your own browser unless you set `SFCT_VERIFY_CDP_URL`.
 
-`AIATM_VERIFY_WEB_URL` is also overridable, so the axi driver can drive a UI that this skill did not start.
+`SFCT_VERIFY_WEB_URL` is also overridable, so the axi driver can drive a UI that this skill did not start.
 The `lab` domain does that for a running lab.
 When you run `chrome-devtools-axi` by hand, `source $S/env.sh` first.
 `innerText` is upper-cased by the app's CSS in many places, so a driver matches on `textContent`.

@@ -13,8 +13,8 @@
 # Exit 0: absent everywhere. Exit 1: found, naming each place with a count (the token and its surroundings are never
 # printed). Exit 2: setup error, or a place that could not be checked ("NOT CHECKED: <reason>").
 #
-# Environment: AIATM_STACK_SUFFIX (isolated copy), AIATM_WRAPPER_PORT (8100), AIATM_N8N_URL, AIATM_MOCK_ADMIN_DIRECT_URL,
-# AIATM_INTEGRATION_KEY and N8N_API_KEY (or the files scripts/lib/n8n.sh reads), AIATM_CODEHOST_BACKEND (github|gitlab).
+# Environment: SFCT_STACK_SUFFIX (isolated copy), SFCT_WRAPPER_PORT (8100), SFCT_N8N_URL, SFCT_MOCK_ADMIN_DIRECT_URL,
+# SFCT_INTEGRATION_KEY and N8N_API_KEY (or the files scripts/lib/n8n.sh reads), SFCT_CODEHOST_BACKEND (github|gitlab).
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -23,12 +23,12 @@ for c in docker curl jq; do
   command -v "$c" >/dev/null || { echo "setup error: $c is required" >&2; exit 2; }
 done
 n8n_load_config
-[ -n "$AIATM_INTEGRATION_KEY" ] || { echo "setup error: AIATM_INTEGRATION_KEY not found" >&2; exit 2; }
+[ -n "$SFCT_INTEGRATION_KEY" ] || { echo "setup error: SFCT_INTEGRATION_KEY not found" >&2; exit 2; }
 
-SUFFIX="${AIATM_STACK_SUFFIX:-}"
-WRAPPER="http://localhost:${AIATM_WRAPPER_PORT:-8100}"
-MOCK="${AIATM_MOCK_ADMIN_DIRECT_URL%/_admin}"
-CODEHOST="${AIATM_CODEHOST_BACKEND:-github}"
+SUFFIX="${SFCT_STACK_SUFFIX:-}"
+WRAPPER="http://localhost:${SFCT_WRAPPER_PORT:-8100}"
+MOCK="${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}"
+CODEHOST="${SFCT_CODEHOST_BACKEND:-github}"
 TICKET_ID=2
 WORK="$(mktemp -d)"
 chmod 700 "$WORK"
@@ -45,7 +45,7 @@ token_patterns "$LEAK_TOKEN" >"$WORK/token"
 unset LEAK_TOKEN
 
 # curl with the key on stdin as a config, so it is not in argv. Extra curl args follow, a body comes from $WORK/body.
-wcurl() { printf 'header = "X-Integration-Key: %s"\n' "$AIATM_INTEGRATION_KEY" | curl -fsS -m 30 -K - "$@"; }
+wcurl() { printf 'header = "X-Integration-Key: %s"\n' "$SFCT_INTEGRATION_KEY" | curl -fsS -m 30 -K - "$@"; }
 
 cancel_run() {
   [ -n "$RUN_ID" ] || return 0
@@ -106,17 +106,17 @@ TEMPORAL="$(grep -E -- '^temporal.*-temporal-[0-9]+$' <<<"$containers" | head -n
 wcurl "$WRAPPER/runs/active" >/dev/null 2>&1 || { echo "setup error: wrapper not reachable at $WRAPPER" >&2; exit 2; }
 
 # Start through the n8n webhooks (the web app's own path, no integration key) when n8n answers, else straight at the wrapper.
-if curl -fsS -m 10 "$AIATM_N8N_URL/webhook/profile" >/dev/null 2>&1; then
+if curl -fsS -m 10 "$SFCT_N8N_URL/webhook/profile" >/dev/null 2>&1; then
   VIA_N8N=true
   start_curl() { curl -fsS -m 30 "$@"; }
-  SECRETS_URL="$AIATM_N8N_URL/webhook/secrets"
-  RUNS_URL="$AIATM_N8N_URL/webhook/runs"
+  SECRETS_URL="$SFCT_N8N_URL/webhook/secrets"
+  RUNS_URL="$SFCT_N8N_URL/webhook/runs"
 else
   VIA_N8N=false
   start_curl() { wcurl "$@"; }
   SECRETS_URL="$WRAPPER/secrets"
   RUNS_URL="$WRAPPER/runs"
-  UNCHECKED+=("n8n executions (n8n is not reachable at $AIATM_N8N_URL, so the run was started at the wrapper)")
+  UNCHECKED+=("n8n executions (n8n is not reachable at $SFCT_N8N_URL, so the run was started at the wrapper)")
 fi
 
 secret_body >"$WORK/body"
@@ -146,7 +146,7 @@ wcurl "$WRAPPER/runs/$RUN_ID" | jq -e '[.steps[]? | select(.step == "implement")
 n8n_executions() {  # newest executions with data, following nextCursor up to 5 pages
   local cursor="" url page i
   for i in 1 2 3 4 5; do
-    url="$AIATM_N8N_URL/api/v1/executions?includeData=true&limit=100${cursor:+&cursor=$cursor}"
+    url="$SFCT_N8N_URL/api/v1/executions?includeData=true&limit=100${cursor:+&cursor=$cursor}"
     page="$(printf 'header = "X-N8N-API-KEY: %s"\n' "$N8N_API_KEY" | curl -fsS -m 60 -K - "$url")" || return 1
     printf '%s\n' "$page"
     cursor="$(jq -r '.nextCursor // empty' <<<"$page")"

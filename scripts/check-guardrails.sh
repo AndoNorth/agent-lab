@@ -21,26 +21,26 @@
 #
 # It starts about a dozen runs, so the stack must have been brought up with the hourly cap raised, and the script
 # stops at once if it was not:
-#   AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+#   SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 # It does not depend on what an earlier script left: it cancels every open run first, and on exit, however it ends,
 # it clears the injected failures and latency, restores the limits, starts the worker if it stopped it, puts the
 # run-start cap back and cancels every run that is still open. Run it with the same environment the stack was
-# started with (AIATM_STACK_SUFFIX, the ports and env files of a second copy).
+# started with (SFCT_STACK_SUFFIX, the ports and env files of a second copy).
 #
 # Usage:
 #   ./scripts/check-guardrails.sh [--skip-offline]
-#   AIATM_N8N_URL=http://localhost:21678 AIATM_MOCK_ADMIN_DIRECT_URL=http://localhost:21000/_admin AIATM_GATEWAY_DIRECT_URL=http://localhost:21400 ./scripts/check-guardrails.sh
+#   SFCT_N8N_URL=http://localhost:21678 SFCT_MOCK_ADMIN_DIRECT_URL=http://localhost:21000/_admin SFCT_GATEWAY_DIRECT_URL=http://localhost:21400 ./scripts/check-guardrails.sh
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
-: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+: "${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
 SKIP_OFFLINE=false
 [ "${1:-}" != --skip-offline ] || SKIP_OFFLINE=true
-AIATM_GATEWAY_DIRECT_URL="${AIATM_GATEWAY_DIRECT_URL:-http://localhost:8400}"
-WORKER_CONTAINER="ticket-agent${AIATM_STACK_SUFFIX:-}-worker-1"
+SFCT_GATEWAY_DIRECT_URL="${SFCT_GATEWAY_DIRECT_URL:-http://localhost:8400}"
+WORKER_CONTAINER="ticket-agent${SFCT_STACK_SUFFIX:-}-worker-1"
 llm_mode_fixed
-curl -fs -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $AIATM_MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
+curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null || { echo "could not reset the mock service at $SFCT_MOCK_ADMIN_DIRECT_URL" >&2; exit 2; }
 
 FAILS=0
 STATUS=""
@@ -50,13 +50,13 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 
 # Whatever the script changes is put back, so a failed check does not leave the stack limited or broken.
 cleanup() {
-  curl -s -X POST "$AIATM_N8N_URL/webhook/dev/failures" -H 'Content-Type: application/json' -d '{"clear":true}' >/dev/null || true
-  curl -s -X POST "$AIATM_N8N_URL/webhook/dev/latency" -H 'Content-Type: application/json' -d '{"reset":true}' >/dev/null || true
-  curl -s -X POST "$AIATM_N8N_URL/webhook/dev/llm-limit" -H 'Content-Type: application/json' -d '{"tokens_per_minute":600000,"max_concurrent":1}' >/dev/null || true
+  curl -s -X POST "$SFCT_N8N_URL/webhook/dev/failures" -H 'Content-Type: application/json' -d '{"clear":true}' >/dev/null || true
+  curl -s -X POST "$SFCT_N8N_URL/webhook/dev/latency" -H 'Content-Type: application/json' -d '{"reset":true}' >/dev/null || true
+  curl -s -X POST "$SFCT_N8N_URL/webhook/dev/llm-limit" -H 'Content-Type: application/json' -d '{"tokens_per_minute":600000,"max_concurrent":1}' >/dev/null || true
   docker start "$WORKER_CONTAINER" >/dev/null 2>&1 || true
   # The cap section brings the stack up with a low cap, and a failure in it must not leave it that way.
   if [ -n "${CAP_LOWERED:-}" ]; then
-    AIATM_RATE_CAP_PER_HOUR="$START_CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || echo "stack.sh mock up failed, bring the stack up again" >&2
+    SFCT_RATE_CAP_PER_HOUR="$START_CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || echo "stack.sh mock up failed, bring the stack up again" >&2
     CAP_LOWERED=""
   fi
   cancel_open_runs || true
@@ -66,7 +66,7 @@ trap cleanup EXIT
 
 req() {  # req METHOD PATH [JSON]  ->  sets STATUS and BODY
   local method="$1" path="$2" data="${3:-}" out args
-  args=(-s -m 40 -w $'\n%{http_code}' -X "$method" "$AIATM_N8N_URL$path" -H 'Content-Type: application/json')
+  args=(-s -m 40 -w $'\n%{http_code}' -X "$method" "$SFCT_N8N_URL$path" -H 'Content-Type: application/json')
   [ -n "$data" ] && args+=(-d "$data")
   out="$(curl "${args[@]}")"
   STATUS="${out##*$'\n'}"
@@ -100,14 +100,14 @@ start() {
   case "$STATUS" in 2??) RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")" ;; *) echo "  (start of ticket $1 was refused: $STATUS ${BODY:0:160})" ;; esac
 }
 dev() { req POST "/webhook/dev/$1" "$2"; }
-gateway() { curl -s -m 10 -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" "$@"; }
+gateway() { curl -s -m 10 -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" "$@"; }
 
 # The mock issues in seed order: 2 is the small HOOK-102, and 3, 5 and 9 carry the sim:large label.
 SMALL=2
 LARGE_A=3
 LARGE_B=5
 
-echo "guardrails check against $AIATM_N8N_URL"
+echo "guardrails check against $SFCT_N8N_URL"
 
 # This script starts about a dozen runs, so the stack must have been brought up with the hourly cap raised, and the
 # last hour must not have used much of it (each run of this script uses 14). Say so now instead of failing on a mystery
@@ -115,7 +115,7 @@ echo "guardrails check against $AIATM_N8N_URL"
 req GET /webhook/rate
 START_CAP="$(jq -r '.cap // 0' <<<"$BODY")"
 FREE="$(jq -r '(.cap // 0) - (.used // 0)' <<<"$BODY")"
-[ "$FREE" -ge 20 ] || { echo "this stack allows $FREE more run starts this hour (cap $START_CAP), and this check needs 20: AIATM_RATE_CAP_PER_HOUR=200 ./scripts/stack.sh mock up" >&2; exit 2; }
+[ "$FREE" -ge 20 ] || { echo "this stack allows $FREE more run starts this hour (cap $START_CAP), and this check needs 20: SFCT_RATE_CAP_PER_HOUR=200 ./scripts/stack.sh mock up" >&2; exit 2; }
 # Whatever an earlier script left open holds its ticket, so start from no open run.
 cancel_open_runs
 
@@ -123,7 +123,7 @@ echo "budget"
 start "$SMALL" 100k
 wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 PLAN_SPENT="$(jq -r '.budget.phases.plan.spent' <<<"$BODY")"
-LEDGER="$(gateway "$AIATM_GATEWAY_DIRECT_URL/runs/$RUN_ID/usage?job_id=$RUN_ID-plan-1")"
+LEDGER="$(gateway "$SFCT_GATEWAY_DIRECT_URL/runs/$RUN_ID/usage?job_id=$RUN_ID-plan-1")"
 [ "$(jq -r '.input_tokens + .output_tokens' <<<"$LEDGER")" = "$PLAN_SPENT" ] && [ "$PLAN_SPENT" -gt 0 ] \
   && pass "the gateway ledger matches the plan spend the run reports ($PLAN_SPENT tokens)" \
   || fail "ledger ${LEDGER:0:200} does not match the reported plan spend $PLAN_SPENT"
@@ -294,10 +294,10 @@ echo "run-start cap"
 req GET /webhook/rate
 USED="$(jq -r '.used' <<<"$BODY")"
 CAP=$((USED + 1))
-echo "  (bringing the stack up again with AIATM_RATE_CAP_PER_HOUR=$CAP, $USED runs are in the last hour)"
+echo "  (bringing the stack up again with SFCT_RATE_CAP_PER_HOUR=$CAP, $USED runs are in the last hour)"
 CAP_LOWERED=1
-AIATM_RATE_CAP_PER_HOUR="$CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || { echo "stack.sh mock up failed" >&2; exit 2; }
-for _ in $(seq 1 60); do curl -fs -m 3 "$AIATM_N8N_URL/webhook/rate" >/dev/null 2>&1 && break; sleep 1; done
+SFCT_RATE_CAP_PER_HOUR="$CAP" "$(dirname "${BASH_SOURCE[0]}")/stack.sh" mock up >/dev/null 2>&1 || { echo "stack.sh mock up failed" >&2; exit 2; }
+for _ in $(seq 1 60); do curl -fs -m 3 "$SFCT_N8N_URL/webhook/rate" >/dev/null 2>&1 && break; sleep 1; done
 # The worker needs a moment to poll again after the recreate, which a start waits for.
 for _ in $(seq 1 60); do start 1 100k; [ "$STATUS" != 503 ] && break; sleep 2; done
 check "the start under the cap is accepted" 202 '.run_id | startswith("run-")'

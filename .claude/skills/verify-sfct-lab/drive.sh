@@ -2,14 +2,14 @@
 # A read-only smoke test of a running lab UI through chrome-devtools-axi: the Start page loads the ticket list, the Group
 # and Sprint selectors are there and change the list, the list age line agrees with the list, and the page logs no console errors.
 # It never starts a run and never writes to the tracker, so it is safe against a lab on a real JIRA backend.
-# Needs AIATM_VERIFY_WEB_URL (the lab web app, for example http://127.0.0.1:21517 through an ssh tunnel).
-# Usage: AIATM_VERIFY_WEB_URL=<url> [AIATM_VERIFY_CDP_URL=<devtools url>] drive.sh
+# Needs SFCT_VERIFY_WEB_URL (the lab web app, for example http://127.0.0.1:21517 through an ssh tunnel).
+# Usage: SFCT_VERIFY_WEB_URL=<url> [SFCT_VERIFY_CDP_URL=<devtools url>] drive.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../verify-sfct-shared/scripts/env.sh"
-source "$AIATM_VERIFY_SKILL_DIR/scripts/axi-lib.sh"
+source "$SFCT_VERIFY_SKILL_DIR/scripts/axi-lib.sh"
 axi_init lab
 
-case "$AIATM_VERIFY_WEB_URL" in
-	"http://localhost:$AIATM_VERIFY_WEB_PORT"*) axi_log "FAIL set AIATM_VERIFY_WEB_URL to the lab's web app, not the local default"; exit 2 ;;
+case "$SFCT_VERIFY_WEB_URL" in
+	"http://localhost:$SFCT_VERIFY_WEB_PORT"*) axi_log "FAIL set SFCT_VERIFY_WEB_URL to the lab's web app, not the local default"; exit 2 ;;
 esac
 
 # Sets a select the way a person does, so the page's own change handler runs.
@@ -20,7 +20,7 @@ axi_select() { # <select id> <value>
 }
 tickets() { axi_js "document.querySelectorAll('input[name=ticket]').length"; }
 
-axi_open "$AIATM_VERIFY_WEB_URL/"
+axi_open "$SFCT_VERIFY_WEB_URL/"
 # A cold list can take a minute on a real tracker: one search per team.
 axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0" 150
 all="$(tickets)"

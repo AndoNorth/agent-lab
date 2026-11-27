@@ -36,7 +36,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $env.AIATM_PROFILE }}",
+              "leftValue": "={{ $env.SFCT_PROFILE }}",
               "rightValue": "mock",
               "operator": {
                 "type": "string",
@@ -67,7 +67,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_MOCK_ADMIN_URL }}/failures",
+        "url": "={{ $env.SFCT_MOCK_ADMIN_URL }}/failures",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

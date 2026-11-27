@@ -36,7 +36,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/rate",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/rate",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

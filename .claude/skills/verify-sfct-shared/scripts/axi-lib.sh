@@ -7,15 +7,15 @@ AXI_SHOTS=0
 
 # axi_init <domain> - sets up the evidence directory and the exit hook that stops the browser and the runs this driver started.
 axi_init() {
-	AIATM_VERIFY_DOMAIN="$1"
-	AIATM_VERIFY_RUN_ID="${AIATM_VERIFY_RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
-	AIATM_VERIFY_RUN_DIR="${AIATM_VERIFY_RUN_DIR:-$AIATM_VERIFY_EVIDENCE_DIR/$AIATM_VERIFY_DOMAIN/$AIATM_VERIFY_RUN_ID}"
-	export AIATM_VERIFY_DOMAIN AIATM_VERIFY_RUN_ID AIATM_VERIFY_RUN_DIR
-	AXI_DIR="$AIATM_VERIFY_RUN_DIR/axi"
+	SFCT_VERIFY_DOMAIN="$1"
+	SFCT_VERIFY_RUN_ID="${SFCT_VERIFY_RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
+	SFCT_VERIFY_RUN_DIR="${SFCT_VERIFY_RUN_DIR:-$SFCT_VERIFY_EVIDENCE_DIR/$SFCT_VERIFY_DOMAIN/$SFCT_VERIFY_RUN_ID}"
+	export SFCT_VERIFY_DOMAIN SFCT_VERIFY_RUN_ID SFCT_VERIFY_RUN_DIR
+	AXI_DIR="$SFCT_VERIFY_RUN_DIR/axi"
 	mkdir -p "$AXI_DIR/screenshots" "$AXI_DIR/data"
 	set -euo pipefail
 	trap axi_finish EXIT
-	axi_log "chrome-devtools-axi session $CHROME_DEVTOOLS_AXI_SESSION, app $AIATM_VERIFY_WEB_URL"
+	axi_log "chrome-devtools-axi session $CHROME_DEVTOOLS_AXI_SESSION, app $SFCT_VERIFY_WEB_URL"
 }
 
 # Runs on every exit: stops our browser session, and cancels the runs this driver started so no ticket stays held.
@@ -26,7 +26,7 @@ axi_finish() {
 	chrome-devtools-axi stop >/dev/null 2>&1
 	local id
 	for id in "${AXI_RUNS[@]:-}"; do
-		[ -n "$id" ] && curl -s -m 20 -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' \
+		[ -n "$id" ] && curl -s -m 20 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' \
 			-d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
 	done
 	axi_log "$([ $status = 0 ] && echo 'DONE passed' || echo "DONE failed (exit $status)")"
@@ -96,7 +96,7 @@ axi_check_match() {
 
 # axi_run_state <run id> - the run's state from the product's API, the second view beside the page.
 axi_run_state() {
-	curl -fs -m 20 "$AIATM_N8N_URL/webhook/run?id=$1" | jq -r .state
+	curl -fs -m 20 "$SFCT_N8N_URL/webhook/run?id=$1" | jq -r .state
 }
 
 # axi_wait_run_state <run id> <state> [seconds] - polls the API until the run is in the state.

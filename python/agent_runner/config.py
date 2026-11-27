@@ -39,34 +39,32 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
-            jobs_dir=Path(os.environ.get("AIATM_JOBS_DIR", "/jobs")),
-            git_clone_url=os.environ.get("AIATM_GIT_CLONE_URL", ""),
-            git_username=os.environ.get("AIATM_GIT_USERNAME", "x-access-token"),
-            git_token=os.environ.get("AIATM_GIT_TOKEN", ""),
-            harness=os.environ.get("AIATM_HARNESS", "fake"),
-            model_implement=os.environ.get("AIATM_MODEL_IMPLEMENT", "mock/fixed"),
-            canned_patch_dir=Path(
-                os.environ.get("AIATM_CANNED_PATCH_DIR", "/seeds/canned-patches")
-            ),
+            jobs_dir=Path(os.environ.get("SFCT_JOBS_DIR", "/jobs")),
+            git_clone_url=os.environ.get("SFCT_GIT_CLONE_URL", ""),
+            git_username=os.environ.get("SFCT_GIT_USERNAME", "x-access-token"),
+            git_token=os.environ.get("SFCT_GIT_TOKEN", ""),
+            harness=os.environ.get("SFCT_HARNESS", "fake"),
+            model_implement=os.environ.get("SFCT_MODEL_IMPLEMENT", "mock/fixed"),
+            canned_patch_dir=Path(os.environ.get("SFCT_CANNED_PATCH_DIR", "/seeds/canned-patches")),
             # Longer than the heartbeat timeout plus a worker restart, so a short outage kills no healthy job.
-            poller_grace_s=float(os.environ.get("AIATM_POLLER_GRACE_S", "300")),
-            max_jobs=int(os.environ.get("AIATM_RUNNER_MAX_JOBS", "2")),
+            poller_grace_s=float(os.environ.get("SFCT_POLLER_GRACE_S", "300")),
+            max_jobs=int(os.environ.get("SFCT_RUNNER_MAX_JOBS", "2")),
             # How long a lost job or a failed push keeps its directory, so a person can recover the edits.
-            retention_s=float(os.environ.get("AIATM_JOB_RETENTION_S", str(24 * 3600))),
-            inference_url=os.environ.get("AIATM_INFERENCE_URL", ""),
-            wrapper_url=os.environ.get("AIATM_WRAPPER_URL", ""),
-            redeem_key=os.environ.get("AIATM_REDEEM_KEY", ""),
-            mirror_root=Path(os.environ.get("AIATM_MIRROR_ROOT", "/mirrors")),
-            git_host_url=os.environ.get("AIATM_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
-            max_turns=int(os.environ.get("AIATM_RUNNER_MAX_TURNS", "100")),
-            artifacts_dir=Path(os.environ.get("AIATM_ARTIFACTS_DIR", "/artifacts")),
-            artifact_key=os.environ.get("AIATM_ARTIFACT_KEY", ""),
-            artifact_warn_days=float(os.environ.get("AIATM_ARTIFACT_WARN_DAYS", "90")),
-            harness_uid=int(os.environ["AIATM_HARNESS_UID"])
-            if os.environ.get("AIATM_HARNESS_UID")
+            retention_s=float(os.environ.get("SFCT_JOB_RETENTION_S", str(24 * 3600))),
+            inference_url=os.environ.get("SFCT_INFERENCE_URL", ""),
+            wrapper_url=os.environ.get("SFCT_WRAPPER_URL", ""),
+            redeem_key=os.environ.get("SFCT_REDEEM_KEY", ""),
+            mirror_root=Path(os.environ.get("SFCT_MIRROR_ROOT", "/mirrors")),
+            git_host_url=os.environ.get("SFCT_GIT_HOST_URL", "https://gitlab.com").rstrip("/"),
+            max_turns=int(os.environ.get("SFCT_RUNNER_MAX_TURNS", "100")),
+            artifacts_dir=Path(os.environ.get("SFCT_ARTIFACTS_DIR", "/artifacts")),
+            artifact_key=os.environ.get("SFCT_ARTIFACT_KEY", ""),
+            artifact_warn_days=float(os.environ.get("SFCT_ARTIFACT_WARN_DAYS", "90")),
+            harness_uid=int(os.environ["SFCT_HARNESS_UID"])
+            if os.environ.get("SFCT_HARNESS_UID")
             else None,
             harness_gid=int(
-                os.environ.get("AIATM_HARNESS_GID") or os.environ.get("AIATM_HARNESS_UID") or 0
+                os.environ.get("SFCT_HARNESS_GID") or os.environ.get("SFCT_HARNESS_UID") or 0
             )
             or None,
         )

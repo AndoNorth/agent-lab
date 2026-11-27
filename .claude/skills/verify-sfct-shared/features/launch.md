@@ -20,7 +20,7 @@ $S/launch.sh --backends local   # file tracker, local code host
 $S/launch.sh --web              # also the web app
 ```
 
-The product is then at `$AIATM_N8N_URL` (n8n) and `$AIATM_VERIFY_WEB_URL` (the web app), both printed by `source $S/env.sh`.
+The product is then at `$SFCT_N8N_URL` (n8n) and `$SFCT_VERIFY_WEB_URL` (the web app), both printed by `source $S/env.sh`.
 
 ## Driving it with the harness
 
@@ -32,9 +32,9 @@ The start is confirmed by `/webhook/profile` answering with the requested tracke
 
 - It refuses to start when a compose project of the copy exists without a record, or a port of the block is in use by a process it did not start.
   The message names the project or the port and the pid.
-  Set `AIATM_VERIFY_ID` or `AIATM_VERIFY_PORT_BASE` to use another copy.
+  Set `SFCT_VERIFY_ID` or `SFCT_VERIFY_PORT_BASE` to use another copy.
 - It refuses any profile but `mock`.
   The live profile belongs to the sandbox skill.
 - A cold start takes about 30 seconds, and the first start also builds the images.
 - The web app needs `web/node_modules`: run `cd web && npm ci` once.
-- `launch.sh` exports `AIATM_RATE_CAP_PER_HOUR=50`, because the check scripts start more runs than the default hourly cap of 5 allows.
+- `launch.sh` exports `SFCT_RATE_CAP_PER_HOUR=50`, because the check scripts start more runs than the default hourly cap of 5 allows.

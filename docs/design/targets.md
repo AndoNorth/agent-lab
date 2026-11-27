@@ -11,7 +11,7 @@ scope: [runner, wrapper, web, n8n, workspace]
 ## Problem
 
 Every run works on one repo, and that repo is fixed for the whole stack.
-`AIATM_GIT_CLONE_URL` (runner clone), `AIATM_GITHUB_REPO` and `GITLAB_PROJECT` (the n8n code host, which opens the merge request) are process settings, and the job request only carries a base and a branch.
+`SFCT_GIT_CLONE_URL` (runner clone), `SFCT_GITHUB_REPO` and `GITLAB_PROJECT` (the n8n code host, which opens the merge request) are process settings, and the job request only carries a base and a branch.
 So the lab stack can only ever work on the sandbox repo, and pointing it at `syntrix-code` would repoint every run.
 The factory is meant to launch from an AI workspace that knows all the Syntrix repos, with most changes in `syntrix-code` (backend and frontend services), using each repo's own context.
 
@@ -34,7 +34,7 @@ The factory is meant to launch from an AI workspace that knows all the Syntrix r
 
 ### Target registry
 
-`python/targets.yaml` lives in the factory repo and is baked into the wrapper and runner images, so both read the same file (`AIATM_TARGETS_FILE` overrides the path).
+`python/targets.yaml` lives in the factory repo and is baked into the wrapper and runner images, so both read the same file (`SFCT_TARGETS_FILE` overrides the path).
 It changes through a reviewed merge request, and the client never supplies a URL.
 The AI workspace carries the repos' context and skills, and the registry is a factory concern because the factory resolves targets before it dispatches.
 
@@ -64,14 +64,14 @@ Activities add `project` to the code host calls and `target` and `workdir` to th
 
 - `Repo` in the job request gains `target` and `workdir`.
   The runner resolves the mirror and the code host project from its own copy of the registry, so a client supplied URL is never used.
-- The clone starts from the bare mirror, which makes it fast, then sets `origin` to the real remote (`AIATM_GIT_HOST_URL` plus the project) and fetches the base and the run branch from it.
+- The clone starts from the bare mirror, which makes it fast, then sets `origin` to the real remote (`SFCT_GIT_HOST_URL` plus the project) and fetches the base and the run branch from it.
   The run therefore starts from the latest `main` and not the last mirror sync, a rework round finds the pushed branch, and pushes go to the real remote with the runner's credential.
   A missing mirror fails the job as `git_failed`.
 - The workspace is a sparse cone: the repo root files, the files of each parent directory of the working directory, and everything under it.
   Copy back is limited to that scope, so files outside it are never deleted.
 - The first prompt names the working directory and lists the target's `context` files to read first.
 - Claude Code loads `AGENTS.md` files from the working directory upward, so a run in `work/project/<workdir>` still sees the repo root context.
-- The compose stack mounts the mirrors read only at `/mirrors` (`AIATM_MIRROR_DIR`).
+- The compose stack mounts the mirrors read only at `/mirrors` (`SFCT_MIRROR_DIR`).
 
 ### Code host
 

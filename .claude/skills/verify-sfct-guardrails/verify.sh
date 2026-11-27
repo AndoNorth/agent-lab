@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The guardrails, from the cheapest proof to the slowest:
-#   1. scripts/check-env-names.sh: every variable this repository introduced is AIATM_*, and nothing outside the deploy
+#   1. scripts/check-env-names.sh: every variable this repository introduced is SFCT_*, and nothing outside the deploy
 #      script assigns GITHUB_TOKEN or GITLAB_TOKEN
 #   2. the unit tests that prove the harness gets no git token or remote, the runner refuses a Claude subscription, and
 #      the budget and guardrail rules of the workflow (python/tests)
@@ -22,11 +22,11 @@ for arg in "$@"; do
 done
 
 echo "== check-env-names.sh"
-"$AIATM_VERIFY_REPO_ROOT/scripts/check-env-names.sh"
+"$SFCT_VERIFY_REPO_ROOT/scripts/check-env-names.sh"
 
 echo "== no git token in the harness environment, no subscription, the budget and guardrail rules"
 (
-	cd "$AIATM_VERIFY_REPO_ROOT/python"
+	cd "$SFCT_VERIFY_REPO_ROOT/python"
 	uv run --frozen pytest -q \
 		"tests/runner/test_jobs.py::test_the_harness_environment_and_workspace_hold_no_token_or_remote" \
 		"tests/runner/test_jobs.py::test_the_credential_is_passed_inline_and_never_written_to_the_publish_config" \
@@ -36,5 +36,5 @@ echo "== no git token in the harness environment, no subscription, the budget an
 [ "$quick" = 0 ] || { echo "verify: the guardrail checks that need no stack passed"; exit 0; }
 [ "$(verify_stack_backends)" = github/github ] || { echo "verify: the stack is not on the mock tracker and code host, run launch.sh" >&2; exit 1; }
 echo "== check-guardrails.sh"
-"$AIATM_VERIFY_REPO_ROOT/scripts/check-guardrails.sh" "${offline[@]}"
+"$SFCT_VERIFY_REPO_ROOT/scripts/check-guardrails.sh" "${offline[@]}"
 echo "verify: the guardrail checks passed"

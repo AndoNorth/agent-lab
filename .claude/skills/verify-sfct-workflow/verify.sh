@@ -32,20 +32,20 @@ case "$backends" in
 	*) echo "verify: the stack is not on the mock tracker and a mock code host (github or gitlab), run launch.sh" >&2; exit 1 ;;
 esac
 echo "== check-ticket-agent.sh (mock $backends)"
-AIATM_TRACKER_BACKEND="${backends%/*}" AIATM_CODEHOST_BACKEND="${backends#*/}" "$AIATM_VERIFY_REPO_ROOT/scripts/check-ticket-agent.sh"
+SFCT_TRACKER_BACKEND="${backends%/*}" SFCT_CODEHOST_BACKEND="${backends#*/}" "$SFCT_VERIFY_REPO_ROOT/scripts/check-ticket-agent.sh"
 echo "== check-targets.sh (mock $backends, the mock run targets)"
-AIATM_TRACKER_BACKEND="${backends%/*}" AIATM_CODEHOST_BACKEND="${backends#*/}" "$AIATM_VERIFY_REPO_ROOT/scripts/check-targets.sh"
+SFCT_TRACKER_BACKEND="${backends%/*}" SFCT_CODEHOST_BACKEND="${backends#*/}" "$SFCT_VERIFY_REPO_ROOT/scripts/check-targets.sh"
 
 if [ "$skip_local" = 0 ]; then
 	echo "== launch.sh --backends local"
-	"$AIATM_VERIFY_SKILL_DIR/scripts/launch.sh" --backends local
+	"$SFCT_VERIFY_SKILL_DIR/scripts/launch.sh" --backends local
 	echo "== check-local-backends.sh (file tracker and local code host)"
-	"$AIATM_VERIFY_REPO_ROOT/scripts/check-local-backends.sh"
+	"$SFCT_VERIFY_REPO_ROOT/scripts/check-local-backends.sh"
 fi
 if [ "$skip_jira" = 0 ]; then
 	echo "== launch.sh --tracker jira --codehost github"
-	"$AIATM_VERIFY_SKILL_DIR/scripts/launch.sh" --tracker jira --codehost github
+	"$SFCT_VERIFY_SKILL_DIR/scripts/launch.sh" --tracker jira --codehost github
 	echo "== check-jira-tracker.sh (JIRA tracker through a fake acli, GitHub code host)"
-	"$AIATM_VERIFY_REPO_ROOT/scripts/check-jira-tracker.sh"
+	"$SFCT_VERIFY_REPO_ROOT/scripts/check-jira-tracker.sh"
 fi
 echo "verify: the workflow checks passed"

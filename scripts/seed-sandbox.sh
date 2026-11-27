@@ -8,21 +8,21 @@
 #      vague one), all agent:ready
 # It is idempotent: a label or an issue that exists is left alone, so a second run changes nothing, and
 # it never edits an issue, because the agent relabels those as it works.
-# Every write goes to the one repo named by AIATM_GITHUB_REPO and nowhere else.
-# With AIATM_CODEHOST_BACKEND=gitlab it seeds the GitLab sandbox project instead: the first commit and the protection
+# Every write goes to the one repo named by SFCT_GITHUB_REPO and nowhere else.
+# With SFCT_CODEHOST_BACKEND=gitlab it seeds the GitLab sandbox project instead: the first commit and the protection
 # of the default branch, and no issues or labels, because the tickets live in the tracker (scripts/lib/seed-gitlab.sh).
 #
 # Usage:
 #   ./scripts/seed-sandbox.sh
 #
 # Environment:
-#   AIATM_GITHUB_REPO      owner/name, default AndoNorth/ai-atm-sandbox
-#   AIATM_GIT_TOKEN        the token. Also read from the stacks' gitignored .env files.
+#   SFCT_GITHUB_REPO      owner/name, default AndoNorth/ai-atm-sandbox
+#   SFCT_GIT_TOKEN        the token. Also read from the stacks' gitignored .env files.
 #                    The value is never printed.
 #   GITHUB_API_URL   default https://api.github.com. Pointing it at the mock service
 #                    (http://localhost:8000/github) runs the same labels and issues against the mock.
-#   AIATM_CODEHOST_BACKEND github (default) or gitlab. With gitlab, GITLAB_PROJECT and GITLAB_URL name the project.
-#   AIATM_GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$AIATM_GITHUB_REPO.git.
+#   SFCT_CODEHOST_BACKEND github (default) or gitlab. With gitlab, GITLAB_PROJECT and GITLAB_URL name the project.
+#   SFCT_GIT_CLONE_URL    where the first commit is pushed, default https://github.com/$SFCT_GITHUB_REPO.git.
 #                    With a GITHUB_API_URL that is not GitHub the first commit is skipped unless this is set.
 #
 # Permissions the token needs on the repo: Issues (read and write) for the labels and issues, and
@@ -32,12 +32,12 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/first-commit.sh"
 
-BACKEND="${AIATM_CODEHOST_BACKEND:-}"
-[ -n "$BACKEND" ] || BACKEND="$(env_file_value AIATM_CODEHOST_BACKEND)"
+BACKEND="${SFCT_CODEHOST_BACKEND:-}"
+[ -n "$BACKEND" ] || BACKEND="$(env_file_value SFCT_CODEHOST_BACKEND)"
 case "${BACKEND:-github}" in
   github) ;;
   gitlab) source "$(dirname "${BASH_SOURCE[0]}")/lib/seed-gitlab.sh"; exit 0 ;;
-  *) echo "AIATM_CODEHOST_BACKEND=$BACKEND has nothing to seed: use github or gitlab" >&2; exit 1 ;;
+  *) echo "SFCT_CODEHOST_BACKEND=$BACKEND has nothing to seed: use github or gitlab" >&2; exit 1 ;;
 esac
 source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"
 
@@ -59,7 +59,7 @@ echo "seeding $REPO"
 # ---------------------------------------------------------------------------- 1. the first commit
 host_is_github=false
 [ "$API" = "https://api.github.com" ] && host_is_github=true
-CLONE_URL="${AIATM_GIT_CLONE_URL:-}"
+CLONE_URL="${SFCT_GIT_CLONE_URL:-}"
 [ -n "$CLONE_URL" ] || ! $host_is_github || CLONE_URL="https://github.com/$REPO.git"
 
 gh GET "/commits?per_page=1"
@@ -73,7 +73,7 @@ if [ "$STATUS" = 409 ] && [ -n "$CLONE_URL" ]; then
     exit 1
   fi
 elif [ "$STATUS" = 409 ]; then
-  echo "  the repo has no commits, and no AIATM_GIT_CLONE_URL is set for a non-GitHub host: skipping the first commit"
+  echo "  the repo has no commits, and no SFCT_GIT_CLONE_URL is set for a non-GitHub host: skipping the first commit"
 elif [ "$STATUS" = 200 ]; then
   echo "  main exists, leaving the code alone"
   KEPT=$((KEPT + 1))

@@ -10,14 +10,14 @@
 
 ## How to get to it (user POV)
 
-The no-account demo: `AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up`, then `./scripts/check-local-backends.sh`.
+The no-account demo: `SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up`, then `./scripts/check-local-backends.sh`.
 Here `run.sh workflow` does the switch and the check.
 
 ## Driving it with the script driver
 
-`verify.sh` calls `launch.sh --backends local`, which restarts the copy with the file tracker and local code host, then `check-local-backends.sh` with `AIATM_TRACKER_FILE` pointing at the file under the copy's state directory.
+`verify.sh` calls `launch.sh --backends local`, which restarts the copy with the file tracker and local code host, then `check-local-backends.sh` with `SFCT_TRACKER_FILE` pointing at the file under the copy's state directory.
 The file holds the tickets in the format the stack started with (`.yaml` by default, or `.json`).
-To cover the other format, set `AIATM_TRACKER_FILE` to a `.json` path in the environment before `launch.sh`.
+To cover the other format, set `SFCT_TRACKER_FILE` to a `.json` path in the environment before `launch.sh`.
 
 ## Gotchas
 

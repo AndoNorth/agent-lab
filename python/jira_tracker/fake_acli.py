@@ -34,7 +34,7 @@ def main(argv: list[str]) -> None:
         check_read_only(tuple(argv))
     except ReadOnlyViolation as err:
         raise SystemExit(f"fake acli: {err}") from err
-    base = os.environ.get("AIATM_FAKE_ACLI_JIRA_URL", "http://mock-apis:8000/jira").rstrip("/")
+    base = os.environ.get("SFCT_FAKE_ACLI_JIRA_URL", "http://mock-apis:8000/jira").rstrip("/")
     if argv[:3] == ["jira", "workitem", "view"]:
         print(json.dumps(_get(f"{base}/rest/api/3/issue/{urllib.parse.quote(argv[3])}")))
         return

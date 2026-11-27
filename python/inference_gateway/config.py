@@ -19,15 +19,15 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
-            db_path=os.environ.get("AIATM_GATEWAY_DB_PATH", "/data/gateway.db"),
-            integration_key=os.environ.get("AIATM_INTEGRATION_KEY", ""),
-            tpm_limit=int(os.environ.get("AIATM_INFERENCE_TPM_LIMIT", "600000")),
-            max_concurrent=int(os.environ.get("AIATM_INFERENCE_MAX_CONCURRENT", "1")),
-            queue_wait_s=float(os.environ.get("AIATM_INFERENCE_QUEUE_WAIT_S", "120")),
-            upstream_timeout_s=float(os.environ.get("AIATM_INFERENCE_UPSTREAM_TIMEOUT_S", "300")),
+            db_path=os.environ.get("SFCT_GATEWAY_DB_PATH", "/data/gateway.db"),
+            integration_key=os.environ.get("SFCT_INTEGRATION_KEY", ""),
+            tpm_limit=int(os.environ.get("SFCT_INFERENCE_TPM_LIMIT", "600000")),
+            max_concurrent=int(os.environ.get("SFCT_INFERENCE_MAX_CONCURRENT", "1")),
+            queue_wait_s=float(os.environ.get("SFCT_INFERENCE_QUEUE_WAIT_S", "120")),
+            upstream_timeout_s=float(os.environ.get("SFCT_INFERENCE_UPSTREAM_TIMEOUT_S", "300")),
             models={
                 name: os.environ[name]
-                for name in ("AIATM_MODEL_PLAN", "AIATM_MODEL_IMPLEMENT")
+                for name in ("SFCT_MODEL_PLAN", "SFCT_MODEL_IMPLEMENT")
                 if os.environ.get(name)
             },
         )

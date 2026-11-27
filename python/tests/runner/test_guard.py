@@ -30,7 +30,7 @@ def test_an_oauth_token_hiding_under_another_name_is_refused():
 def test_a_real_key_beside_a_local_model_is_refused(name):
     why = refusal({name: "sk-ant-api03-realrealreal"}, "ollama/gemma4:latest")
 
-    assert why and name in why and "AIATM_MODEL_IMPLEMENT=ollama/gemma4:latest" in why
+    assert why and name in why and "SFCT_MODEL_IMPLEMENT=ollama/gemma4:latest" in why
     assert "realrealreal" not in why
 
 

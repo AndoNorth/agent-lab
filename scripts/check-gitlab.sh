@@ -2,26 +2,26 @@
 # check-gitlab.sh
 #
 # What the GitLab code host does beyond the neutral contract that check-ports.sh covers, on the mock profile. It needs
-# the stacks up with the GitLab code host: AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
+# the stacks up with the GitLab code host: SFCT_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
 # It calls the code host operations through n8n and reads the mock GitLab directly, so it proves the workflows' view of
 # GitLab (the merge request fields, the pipeline status, the notes, the tree and raw file endpoints, GitLab's errors) and
 # that GitLab ends up holding exactly one merge request and one note per marker.
 #
 # Usage:
 #   ./scripts/check-gitlab.sh
-#   AIATM_N8N_URL=http://localhost:15678 AIATM_MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin ./scripts/check-gitlab.sh
+#   SFCT_N8N_URL=http://localhost:15678 SFCT_MOCK_ADMIN_DIRECT_URL=http://localhost:18000/_admin ./scripts/check-gitlab.sh
 #
-# AIATM_INTEGRATION_KEY comes from the environment or stacks/n8n/.env. The mock service keeps what this leaves behind
+# SFCT_INTEGRATION_KEY comes from the environment or stacks/n8n/.env. The mock service keeps what this leaves behind
 # (a merge request on a branch of its own), and /_admin/reset clears it.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 n8n_load_config
-: "${AIATM_INTEGRATION_KEY:?AIATM_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
-: "${AIATM_MOCK_ADMIN_DIRECT_URL:=http://localhost:8000/_admin}"
+: "${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY not found. Set it in the environment or in stacks/n8n/.env}"
+: "${SFCT_MOCK_ADMIN_DIRECT_URL:=http://localhost:8000/_admin}"
 
-INT="$AIATM_N8N_URL/webhook/int"
-MOCK="${AIATM_MOCK_ADMIN_DIRECT_URL%/_admin}"
+INT="$SFCT_N8N_URL/webhook/int"
+MOCK="${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}"
 GL="$MOCK/gitlab/api/v4/projects/mock%2Fsandbox"
 BRANCH="agent/check-gitlab-$(date +%s)"
 MARKER='<!-- ticket-agent run=check-gitlab kind=check -->'
@@ -34,7 +34,7 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 
 call() {  # call NAME JSON -> STATUS and BODY, through n8n
   local out
-  out="$(curl -s -m 60 -w $'\n%{http_code}' -X POST "$INT/$1" -H 'Content-Type: application/json' -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -d "$2")"
+  out="$(curl -s -m 60 -w $'\n%{http_code}' -X POST "$INT/$1" -H 'Content-Type: application/json' -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -d "$2")"
   STATUS="${out##*$'\n'}"
   BODY="${out%$'\n'*}"
 }
@@ -48,15 +48,15 @@ expect() {  # expect DESCRIPTION STATUS JQ_FILTER
 }
 
 gitlab() { curl -s -m 20 -H 'PRIVATE-TOKEN: mock-token-not-a-secret' "$@"; }  # the mock GitLab, straight
-mock_admin() { curl -s -m 20 -X POST "$AIATM_MOCK_ADMIN_DIRECT_URL/$1" -H 'Content-Type: application/json' -d "$2" >/dev/null; }
+mock_admin() { curl -s -m 20 -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/$1" -H 'Content-Type: application/json' -d "$2" >/dev/null; }
 
-echo "gitlab check against $AIATM_N8N_URL, mock GitLab at $MOCK"
+echo "gitlab check against $SFCT_N8N_URL, mock GitLab at $MOCK"
 mock_admin failures '{"clear":true}'
 
 echo "backend"
-BACKEND="$(curl -s -m 10 "$AIATM_N8N_URL/webhook/profile")"
+BACKEND="$(curl -s -m 10 "$SFCT_N8N_URL/webhook/profile")"
 [ "$(jq -r '.codehost' <<<"$BACKEND")" = gitlab ] && pass "the stack runs the gitlab code host" \
-  || { fail "the stack's code host is $(jq -r '.codehost' <<<"$BACKEND"), start it with AIATM_CODEHOST_BACKEND=gitlab"; exit 1; }
+  || { fail "the stack's code host is $(jq -r '.codehost' <<<"$BACKEND"), start it with SFCT_CODEHOST_BACKEND=gitlab"; exit 1; }
 
 echo "merge request"
 PAYLOAD="$(jq -n --arg b "$BRANCH" '{ticket_id: "2", branch: $b, title: "HOOK-102: sign payloads", body: "Opened by scripts/check-gitlab.sh"}')"
@@ -110,7 +110,7 @@ expect "with two notes carrying the marker the oldest is updated" 200 ".comment_
 # Two first writes at the same moment, each of which lists no note and creates one: both then keep the oldest and delete the other.
 RACE='<!-- ticket-agent run=check-gitlab kind=race -->'
 for _ in 1 2; do
-  curl -s -m 60 -o /dev/null -X POST "$INT/codehost-comment-mr" -H 'Content-Type: application/json' -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" \
+  curl -s -m 60 -o /dev/null -X POST "$INT/codehost-comment-mr" -H 'Content-Type: application/json' -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" \
     -d "$(jq -n --arg m "$MR" --arg k "$RACE" '{mr_id: $m, body: "raced write", marker: $k}')" &
 done
 wait

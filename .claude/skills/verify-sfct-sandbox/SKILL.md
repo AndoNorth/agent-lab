@@ -22,10 +22,10 @@ There, run only the doctor and the rehearsal below, and say in the PR that a liv
 
 ```bash
 S=.claude/skills/verify-sfct-shared/scripts
-export AIATM_VERIFY_PROFILE=live
+export SFCT_VERIFY_PROFILE=live
 $S/run.sh sandbox script -- --ticket BUG-403            # a live pass on one ticket, then the stacks stop
 $S/run.sh sandbox script -- --ticket BUG-404 --answer   # the vague ticket, with its questions answered
-unset AIATM_VERIFY_PROFILE
+unset SFCT_VERIFY_PROFILE
 .claude/skills/verify-sfct-sandbox/doctor.sh           # read-only: is this machine and sandbox ready
 $S/run.sh sandbox script -- --rehearse                  # the seed script against the mock service, no account
 ```
@@ -44,12 +44,12 @@ The map is in [features/README.md](features/README.md).
 ## Safety
 
 - The doctor refuses a sandbox that holds someone else's leftovers (an open agent pull request, an `agent/*` branch, a comment of the agent) unless `--allow-reset`, because the pass resets the sandbox and a reset deletes them.
-- Writes go only to the repo named by `AIATM_GITHUB_REPO`.
+- Writes go only to the repo named by `SFCT_GITHUB_REPO`.
 - It never stops a stack it did not start: the live stack is recorded in `owned.env` with `profile=live`, and `cleanup.sh` stops it only then.
 - The verifier never runs a live pass unprompted: do not add it to a loop, a hook or CI.
 
 ## Evidence
 
-`$AIATM_VERIFY_EVIDENCE_DIR/sandbox/<run-id>/transcript.log`, redacted: the before and after state of each ticket as GitHub holds it, and every comparison.
+`$SFCT_VERIFY_EVIDENCE_DIR/sandbox/<run-id>/transcript.log`, redacted: the before and after state of each ticket as GitHub holds it, and every comparison.
 Use `gh-axi issue view <n>` and `gh-axi pr view <n>` as an independent second view of the same facts.
 In a PR the proof is the before and after state of each ticket as GitHub holds it, pasted from the transcript, or a statement that no live pass ran and why, see [reporting-evidence.md](../verify-sfct-shared/reporting-evidence.md).

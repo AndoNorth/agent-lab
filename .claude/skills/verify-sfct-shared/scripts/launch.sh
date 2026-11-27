@@ -26,42 +26,42 @@ done
 die() { echo "launch: $*" >&2; exit 1; }
 docker info >/dev/null 2>&1 || die "the docker daemon does not answer"
 command -v jq >/dev/null || die "jq is required"
-mkdir -p "$AIATM_VERIFY_STACK_DIR"
+mkdir -p "$SFCT_VERIFY_STACK_DIR"
 
 # A random value for a secret the stack needs. It stays in the gitignored evidence directory.
 make_env_files() {
-	[ -f "$AIATM_N8N_ENV_FILE" ] && [ -f "$AIATM_AGENT_ENV_FILE" ] && return 0
+	[ -f "$SFCT_N8N_ENV_FILE" ] && [ -f "$SFCT_AGENT_ENV_FILE" ] && return 0
 	local key
 	key="$(openssl rand -hex 24)"
 	(
 		umask 077
-		cp "$AIATM_VERIFY_REPO_ROOT/stacks/n8n/.env.example" "$AIATM_N8N_ENV_FILE"
-		cp "$AIATM_VERIFY_REPO_ROOT/stacks/ticket-agent/.env.example" "$AIATM_AGENT_ENV_FILE"
-		sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/; s/^POSTGRES_NON_ROOT_PASSWORD=.*/POSTGRES_NON_ROOT_PASSWORD=$(openssl rand -hex 16)/" "$AIATM_N8N_ENV_FILE"
-		sed -i "s/^AIATM_INTEGRATION_KEY=.*/AIATM_INTEGRATION_KEY=$key/; s/^AIATM_REDEEM_KEY=.*/AIATM_REDEEM_KEY=$(openssl rand -hex 24)/" "$AIATM_AGENT_ENV_FILE"
+		cp "$SFCT_VERIFY_REPO_ROOT/stacks/n8n/.env.example" "$SFCT_N8N_ENV_FILE"
+		cp "$SFCT_VERIFY_REPO_ROOT/stacks/ticket-agent/.env.example" "$SFCT_AGENT_ENV_FILE"
+		sed -i "s/^SFCT_INTEGRATION_KEY=.*/SFCT_INTEGRATION_KEY=$key/; s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/; s/^POSTGRES_NON_ROOT_PASSWORD=.*/POSTGRES_NON_ROOT_PASSWORD=$(openssl rand -hex 16)/" "$SFCT_N8N_ENV_FILE"
+		sed -i "s/^SFCT_INTEGRATION_KEY=.*/SFCT_INTEGRATION_KEY=$key/; s/^SFCT_REDEEM_KEY=.*/SFCT_REDEEM_KEY=$(openssl rand -hex 24)/" "$SFCT_AGENT_ENV_FILE"
 	)
-	echo "launch: made $AIATM_N8N_ENV_FILE and $AIATM_AGENT_ENV_FILE with fresh random keys"
+	echo "launch: made $SFCT_N8N_ENV_FILE and $SFCT_AGENT_ENV_FILE with fresh random keys"
 }
 
-[ "$AIATM_VERIFY_PROFILE" = mock ] || die "AIATM_VERIFY_PROFILE=$AIATM_VERIFY_PROFILE: only the sandbox skill drives a live stack, through scripts/live-pass.sh"
+[ "$SFCT_VERIFY_PROFILE" = mock ] || die "SFCT_VERIFY_PROFILE=$SFCT_VERIFY_PROFILE: only the sandbox skill drives a live stack, through scripts/live-pass.sh"
 
 # Ownership: either this skill recorded the stack, or nothing of it may exist yet.
 if ! verify_stack_is_ours; then
 	if verify_projects_exist; then
-		die "compose project $(verify_projects | tr ' ' '/') has containers this skill did not start. Pick another AIATM_VERIFY_ID, or stop them yourself."
+		die "compose project $(verify_projects | tr ' ' '/') has containers this skill did not start. Pick another SFCT_VERIFY_ID, or stop them yourself."
 	fi
 	while read -r name port; do
 		if verify_port_busy "$port"; then
-			die "port $port ($name) is in use by pid $(verify_port_owner "$port"), which this skill did not start. Set AIATM_VERIFY_PORT_BASE to another block of ten ports."
+			die "port $port ($name) is in use by pid $(verify_port_owner "$port"), which this skill did not start. Set SFCT_VERIFY_PORT_BASE to another block of ten ports."
 		fi
 	done < <(verify_ports)
 fi
 make_env_files
-export AIATM_INTEGRATION_KEY
-AIATM_INTEGRATION_KEY="$(_verify_env_value "$AIATM_N8N_ENV_FILE" AIATM_INTEGRATION_KEY)"
+export SFCT_INTEGRATION_KEY
+SFCT_INTEGRATION_KEY="$(_verify_env_value "$SFCT_N8N_ENV_FILE" SFCT_INTEGRATION_KEY)"
 
 healthy() {
-	[ "$(curl -fs -m 5 "$AIATM_N8N_URL/webhook/profile" 2>/dev/null | jq -r '.tracker + "/" + .codehost' 2>/dev/null)" = "$tracker/$codehost" ]
+	[ "$(curl -fs -m 5 "$SFCT_N8N_URL/webhook/profile" 2>/dev/null | jq -r '.tracker + "/" + .codehost' 2>/dev/null)" = "$tracker/$codehost" ]
 }
 
 if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && healthy; then
@@ -71,41 +71,41 @@ else
 	# cleanup.sh), and stack.sh would reuse it and fail on the new n8n. It is this suffix's own file, so it goes.
 	if [ -e "$(verify_n8n_key_file)" ] && ! verify_n8n_volume_exists; then
 		rm -f "$(verify_n8n_key_file)"
-		echo "launch: removed the stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $AIATM_STACK_SUFFIX, so stack.sh makes a new owner and key"
+		echo "launch: removed the stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $SFCT_STACK_SUFFIX, so stack.sh makes a new owner and key"
 	fi
 	# Recorded before the start, so a start that fails half way is still ours to stop.
-	printf 'id=%s\nrepo=%s\nprofile=mock\ntracker=%s\ncodehost=%s\nports=%s\nstarted=%s\n' "$AIATM_VERIFY_ID" "$AIATM_VERIFY_REPO_ROOT" \
-		"$tracker" "$codehost" "$AIATM_VERIFY_PORT_BASE" "$(date +%s)" >"$AIATM_VERIFY_OWNED_FILE"
-	echo "launch: stack.sh mock up (suffix $AIATM_STACK_SUFFIX, n8n on $AIATM_N8N_URL, tracker $tracker, code host $codehost)"
-	AIATM_TRACKER_BACKEND="$tracker" AIATM_CODEHOST_BACKEND="$codehost" \
-		"$AIATM_VERIFY_REPO_ROOT/scripts/stack.sh" mock up 2>&1 | "$AIATM_VERIFY_SKILL_DIR/scripts/secrets.sh" | tee "$AIATM_VERIFY_STACK_DIR/launch.log"
-	[ "${PIPESTATUS[0]}" = 0 ] || die "stack.sh mock up failed, see $AIATM_VERIFY_STACK_DIR/launch.log"
+	printf 'id=%s\nrepo=%s\nprofile=mock\ntracker=%s\ncodehost=%s\nports=%s\nstarted=%s\n' "$SFCT_VERIFY_ID" "$SFCT_VERIFY_REPO_ROOT" \
+		"$tracker" "$codehost" "$SFCT_VERIFY_PORT_BASE" "$(date +%s)" >"$SFCT_VERIFY_OWNED_FILE"
+	echo "launch: stack.sh mock up (suffix $SFCT_STACK_SUFFIX, n8n on $SFCT_N8N_URL, tracker $tracker, code host $codehost)"
+	SFCT_TRACKER_BACKEND="$tracker" SFCT_CODEHOST_BACKEND="$codehost" \
+		"$SFCT_VERIFY_REPO_ROOT/scripts/stack.sh" mock up 2>&1 | "$SFCT_VERIFY_SKILL_DIR/scripts/secrets.sh" | tee "$SFCT_VERIFY_STACK_DIR/launch.log"
+	[ "${PIPESTATUS[0]}" = 0 ] || die "stack.sh mock up failed, see $SFCT_VERIFY_STACK_DIR/launch.log"
 	for _ in $(seq 1 60); do healthy && break; sleep 1; done
-	healthy || die "n8n at $AIATM_N8N_URL does not answer /webhook/profile with tracker $tracker and code host $codehost"
+	healthy || die "n8n at $SFCT_N8N_URL does not answer /webhook/profile with tracker $tracker and code host $codehost"
 fi
 
 if [ "$web" = 1 ]; then
-	if [ -f "$AIATM_VERIFY_WEB_PIDFILE" ] && kill -0 "$(cat "$AIATM_VERIFY_WEB_PIDFILE")" 2>/dev/null; then
-		echo "launch: reusing the web app this skill already started on $AIATM_VERIFY_WEB_URL"
+	if [ -f "$SFCT_VERIFY_WEB_PIDFILE" ] && kill -0 "$(cat "$SFCT_VERIFY_WEB_PIDFILE")" 2>/dev/null; then
+		echo "launch: reusing the web app this skill already started on $SFCT_VERIFY_WEB_URL"
 	else
-		verify_port_busy "$AIATM_VERIFY_WEB_PORT" && die "port $AIATM_VERIFY_WEB_PORT (web) is in use by pid $(verify_port_owner "$AIATM_VERIFY_WEB_PORT"), which this skill did not start"
-		[ -x "$AIATM_VERIFY_REPO_ROOT/web/node_modules/.bin/vp" ] || die "web/node_modules is missing: run 'cd web && npm ci'"
+		verify_port_busy "$SFCT_VERIFY_WEB_PORT" && die "port $SFCT_VERIFY_WEB_PORT (web) is in use by pid $(verify_port_owner "$SFCT_VERIFY_WEB_PORT"), which this skill did not start"
+		[ -x "$SFCT_VERIFY_REPO_ROOT/web/node_modules/.bin/vp" ] || die "web/node_modules is missing: run 'cd web && npm ci'"
 		# setsid gives the server its own process group, so cleanup.sh can stop the whole tree.
 		(
-			cd "$AIATM_VERIFY_REPO_ROOT/web"
-			AIATM_N8N_PROXY="$AIATM_N8N_URL" setsid node_modules/.bin/vp dev --port "$AIATM_VERIFY_WEB_PORT" --strictPort \
-				>"$AIATM_VERIFY_WEB_LOG" 2>&1 &
-			echo $! >"$AIATM_VERIFY_WEB_PIDFILE"
+			cd "$SFCT_VERIFY_REPO_ROOT/web"
+			SFCT_N8N_PROXY="$SFCT_N8N_URL" setsid node_modules/.bin/vp dev --port "$SFCT_VERIFY_WEB_PORT" --strictPort \
+				>"$SFCT_VERIFY_WEB_LOG" 2>&1 &
+			echo $! >"$SFCT_VERIFY_WEB_PIDFILE"
 		)
-		echo "launch: started the web app, pid $(cat "$AIATM_VERIFY_WEB_PIDFILE"), log $AIATM_VERIFY_WEB_LOG"
+		echo "launch: started the web app, pid $(cat "$SFCT_VERIFY_WEB_PIDFILE"), log $SFCT_VERIFY_WEB_LOG"
 	fi
 	for _ in $(seq 1 60); do
-		curl -fs -m 3 "$AIATM_VERIFY_WEB_URL/" 2>/dev/null | grep -q '<div id="root"' && break
-		kill -0 "$(cat "$AIATM_VERIFY_WEB_PIDFILE")" 2>/dev/null || { tail -20 "$AIATM_VERIFY_WEB_LOG" >&2; die "the web app exited early"; }
+		curl -fs -m 3 "$SFCT_VERIFY_WEB_URL/" 2>/dev/null | grep -q '<div id="root"' && break
+		kill -0 "$(cat "$SFCT_VERIFY_WEB_PIDFILE")" 2>/dev/null || { tail -20 "$SFCT_VERIFY_WEB_LOG" >&2; die "the web app exited early"; }
 		sleep 1
 	done
-	curl -fs -m 3 "$AIATM_VERIFY_WEB_URL/" | grep -q '<div id="root"' || die "the web app does not answer on $AIATM_VERIFY_WEB_URL"
-	[ "$(curl -fs -m 10 "$AIATM_VERIFY_WEB_URL/webhook/profile" | jq -r .profile)" = "$AIATM_VERIFY_PROFILE" ] \
+	curl -fs -m 3 "$SFCT_VERIFY_WEB_URL/" | grep -q '<div id="root"' || die "the web app does not answer on $SFCT_VERIFY_WEB_URL"
+	[ "$(curl -fs -m 10 "$SFCT_VERIFY_WEB_URL/webhook/profile" | jq -r .profile)" = "$SFCT_VERIFY_PROFILE" ] \
 		|| die "the web app's /webhook proxy does not reach this copy's n8n"
 fi
-echo "launch: ready, n8n $AIATM_N8N_URL$([ "$web" = 1 ] && echo ", web $AIATM_VERIFY_WEB_URL")"
+echo "launch: ready, n8n $SFCT_N8N_URL$([ "$web" = 1 ] && echo ", web $SFCT_VERIFY_WEB_URL")"

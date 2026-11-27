@@ -17,7 +17,7 @@ $S/run.sh sandbox script -- --rehearse
 ## Driving it with the harness
 
 `prepare.sh --rehearse` launches the isolated mock stack and runs the shared doctor.
-`verify.sh --rehearse` sets `GITHUB_API_URL` to the copy's mock service, `AIATM_GITHUB_REPO=mock/sandbox` and a stand-in token, so nothing in it can reach GitHub, then runs the seed script twice and resets the mock.
+`verify.sh --rehearse` sets `GITHUB_API_URL` to the copy's mock service, `SFCT_GITHUB_REPO=mock/sandbox` and a stand-in token, so nothing in it can reach GitHub, then runs the seed script twice and resets the mock.
 Each step prints a `== <script>` header, and the last line is `verify: the seed script ran against the mock service, and is idempotent`.
 
 ## Gotchas

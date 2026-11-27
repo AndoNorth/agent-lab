@@ -23,10 +23,10 @@ if [ "$rehearse" = 1 ]; then
 fi
 
 "$here/doctor.sh" "${doctor[@]+"${doctor[@]}"}"
-export AIATM_VERIFY_PROFILE=live
+export SFCT_VERIFY_PROFILE=live
 source "$here/../verify-sfct-shared/scripts/env.sh"
 if ! verify_stack_is_ours; then
-	mkdir -p "$AIATM_VERIFY_STACK_DIR"
-	printf 'id=%s\nrepo=%s\nprofile=live\ntracker=github\ncodehost=github\nports=%s\nstarted=%s\n' "$AIATM_VERIFY_ID" "$AIATM_VERIFY_REPO_ROOT" \
-		"$AIATM_VERIFY_PORT_BASE" "$(date +%s)" >"$AIATM_VERIFY_OWNED_FILE"
+	mkdir -p "$SFCT_VERIFY_STACK_DIR"
+	printf 'id=%s\nrepo=%s\nprofile=live\ntracker=github\ncodehost=github\nports=%s\nstarted=%s\n' "$SFCT_VERIFY_ID" "$SFCT_VERIFY_REPO_ROOT" \
+		"$SFCT_VERIFY_PORT_BASE" "$(date +%s)" >"$SFCT_VERIFY_OWNED_FILE"
 fi

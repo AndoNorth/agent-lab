@@ -5,8 +5,8 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-(cd "$AIATM_VERIFY_SKILLS_ROOT" && npm ci --no-audit --no-fund)
-if [ -z "$AIATM_VERIFY_CHROME" ] || [ ! -x "$AIATM_VERIFY_CHROME" ]; then
-	(cd "$AIATM_VERIFY_SKILLS_ROOT" && npx playwright install chromium)
+(cd "$SFCT_VERIFY_SKILLS_ROOT" && npm ci --no-audit --no-fund)
+if [ -z "$SFCT_VERIFY_CHROME" ] || [ ! -x "$SFCT_VERIFY_CHROME" ]; then
+	(cd "$SFCT_VERIFY_SKILLS_ROOT" && npx playwright install chromium)
 fi
-echo "setup: Playwright $("$AIATM_VERIFY_SKILLS_ROOT/node_modules/.bin/playwright" --version) is installed"
+echo "setup: Playwright $("$SFCT_VERIFY_SKILLS_ROOT/node_modules/.bin/playwright" --version) is installed"

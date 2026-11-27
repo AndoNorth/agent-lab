@@ -7,15 +7,15 @@ const sharedDir = import.meta.dirname;
 const skillsRoot = path.resolve(sharedDir, "..");
 const repoRoot = path.resolve(skillsRoot, "../..");
 const evidenceDir =
-	process.env.AIATM_VERIFY_EVIDENCE_DIR ?? path.join(repoRoot, ".verify-evidence");
-process.env.AIATM_VERIFY_EVIDENCE_DIR = evidenceDir;
-process.env.AIATM_VERIFY_RUN_ID ??= new Date()
+	process.env.SFCT_VERIFY_EVIDENCE_DIR ?? path.join(repoRoot, ".verify-evidence");
+process.env.SFCT_VERIFY_EVIDENCE_DIR = evidenceDir;
+process.env.SFCT_VERIFY_RUN_ID ??= new Date()
 	.toISOString()
 	.replace(/[-:]/g, "")
 	.replace(/\..*/, "")
 	.replace("T", "-");
 
-const chrome = process.env.AIATM_VERIFY_CHROME;
+const chrome = process.env.SFCT_VERIFY_CHROME;
 
 // Every sibling skill named verify-sfct-<domain> that ships a verify.spec.ts becomes a project called <domain>,
 // so a new domain skill needs no edit here.
@@ -35,7 +35,7 @@ const domains = readdirSync(skillsRoot)
 			outputDir: path.join(
 				evidenceDir,
 				name,
-				process.env.AIATM_VERIFY_RUN_ID as string,
+				process.env.SFCT_VERIFY_RUN_ID as string,
 				"playwright-output",
 			),
 		};
@@ -48,7 +48,7 @@ export default defineConfig({
 	reporter: [["list"]],
 	outputDir: path.join(evidenceDir, ".playwright-last-run"),
 	use: {
-		baseURL: process.env.AIATM_VERIFY_WEB_URL,
+		baseURL: process.env.SFCT_VERIFY_WEB_URL,
 		...devices["Desktop Chrome"],
 		// Without these two flags headless Chromium never finishes a screenshot on WSL2 (no GPU), even for a blank page.
 		launchOptions: {

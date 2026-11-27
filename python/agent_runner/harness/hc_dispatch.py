@@ -139,7 +139,7 @@ class SubprocessHc:
                         f"hc machine ls failed (status {code}): {out.decode(errors='replace')[-ERROR_TAIL:]}"
                     )
                 raise _StepFailed(
-                    f"hc is not paired with {self._machine!r} and AIATM_HC_SSH_TARGET is not set"
+                    f"hc is not paired with {self._machine!r} and SFCT_HC_SSH_TARGET is not set"
                 )
             via = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
             if self._key:
@@ -260,7 +260,7 @@ class HcDispatchHarness:
         g = "git -c user.name=lab -c user.email=lab@localhost"
         # Jobs share the template repo, so the snapshot and worktree add run one at a time. A commit is made only
         # when something is staged, so a commit that fails for another reason fails the step.
-        lock = shlex.quote(f"{self._template.rstrip('/')}/.git/aiatm-dispatch.lock")
+        lock = shlex.quote(f"{self._template.rstrip('/')}/.git/sfct-dispatch.lock")
         await self._rx(
             f"set -e; mkdir -p {shlex.quote(base)}; cd {ws}; "
             f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
@@ -579,19 +579,19 @@ def _unpack(data: bytes, workspace: Path, run_as: tuple[int, int] | None) -> Non
 
 
 def factory() -> HcDispatchHarness:
-    machine = os.environ.get("AIATM_HC_MACHINE", "")
+    machine = os.environ.get("SFCT_HC_MACHINE", "")
     if not machine:
         raise HarnessUnavailable(
-            "the hc dispatch harness needs AIATM_HC_MACHINE (the paired hc machine name)"
+            "the hc dispatch harness needs SFCT_HC_MACHINE (the paired hc machine name)"
         )
     return HcDispatchHarness(
         SubprocessHc(
             machine,
-            os.environ.get("AIATM_HC_SSH_TARGET", ""),
-            os.environ.get("AIATM_HC_SSH_KEY", ""),
+            os.environ.get("SFCT_HC_SSH_TARGET", ""),
+            os.environ.get("SFCT_HC_SSH_KEY", ""),
         ),
         machine,
-        os.environ.get("AIATM_HC_WORKSPACE", "/opt/agent-lab/workspace"),
-        bash=os.environ.get("AIATM_HC_BASH", "0") == "1",
-        nix=os.environ.get("AIATM_HC_NIX", "0") == "1",
+        os.environ.get("SFCT_HC_WORKSPACE", "/opt/agent-lab/workspace"),
+        bash=os.environ.get("SFCT_HC_BASH", "0") == "1",
+        nix=os.environ.get("SFCT_HC_NIX", "0") == "1",
     )

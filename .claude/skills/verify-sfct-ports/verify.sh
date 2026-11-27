@@ -30,16 +30,16 @@ else
 	backends="$(verify_stack_backends)"
 	[ -n "$backends" ] || { echo "verify: no stack started by this skill, run launch.sh (or run.sh ports, which does)" >&2; exit 1; }
 	tracker="${backends%/*}" codehost="${backends#*/}"
-	local_url="http://localhost:$AIATM_LOCAL_BACKEND_PORT"
+	local_url="http://localhost:$SFCT_LOCAL_BACKEND_PORT"
 	case "$tracker" in
 		file) tracker_url="$local_url" ;;
-		jira) tracker_url="http://localhost:$AIATM_JIRA_TRACKER_PORT" ;;
-		*) tracker_url="$AIATM_N8N_URL/webhook/int" ;;
+		jira) tracker_url="http://localhost:$SFCT_JIRA_TRACKER_PORT" ;;
+		*) tracker_url="$SFCT_N8N_URL/webhook/int" ;;
 	esac
-	if [ "$codehost" = local ]; then codehost_url="$local_url"; else codehost_url="$AIATM_N8N_URL/webhook/int"; fi
+	if [ "$codehost" = local ]; then codehost_url="$local_url"; else codehost_url="$SFCT_N8N_URL/webhook/int"; fi
 	if [ "$tracker" = github ] && { [ "$codehost" = github ] || [ "$codehost" = gitlab ]; }; then
 		# Failure injection exists on the mock service only, and it turns on the rate-limit mapping and the pull request checks.
-		args+=(--mock-admin "$AIATM_MOCK_ADMIN_DIRECT_URL")
+		args+=(--mock-admin "$SFCT_MOCK_ADMIN_DIRECT_URL")
 		[ -n "$ticket" ] || ticket=1
 	else
 		[ -n "$ticket" ] || ticket=HOOK-102
@@ -47,7 +47,7 @@ else
 	if [ "$codehost" = local ] && [ -z "$branch" ]; then
 		# The MR record of an earlier check stays behind, so each check takes a branch of its own.
 		branch="check-ports-$(date +%s)"
-		docker exec -u 10001 "ticket-agent${AIATM_STACK_SUFFIX}-local-backend-1" git -c safe.directory='*' -C /local-git/repo.git branch "$branch" main
+		docker exec -u 10001 "ticket-agent${SFCT_STACK_SUFFIX}-local-backend-1" git -c safe.directory='*' -C /local-git/repo.git branch "$branch" main
 		echo "verify: made branch $branch in the local code host"
 	fi
 fi
@@ -58,11 +58,11 @@ for u in "$tracker_url" "$codehost_url"; do
 done
 echo "verify: tracker $tracker_url, code host $codehost_url, ticket $ticket"
 if [ "${tracker:-}" != jira ]; then
-	"$AIATM_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}"
+	"$SFCT_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}"
 	# What the GitLab code host does beyond the neutral contract: ci from the pipeline, notes in place, the tree and raw endpoints, its errors.
 	if [ -z "${codehost_url_given:-}" ] && [ "${codehost:-}" = gitlab ]; then
 		echo "== check-gitlab.sh"
-		"$AIATM_VERIFY_REPO_ROOT/scripts/check-gitlab.sh"
+		"$SFCT_VERIFY_REPO_ROOT/scripts/check-gitlab.sh"
 	fi
 	exit
 fi
@@ -71,6 +71,6 @@ before="$(mktemp)"
 trap 'rm -f "$before"' EXIT
 "$(dirname "${BASH_SOURCE[0]}")/jira-checks.sh" snapshot "$before"
 rc=0
-"$AIATM_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}" || rc=$?
+"$SFCT_VERIFY_REPO_ROOT/scripts/check-ports.sh" "$tracker_url" "$codehost_url" --ticket "$ticket" "${args[@]}" || rc=$?
 "$(dirname "${BASH_SOURCE[0]}")/jira-checks.sh" check "$tracker_url" "$before" || rc=$?
 exit "$rc"

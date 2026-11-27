@@ -11,13 +11,13 @@
 #   4. the mock JIRA holds the same tickets, byte for byte, after the runs: nothing was written
 #
 # Needs the stack up with the JIRA tracker (the mock profile needs no GPU, network, token or JIRA login):
-#   AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+#   SFCT_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
 #
 # Usage:
 #   ./scripts/check-jira-tracker.sh [--ticket KEY]
 #
 # Environment (the same names stack.sh takes, so a second copy of the stacks works too):
-#   AIATM_N8N_URL, AIATM_MOCK_APIS_PORT
+#   SFCT_N8N_URL, SFCT_MOCK_APIS_PORT
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -25,7 +25,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
 TICKET_ID=HOOK-102
 UNLABELLED=HOOK-101
 [ "${1:-}" != --ticket ] || TICKET_ID="${2:?--ticket needs a key}"
-MOCK_JIRA="http://localhost:${AIATM_MOCK_APIS_PORT:-8000}/jira"
+MOCK_JIRA="http://localhost:${SFCT_MOCK_APIS_PORT:-8000}/jira"
 
 FAILS=0
 pass() { echo "  PASS  $1"; }
@@ -33,9 +33,9 @@ fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 check() { if [ "$2" = true ]; then pass "$1"; else fail "$1${3:+ ($3)}"; fi; }
 
 api() { curl -s -m 30 "$@"; }
-view() { api "$AIATM_N8N_URL/webhook/run?id=$1"; }
-act() { api -X POST "$AIATM_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$1\",\"action\":\"$2\"}" >/dev/null; }
-start() { api -X POST "$AIATM_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$1\",\"budget_preset\":\"200k\"}" | jq -r '.run_id // empty'; }
+view() { api "$SFCT_N8N_URL/webhook/run?id=$1"; }
+act() { api -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$1\",\"action\":\"$2\"}" >/dev/null; }
+start() { api -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$1\",\"budget_preset\":\"200k\"}" | jq -r '.run_id // empty'; }
 wait_state() {  # wait_state RUN_ID STATE [SECONDS]
   local s
   for _ in $(seq 1 "${3:-60}"); do
@@ -47,7 +47,7 @@ wait_state() {  # wait_state RUN_ID STATE [SECONDS]
 }
 jira_state() { curl -fs -m 20 "$MOCK_JIRA/rest/api/3/search?maxResults=100&jql=" | jq -S '.issues | sort_by(.key)'; }
 
-PROFILE="$(api "$AIATM_N8N_URL/webhook/profile")"
+PROFILE="$(api "$SFCT_N8N_URL/webhook/profile")"
 [ "$(jq -r '.tracker' <<<"$PROFILE")" = "jira" ] \
   || { echo "the stack is not running the JIRA tracker: $PROFILE" >&2; exit 2; }
 echo "jira tracker check: ticket $TICKET_ID"
@@ -56,7 +56,7 @@ trap 'rm -f "$BEFORE"' EXIT
 jira_state >"$BEFORE"
 
 echo "the Start page"
-TICKETS="$(api "$AIATM_N8N_URL/webhook/tickets")"
+TICKETS="$(api "$SFCT_N8N_URL/webhook/tickets")"
 check "the ticket is listed" "$(jq -r --arg id "$TICKET_ID" 'any(.[]; .id == $id and .read_only == true)' <<<"$TICKETS")"
 check "only tickets with the sandbox label are listed" "$(jq -r 'length > 0 and all(.[]; .labels | index("aiatm-sandbox"))' <<<"$TICKETS")"
 check "a ticket without the label is not listed" "$(jq -r --arg id "$UNLABELLED" 'any(.[]; .id == $id) | not' <<<"$TICKETS")"
@@ -71,7 +71,7 @@ wait_state "$RUN_ID" AWAITING_PLAN_APPROVAL && pass "the run reaches the plan ga
 check "the run view marks the ticket read-only from the first step" "$(view "$RUN_ID" | jq -r '.ticket.read_only == true and .ticket.key == "'"$TICKET_ID"'"')"
 act "$RUN_ID" approve_plan
 wait_state "$RUN_ID" AWAITING_MR_REVIEW && pass "the run reaches the MR gate" || fail "no MR gate"
-SYNC="$(api "$AIATM_N8N_URL/webhook/run-sync?id=$RUN_ID")"
+SYNC="$(api "$SFCT_N8N_URL/webhook/run-sync?id=$RUN_ID")"
 check "the Tracker and MR check says the tracker is read-only, and is in sync" "$(jq -r '.tracker.read_only == true and .tracker.in_sync == true and .in_sync == true and .mr.in_sync == true' <<<"$SYNC")" "$SYNC"
 act "$RUN_ID" approve_mr
 wait_state "$RUN_ID" COMPLETED && pass "the run completes" || fail "the run did not complete: $(view "$RUN_ID" | jq -c '{state, error}')"

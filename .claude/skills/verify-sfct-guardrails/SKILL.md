@@ -29,7 +29,7 @@ It stops the worker of this copy and starts it again, and re-brings the stack up
 
 ## What it covers
 
-1. `scripts/check-env-names.sh`: every variable this repo introduces is `AIATM_*`, and nothing outside the deploy script assigns `GITHUB_TOKEN` or `GITLAB_TOKEN`.
+1. `scripts/check-env-names.sh`: every variable this repo introduces is `SFCT_*`, and nothing outside the deploy script assigns `GITHUB_TOKEN` or `GITLAB_TOKEN`.
 2. Unit tests: the harness environment and workspace hold no token or remote, the credential is passed inline and never written to the publish config, the runner's guard refuses a subscription token, the trace, the budget and the guardrail rules.
 3. `scripts/check-guardrails.sh` on the stack: budget, pause and resume, retries, the shared inference limit, Dev reset, the worker offline, the run-start cap.
 
@@ -37,7 +37,7 @@ The map is in [features/README.md](features/README.md).
 
 ## Evidence
 
-`$AIATM_VERIFY_EVIDENCE_DIR/guardrails/<run-id>/transcript.log` holds the output of each layer, redacted, including every `PASS` and `FAIL` line of `check-guardrails.sh`.
+`$SFCT_VERIFY_EVIDENCE_DIR/guardrails/<run-id>/transcript.log` holds the output of each layer, redacted, including every `PASS` and `FAIL` line of `check-guardrails.sh`.
 On a failure `logs/` holds the container logs.
 In a PR the proof is the `PASS` line of each guardrail the change touched and the `run: guardrails PASS` line, pasted from the transcript, see [reporting-evidence.md](../verify-sfct-shared/reporting-evidence.md).
 

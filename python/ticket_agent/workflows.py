@@ -65,7 +65,7 @@ LLM_RETRY = RetryPolicy(
     maximum_interval=timedelta(seconds=30),
     maximum_attempts=5,
 )
-# Above n8n's own node timeout (AIATM_LLM_PLAN_TIMEOUT_S minus 10s), so the contract response arrives first.
+# Above n8n's own node timeout (SFCT_LLM_PLAN_TIMEOUT_S minus 10s), so the contract response arrives first.
 LLM_TIMEOUT = timedelta(seconds=300)
 IMPLEMENT_RETRY = RetryPolicy(
     initial_interval=timedelta(seconds=10),
@@ -73,7 +73,7 @@ IMPLEMENT_RETRY = RetryPolicy(
     maximum_interval=timedelta(seconds=60),
     maximum_attempts=4,
 )
-# The runner's harness wall clock (AIATM_HARNESS_TIMEOUT_S, default 900) plus 300s for clone and push.
+# The runner's harness wall clock (SFCT_HARNESS_TIMEOUT_S, default 900) plus 300s for clone and push.
 CLONE_AND_PUSH_S = 300
 IMPLEMENT_HEARTBEAT_TIMEOUT = timedelta(seconds=10)
 # The one tracker write a cancel makes: a single attempt, so a tracker that is down cannot hold the run open.

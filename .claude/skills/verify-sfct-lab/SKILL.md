@@ -22,8 +22,8 @@ It never starts a run, answers a gate or writes to the tracker, so it is safe ag
 ```bash
 S=.claude/skills/verify-sfct-shared/scripts
 ssh -f -N -L 21517:127.0.0.1:21517 <user>@<lab-host>     # the lab's web app, once
-export AIATM_VERIFY_WEB_URL=http://127.0.0.1:21517
-export AIATM_VERIFY_CDP_URL=<devtools url>                  # optional, see below
+export SFCT_VERIFY_WEB_URL=http://127.0.0.1:21517
+export SFCT_VERIFY_CDP_URL=<devtools url>                  # optional, see below
 $S/doctor.sh --no-stack --web
 $S/run.sh lab axi
 ```
@@ -33,7 +33,7 @@ Open the page once before a demo so the service has it cached.
 
 ## Which browser
 
-- Without `AIATM_VERIFY_CDP_URL` the driver launches a private Chromium, so the lab web app must be reachable from this machine.
+- Without `SFCT_VERIFY_CDP_URL` the driver launches a private Chromium, so the lab web app must be reachable from this machine.
 - With it the driver attaches to a browser that is already running with remote debugging on, such as a real Windows browser from WSL.
   `eval "$(browser-cdp ensure)"` is one way to start one and prints `CHROME_DEVTOOLS_AXI_BROWSER_URL`, which is the value to use.
   Any Chromium browser started with `--remote-debugging-port` works.

@@ -7,7 +7,7 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../verify-sfct-shared/scripts/env.sh"
 
-MOCK="http://localhost:$AIATM_MOCK_APIS_PORT/jira"
+MOCK="http://localhost:$SFCT_MOCK_APIS_PORT/jira"
 LABEL=aiatm-sandbox
 # The tickets the mock labels (the six of the live seeds), and two it leaves out.
 IN_PLAY="AUTH-303 BILL-203 BUG-401 BUG-403 BUG-404 HOOK-102"
@@ -27,7 +27,7 @@ pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1"; FAILS=$((FAILS + 1)); }
 call() { # call NAME JSON  ->  STATUS and BODY
 	local out
-	out="$(curl -s -m 30 -w $'\n%{http_code}' -X POST "$TRACKER/$1" -H 'Content-Type: application/json' -H "X-Integration-Key: $AIATM_INTEGRATION_KEY" -d "$2")"
+	out="$(curl -s -m 30 -w $'\n%{http_code}' -X POST "$TRACKER/$1" -H 'Content-Type: application/json' -H "X-Integration-Key: $SFCT_INTEGRATION_KEY" -d "$2")"
 	STATUS="${out##*$'\n'}" BODY="${out%$'\n'*}"
 }
 expect() { # expect DESCRIPTION STATUS JQ
@@ -55,7 +55,7 @@ call tracker-comment "{\"ticket_id\":\"HOOK-102\",\"body\":\"never written\",\"m
 expect "comment answers the read-only result" 200 '.read_only == true and .applied == false'
 
 echo "jira tracker: the allowlist, inside the running service"
-service="ticket-agent${AIATM_STACK_SUFFIX}-jira-tracker-1"
+service="ticket-agent${SFCT_STACK_SUFFIX}-jira-tracker-1"
 if docker exec "$service" python - <<'PY'
 import sys
 

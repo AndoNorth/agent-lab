@@ -8,23 +8,23 @@
 #
 # Usage:
 #   N8N_API_KEY="$(./scripts/bootstrap-n8n-owner.sh)"
-#   AIATM_N8N_URL=http://localhost:15678 ./scripts/bootstrap-n8n-owner.sh
+#   SFCT_N8N_URL=http://localhost:15678 ./scripts/bootstrap-n8n-owner.sh
 
 set -euo pipefail
-AIATM_N8N_URL="${AIATM_N8N_URL:-http://localhost}"
+SFCT_N8N_URL="${SFCT_N8N_URL:-http://localhost}"
 EMAIL="ci@example.com"
 PASSWORD="$(openssl rand -hex 16)Aa1"  # a throwaway stack, the password is never needed again
 jar="$(mktemp)"; trap 'rm -f "$jar"' EXIT
-post() { curl -fsS -b "$jar" -c "$jar" -X POST -H 'Content-Type: application/json' "$AIATM_N8N_URL/rest/$1" -d "$2"; }
+post() { curl -fsS -b "$jar" -c "$jar" -X POST -H 'Content-Type: application/json' "$SFCT_N8N_URL/rest/$1" -d "$2"; }
 
 # The container is healthy before its REST routes are registered: until then the editor answers 200 with html.
 ready=false
 for _ in $(seq 1 120); do
-  curl -fs -m 3 "$AIATM_N8N_URL/rest/settings" 2>/dev/null | jq -e '.data.userManagement' >/dev/null 2>&1 && { ready=true; break; }
+  curl -fs -m 3 "$SFCT_N8N_URL/rest/settings" 2>/dev/null | jq -e '.data.userManagement' >/dev/null 2>&1 && { ready=true; break; }
   sleep 1
 done
-$ready || { echo "n8n at $AIATM_N8N_URL did not serve its REST API" >&2; exit 1; }
+$ready || { echo "n8n at $SFCT_N8N_URL did not serve its REST API" >&2; exit 1; }
 post owner/setup "{\"email\":\"$EMAIL\",\"firstName\":\"CI\",\"lastName\":\"Bot\",\"password\":\"$PASSWORD\"}" >/dev/null
 post login "{\"emailOrLdapLoginId\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" >/dev/null
-scopes="$(curl -fsS -b "$jar" "$AIATM_N8N_URL/rest/api-keys/scopes" | jq -c .data)"
+scopes="$(curl -fsS -b "$jar" "$SFCT_N8N_URL/rest/api-keys/scopes" | jq -c .data)"
 post api-keys "{\"label\":\"ci\",\"scopes\":$scopes,\"expiresAt\":null}" | jq -r .data.rawApiKey

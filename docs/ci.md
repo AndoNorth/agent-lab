@@ -27,32 +27,32 @@ cd web && vp install && npm run fmt:check && npm test && npm run lint && npm run
 **Mock stack checks**
 
 ```bash
-AIATM_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
+SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
 ./scripts/check-ticket-agent.sh
 
-AIATM_RATE_CAP_PER_HOUR=50 AIATM_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
+SFCT_RATE_CAP_PER_HOUR=50 SFCT_CODEHOST_BACKEND=gitlab ./scripts/stack.sh mock up
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1 --mock-admin http://localhost:8000/_admin
 ./scripts/check-gitlab.sh
-AIATM_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
+SFCT_CODEHOST_BACKEND=gitlab ./scripts/check-ticket-agent.sh
 
-AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+SFCT_RATE_CAP_PER_HOUR=50 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 
-AIATM_RATE_CAP_PER_HOUR=50 AIATM_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
+SFCT_RATE_CAP_PER_HOUR=50 SFCT_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
 ./scripts/check-ports.sh http://localhost:8310 http://localhost/webhook/int --ticket HOOK-102
 ./scripts/check-jira-tracker.sh
 ```
 
 The GitLab step is the mixed run, a GitHub tracker with the GitLab code host, against the mock GitLab in `python/mock_apis/gitlab.py`.
 
-The ticket-agent check starts more runs an hour than the default run-start cap of 5, so the stack is brought up with `AIATM_RATE_CAP_PER_HOUR=50`.
+The ticket-agent check starts more runs an hour than the default run-start cap of 5, so the stack is brought up with `SFCT_RATE_CAP_PER_HOUR=50`.
 `check-guardrails.sh` is not in CI: it takes about 4.5 minutes and stops the worker, so it is a local check to run before pushing a change to the workflow, gateway, budget or retry code ([dev-env-setup.md](dev-env-setup.md#guardrails-and-the-dev-drawer)).
 This job needs the env files and an n8n API key first, see [dev-env-setup.md](dev-env-setup.md#3-ticket-agent-stack-and-profiles).
 CI has no setup wizard, so it creates the owner and the key with `scripts/bootstrap-n8n-owner.sh` against a fresh n8n, and `scripts/stack.sh` then deploys the workflows with it.
 Do not run that script against an n8n you use: it only works on an instance with no owner yet.
 
-If another stack holds the default ports, run a second copy with `AIATM_STACK_SUFFIX`, see the header of `scripts/stack.sh`.
+If another stack holds the default ports, run a second copy with `SFCT_STACK_SUFFIX`, see the header of `scripts/stack.sh`.
 
 ## Pinned actions
 

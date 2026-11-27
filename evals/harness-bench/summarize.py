@@ -5,7 +5,7 @@ import os
 import sys
 
 out, model, label, n = sys.argv[1:5]
-data = os.environ.get("AIATM_SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
+data = os.environ.get("SFCT_SPIKE_DATA", os.path.expanduser("~/.cache/harness-bench"))
 
 
 def read(name, default=""):
@@ -22,7 +22,7 @@ for ln in read("stream.jsonl").splitlines():
     except ValueError:
         pass
 
-harness = os.environ.get("AIATM_HARNESS", "claude_code")
+harness = os.environ.get("SFCT_HARNESS", "claude_code")
 # Normalised view of the harness's own event stream: ordered tool calls as (ok, kind), final text, reported usage.
 tool_seq, final_text, hu, turns, retries, errored = [], "", {}, None, 0, None
 KIND = {"Read": "read", "Edit": "edit", "Write": "edit", "Bash": "test", "read": "read", "edit": "edit", "write": "edit", "bash": "test",

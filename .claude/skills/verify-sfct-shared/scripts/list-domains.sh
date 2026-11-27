@@ -4,7 +4,7 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-for dir in "$AIATM_VERIFY_SKILLS_ROOT"/verify-sfct-*/; do
+for dir in "$SFCT_VERIFY_SKILLS_ROOT"/verify-sfct-*/; do
 	name="$(basename "$dir")"
 	[ "$name" = verify-sfct-shared ] && continue
 	drivers=()

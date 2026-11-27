@@ -20,7 +20,7 @@ PROJECT = "mock/sandbox"
 def mock_gitlab(tmp_path, monkeypatch):
     bare = tmp_path / "sandbox.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
-    monkeypatch.setenv("AIATM_MOCK_GITLAB_REPO", str(bare))
+    monkeypatch.setenv("SFCT_MOCK_GITLAB_REPO", str(bare))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -38,11 +38,11 @@ def mock_gitlab(tmp_path, monkeypatch):
 def seed(mock, **env):
     full = {
         **os.environ,
-        "AIATM_CODEHOST_BACKEND": "gitlab",
+        "SFCT_CODEHOST_BACKEND": "gitlab",
         "GITLAB_URL": mock["url"],
         "GITLAB_PROJECT": PROJECT,
-        "AIATM_GIT_CLONE_URL": str(mock["bare"]),
-        "AIATM_GIT_TOKEN": "glpat-dummy-token",
+        "SFCT_GIT_CLONE_URL": str(mock["bare"]),
+        "SFCT_GIT_TOKEN": "glpat-dummy-token",
         **env,
     }
     return subprocess.run(
@@ -118,7 +118,7 @@ def test_another_project_is_never_written(mock_gitlab):
 
 
 def test_a_backend_with_nothing_to_seed_is_refused(mock_gitlab):
-    done = seed(mock_gitlab, AIATM_CODEHOST_BACKEND="local")
+    done = seed(mock_gitlab, SFCT_CODEHOST_BACKEND="local")
 
     assert done.returncode == 1
     assert "nothing to seed" in done.stderr

@@ -9,10 +9,10 @@
 #
 # Usage:
 #   ./scripts/ollama-private.sh start|stop|status
-#   AIATM_OLLAMA=host AIATM_OLLAMA_HOST_PORT=11500 ./scripts/stack.sh live up      # the live stacks then use it
+#   SFCT_OLLAMA=host SFCT_OLLAMA_HOST_PORT=11500 ./scripts/stack.sh live up      # the live stacks then use it
 #
 # Environment:
-#   AIATM_OLLAMA_PRIVATE_PORT     default 11500 (11434 is refused)
+#   SFCT_OLLAMA_PRIVATE_PORT     default 11500 (11434 is refused)
 #   OLLAMA_CONTEXT_LENGTH   default 32768
 #   OLLAMA_MODELS           the model store, default the first that exists of /usr/share/ollama/.ollama/models
 #                           (the system service's) and ~/.ollama/models. It is only read: OLLAMA_NOPRUNE is set
@@ -21,11 +21,11 @@
 
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${AIATM_OLLAMA_PRIVATE_PORT:-11500}"
+PORT="${SFCT_OLLAMA_PRIVATE_PORT:-11500}"
 CTX="${OLLAMA_CONTEXT_LENGTH:-32768}"
 PID_FILE="$ROOT/stacks/.ollama-private-$PORT.pid"
 LOG_FILE="$ROOT/stacks/.ollama-private-$PORT.log"
-[[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" != 11434 ] || { echo "refusing: AIATM_OLLAMA_PRIVATE_PORT must be a number other than 11434, the host's own Ollama" >&2; exit 2; }
+[[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" != 11434 ] || { echo "refusing: SFCT_OLLAMA_PRIVATE_PORT must be a number other than 11434, the host's own Ollama" >&2; exit 2; }
 
 models_dir() {
   local d

@@ -97,11 +97,11 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 | `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
 | `verify-sfct-workspace` | the AI workspace template in `workspace-template/`, with no stack |
-| `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `AIATM_VERIFY_WEB_URL`) |
+| `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `SFCT_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.
 The UI drivers launch a private Chromium by default.
-Set `AIATM_VERIFY_CDP_URL` to drive a real browser that is already running with remote debugging on, see "Which browser" in the shared skill.
+Set `SFCT_VERIFY_CDP_URL` to drive a real browser that is already running with remote debugging on, see "Which browser" in the shared skill.
 
 ---
 
@@ -158,7 +158,7 @@ The ticket-to-MR agent (`python/ticket_agent`, `web/`) follows this pattern:
 ```
 
 Temporal runs the workflow, and n8n holds one `int-*` workflow per tracker or code host operation.
-The code host is GitHub or GitLab (`AIATM_CODEHOST_BACKEND`), and a mixed run (GitHub tracker, GitLab code host) works on the mock profile.
+The code host is GitHub or GitLab (`SFCT_CODEHOST_BACKEND`), and a mixed run (GitHub tracker, GitLab code host) works on the mock profile.
 The JIRA tracker (#14) is read-only through `acli`.
 
 ---
@@ -203,11 +203,11 @@ docker compose -f stacks/temporal/compose.yaml up -d
 ./scripts/check-ticket-agent.sh
 
 # Guardrails (budget, rate limits, retries, pause, offline worker) end to end, about 4.5 minutes, not in CI:
-# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with AIATM_RATE_CAP_PER_HOUR=50)
+# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with SFCT_RATE_CAP_PER_HOUR=50)
 ./scripts/check-guardrails.sh
 
 # No-account demo: file tracker + local code host (see docs/dev-env-setup.md#local-backends-no-account)
-AIATM_TRACKER_BACKEND=file AIATM_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 
 # View logs

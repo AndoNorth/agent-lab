@@ -22,7 +22,7 @@ from mock_apis.seed import SEED_TICKETS, SEEDS_ROOT
 
 WEB_BASE = "http://mock-github.test"
 LABEL_COLOR = "ededed"
-SANDBOX_ROOT = Path(os.environ.get("AIATM_SANDBOX_DIR") or SEEDS_ROOT / "sandbox-package")
+SANDBOX_ROOT = Path(os.environ.get("SFCT_SANDBOX_DIR") or SEEDS_ROOT / "sandbox-package")
 
 
 def _now() -> str:

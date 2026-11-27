@@ -30,7 +30,7 @@ const TOKEN_PREFIX = 'sk-ant-oat'
 const FIELD = 'h-7 w-full min-w-0 max-w-full rounded-md border border-border bg-background px-2'
 // Keeps the front of the page short: more than this many tickets is a cue to pick a narrower view.
 const LIST_CAP = 40
-const VIEW_KEY = 'aiatm.ticketView'
+const VIEW_KEY = 'sfct.ticketView'
 
 // The choice lasts for the browser session. Storage can be blocked, so a failure just means no memory.
 function loadView(): TicketView {

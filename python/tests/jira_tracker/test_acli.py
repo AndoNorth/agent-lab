@@ -109,14 +109,14 @@ def test_an_allowed_command_runs_the_binary_with_those_arguments_only(tmp_path):
 
 
 def test_acli_gets_no_secret_of_this_service(tmp_path, monkeypatch):
-    monkeypatch.setenv("AIATM_INTEGRATION_KEY", "do-not-leak")
-    monkeypatch.setenv("AIATM_FAKE_ACLI_JIRA_URL", "http://mock")
+    monkeypatch.setenv("SFCT_INTEGRATION_KEY", "do-not-leak")
+    monkeypatch.setenv("SFCT_FAKE_ACLI_JIRA_URL", "http://mock")
     acli = runner(fake_binary(tmp_path, "env"))
 
     seen = acli.run("jira", "workitem", "view", "STX-1")
 
     assert "do-not-leak" not in seen
-    assert "AIATM_FAKE_ACLI_JIRA_URL=http://mock" in seen
+    assert "SFCT_FAKE_ACLI_JIRA_URL=http://mock" in seen
 
 
 def test_a_failing_acli_is_an_error_with_a_kind(tmp_path):

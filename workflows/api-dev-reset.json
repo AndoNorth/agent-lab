@@ -36,7 +36,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $env.AIATM_PROFILE }}",
+              "leftValue": "={{ $env.SFCT_PROFILE }}",
               "rightValue": "mock",
               "operator": {
                 "type": "string",
@@ -67,7 +67,7 @@
       },
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs/active",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/runs/active",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
@@ -161,7 +161,7 @@
       },
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.AIATM_MOCK_ADMIN_URL }}/reset",
+        "url": "={{ $env.SFCT_MOCK_ADMIN_URL }}/reset",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

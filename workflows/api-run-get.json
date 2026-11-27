@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.AIATM_WRAPPER_URL }}/runs/{{ encodeURIComponent($json.query.id || 'missing') }}",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/runs/{{ encodeURIComponent($json.query.id || 'missing') }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

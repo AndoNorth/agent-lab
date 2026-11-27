@@ -61,7 +61,7 @@ Each new behaviour is behind `workflow.patched`, and the new `RunInput` fields a
 The mirror is kept current by the operator's sync, which holds the GitLab token, so `prepare` does not fetch from GitLab by itself.
 `prepare` is a short request to the runner (`POST /prepare`), because the runner already mounts the mirrors read only at `/mirrors`.
 The worker passes the limit and records the pin: it writes `run.json` with the commit, and a retry or a later call reads the first pin back and never moves it.
-The runner reads the age of the sync from the `.last-sync` stamp in that directory, and the limit is `AIATM_MIRROR_MAX_AGE_H` on the wrapper, 24 hours by default like the workspace preflight.
+The runner reads the age of the sync from the `.last-sync` stamp in that directory, and the limit is `SFCT_MIRROR_MAX_AGE_H` on the wrapper, 24 hours by default like the workspace preflight.
 When the stamp is older than the limit, or the target's mirror is missing, the run fails with the sync instruction, and otherwise `prepare` pins the mirror's `main` SHA in `run.json`.
 Every later session clones the target at that SHA, so the investigation, the shaping rounds and the execution stage all see the same code.
 Re-aligning to a newer `main` is a closing stage action (rebase), not a stage 1 one.
@@ -84,9 +84,9 @@ A run's artifacts live in a store on the runner, under an artifacts volume keyed
 Each write creates an immutable version (`decisions.v2.json`), a `current` pointer names the latest, and a version records its sha256, size, the writing step, the job id of the session that wrote it (so the run page can open that session's trace) and its time.
 Names come from a fixed allow list and a version suffix, sizes are capped, and the runner redacts the run token from content before it is stored.
 Each artifact name has one writer: a session (`investigation.md`, `decisions.json`, `spec.md`) or the engine (`answers`, `feedback`, `run.json`).
-The runner serves `GET /artifacts/{run_id}` and `GET /artifacts/{run_id}/{name}?version=N`, and a `PUT /artifacts/{run_id}/{name}` that only the worker uses, for engine artifacts, with a runner-held `AIATM_ARTIFACT_KEY` that defaults to the integration key and can be a narrower one so the runner holds nothing broader.
+The runner serves `GET /artifacts/{run_id}` and `GET /artifacts/{run_id}/{name}?version=N`, and a `PUT /artifacts/{run_id}/{name}` that only the worker uses, for engine artifacts, with a runner-held `SFCT_ARTIFACT_KEY` that defaults to the integration key and can be a narrower one so the runner holds nothing broader.
 Session artifacts are never written over HTTP: the job that produced them writes them into the store directly, and the store refuses a write from the wrong writer.
-The store warns at start-up about runs with artifacts older than `AIATM_ARTIFACT_WARN_DAYS` (90 by default) and deletes nothing, so clearing old runs is a decision for the operator.
+The store warns at start-up about runs with artifacts older than `SFCT_ARTIFACT_WARN_DAYS` (90 by default) and deletes nothing, so clearing old runs is a decision for the operator.
 A person's answers are never written into `decisions.json`: the worker writes them as the engine artifact `answers.vN.json`, and the next `shape` session reads both files.
 The wrapper proxies reads for the UI behind an `api-run-artifact` n8n webhook, the same front door as the other run reads, so the UI gets no new origin.
 The workflow carries artifact references (name, version, sha256) in step rows and gate payloads, and never the content, so Temporal history stays small.
