@@ -934,6 +934,8 @@ class TicketToMrWorkflow:
                 else:
                     failure = getattr(err.cause, "message", None) or str(err)
                     self._note_attempts(row, err)
+                    if phase is not None and (spent := _failed_usage(err)):
+                        self._spend(phase, spent, row)
             else:
                 row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
                 if phase is not None:
@@ -1051,10 +1053,9 @@ class TicketToMrWorkflow:
             usage.get("cache_read_tokens", 0),
             usage.get("cache_creation_tokens", 0),
         )
-        # Cached prompt tokens are work the model did, so the budget counts them. The price below stays on the plain
-        # input and output tokens, which makes the estimate a floor when a run reads a lot from the cache.
+        # Cached prompt tokens are work the model did, so the budget counts them and the price covers them too.
         tokens = input_tokens + output_tokens + cache_read + cache_creation
-        cost = cost_usd(input_tokens, output_tokens, usage.get("model"))
+        cost = cost_usd(input_tokens, output_tokens, usage.get("model"), cache_read, cache_creation)
         budget = self._view.budget
         budget.phases[phase].spent += tokens
         budget.spent_tokens += tokens
@@ -1087,6 +1088,16 @@ def _rate_limited_until(err: ActivityError) -> str | None:
     cause = err.cause
     if isinstance(cause, ApplicationError) and cause.type == "LlmRateLimited":
         return cause.details[0] if cause.details else None
+    return None
+
+
+def _failed_usage(err: ActivityError) -> dict | None:
+    """The usage a failed session carried in its error details, None for a failure that used no model."""
+    cause = err.cause
+    if isinstance(cause, ApplicationError) and cause.details:
+        first = cause.details[0]
+        if isinstance(first, dict) and isinstance(first.get("usage"), dict):
+            return first
     return None
 
 

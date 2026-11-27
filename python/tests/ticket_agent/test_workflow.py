@@ -2170,3 +2170,103 @@ async def test_a_failed_run_writes_its_record_while_it_waits_for_a_restart(skip_
     record = run_records(runner)[-1]
     assert record["outcome"] == "FAILED"
     assert record["error"] == {"step": "implement", "message": "the harness changed nothing"}
+
+
+def failing_investigation(job_result, failures: int):
+    """An investigate job that fails after using tokens `failures` times, then succeeds."""
+    seen = {"n": 0}
+
+    def make(job: dict) -> dict:
+        if job["kind"] != "investigate":
+            return job_result(job)
+        seen["n"] += 1
+        usage = {
+            "input_tokens": 500,
+            "output_tokens": 300,
+            "cache_read_tokens": 200,
+            "requests": 2,
+            "model": "sonnet",
+        }
+        if seen["n"] <= failures:
+            return {
+                "outcome": "failed",
+                "failure": {"reason": "harness_error", "message": "the runner failed: boom"},
+                "branch": job["repo"]["branch"],
+                "commit_count": 0,
+                "files_changed": [],
+                "usage": usage,
+                "turns": 4,
+                "tool_calls": 7,
+            }
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": usage,
+            "artifact": {"name": "investigation.md", "version": 1, "sha256": "s", "head": {}},
+        }
+
+    return make
+
+
+async def test_a_failed_session_still_counts_the_usage_it_spent_and_a_retry_adds_to_it(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(failing_investigation(job_result, failures=1))
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        view = await failed_view(skip_env, handle)
+        assert view.budget.spent_tokens == 1_000
+        assert view.budget.phases["plan"].spent == 1_000
+        assert view.budget.cost_usd > 0
+        row = view.steps[-1]
+        assert (row.step, row.status, row.tokens) == (Step.investigate, StepStatus.failed, 1_000)
+        assert row.cost_usd == view.budget.cost_usd
+        assert row.detail["model"] == "sonnet"
+        assert (row.detail["turns"], row.detail["tool_calls"]) == (4, 7)
+
+        await act(handle, "restart")
+        view = await at_state(handle, INVESTIGATION_GATE)
+        await handle.cancel()
+
+    assert view.budget.spent_tokens == 2_000
+    assert view.budget.phases["plan"].spent == 2_000
+
+
+async def test_a_failure_with_no_usage_spends_nothing(skip_env, n8n_results, job_result):
+    def make(job: dict) -> dict:
+        if job["kind"] != "investigate":
+            return job_result(job)
+        return {
+            "outcome": "failed",
+            "failure": {"reason": "git_failed", "message": "no clone"},
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {},
+        }
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(make)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_investigating(skip_env)
+        view = await failed_view(skip_env, handle)
+
+    assert view.budget.spent_tokens == 0 and view.steps[-1].tokens == 0
+
+
+async def test_a_sonnet_alias_is_priced_in_the_budget(skip_env, n8n_results, job_result):
+    def sonnet(job: dict) -> dict:
+        result = job_result(job)
+        result["usage"] = {**result["usage"], "model": "sonnet"}
+        return result
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(sonnet)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    assert view.budget.cost_usd > 0
