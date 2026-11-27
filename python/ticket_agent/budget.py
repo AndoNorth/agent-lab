@@ -9,8 +9,13 @@ PRESETS: dict[str, tuple[int, int]] = {
     "400k": (40_000, 360_000),
 }
 
-INPUT_USD_PER_TOKEN = 3e-6
-OUTPUT_USD_PER_TOKEN = 15e-6
+# USD per million tokens: input, output, cache read, cache write. List prices, to be checked against Anthropic's
+# pricing page.
+_PRICES: dict[str, tuple[float, float, float, float]] = {
+    "haiku": (1.0, 5.0, 0.10, 1.25),
+    "sonnet": (3.0, 15.0, 0.30, 3.75),
+    "opus": (5.0, 25.0, 0.50, 6.25),
+}
 
 
 def new_budget(preset: str) -> Budget:
@@ -22,11 +27,27 @@ def new_budget(preset: str) -> Budget:
     )
 
 
-def cost_usd(input_tokens: int, output_tokens: int, model: str | None = None) -> float:
-    """Display only. Local models cost nothing, so only a hosted `anthropic/` model is priced."""
-    if model is not None and not model.startswith("anthropic/"):
-        return 0.0
-    return round(input_tokens * INPUT_USD_PER_TOKEN + output_tokens * OUTPUT_USD_PER_TOKEN, 6)
+def cost_usd(
+    input_tokens: int,
+    output_tokens: int,
+    model: str | None = None,
+    cache_read_tokens: int = 0,
+    cache_creation_tokens: int = 0,
+) -> float:
+    """Display only. A Claude model is priced by family (alias or full id, with or without `anthropic/`).
+
+    A local or unknown model costs nothing. No model at all is priced as sonnet.
+    """
+    if model is None:
+        family = "sonnet"
+    else:
+        name = model.lower()
+        family = next((f for f in _PRICES if f in name), None)
+        if family is None or ("/" in name and not name.startswith("anthropic/")):
+            return 0.0
+    rates = _PRICES[family]
+    counts = (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)
+    return round(sum(n * r for n, r in zip(counts, rates, strict=True)) / 1e6, 6)
 
 
 def default_extend_tokens(preset: str, phase: str) -> int:

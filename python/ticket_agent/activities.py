@@ -74,6 +74,18 @@ def rate_limited(blocked_until: str) -> ApplicationError:
     )
 
 
+def _session_failed(message: str, error_type: str, result: dict) -> ApplicationError:
+    """A failed session still spent what it used, so the usage rides along in the details for the workflow to count."""
+    usage = result.get("usage") or {}
+    spent = any(v for k, v in usage.items() if k.endswith("_tokens"))
+    details = (
+        [{"usage": usage, **{k: result[k] for k in ("turns", "tool_calls") if k in result}}]
+        if spent
+        else []
+    )
+    return ApplicationError(message, *details, type=error_type, non_retryable=True)
+
+
 def hint_paths(ticket: dict, limit: int = 5) -> list[str]:
     found = dict.fromkeys(
         m.group(1) for m in _PATH.finditer(f"{ticket.get('title', '')}\n{ticket.get('body', '')}")
@@ -419,10 +431,10 @@ class Activities:
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("artifact"):
-            raise ApplicationError(
+            raise _session_failed(
                 f"the investigation failed: {failure.get('message') or result.get('outcome')}",
-                type="InvestigationFailed",
-                non_retryable=True,
+                "InvestigationFailed",
+                result,
             )
         return {"outcome": "done", "artifact": result["artifact"], "usage": result["usage"]}
 
@@ -467,10 +479,10 @@ class Activities:
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("artifacts"):
-            raise ApplicationError(
+            raise _session_failed(
                 f"the shape session failed: {failure.get('message') or result.get('outcome')}",
-                type="ShapeFailed",
-                non_retryable=True,
+                "ShapeFailed",
+                result,
             )
         return {"outcome": "done", "artifacts": result["artifacts"], "usage": result["usage"]}
 
@@ -613,10 +625,10 @@ class Activities:
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("plan"):
-            raise ApplicationError(
+            raise _session_failed(
                 f"the plan session failed: {failure.get('message') or result.get('outcome')}",
-                type="PlanSessionFailed",
-                non_retryable=True,
+                "PlanSessionFailed",
+                result,
             )
         plan = {**result["plan"], "usage": result["usage"]}
         if plan.get("outcome") == "plan":

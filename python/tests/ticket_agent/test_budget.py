@@ -29,6 +29,25 @@ def test_all_presets_are_listed():
     assert set(PRESETS) == {"100k", "200k", "400k"}
 
 
-def test_cost_uses_per_token_rates():
-    assert cost_usd(1_000_000, 0) == 3.0
-    assert cost_usd(0, 1_000_000) == 15.0
+@pytest.mark.parametrize(
+    ("model", "rates"),
+    [
+        ("sonnet", (3.0, 15.0, 0.30, 3.75)),
+        ("claude-sonnet-5-5", (3.0, 15.0, 0.30, 3.75)),
+        ("Anthropic/Claude-Haiku-4-5", (1.0, 5.0, 0.10, 1.25)),
+        ("haiku", (1.0, 5.0, 0.10, 1.25)),
+        ("opus", (5.0, 25.0, 0.50, 6.25)),
+        ("anthropic/claude-opus-5", (5.0, 25.0, 0.50, 6.25)),
+        (None, (3.0, 15.0, 0.30, 3.75)),
+    ],
+)
+def test_cost_is_priced_per_family_for_every_token_kind(model, rates):
+    for i, rate in enumerate(rates):
+        counts = [0, 0, 0, 0]
+        counts[i] = 1_000_000
+        assert cost_usd(counts[0], counts[1], model, counts[2], counts[3]) == rate
+
+
+@pytest.mark.parametrize("model", ["mock/fixed", "qwen3-coder", "ollama/sonnet-local", ""])
+def test_a_local_or_unknown_model_costs_nothing(model):
+    assert cost_usd(1_000_000, 1_000_000, model, 1_000_000, 1_000_000) == 0.0
