@@ -361,6 +361,39 @@ describe('StartPage', () => {
       expect(JSON.stringify(vi.mocked(api.startRun).mock.calls)).not.toContain(TOKEN)
     })
 
+    it('sends the chosen reasoning effort with the token, and none when left at the default', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      expect(screen.getByLabelText(/reasoning effort/i)).toHaveValue('')
+      await user.type(screen.getByLabelText(/claude token/i), TOKEN)
+      await user.selectOptions(screen.getByLabelText(/reasoning effort/i), 'high')
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      await waitFor(() =>
+        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+          secretHandle: 'h-1',
+          claudeModel: 'haiku',
+          claudeEffort: 'high',
+        }),
+      )
+    })
+
+    it('omits the effort when it is left at the model default', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+      await pickTicketAndBudget(user)
+      await user.type(screen.getByLabelText(/claude token/i), TOKEN)
+      await user.click(screen.getByRole('button', { name: /start run/i }))
+
+      await waitFor(() =>
+        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+          secretHandle: 'h-1',
+          claudeModel: 'haiku',
+        }),
+      )
+    })
+
     it('reuses the stored handle when the server refuses the start, and stores no second token', async () => {
       vi.mocked(api.startRun).mockRejectedValueOnce(new ApiError(503, { error: 'worker_offline' }))
       const user = userEvent.setup()

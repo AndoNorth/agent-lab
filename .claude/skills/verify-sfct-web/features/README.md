@@ -8,6 +8,7 @@ The map of what `verify-sfct-web` proves.
 | Home run state and the breadcrumb | [home-run-state.md](home-run-state.md) |
 | Choosing a repo and working directory (run targets) | [run-targets.md](run-targets.md) |
 | Choosing a run pipeline | [pipelines.md](pipelines.md) |
+| Claude run options (model and reasoning effort) | [claude-options.md](claude-options.md) |
 | The run page and its two gates | [run-page.md](run-page.md) |
 | The run list | [run-list.md](run-list.md) |
 | A failed run: Restart and Cancel | [failed-run.md](failed-run.md) |

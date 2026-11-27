@@ -100,6 +100,7 @@ export function useStartRun() {
       preset,
       secretHandle,
       claudeModel,
+      claudeEffort,
       target,
       workdir,
       owner,
@@ -109,13 +110,16 @@ export function useStartRun() {
       preset: Preset
       secretHandle?: string
       claudeModel?: string
+      claudeEffort?: string
       target?: string
       workdir?: string
       owner?: string
       pipeline?: string
     }) => {
       const opts = {
-        ...(secretHandle === undefined ? {} : { secretHandle, claudeModel }),
+        ...(secretHandle === undefined
+          ? {}
+          : { secretHandle, claudeModel, ...(claudeEffort ? { claudeEffort } : {}) }),
         ...(target === undefined ? {} : { target, workdir }),
         ...(owner === undefined ? {} : { owner }),
         ...(pipeline === undefined ? {} : { pipeline }),
