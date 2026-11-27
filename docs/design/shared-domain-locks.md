@@ -125,7 +125,7 @@ The wait counts toward neither the agent time nor the waiting-on-a-person time o
 - `python/targets.yaml` and `docs/design/targets.md`: the reviewed file pattern.
 - `python/ticket_agent/secrets.py` and `docs/design/per-run-token.md`: handles, and issues #61 to #63 for scoping them.
 - #73 pipelines as data, and #68 the factory components epic.
-- `cs-agent-lab/docs/rollout.md` step 2, the dispatch lock this generalises, and `cs-agent-lab/docs/vision.md`.
+- The ozzy2 operator repo (`cs-agent-lab-support`): `docs/rollout.md` step 2, the dispatch lock this generalises, and `docs/vision.md`.
 
 ## Open Questions
 

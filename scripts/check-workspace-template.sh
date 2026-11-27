@@ -55,4 +55,17 @@ cp -a "$dir"/. "$copy"/
 (cd "$copy" && git init -q && ./.claude/preflight.sh worker >/dev/null) && ok "preflight passes in a fresh copy" || fail "preflight fails in a fresh copy"
 rm -rf "$copy"
 
+# A platform layer is part of the contract: FAIL lines and a bare non-zero exit fail the preflight, WARN lines do not.
+platform_case() { # <name> <body of platform-preflight.sh> <expected exit>
+	local c; c="$(mktemp -d)"; cp -a "$dir"/. "$c"/
+	printf '#!/usr/bin/env bash\n%s\n' "$2" >"$c/.claude/platform-preflight.sh"; chmod +x "$c/.claude/platform-preflight.sh"
+	local got=0; (cd "$c" && git init -q && ./.claude/preflight.sh worker >/dev/null 2>&1) || got=$?
+	[ "$got" = "$3" ] && ok "platform layer: $1" || fail "platform layer: $1 (exit $got, wanted $3)"
+	rm -rf "$c"
+}
+platform_case "a FAIL line fails the preflight" 'echo "FAIL  cluster is down"; exit 1' 1
+platform_case "a WARN line does not" 'echo "WARN  mirror is old"; exit 0' 0
+platform_case "a silent non-zero exit fails" 'exit 3' 1
+platform_case "it receives the profile" '[ "$1" = worker ] || { echo "FAIL  no profile"; exit 1; }' 0
+
 [ "$fails" -eq 0 ] && echo "workspace template ok" || { echo "workspace template: $fails failed"; exit 1; }
