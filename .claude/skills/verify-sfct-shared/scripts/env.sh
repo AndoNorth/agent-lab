@@ -65,7 +65,7 @@ fi
 
 # One browser binary for Playwright and chrome-devtools-axi: the newest Chromium Playwright installed, else the one named.
 if [ -z "${SFCT_VERIFY_CHROME:-}" ]; then
-	SFCT_VERIFY_CHROME="$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1)"
+	SFCT_VERIFY_CHROME="$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1 || true)"
 fi
 # Two ways to get a browser for chrome-devtools-axi. Launch (the default) starts a private Chrome with an explicit binary
 # and --no-sandbox, because the default bridge does not start under WSL, one session per checkout so parallel runs stay
