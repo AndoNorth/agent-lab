@@ -531,6 +531,10 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		ev.check("each recommendation is badged and preselected", `${await page.getByText("Recommended").count()} ${await page.getByRole("radio", { checked: true }).count()}`, "2 2");
 		await expect(page.getByLabel("Draft spec")).toBeVisible();
 		ev.check("nothing from the spec runs or loads as html", `${await page.locator("main script").count()} ${await page.locator("main img").count()}`, "0 0");
+		const frame = page.locator("iframe[title^='Picture for']");
+		await expect(frame).toHaveCount(1);
+		ev.check("the decision picture sits in a frame with no permissions", await frame.getAttribute("sandbox"), "");
+		await expect(page.frameLocator("iframe[title^='Picture for']").locator("svg")).toBeVisible();
 		ev.json("run-shaping", view);
 		await ev.shot(page, "decisions-desktop", { fullPage: true });
 		const wide = page.viewportSize() as { width: number; height: number };

@@ -4,7 +4,7 @@ The engine fixes the reply format because it validates it. The reasoning and the
 workspace agent definition the session runs under.
 """
 
-_FORMAT = """Reply with two sections and nothing else, each starting with its own marker line, in this order:
+_FORMAT = """Reply with the sections below and nothing else, each starting with its own marker line, in this order:
 
 === decisions.json ===
 {{"destination": "<what the change is for, one sentence>",
@@ -25,6 +25,11 @@ factory:
   validation: <the strategy, not a test plan>
 ---
 <the spec, in markdown>
+
+A decision may carry `"visual": {{"artifact": "visual-<id>.html"}}`, a small self-contained HTML picture that helps
+a person choose (a diagram or a mock). If it does, add a section `=== visual-<id>.html ===` after the spec, one per
+visual, holding the whole document. It is shown in a frame with no scripts and no network: use inline CSS and inline
+SVG only. Leave `visual` out when words are enough.
 
 Rules for decisions.json: at most ten decisions are open, every decision has at least two options, and `recommended`
 names one of them. The recommendation is only a proposal: you never answer a decision yourself."""

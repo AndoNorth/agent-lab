@@ -127,8 +127,9 @@ An artifacts list on every run page shows each artifact with its versions and a 
 
 **Visual slot.**
 A decision may carry `visual: {artifact: "visual-<id>.html"}`.
-Version one stores and lists such a file but does not render it.
-A later slice renders it in an iframe with `sandbox` and no `allow-scripts`, served with a restrictive CSP, as a self-contained HTML file that carries its own styles.
+The shape reply carries the file as an extra `=== visual-<id>.html ===` section after the spec, and the engine refuses a reply where the decisions and the sections do not name the same files.
+The run page renders it in an `iframe` with an empty `sandbox` (no `allow-scripts`, no same origin) and a `<meta>` CSP of `default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:` at the top of `srcdoc`, so the file must be self-contained with inline styles and inline SVG.
+The content is fetched through the normal artifact route and never navigated to, so no new route or origin is exposed.
 
 **Live session state and mid-session questions (deferred).**
 Version one is turn based: a session runs to the end, writes artifacts and exits, and a person answers between sessions.

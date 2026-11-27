@@ -185,6 +185,16 @@ export function useArtifact(runId: string, name: string, version: number, enable
   })
 }
 
+/** The newest stored copy of a decision's visual. It is read again only when the decisions version changes. */
+export function useVisual(runId: string, name: string, decisionsVersion: number) {
+  return useQuery({
+    queryKey: ['visual', runId, name, decisionsVersion],
+    queryFn: () => api.artifact(runId, name),
+    retry: retryNetworkErrors,
+    staleTime: Infinity,
+  })
+}
+
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({

@@ -187,6 +187,8 @@ export interface Decision {
   recommended: string
   status: 'open' | 'closed'
   answer?: string | null
+  /** A picture the session drew to help choose, stored as its own artifact. */
+  visual?: { artifact: string }
 }
 
 export interface DecisionsFile {

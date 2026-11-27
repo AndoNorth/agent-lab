@@ -206,3 +206,51 @@ def test_split_shape_reply_needs_both_sections_in_order():
     ):
         with pytest.raises(ArtifactError):
             split_shape_reply(bad)
+
+
+def test_split_shape_reply_reads_visual_sections():
+    parts = split_shape_reply(
+        "=== decisions.json ===\n{}\n=== spec.md ===\nbody\n=== visual-a.html ===\n<p>hi</p>"
+    )
+    assert parts == {"decisions.json": "{}", "spec.md": "body", "visual-a.html": "<p>hi</p>"}
+
+
+def test_decision_visual_must_be_a_visual_name():
+    from agent_runner.artifacts import Decision
+
+    ok = decision("d1") | {"visual": {"artifact": "visual-a.html"}}
+    assert Decision.model_validate(ok).visual.artifact == "visual-a.html"
+    with pytest.raises(ValueError):
+        Decision.model_validate(decision("d1") | {"visual": {"artifact": "../x.html"}})
+
+
+async def test_a_decision_visual_is_stored_beside_the_decisions(settings, store, sha):
+    with_visual = decision("d1") | {"visual": {"artifact": "visual-flow.html"}}
+
+    async def script(inp):
+        return AdapterOutput(
+            "done", reply(with_visual, decision("d2")) + "\n=== visual-flow.html ===\n<p>flow</p>"
+        )
+
+    manager, _ = run_shape(settings, store, script, None)
+    result = await settle(manager, job(sha))
+
+    assert result.outcome == "done"
+    assert [a["name"] for a in result.artifacts] == [
+        "decisions.json",
+        "spec.md",
+        "visual-flow.html",
+    ]
+    assert store.get(RUN, "visual-flow.html")[1] == "<p>flow</p>"
+
+
+async def test_a_visual_without_its_section_is_refused(settings, store, sha):
+    with_visual = decision("d1") | {"visual": {"artifact": "visual-flow.html"}}
+
+    async def script(inp):
+        return AdapterOutput("done", reply(with_visual, decision("d2")))
+
+    manager, _ = run_shape(settings, store, script, None)
+    result = await settle(manager, job(sha))
+
+    assert result.outcome == "failed"

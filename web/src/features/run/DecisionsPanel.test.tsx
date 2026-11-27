@@ -167,3 +167,44 @@ describe('the spec gate', () => {
     expect(screen.getByRole('button', { name: 'Approve spec' })).toBeEnabled()
   })
 })
+
+describe('a decision visual', () => {
+  const withVisual = (name: string) => ({
+    ...decisionsArtifact,
+    content: JSON.stringify({
+      ...JSON.parse(decisionsArtifact.content),
+      decisions: JSON.parse(decisionsArtifact.content).decisions.map(
+        (d: { id: string }, i: number) => (i === 0 ? { ...d, visual: { artifact: name } } : d),
+      ),
+    }),
+  })
+
+  function serve(name: string) {
+    vi.mocked(api.artifact).mockImplementation(async (_run, wanted, version) => {
+      if (wanted === 'decisions.json') return withVisual(name)
+      if (wanted === name)
+        return { ...decisionsArtifact, name, content: '<p onclick="x()">pic</p>' }
+      return version === 2 ? specV2 : specV1
+    })
+  }
+
+  it('shows in a frame that runs no script and reaches no network', async () => {
+    serve('visual-flow.html')
+    renderPanel(awaitingDecisions())
+
+    const frame = await screen.findByTitle('Picture for Which algorithm signs the body?')
+    expect(frame.getAttribute('sandbox')).toBe('')
+    expect(frame.getAttribute('srcdoc')).toMatch(
+      /^<meta http-equiv="Content-Security-Policy" content="default-src 'none'/,
+    )
+    expect(frame.getAttribute('srcdoc')).toContain('pic')
+  })
+
+  it('is not fetched or shown when the name is not a visual name', async () => {
+    serve('../secret.html')
+    renderPanel(awaitingDecisions())
+    await screen.findByText('Which algorithm signs the body?')
+
+    expect(screen.queryByTitle(/^Picture for/)).not.toBeInTheDocument()
+  })
+})

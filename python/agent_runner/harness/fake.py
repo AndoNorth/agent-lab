@@ -11,6 +11,16 @@ from agent_runner.trace import TraceEntry
 _KEY_IN_TITLE = re.compile(r"^\s*([A-Z][A-Z0-9]*-[0-9]+)\b")
 
 
+_FAKE_VISUAL = (
+    '<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px sans-serif;background:#fff;color:#111}'
+    "</style><svg viewBox='0 0 240 70' width='100%'><rect x='5' y='15' width='70' height='40' fill='#cde'/>"
+    "<rect x='165' y='15' width='70' height='40' fill='#dec'/>"
+    "<path d='M75 35H165' stroke='#333' stroke-width='2'/>"
+    "<text x='40' y='40' text-anchor='middle'>client</text>"
+    "<text x='200' y='40' text-anchor='middle'>server</text></svg>\n"
+)
+
+
 class FakeHarness:
     """Applies the canned patch for the ticket, with no model.
 
@@ -85,6 +95,8 @@ class FakeHarness:
                 ],
                 "recommended": "a",
             }
+            if did == "d1":
+                option["visual"] = {"artifact": "visual-sign.html"}
             if did in answers:
                 option.update(status="closed", answer=answers[did])
             else:
@@ -102,7 +114,10 @@ class FakeHarness:
             "  sensitivity: normal\n  validation: unit tests\n---\n\n"
             f"## Spec\n\nFake spec for {label}, with {len(answers)} answered decision(s).\n"
         )
-        return f"=== decisions.json ===\n{json.dumps(body)}\n=== spec.md ===\n{spec}"
+        return (
+            f"=== decisions.json ===\n{json.dumps(body)}\n=== spec.md ===\n{spec}"
+            f"=== visual-sign.html ===\n{_FAKE_VISUAL}"
+        )
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         await asyncio.sleep(0)
