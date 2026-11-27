@@ -49,7 +49,8 @@ services:
       - SFCT_PIPELINES_DIR=${SFCT_PIPELINES_DIR:-}
     volumes:
       - ../../seeds:/seeds:ro
-      - ../../workspace-template/pipelines:/workspace/pipelines:ro
+      # The pipelines come from the same workspace as the registries below, so one setting moves both.
+      - ${SFCT_WORKSPACE_DIR:-../../workspace-template}/pipelines:/workspace/pipelines:ro
     depends_on:
       inference-gateway:
         condition: service_healthy
