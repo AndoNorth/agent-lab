@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
-import { api } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { awaitingInvestigation, runView } from '@/test/fixtures'
 import { ArtifactsPanel } from './ArtifactsPanel'
 
@@ -31,7 +32,10 @@ function renderPanel(view = awaitingInvestigation()) {
   )
 }
 
-beforeEach(() => vi.mocked(api.artifacts).mockReset())
+beforeEach(() => {
+  vi.mocked(api.artifacts).mockReset()
+  vi.mocked(api.artifact).mockReset()
+})
 
 describe('ArtifactsPanel', () => {
   it('shows nothing for a run that stored no artifact', async () => {
@@ -69,5 +73,61 @@ describe('ArtifactsPanel', () => {
     )
     expect(within(items[0]).getAllByRole('link')).toHaveLength(2)
     expect(within(items[1]).getByText('feedback.json')).toBeInTheDocument()
+  })
+
+  describe('preview', () => {
+    const listed = () =>
+      vi.mocked(api.artifacts).mockResolvedValue({
+        run_id: 'run-2-aaaaaaaa',
+        artifacts: [
+          {
+            name: 'investigation.md',
+            current: 2,
+            versions: [version(1, 'session', 'investigate'), version(2, 'session', 'investigate')],
+          },
+          { name: 'feedback.json', current: 1, versions: [version(1, 'engine', 'approve')] },
+        ],
+      })
+
+    it('offers Preview on the latest markdown version only, never on json', async () => {
+      listed()
+      renderPanel()
+
+      const items = within(await screen.findByRole('list', { name: 'Artifacts' })).getAllByRole(
+        'listitem',
+      )
+      expect(within(items[0]).getAllByRole('button', { name: 'Preview' })).toHaveLength(1)
+      expect(within(items[1]).queryByRole('button', { name: 'Preview' })).toBeNull()
+    })
+
+    it('fetches the latest version only when opened, and renders it as markdown', async () => {
+      listed()
+      vi.mocked(api.artifact).mockResolvedValue({
+        ...version(2, 'session', 'investigate'),
+        content: '## Findings\n\n| A | B |\n|---|---|\n| 1 | 2 |',
+      })
+      renderPanel()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+
+      expect(await screen.findByRole('heading', { name: 'Findings' })).toBeInTheDocument()
+      expect(screen.getByRole('table')).toBeInTheDocument()
+      expect(api.artifact).toHaveBeenCalledWith('run-2-aaaaaaaa', 'investigation.md', 2)
+      await userEvent.click(screen.getByRole('button', { name: 'Hide preview' }))
+      expect(screen.queryByRole('heading', { name: 'Findings' })).toBeNull()
+    })
+
+    it('says it is loading, then shows an error when the read fails', async () => {
+      listed()
+      let fail: (error: Error) => void = () => {}
+      vi.mocked(api.artifact).mockReturnValue(new Promise((_, reject) => (fail = reject)))
+      renderPanel()
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Preview' }))
+      expect(screen.getByText('Loading the preview...')).toBeInTheDocument()
+
+      fail(new ApiError(500, {}))
+      expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    })
   })
 })
