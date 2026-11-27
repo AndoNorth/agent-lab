@@ -67,7 +67,8 @@ class JiraTracker:
         self._scope = scope
         self._cache = cache or ReadCache(scope.cache_ttl_s, scope.cache_file, scope.replay)
         self._labels = set(scope.labels)
-        self._last_read: tuple[float, bool] = (time.time(), False)
+        # When the last read was made, whether the cache served it, and whether it did so because the tracker failed.
+        self._last_read: tuple[float, bool, bool] = (time.time(), False, False)
         extra = [f for f in (scope.team_field, scope.acceptance_field) if f]
         self._fields = ",".join((*BASE_FIELDS, *extra))
         # `acli workitem search` rejects `project` and custom fields (view accepts both), so a listing asks for the
@@ -88,7 +89,7 @@ class JiraTracker:
     def _run(self, argv: tuple[str, ...], refresh: bool = False) -> str:
         cache = self._cache
         if (hit := cache.fresh(argv, refresh=refresh)) is not None:
-            self._last_read = (cache.at(argv) or time.time(), True)
+            self._last_read = (cache.at(argv) or time.time(), True, False)
             return hit
         if cache.replay or self._acli is None:
             raise AcliError("not_found", "not in the cached snapshot")
@@ -96,11 +97,11 @@ class JiraTracker:
             out = self._acli.run(*argv)
         except AcliError as err:
             if err.kind in _SERVE_STALE and (old := cache.stale(argv)) is not None:
-                self._last_read = (cache.at(argv) or time.time(), True)
+                self._last_read = (cache.at(argv) or time.time(), True, True)
                 return old
             raise
         cache.put(argv, out)
-        self._last_read = (cache.at(argv) or time.time(), False)
+        self._last_read = (cache.at(argv) or time.time(), False, False)
         return out
 
     def _ticket(self, item: dict, summary_only: bool) -> dict:
@@ -178,7 +179,7 @@ class JiraTracker:
         runs = [(g, scope.groups[g]) for g in names] or [(None, "")]
         tickets: list[dict] = []
         seen: set[str] = set()
-        oldest, cached = float("inf"), False
+        oldest, cached, stale = float("inf"), False, False
         for name, fragment in runs:
             clauses = tuple(c for c in (fragment, sprint_clause) if c)
             jql = scoped_jql(scope.base_jql, scope.labels, clauses=clauses, statuses=statuses)
@@ -187,8 +188,8 @@ class JiraTracker:
                 "--limit", str(limit), "--fields", f"key,{self._search_fields}",
                 refresh=refresh,
             )  # fmt: skip
-            at, was_cached = self._last_read
-            oldest, cached = min(oldest, at), cached or was_cached
+            at, was_cached, was_stale = self._last_read
+            oldest, cached, stale = min(oldest, at), cached or was_cached, stale or was_stale
             for item in issues_of(payload):
                 if "key" not in item or item["key"] in seen:
                     continue
@@ -200,6 +201,8 @@ class JiraTracker:
         stamp = {
             "read_at": datetime.fromtimestamp(min(oldest, time.time()), UTC).isoformat(),
             "cached": cached,
+            # True when the tracker could not be reached and the last answer is shown instead.
+            "stale": stale,
         }
         # The label is in the query, and checked again here, so a query that is ever loosened still lists nothing else.
         return [{**t, **stamp} for t in tickets if self._in_play(t)][:limit]

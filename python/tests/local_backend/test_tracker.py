@@ -244,7 +244,9 @@ def test_the_file_tracker_offers_no_views_has_no_cache_and_reads_fresh(client):
     }  # fmt: skip
     assert client.post("/tracker-cache-evict", json={}).json() == {"evicted": 0}
     listed = client.post("/tracker-list-issues", json={}).json()
-    assert listed and all(t["cached"] is False and t["read_at"] for t in listed)
+    assert listed and all(
+        t["cached"] is False and t["stale"] is False and t["read_at"] for t in listed
+    )
 
 
 def test_the_file_tracker_refuses_a_group_or_a_sprint(client):

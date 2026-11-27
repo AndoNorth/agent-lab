@@ -73,14 +73,22 @@ describe('StartPage', () => {
   it('groups tickets by team and shows the tracker status on each', async () => {
     vi.mocked(api.tickets).mockResolvedValue([
       { ...tickets[0], team: 'Syntrix - Backend', tracker_status: 'To Do' },
-      { ...tickets[1], team: 'Syntrix - Infrastructure', tracker_status: 'To Do' },
+      {
+        ...tickets[1],
+        team: 'Syntrix - Infrastructure',
+        tracker_status: 'To Do',
+      },
     ])
     renderAt('/')
 
-    const backend = await screen.findByRole('group', { name: 'Syntrix - Backend' })
+    const backend = await screen.findByRole('group', {
+      name: 'Syntrix - Backend',
+    })
     expect(within(backend).getByRole('radio', { name: /HOOK-102/ })).toBeInTheDocument()
     expect(within(backend).getByText('To Do')).toBeInTheDocument()
-    const infra = screen.getByRole('group', { name: 'Syntrix - Infrastructure' })
+    const infra = screen.getByRole('group', {
+      name: 'Syntrix - Infrastructure',
+    })
     expect(within(infra).getByRole('radio', { name: /BILL-203/ })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'HOOK' })).not.toBeInTheDocument()
   })
@@ -186,7 +194,14 @@ describe('StartPage', () => {
 
   it('shows one unlabelled group for a tracker with no projects', async () => {
     vi.mocked(api.tickets).mockResolvedValue([
-      { id: '7', key: '#7', title: 'Fix the footer', url: null, status: 'ready', labels: [] },
+      {
+        id: '7',
+        key: '#7',
+        title: 'Fix the footer',
+        url: null,
+        status: 'ready',
+        labels: [],
+      },
     ])
     renderAt('/')
 
@@ -199,7 +214,10 @@ describe('StartPage', () => {
   it('links to the running run when the ticket is already busy', async () => {
     const user = userEvent.setup()
     vi.mocked(api.startRun).mockRejectedValue(
-      new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-bbbbbbbb' }),
+      new ApiError(409, {
+        error: 'ticket_busy',
+        run_id: 'run-HOOK-102-bbbbbbbb',
+      }),
     )
     renderAt('/')
 
@@ -217,7 +235,12 @@ describe('StartPage', () => {
   it('says which cap refused a start and keeps the selection', async () => {
     const user = userEvent.setup()
     vi.mocked(api.startRun).mockRejectedValue(
-      new ApiError(429, { error: 'rate_cap', used: 5, cap: 5, retry_after_s: 600 }),
+      new ApiError(429, {
+        error: 'rate_cap',
+        used: 5,
+        cap: 5,
+        retry_after_s: 600,
+      }),
     )
     renderAt('/')
 
@@ -241,7 +264,9 @@ describe('StartPage', () => {
     it('shows Ready on a ready ticket and the state on a ticket with an open run', async () => {
       vi.mocked(api.runs).mockResolvedValue([
         openRun('RUN-1', 'RUNNING', { current_step: 'implement' }),
-        openRun('ASK-1', 'AWAITING_PLAN_APPROVAL', { current_step: 'approve_plan' }),
+        openRun('ASK-1', 'AWAITING_PLAN_APPROVAL', {
+          current_step: 'approve_plan',
+        }),
         openRun('PAU-1', 'PAUSED'),
         openRun('BUD-1', 'BUDGET_EXCEEDED'),
         openRun('FAI-1', 'FAILED'),
@@ -281,7 +306,9 @@ describe('StartPage', () => {
       renderAt('/')
 
       await user.click(await screen.findByRole('link', { name: 'Open run' }))
-      const crumb = await screen.findByRole('navigation', { name: 'Breadcrumb' })
+      const crumb = await screen.findByRole('navigation', {
+        name: 'Breadcrumb',
+      })
       expect(within(crumb).getByRole('link', { name: 'Runs' })).toHaveAttribute('href', '/runs')
 
       await user.click(within(crumb).getByRole('link', { name: 'Start' }))
@@ -297,7 +324,10 @@ describe('StartPage', () => {
 
       vi.mocked(api.runs).mockResolvedValue([openRun('HOOK-102', 'RUNNING')])
       vi.mocked(api.startRun).mockRejectedValue(
-        new ApiError(409, { error: 'ticket_busy', run_id: 'run-HOOK-102-cccccccc' }),
+        new ApiError(409, {
+          error: 'ticket_busy',
+          run_id: 'run-HOOK-102-cccccccc',
+        }),
       )
       await user.click(screen.getByRole('button', { name: /start run/i }))
 
@@ -338,7 +368,10 @@ describe('StartPage', () => {
     beforeEach(() => {
       vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
       vi.mocked(api.run).mockResolvedValue(runView())
-      vi.mocked(api.postSecret).mockResolvedValue({ handle: 'h-1', expires_in_s: 3600 })
+      vi.mocked(api.postSecret).mockResolvedValue({
+        handle: 'h-1',
+        expires_in_s: 3600,
+      })
       localStorage.clear()
       sessionStorage.clear()
     })
@@ -435,7 +468,9 @@ describe('StartPage', () => {
       await user.type(screen.getByLabelText(/run for/i), '  ando  ')
       await user.click(screen.getByRole('button', { name: /start run/i }))
       await waitFor(() =>
-        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', { owner: 'ando' }),
+        expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+          owner: 'ando',
+        }),
       )
     })
 
@@ -538,7 +573,13 @@ describe('StartPage targets', () => {
   const several: TargetList = {
     default: 'sandbox',
     targets: [
-      { id: 'sandbox', name: 'Sandbox', kind: 'sandbox', workdirs: ['.'], write: true },
+      {
+        id: 'sandbox',
+        name: 'Sandbox',
+        kind: 'sandbox',
+        workdirs: ['.'],
+        write: true,
+      },
       {
         id: 'syntrix-code',
         name: 'Syntrix code',
@@ -546,7 +587,13 @@ describe('StartPage targets', () => {
         workdirs: ['.', 'cmd', 'ui'],
         write: true,
       },
-      { id: 'syntrix-deploy', name: 'Syntrix deploy', kind: 'real', workdirs: ['.'], write: false },
+      {
+        id: 'syntrix-deploy',
+        name: 'Syntrix deploy',
+        kind: 'real',
+        workdirs: ['.'],
+        write: false,
+      },
     ],
   }
 
@@ -635,7 +682,10 @@ describe('StartPage targets', () => {
       await user.selectOptions(screen.getByLabelText('Sprint'), 'backlog')
 
       await waitFor(() =>
-        expect(api.tickets).toHaveBeenLastCalledWith({ group: 'infra', sprint: 'backlog' }),
+        expect(api.tickets).toHaveBeenLastCalledWith({
+          group: 'infra',
+          sprint: 'backlog',
+        }),
       )
       expect(JSON.parse(sessionStorage.getItem('sfct.ticketView') ?? '{}')).toEqual({
         group: 'infra',
@@ -666,20 +716,124 @@ describe('StartPage targets', () => {
       await waitFor(() => expect(api.tickets).toHaveBeenLastCalledWith({}, true))
     })
 
-    it('clears the cache and reads the list again without touching a ticket', async () => {
+    it('asks before it cleans the whole cache, and only then clears it', async () => {
       const user = userEvent.setup()
       renderAt('/')
 
       await screen.findByRole('radio', { name: /HOOK-102/ })
-      await user.click(screen.getByRole('button', { name: 'Clear cache' }))
+      await user.click(screen.getByRole('button', { name: 'Clean all' }))
+      expect(api.evictTickets).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(api.evictTickets).not.toHaveBeenCalled()
+
+      await user.click(screen.getByRole('button', { name: 'Clean all' }))
+      await user.click(screen.getByRole('button', { name: 'Yes, clean all' }))
 
       await waitFor(() => expect(api.evictTickets).toHaveBeenCalledWith(undefined))
       await waitFor(() => expect(vi.mocked(api.tickets).mock.calls.length).toBeGreaterThan(1))
     })
 
+    it('says so, and flags each ticket, when the list is the last answer because the tracker is down', async () => {
+      const readAt = new Date(Date.now() - 5 * 60_000).toISOString()
+      vi.mocked(api.tickets).mockResolvedValue(
+        tickets.map((t) => ({
+          ...t,
+          read_at: readAt,
+          cached: true,
+          stale: true,
+        })),
+      )
+      renderAt('/')
+
+      expect(await screen.findByRole('status')).toHaveTextContent(/tracker could not be reached/i)
+      expect(screen.getAllByText('cache only')).toHaveLength(2)
+    })
+
+    it('shows no stale note for a plain cache hit', async () => {
+      vi.mocked(api.tickets).mockResolvedValue(
+        tickets.map((t) => ({
+          ...t,
+          read_at: new Date().toISOString(),
+          cached: true,
+        })),
+      )
+      renderAt('/')
+
+      await screen.findByRole('radio', { name: /HOOK-102/ })
+      expect(screen.queryByText('cache only')).not.toBeInTheDocument()
+    })
+
+    it('warns before Start that a cache-only ticket might already have been executed, and still allows it', async () => {
+      vi.mocked(api.tickets).mockResolvedValue(
+        tickets.map((t) => ({
+          ...t,
+          read_at: new Date().toISOString(),
+          cached: true,
+          stale: true,
+        })),
+      )
+      const user = userEvent.setup()
+      renderAt('/')
+
+      await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+
+      expect(screen.getByRole('alert', { name: 'Start warning' })).toHaveTextContent(
+        /not confirmed by the tracker.*might already have been executed/i,
+      )
+      await user.click(screen.getByRole('radio', { name: /200k/ }))
+      expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled()
+    })
+
+    it('marks a ticket that was run before and warns, with a link to the latest run, when it is picked', async () => {
+      vi.mocked(api.runs).mockResolvedValue([
+        openRun('HOOK-102', 'COMPLETED', { updated_at: '2026-11-01T10:00:00Z' }),
+        openRun('HOOK-102', 'COMPLETED', { run_id: 'run-new', updated_at: '2026-11-02T10:00:00Z' }),
+      ])
+      const user = userEvent.setup()
+      renderAt('/')
+
+      const row = await screen.findByRole('radio', { name: /HOOK-102/ })
+      expect(within(row.closest('label')!).getByText('run before')).toBeInTheDocument()
+      expect(screen.queryByRole('alert', { name: 'Start warning' })).not.toBeInTheDocument()
+      await user.click(row)
+
+      const warning = screen.getByRole('alert', { name: 'Start warning' })
+      expect(warning).toHaveTextContent(/already run 2 times/i)
+      expect(within(warning).getByRole('link', { name: 'Latest run' })).toHaveAttribute(
+        'href',
+        '/runs/run-new',
+      )
+      await user.click(screen.getByRole('radio', { name: /200k/ }))
+      expect(screen.getByRole('button', { name: 'Start run' })).toBeEnabled()
+    })
+
+    it('shows no mark or warning for a live ticket that was never run', async () => {
+      const user = userEvent.setup()
+      renderAt('/')
+
+      await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+
+      expect(screen.queryByText('run before')).not.toBeInTheDocument()
+      expect(screen.queryByRole('alert', { name: 'Start warning' })).not.toBeInTheDocument()
+    })
+
+    it('puts the group first and marks the sprint as the secondary choice', async () => {
+      vi.mocked(api.trackerViews).mockResolvedValue(views)
+      renderAt('/')
+
+      const group = await screen.findByLabelText('Group')
+      const sprint = screen.getByLabelText('Sprint')
+      expect(group.compareDocumentPosition(sprint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(screen.getByText('(optional)')).toBeInTheDocument()
+    })
+
     it('shows the first tickets and counts the rest', async () => {
       vi.mocked(api.tickets).mockResolvedValue(
-        Array.from({ length: 45 }, (_, i) => ({ ...tickets[0], id: `T-${i}`, key: `T-${i}` })),
+        Array.from({ length: 45 }, (_, i) => ({
+          ...tickets[0],
+          id: `T-${i}`,
+          key: `T-${i}`,
+        })),
       )
       renderAt('/')
 
@@ -744,7 +898,9 @@ describe('StartPage pipelines', () => {
     await user.click(screen.getByRole('button', { name: /start run/i }))
 
     await waitFor(() =>
-      expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', { pipeline: 'shaped' }),
+      expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+        pipeline: 'shaped',
+      }),
     )
   })
 
@@ -760,7 +916,13 @@ describe('StartPage pipelines', () => {
           write: true,
           pipeline: 'shaped',
         },
-        { id: 'other', name: 'Other', kind: 'real', workdirs: ['.'], write: true },
+        {
+          id: 'other',
+          name: 'Other',
+          kind: 'real',
+          workdirs: ['.'],
+          write: true,
+        },
       ],
       pipelines: [
         { id: 'default', name: 'Default' },

@@ -92,6 +92,17 @@ function details(ticket: TicketSummary): string {
 // On a narrow screen the first line is the ticket and its state, and an open run's second line is its step and link.
 const ROW = 'grid items-center gap-x-2 rounded-md border border-transparent px-2 py-1.5'
 
+function Mark({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <span
+      title={title}
+      className="whitespace-nowrap rounded-[3px] border border-s-retry/50 px-1 text-[10px] font-bold uppercase tracking-[0.04em] text-s-retry"
+    >
+      {children}
+    </span>
+  )
+}
+
 function Ticket({ ticketKey, title }: { ticketKey: string; title: string | undefined }) {
   return (
     <span className="order-2 min-w-0 truncate md:order-none">
@@ -134,6 +145,7 @@ export function StartPage() {
   const trackerViews = useTrackerViews().data
   const refresh = useRefreshTickets(view)
   const evict = useEvictTickets(view)
+  const [confirmingClean, setConfirmingClean] = useState(false)
   const runs = useRuns()
   const start = useStartRun()
   const rate = useRate().data
@@ -161,6 +173,15 @@ export function StartPage() {
     () => rows.filter((r): r is Extract<HomeRow, { kind: 'ready' }> => r.kind === 'ready'),
     [rows],
   )
+  // Runs that ended for a ticket still offered for a new one, newest first: the page warns before a second start.
+  const earlier = useMemo(() => {
+    const byTicket = new Map<string, RunSummary[]>()
+    for (const run of runs.data ?? [])
+      byTicket.set(run.ticket_id, [...(byTicket.get(run.ticket_id) ?? []), run])
+    for (const list of byTicket.values())
+      list.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))
+    return byTicket
+  }, [runs.data])
   const open = rows.filter((r): r is Extract<HomeRow, { kind: 'run' }> => r.kind === 'run')
   const groups = useMemo(
     () => groupByProject(ready.slice(0, LIST_CAP).map((r) => r.ticket)),
@@ -185,6 +206,11 @@ export function StartPage() {
     ...(target ? { target: target.id, workdir } : {}),
     ...(pipelineId !== null && pipeline ? { pipeline: pipeline.id } : {}),
   }
+  const pickedTicket = ready.find((r) => r.ticket.id === selected)?.ticket
+  const pickedWarning =
+    pickedTicket && (pickedTicket.stale || earlier.has(pickedTicket.id))
+      ? { cacheOnly: pickedTicket.stale === true, runs: earlier.get(pickedTicket.id) ?? [] }
+      : null
   const canStart =
     selected !== null &&
     preset !== null &&
@@ -229,7 +255,9 @@ export function StartPage() {
             ),
         },
       )
-    const options = { onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`) }
+    const options = {
+      onSuccess: ({ run_id }: { run_id: string }) => navigate(`/runs/${run_id}`),
+    }
     const value = token.trim()
     if (!token && held?.ticketId === selected) return begin(held.handle)
     if (!token) return start.mutate({ ticketId: selected, preset, ...where, ...label }, options)
@@ -295,9 +323,12 @@ export function StartPage() {
               ) : null}
               {trackerViews.sprints.length > 0 ? (
                 <div className="flex flex-col gap-1">
-                  <label className="label" htmlFor="view-sprint">
-                    Sprint
-                  </label>
+                  <div className="flex items-baseline gap-1.5">
+                    <label className="label" htmlFor="view-sprint">
+                      Sprint
+                    </label>
+                    <span className="text-[11px] text-muted-foreground">(optional)</span>
+                  </div>
                   <select
                     id="view-sprint"
                     value={view.sprint ?? trackerViews.default_sprint ?? ''}
@@ -328,16 +359,54 @@ export function StartPage() {
               >
                 {refresh.isPending ? 'Refreshing...' : 'Refresh'}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={evict.isPending}
-                title="Forget what the service cached, then read the tracker again. Nothing changes in the tracker."
-                onClick={() => evict.mutate(undefined)}
-              >
-                Clear cache
-              </Button>
+              {confirmingClean ? (
+                <span
+                  className="flex flex-wrap items-center gap-2"
+                  role="group"
+                  aria-label="Confirm clean all"
+                >
+                  <span className="w-full">
+                    Forget every cached read? Nothing changes in the tracker.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={evict.isPending}
+                    className="whitespace-nowrap"
+                    onClick={() =>
+                      evict.mutate(undefined, {
+                        onSettled: () => setConfirmingClean(false),
+                      })
+                    }
+                  >
+                    Yes, clean all
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="whitespace-nowrap"
+                    onClick={() => setConfirmingClean(false)}
+                  >
+                    Cancel
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  title="Forget everything the service cached, then read the tracker again. Nothing changes in the tracker."
+                  onClick={() => setConfirmingClean(true)}
+                >
+                  Clean all
+                </Button>
+              )}
             </div>
+          ) : null}
+          {stamp?.stale ? (
+            <p role="status" className="text-s-retry">
+              The tracker could not be reached, so this is the last list it gave. Refresh to try
+              again.
+            </p>
           ) : null}
           {refresh.isError || evict.isError ? (
             <p role="alert" className="text-s-fail">
@@ -367,7 +436,7 @@ export function StartPage() {
               {items.map((ticket) => (
                 <label
                   key={ticket.id}
-                  className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto] cursor-pointer hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
+                  className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto_auto] cursor-pointer hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
                 >
                   <input
                     type="radio"
@@ -382,6 +451,19 @@ export function StartPage() {
                     className="accent-primary"
                   />
                   <Ticket ticketKey={ticket.key} title={ticket.title} />
+                  {/* Always rendered so the columns line up; on a narrow screen it is the row's second line. */}
+                  <span className="order-4 col-start-2 flex flex-wrap gap-x-2 empty:hidden md:order-none md:col-start-auto">
+                    <>
+                      {ticket.stale ? (
+                        <Mark title="Not confirmed by the tracker: the last answer it gave">
+                          cache only
+                        </Mark>
+                      ) : null}
+                      {earlier.has(ticket.id) ? (
+                        <Mark title="This ticket has a finished run">run before</Mark>
+                      ) : null}
+                    </>
+                  </span>
                   <span className="hidden text-[11px] text-muted-foreground md:block">
                     {details(ticket)}
                   </span>
@@ -604,6 +686,29 @@ export function StartPage() {
             <p className="text-[11px] text-muted-foreground">
               Runs this hour: {rate.used} of {rate.cap}
             </p>
+          ) : null}
+          {pickedWarning ? (
+            <div
+              role="alert"
+              aria-label="Start warning"
+              className="flex flex-col gap-1 text-s-retry"
+            >
+              {pickedWarning.cacheOnly ? (
+                <p>
+                  This ticket is not confirmed by the tracker (it comes from the cache), so it might
+                  already have been executed. You can still start it.
+                </p>
+              ) : null}
+              {pickedWarning.runs.length > 0 ? (
+                <p>
+                  Already run {pickedWarning.runs.length}{' '}
+                  {pickedWarning.runs.length === 1 ? 'time' : 'times'}.{' '}
+                  <Link to={`/runs/${pickedWarning.runs[0].run_id}`} className="underline">
+                    Latest run
+                  </Link>
+                </p>
+              ) : null}
+            </div>
           ) : null}
           <Button onClick={onStart} disabled={!canStart}>
             {start.isPending ? 'Starting...' : 'Start run'}
