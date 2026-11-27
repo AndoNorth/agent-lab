@@ -3,6 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from jira_tracker.acli import AcliError
 from jira_tracker.cache import ReadCache
 from jira_tracker.tracker import JiraTracker
 from local_backend.app import create_app
@@ -117,3 +118,37 @@ def test_the_http_routes_pass_the_choice_and_the_eviction_through():
     bad = client.post("/tracker-list-issues", headers=h, json={"group": "nope"})
     assert ok.status_code == 200 and bad.status_code == 400
     assert client.post("/tracker-cache-evict", headers=h, json={}).json() == {"evicted": 0}
+
+
+def test_a_list_served_from_the_cache_because_the_tracker_is_down_is_marked_stale():
+    acli = StubAcli({})
+    acli.search_output = [issue("STX-1", ["aiatm-sandbox"], status={"name": "To Do"})]
+    t, _ = tracker(acli, ttl=300, groups={"backend": TEAMS["backend"]})
+    first = t.list_issues("ready", 5)[0]
+    assert first["stale"] is False
+
+    acli.error = AcliError("unavailable", "JIRA is down")
+    (down,) = t.list_issues("ready", 5, refresh=True)
+
+    assert down["stale"] is True and down["cached"] is True and down["read_at"] == first["read_at"]
+
+
+def test_a_plain_cache_hit_is_cached_but_not_stale():
+    acli = StubAcli({})
+    acli.search_output = [issue("STX-1", ["aiatm-sandbox"], status={"name": "To Do"})]
+    t, _ = tracker(acli, ttl=300)
+    t.list_issues("ready", 5)
+
+    hit = t.list_issues("ready", 5)[0]
+
+    assert hit["cached"] is True and hit["stale"] is False
+
+
+def test_evict_with_no_ticket_drops_every_cached_read():
+    acli = StubAcli({})
+    acli.search_output = [issue("STX-1", ["aiatm-sandbox"], status={"name": "To Do"})]
+    t, _ = tracker(acli, ttl=300)
+    t.list_issues("ready", 5)
+    t.list_issues("ready", 5, group="infra")
+
+    assert t.evict()["evicted"] == 2

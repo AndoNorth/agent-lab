@@ -292,6 +292,8 @@ export interface Ticket {
   /** When the list this ticket came in was read from the tracker, and whether a cache served it. */
   read_at?: string
   cached?: boolean
+  /** True when the tracker could not be reached and this is the last answer it gave. */
+  stale?: boolean
 }
 
 export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>

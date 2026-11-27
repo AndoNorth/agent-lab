@@ -131,6 +131,7 @@ class FileTracker:
                 **{k: v for k, v in t.items() if k not in ("body", "acceptance_criteria")},
                 "read_at": read_at,
                 "cached": False,
+                "stale": False,
             }
             for t in found[:limit]
         ]
