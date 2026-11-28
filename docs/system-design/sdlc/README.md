@@ -6,7 +6,7 @@ issues: []
 scope: [workflow, pipeline, workspace, artifacts, evals]
 ---
 
-# SDLC pipeline: a contract that teams build their workflows against
+# SDLC: a contract that teams build their workflows against
 
 This document is a framework.
 The platform fixes the phases, the gates and the artifact rules, and a team builds its own pipelines and agents inside them.
@@ -16,8 +16,9 @@ It names no skill, tool, model or agent, and it leaves the inside of each phase 
 
 Teams such as frontend and backend work differently.
 They touch different domains, need different stacks, and prove a change in different ways.
-Today the factory has one worked pipeline path, and `shaping-phase.md` designs its first two phases.
+Today the factory has one worked pipeline path, and the first phases are designed in detail.
 Nothing says what a team may change when it writes its own pipeline or agent, or what the platform guarantees to it in return.
+Nothing the run learns survives it: the plan text lives in Temporal history, and the runner deletes its job directory, so the factory has no data to improve from.
 Without that contract, every team's pipeline is a one-off that the run page, takeover, the gates and the evals cannot rely on, and a mistake in one team's workflow can break the others on the shared host.
 
 ## Goals
@@ -32,7 +33,7 @@ Without that contract, every team's pipeline is a one-off that the run page, tak
 
 ## Non-Goals
 
-- The inside of a phase: `shaping-phase.md` covers investigate and shape for stage 1, and execute and close get their own designs.
+- The inside of a phase, which each phase page covers. Execute and close are not designed yet.
 - An agent roster, and an agent-building framework. A roster is the catalogue of agents teams contribute, which is deferred, and a builder can come after the template and validator prove the contract.
 - Letting a team define its own phases or remove a mandatory gate.
 - Validation of a change after it is merged, which `post-factory-validation.md` places outside the factory.
@@ -70,7 +71,7 @@ The factory reads the workspace at run start, so a team's change ships by mergin
 | - | ---------------------------- | ------------------------ |
 | Phases | The five phases, their order, and that a run cannot skip one | Which workflows run inside a phase |
 | Gates | The mandatory gates and their loop caps | Extra gates, and the `sensitivity` levels that add them |
-| Artifacts | The required artifacts, their names, schemas and single writer | Extra artifacts under a team prefix, and the content of the free-text parts |
+| Artifacts | The required artifacts, their names, schemas and single writer ([artifacts.md](artifacts.md)) | Extra artifacts under a team prefix, and the content of the free-text parts |
 | Agents | How a session is dispatched, its token and its budget | The agent definitions, prompts and skills a workflow names |
 | Stack | The locks and the run's own Docker stack | The domains, the stack profiles and what each needs |
 | Checks | That the checks the spec names have run before close | What the checks are: a test command, a visual diff, a lint |
@@ -112,78 +113,26 @@ A team's pipeline says which workflows depend on which attribute, and the valida
 
 ### Phase contracts
 
-Each contract is what the platform requires.
+Each phase has its own page with its intent, gate and what a team fills. The designs are placeholders for now.
 The workspace template shows one way to fill each, and a team replaces the workflows as its work needs.
 
-#### 1. Preflight
+| Phase | Purpose | Gate | Required artifacts | Design |
+| ----- | ------- | ---- | ------------------ | ------ |
+| Preflight | Prove the run can start and pin what it works on | None, a failed check fails the run | `preflight.json` | [preflight.md](preflight.md) |
+| Investigate | Build enough context to shape, and no more | A person approves the investigation | `investigation.md` | [investigate.md](investigate.md) |
+| Shape | Turn the investigation into an intent execute can follow | A person answers decisions and approves the spec | `decisions.json`, `spec.md`, `plan.md` when written | [shape.md](shape.md) |
+| Execute | Make the change the spec describes | None by default | the change, `execution.md` | [execute.md](execute.md), not designed |
+| Close | Prove the change and hand it over | A person reviews and merges | `validation.md`, `summary.md`, `run.json` | [close.md](close.md), not designed |
 
-Purpose: prove the run can start, and pin what it works on.
-The platform requires: the ticket read, the repo aligned to latest `main` with the commit pinned, and the credentials, domains and locks the run needs checked.
-Gate: none. A failed check fails the run before any session starts, with a message that names the fix.
-Required artifacts: `preflight.json` (the ticket as read, the pinned `base_sha`, the checks and their results).
-Team fills: extra checks, such as a team's own service being up.
-
-#### 2. Investigate
-
-Purpose: build enough context to shape, and no more.
-It gathers what is known, never chooses a solution, and settles the task's identity.
-The platform requires: a read-only session over the pinned checkout, and a person's approval.
-Gate: a person approves the investigation or sends it back with feedback, and may change the size. Mandatory.
-Required artifacts: `investigation.md` (findings with `file:line` citations, `tag`, `size`, candidate directions, what is unknown).
-Team fills: what to look at (a frontend team's investigation reads components and design tokens, a backend team's reads handlers and migrations), and a reproduction workflow for a `fix`.
-
-#### 3. Shape
-
-Purpose: turn the investigation into an intent that execute can follow without asking.
-The decisions are made here, and the agent never answers them.
-The platform requires: decisions answered by a person in rounds, and for `size` above `small` an approved spec.
-Gate: a person answers decisions and approves the spec. Mandatory when a spec is written.
-Required artifacts: `decisions.json`, `answers.vN.json` (engine), `spec.md` with its `factory` block (domains, profile, needs, validation strategy), and `plan.md` when a plan is written.
-Team fills: the domains and profiles the spec may name, the decisions a team always wants asked, and the spec's extra sections.
-A `small` task with no ambiguity may skip the spec and plan, and still states its intent in `spec.md` in a few lines.
-
-#### 4. Execute
-
-Purpose: make the change the spec describes, in the run's own worktree and Docker stack.
-The platform requires: the locks the spec's `needs` name are taken before anything comes up, and the change matches the spec.
-Gate: none by default, and a person is asked only when the agent raises a point it cannot settle. Optional gates by `sensitivity`.
-Required artifacts: the change itself (a branch of commits on the pinned base), `execution.md` (what was built, what was checked, what is left), and the trace.
-Team fills: the implementing agent, its skills, and its working rules, such as test first for a `fix`.
-Execute never pushes to the main branch and never opens the merge request.
-
-#### 5. Close
-
-Purpose: prove the change, put it in front of a person and hand over.
-The platform requires: the checks the spec's validation strategy names have run, the branch is rebased and pushed, a merge request is open with a summary, and a person reviews it.
-Gate: a person reviews the merge request and merges it. Mandatory, and the factory never merges.
-Required artifacts: `validation.md` (the test plan if any, and the results), `summary.md` (intent, validation, risk; it becomes the merge request description) and `run.json`. `review.md` when a review ran.
-Team fills: what the checks are and how they run, and what a review looks for.
 The run ends at the merged change.
 Validation against a running environment after the merge is outside the factory (`post-factory-validation.md`), and a failure there becomes a new ticket and a new run.
 
 ### Artifacts
 
-One writer per name, as in `shaping-phase.md`: a session writes its own artifacts and the engine writes the rest.
-Each write is a new immutable version, and the workflow carries references and never content.
-Required artifacts have a JSON Schema, or a front matter schema for a markdown file, in this repo.
+Every phase reads artifacts from earlier phases and writes its own.
+[artifacts.md](artifacts.md) says what each artifact is, who writes it, which phases read and write it, how a pipeline declares its inputs and outputs, and how the artifact store works.
+One rule holds everywhere: one writer per name, and each write is a new immutable version.
 A team may add artifacts under its own prefix, such as `team-frontend/visual-diff.json`, which the store keeps and shows and the engine never reads.
-
-| Artifact | Phase | Writer | State |
-| -------- | ----- | ------ | ----- |
-| `preflight.json` | preflight | engine | proposed |
-| `investigation.md` | investigate | session | designed in `shaping-phase.md` |
-| `feedback.vN.json` | investigate, shape | engine | designed in `shaping-phase.md` |
-| `decisions.json` | shape | session | designed in `shaping-phase.md` |
-| `answers.vN.json` | shape | engine | designed in `shaping-phase.md` |
-| `spec.md` | shape | session | designed in `shaping-phase.md` |
-| `plan.md` | shape | session | proposed |
-| `execution.md` | execute | session | proposed |
-| `validation.md` | close | session | proposed |
-| `review.md` | close | session | proposed |
-| `summary.md` | close | session | proposed |
-| `run.json` | close | engine | designed in `shaping-phase.md` |
-
-A phase may not start until the artifacts its inputs name exist.
 
 ### How today's pipelines map
 
@@ -201,12 +150,12 @@ Adding a `phase` field to each step is how a pipeline file is held to this frame
 
 ### The validator
 
-Loading a workspace today checks a pipeline's step list against the steps the engine runs (`shaping-phase.md`).
+Loading a workspace today checks a pipeline's step list against the steps the engine runs (`python/pipelines.py`).
 The validator extends that into a check a team runs in its own repo and the engine runs again at load.
 It is one command in this repo, run against a workspace path, and it checks:
 
 - Every step has a `phase`, the phases appear in order, and none of the five is missing.
-- Each step's inputs are produced by an earlier step.
+- Each step's `reads` are written by an earlier step and its `writes` belong to its phase or the team prefix (`artifacts.md`).
 - Every mandatory gate is present, and no `sensitivity` value removes one.
 - Every agent a step names exists, and its definition parses.
 - Every domain, profile and lock a spec may name is declared in the workspace.
@@ -249,10 +198,9 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 - The template workspace passes the validator and runs all five phases on the mock stack (`scripts/stack.sh mock up`) with the fake harness.
 - Each required artifact has a schema check at write time, and the store already refuses a write from the wrong writer.
 - The contract checks run in CI against the template workspace.
-
 ## References
 
-- `docs/system-design/shaping-phase.md`: investigate and shape for stage 1, and the artifact store.
+- [The earlier detailed stage 1 design](../../archive/stage-1-shaping-design.md): preflight, investigate and shape, the artifact store and the deferred live session state.
 - `docs/system-design/post-factory-validation.md`: where the run ends.
 - `docs/system-design/shared-domain-locks.md`: the locks preflight and execute take.
 - `docs/system-design/run-takeover.md`: a person stepping into a phase.
@@ -272,12 +220,15 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 - What is the full set of `sensitivity` levels, and which gates does each add?
 - Should close open the merge request itself, as `open_mr` does today, or stop at a pushed branch?
 - Which standards in the table are adopted now and which wait until the harness can use them?
+- Whether `run.json` should also be written to the Temporal memo for the run list.
+  Retention is decided: the runner warns after 90 days and never deletes.
 
 ## Out of Scope
 
 - The inside of execute and close, which come next as their own designs.
 - The agent roster and an agent-building framework.
 - Pipelines for work that is not a ticket (a spike, a platform change).
+- Metrics dashboards over the run records.
 
 ## Rollout / Migration
 

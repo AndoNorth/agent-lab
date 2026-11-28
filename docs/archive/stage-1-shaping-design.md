@@ -1,5 +1,5 @@
 ---
-status: draft
+status: superseded
 date: 2026-11-26
 updated: 2026-11-26
 issues: [68, 73]
@@ -7,6 +7,9 @@ scope: [workflow, runner, web, workspace]
 ---
 
 # Stage 1: investigate a ticket and shape a spec with a person
+
+Superseded by [the SDLC design](../system-design/sdlc/README.md), which is shallow for now.
+This page keeps the detailed stage 1 design (preflight, investigate and shape, the artifact store and the deferred live session state) until the phase pages are designed in depth.
 
 ## Problem
 

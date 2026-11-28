@@ -112,7 +112,7 @@ The stored criteria, evidence, verdicts and the person's verdict at the gate are
 - `docs/system-design/targets.md` (the reviewed-file pattern the pipeline registry copies)
 - ozzy2 operator repo (`cs-agent-lab-support`) `docs/factory-spike.md` (orchestrator and rounds: spec, decision ledger, execution, strict validation, merge)
 - Jev, TypeSafe's decision-only judge, and its Langfuse and Braintrust integrations (vendor sources, not independently measured)
-- `docs/system-design/shaping-phase.md` (run records the eval set comes from)
+- `docs/system-design/sdlc/artifacts.md` (run records the eval set comes from)
 - #67 (this spec), #73 (configurable pipelines and the `validate` step), #35 (CI watch), #26 (per step model and effort)
 
 ## Open Questions

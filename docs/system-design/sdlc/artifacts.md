@@ -1,0 +1,78 @@
+---
+status: draft
+date: 2026-11-28
+updated: 2026-11-28
+issues: [68, 73]
+scope: [artifacts, runner, workflow]
+---
+
+# Artifacts and the artifact store
+
+Every phase reads artifacts from earlier phases and writes its own, and the artifact store is where they live.
+This page is the one place that says what each artifact is, who writes it, and which phases read and write it.
+The framework is in [README.md](README.md), and a pipeline links here for the inputs and outputs of its steps.
+
+## What a phase reads and writes
+
+| Phase | Reads (inputs) | Writes (outputs) |
+| ----- | -------------- | ---------------- |
+| Preflight | the ticket from the tracker (not a store artifact) | `preflight.json` |
+| Investigate | `preflight.json`; `feedback.vN.json` on a rerun | `investigation.md` |
+| Shape | `investigation.md`, `preflight.json`; `answers.vN.json`, `decisions.json` and `feedback.vN.json` on later rounds; `.factory/in-flight.json` (staged, read only) | `decisions.json`, `spec.md`, `plan.md` when a plan is written |
+| Execute | `spec.md` (its `factory` block), `plan.md` when written, `preflight.json` for the base commit | the change (a branch in git, not a store artifact), `execution.md`, the trace |
+| Close | `spec.md`, `execution.md`, the branch | `validation.md`, `review.md` when a review ran, `summary.md`, `run.json` |
+
+A phase may not start until the artifacts it reads exist, and the engine checks that at run time as well as at load.
+A phase never reads an artifact that no earlier phase writes.
+
+## Rules
+
+One writer per name: a session writes its own artifacts and the engine writes the rest.
+Each write is a new immutable version, and the workflow carries references and never content.
+Required artifacts have a JSON Schema, or a front matter schema for a markdown file, in this repo.
+A team may add artifacts under its own prefix, such as `team-frontend/visual-diff.json`, which the store keeps and shows and the engine never reads.
+
+## The artifacts
+
+| Artifact | Phase | Writer | State | Content |
+| -------- | ----- | ------ | ----- | ------- |
+| `preflight.json` | preflight | engine | proposed | The ticket as read, the pinned `base_sha`, the checks and their results. |
+| `investigation.md` | investigate | session | designed | Findings with `file:line` citations, the task's `tag` and `size`, candidate directions, what is unknown. |
+| `feedback.vN.json` | investigate, shape | engine | designed | The free text and size override a person gave at the investigation or spec gate, read by the session that reruns. |
+| `decisions.json` | shape | session | designed | The decisions to make, each with options, trade-offs and a recommendation, and the ones already closed. |
+| `answers.vN.json` | shape | engine | designed | A person's answers to one decisions round. |
+| `spec.md` | shape | session | designed | The spec, with a `factory` block that names the domains, profile and needs execute uses. |
+| `plan.md` | shape | session | proposed | The ordered tasks for execute, when a plan is written. |
+| `execution.md` | execute | session | proposed | What was built, what was checked, what is left. |
+| `validation.md` | close | session | proposed | The test plan if any, and the results. |
+| `review.md` | close | session | proposed | The findings of a review, when one ran. |
+| `summary.md` | close | session | proposed | Intent, validation and risk. It becomes the merge request description. |
+| `run.json` | close | engine | designed | Base SHA, steps and durations, rounds, gate actions and who took them, tokens, outcome. |
+
+## Declaring inputs and outputs in a pipeline
+
+This is proposed, and nothing reads it yet.
+Each step in a pipeline lists the artifacts it reads and writes, by the names in the table above, so a person reading the pipeline sees what a step needs and the validator can check it.
+
+```yaml
+- type: shape
+  phase: shape
+  agent: shaper
+  reads: [investigation.md, preflight.json]
+  writes: [decisions.json, spec.md]
+```
+
+The validator checks that every `reads` name is written by an earlier step, that every `writes` name belongs to the step's phase or carries the team prefix, that a required artifact is written by exactly one step, and that no step writes a name another writer owns.
+A step whose agent cannot read an artifact it names, for example a read only session that must write a file, is refused at load.
+
+## The artifact store
+
+Placeholder. A run's artifacts live in a store on the runner, keyed by run id, and the store is the run record.
+It keeps every version, records who wrote it, refuses a write from the wrong writer, redacts the run token and caps sizes.
+The workflow carries references to artifacts and never their content.
+The detailed design (layout, read API, retention, security) is in [the earlier stage 1 design](../../archive/stage-1-shaping-design.md).
+
+## Open Questions
+
+- Should a step's `reads` be staged into the session's checkout as files, as `.factory/in-flight.json` is today, or fetched on demand?
+- Do the proposed artifacts (`preflight.json`, `plan.md`, `execution.md`, `validation.md`, `review.md`, `summary.md`) need a schema before their workflows are built?
