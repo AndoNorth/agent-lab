@@ -28,6 +28,7 @@ Start at [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md) for the
 
 Branch, worktree and commit conventions: `.claude/rules/git-conventions.md`.
 PR title and body format: `.claude/skills/pr-format/SKILL.md` (use it before any `gh pr create`).
+Release notes are generated from PR titles into GitHub Releases: [docs/guides/releases.md](docs/guides/releases.md).
 
 Open issues carry one `theme:` label.
 `theme: security` is tokens, credentials and least privilege.
