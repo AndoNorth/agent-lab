@@ -33,11 +33,11 @@ Every published port is bound to 127.0.0.1 only.
 Config lives in `stacks/n8n/`, `stacks/temporal/` and `stacks/ticket-agent/`. Credentials and secrets are in `stacks/n8n/.env`
 (gitignored — never commit this file).
 
-Adding a tracker, code host, harness or model: [docs/agents/adding-a-provider.md](docs/agents/adding-a-provider.md).
-Bringing up a new platform (workspace, operator repo and the settings that wire them): [docs/platform-provisioning.md](docs/platform-provisioning.md).
+Adding a tracker, code host, harness or model: [docs/guides/adding-a-provider.md](docs/guides/adding-a-provider.md).
+Bringing up a new platform (workspace, operator repo and the settings that wire them): [docs/guides/platform-provisioning.md](docs/guides/platform-provisioning.md).
 
-Setup: [docs/repo-setup.md](docs/repo-setup.md) (one-time repo setup, skills) then
-[docs/dev-env-setup.md](docs/dev-env-setup.md) (stacks up, MCP connected, gotchas).
+Setup: [docs/guides/repo-setup.md](docs/guides/repo-setup.md) (one-time repo setup, skills) then
+[docs/guides/dev-env-setup.md](docs/guides/dev-env-setup.md) (stacks up, MCP connected, gotchas).
 
 ---
 
@@ -77,7 +77,7 @@ It owns the prompts, agent definitions, skills, pipelines and the command guard 
   An environment's own rules go in its copy, for example `.claude/hooks/local-patterns.txt`.
 - The template's `.claude/CLAUDE.md` is a symlink to `AGENTS.md`, because Claude Code loads `CLAUDE.md` and the check enforces the link.
 - A new run step is a registry entry in `python/pipelines.py` plus an activity, and a new workflow behaviour is behind `workflow.patched` so runs in flight replay.
-- Specs live in `docs/design/` and are updated in place, one per problem: `per-run-token.md`, `targets.md`, `shared-domain-locks.md`, `evidence-scoring.md`, `ui-theme.md`, `ui-user-story.md`.
+- Specs live in `docs/system-design/` and are updated in place, one per problem: `per-run-token.md`, `targets.md`, `shared-domain-locks.md`, `evidence-scoring.md`, `ui-theme.md`, `ui-user-story.md`.
   Read the one for the area you touch before changing it, and the epic #68 for how the pieces fit.
 - Nothing here may depend on a contributor's personal skills, plugins or notes: every prompt, skill, agent and schema a run uses is a file in this repo or the workspace.
 
@@ -111,7 +111,7 @@ Set `SFCT_VERIFY_CDP_URL` to drive a real browser that is already running with r
 ### n8n MCP Servers
 Two servers are configured in `.mcp.json`, with secrets read from the gitignored
 `.claude/settings.local.json` `env` block. Setup steps live in
-[docs/dev-env-setup.md - MCP Setup](docs/dev-env-setup.md#mcp-setup).
+[docs/guides/dev-env-setup.md - MCP Setup](docs/guides/dev-env-setup.md#mcp-setup).
 
 - `n8n-mcp` (primary): n8n's built-in instance MCP server at `http://localhost/mcp-server/http`.
   Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`), then
@@ -133,7 +133,7 @@ on n8n workflows (expression syntax, node configuration, workflow patterns, vali
 Code node JS/Python, agents, error handling, subworkflows, and more).
 They are not tracked in git: `skills-lock.json` is the manifest.
 
-Restore after a fresh checkout (see [docs/repo-setup.md](docs/repo-setup.md#skills)):
+Restore after a fresh checkout (see [docs/guides/repo-setup.md](docs/guides/repo-setup.md#skills)):
 ```
 ./scripts/install-skills.sh
 ```
@@ -197,7 +197,7 @@ docker compose -f stacks/temporal/compose.yaml up -d
 ./scripts/check.sh
 
 # Optional nix dev shell (direnv allow): pins the toolchain and runs the format and lint checks as git hooks,
-# and ./scripts/check.sh as the pre-push hook (about 85 s). Bypass with --no-verify (docs/dev-env-setup.md)
+# and ./scripts/check.sh as the pre-push hook (about 85 s). Bypass with --no-verify (docs/guides/dev-env-setup.md)
 
 # Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
 ./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
@@ -207,7 +207,7 @@ docker compose -f stacks/temporal/compose.yaml up -d
 # run it before pushing a change to the workflow, gateway, budget or retry code (stack up with SFCT_RATE_CAP_PER_HOUR=50)
 ./scripts/check-guardrails.sh
 
-# No-account demo: file tracker + local code host (see docs/dev-env-setup.md#local-backends-no-account)
+# No-account demo: file tracker + local code host (see docs/guides/dev-env-setup.md#local-backends-no-account)
 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 

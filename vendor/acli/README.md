@@ -9,4 +9,4 @@ To move to a newer release:
 1. `curl -sSfL -o acli-linux-amd64 https://acli.atlassian.com/linux/latest/acli_linux_amd64/acli`, and the same for `arm64`.
 2. Run the amd64 file with `--version`, and read the release notes.
 3. Regenerate `SHA256SUMS` with `sha256sum acli-linux-amd64 acli-linux-arm64 > SHA256SUMS`.
-4. Update the version in this file and in `docs/dev-env-setup.md`, then rebuild the jira image and run `scripts/check-jira-tracker.sh`.
+4. Update the version in this file and in `docs/guides/dev-env-setup.md`, then rebuild the jira image and run `scripts/check-jira-tracker.sh`.

@@ -23,7 +23,7 @@
 #                  not touched, so it needs OLLAMA_CONTEXT_LENGTH=32768 itself
 #   --cancel       also run check-live.sh's cancel check on a second ticket
 #
-# An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/dev-env-setup.md) is used as given:
+# An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/guides/dev-env-setup.md) is used as given:
 # set SFCT_N8N_URL and SFCT_WRAPPER_PORT to match. Exit status is 1 when a check failed.
 
 set -euo pipefail

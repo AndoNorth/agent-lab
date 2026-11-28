@@ -36,7 +36,7 @@ for tool in docker jq curl git; do command -v "$tool" >/dev/null && ok "$tool on
 docker info >/dev/null 2>&1 && ok "the docker daemon answers" || bad "the docker daemon does not answer"
 
 # The env files, by name.
-[ -n "$SFCT_N8N_ENV_FILE" ] && ok "n8n env file found" || bad "no stacks/n8n/.env in this checkout or the main checkout (copy stacks/n8n/.env.example, docs/dev-env-setup.md)"
+[ -n "$SFCT_N8N_ENV_FILE" ] && ok "n8n env file found" || bad "no stacks/n8n/.env in this checkout or the main checkout (copy stacks/n8n/.env.example, docs/guides/dev-env-setup.md)"
 [ -n "$SFCT_AGENT_ENV_FILE" ] && ok "agent env file found" || bad "no stacks/ticket-agent/.env in this checkout or the main checkout (copy stacks/ticket-agent/.env.example)"
 if [ -n "$SFCT_N8N_ENV_FILE" ] && [ -n "$SFCT_AGENT_ENV_FILE" ]; then
 	for pair in "$SFCT_N8N_ENV_FILE:SFCT_INTEGRATION_KEY" "$SFCT_N8N_ENV_FILE:N8N_ENCRYPTION_KEY" "$SFCT_AGENT_ENV_FILE:SFCT_INTEGRATION_KEY"; do

@@ -39,7 +39,7 @@ export SFCT_MOCK_ADMIN_DIRECT_URL="http://localhost:$SFCT_MOCK_APIS_PORT/_admin"
 export SFCT_GATEWAY_DIRECT_URL="http://localhost:$SFCT_GATEWAY_PORT"
 SFCT_VERIFY_WEB_URL="${SFCT_VERIFY_WEB_URL:-http://localhost:$SFCT_VERIFY_WEB_PORT}"
 
-# The check scripts start more runs an hour than the default run-start cap allows (docs/ci.md).
+# The check scripts start more runs an hour than the default run-start cap allows (docs/guides/ci.md).
 export SFCT_RATE_CAP_PER_HOUR="${SFCT_RATE_CAP_PER_HOUR:-50}"
 
 # The mock profile runs on env files this skill makes, with fresh random keys, so it needs nothing from the owner's

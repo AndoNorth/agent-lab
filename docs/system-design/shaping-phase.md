@@ -211,9 +211,9 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 
 - `python/ticket_agent/workflows.py` (`_ask`, `_gate`, `_execute`), `python/pipelines.py` (the step registry), `python/ticket_agent/models.py` (`Step`, `ACTIONS`, `RunInput`)
 - `python/agent_runner/jobs.py`, `python/agent_runner/harness/hc_dispatch.py`, `workspace-template/` (pipelines, agents, preflight)
-- `docs/design/shared-domain-locks.md` (#93): the registry that the `needs` check and the in-flight snapshot read
+- `docs/system-design/shared-domain-locks.md` (#93): the registry that the `needs` check and the in-flight snapshot read
 - #73 configurable run pipelines, #68 factory components epic, #67 confidence and evidence scoring, #101 takeover and hand back, #103 scan staged content for the run token, #104 webhook authentication
-- `docs/design/per-run-token.md` (the token and dispatch design this builds on)
+- `docs/system-design/per-run-token.md` (the token and dispatch design this builds on)
 - Matt Pocock's skills, [Wayfinder](https://aihero.dev/skills-wayfinder), `grill-with-docs` and `to-spec` (MIT): the decision map, fog and ADR vocabulary
 
 ## Open Questions

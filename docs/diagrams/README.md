@@ -1,6 +1,6 @@
 # Diagrams
 
-Architecture diagrams live in `docs/architecture/` as draw.io files.
+Architecture diagrams live in `docs/diagrams/` as draw.io files.
 Every `NN-name.drawio` has a same-named `NN-name.drawio.svg` beside it.
 Keep both: commit them together.
 
@@ -21,7 +21,7 @@ scripts/export-diagrams.sh
 ```
 
 This needs Docker.
-It runs the headless draw.io export for every diagram in `docs/architecture/`.
+It runs the headless draw.io export for every diagram in `docs/diagrams/`.
 `--theme light` pins the authored palette, so GitHub dark mode does not flip the colours.
 The diagrams draw their own dark background for the same reason.
 
@@ -39,7 +39,7 @@ A fresh clone has arbitrary times: regenerate rather than trust `--check` there.
 In a markdown file in this repo, use a relative path:
 
 ```md
-![System context](architecture/01-system-context.drawio.svg)
+![System context](01-system-context.drawio.svg)
 ```
 
 In a GitHub issue, use the full raw link to the file on `main`.

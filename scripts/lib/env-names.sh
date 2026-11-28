@@ -6,7 +6,7 @@
 # The new name is SFCT_ plus the old one, except AI_ATM_NETWORK, which is now SFCT_NETWORK.
 #
 # To migrate a stack's .env files (and the "env" block of .claude/settings.local.json), prefix each name listed by
-# the error with SFCT_ (docs/dev-env-setup.md#env-names).
+# the error with SFCT_ (docs/guides/dev-env-setup.md#env-names).
 #
 # AMBIENT_ENV_NAMES are old names that an ordinary shell may also set for another tool (an Ollama client reads
 # OLLAMA_HOST). They are refused in an env file and ignored in the shell.
@@ -183,7 +183,7 @@ reject_old_env_names() {
   done
   [ -z "$hit" ] || {
     printf 'refusing: this repository prefixes only the variables it introduced with SFCT_, and these names are not read any more:\n%s' "$hit" >&2
-    echo "Rename them (docs/dev-env-setup.md#env-names)." >&2
+    echo "Rename them (docs/guides/dev-env-setup.md#env-names)." >&2
     exit 1
   }
 }

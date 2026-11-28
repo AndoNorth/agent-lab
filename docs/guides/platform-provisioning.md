@@ -2,7 +2,7 @@
 
 A platform is one deployment of the factory: a host that runs the stack, a workspace that agents are dispatched into, and the repos they work on.
 This page says which repo owns which part, and which settings tie them together.
-`docs/dev-env-setup.md` covers a developer machine, and `docs/agents/adding-a-provider.md` covers adding a tracker, code host, harness or model.
+`docs/guides/dev-env-setup.md` covers a developer machine, and `docs/guides/adding-a-provider.md` covers adding a tracker, code host, harness or model.
 
 ## Three repos, three jobs
 

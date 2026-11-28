@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-targets.sh
 #
-# Checks run targets (docs/design/targets.md) through n8n on the mock profile: the targets route, what a run start
+# Checks run targets (docs/system-design/targets.md) through n8n on the mock profile: the targets route, what a run start
 # refuses, and a targeted run through the plan gate to the MR gate, with the scope a working directory gives it.
 # The `fake` harness applies canned patches, so no Claude session is started and no token is needed.
 #

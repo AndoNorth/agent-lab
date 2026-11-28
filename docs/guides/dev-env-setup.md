@@ -157,7 +157,7 @@ With the `live` profile and a local Ollama that is the whole demo on one machine
 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ```
 
-`stack.sh` adds the `file-tracker` and `local-git` compose profiles, which run `local-backend` (see [agents/adding-a-provider.md](agents/adding-a-provider.md#the-local-backends-file-and-local)), and sets the base URLs, the runner's clone URL and its volume.
+`stack.sh` adds the `file-tracker` and `local-git` compose profiles, which run `local-backend` (see [agents/adding-a-provider.md](adding-a-provider.md#the-local-backends-file-and-local)), and sets the base URLs, the runner's clone URL and its volume.
 The two values are independent, so `SFCT_TRACKER_BACKEND=file` with a GitHub code host works too, and so does `SFCT_CODEHOST_BACKEND=local` with a GitHub tracker.
 
 - **The ticket file.**
@@ -350,7 +350,7 @@ CI runs these same checks on every PR, see [ci.md](ci.md).
 ./scripts/check-token-leak.sh        # mock profile: a run with a fake per-run Claude token, then a search of Temporal, n8n, logs, docker inspect, runner jobs and the MR body for it
 ```
 
-`check-ports.sh` speaks only the neutral operations, so the same command is the bar for every backend (see [agents/adding-a-provider.md](agents/adding-a-provider.md)).
+`check-ports.sh` speaks only the neutral operations, so the same command is the bar for every backend (see [agents/adding-a-provider.md](adding-a-provider.md)).
 Add `--branch <existing branch>` to include the pull request operations against a real code host, and `--mock-admin http://localhost:8000/_admin` on the mock profile for the rate-limit mapping.
 It relabels the ticket it is given and puts it back as it found it, and leaves one marker comment that later runs update in place.
 `check-ticket-agent.sh` resets the mock service to its seeds first, so it gives the same answer every time.

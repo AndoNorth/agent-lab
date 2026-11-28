@@ -11,16 +11,16 @@ A ticket from Jira or GitHub goes through a pipeline of steps on Temporal, with 
 A person answers the agent's questions and approves the plan and the merge request.
 The factory and the AI workspace it dispatches agents into are deployed together to one machine.
 
-![System context](docs/architecture/01-system-context.drawio.svg)
+![System context](docs/diagrams/01-system-context.drawio.svg)
 
 The pipeline and the agent definitions come from the AI workspace, with a default pipeline provisioned.
 
 ## Getting started
 
 1. **See it run.**
-   `./scripts/stack.sh mock up` runs the whole system with no network and no GPU, and [docs/demo-script.md](docs/demo-script.md) walks through a run.
+   `./scripts/stack.sh mock up` runs the whole system with no network and no GPU, and [docs/guides/demo-script.md](docs/guides/demo-script.md) walks through a run.
 2. **Set up your own environment.**
-   [docs/repo-setup.md](docs/repo-setup.md) covers the one-time setup and [docs/dev-env-setup.md](docs/dev-env-setup.md) brings the stacks up against your tracker and code host.
+   [docs/guides/repo-setup.md](docs/guides/repo-setup.md) covers the one-time setup and [docs/guides/dev-env-setup.md](docs/guides/dev-env-setup.md) brings the stacks up against your tracker and code host.
 3. **Deploy an AI workspace for your repo.**
    The factory dispatches agents into an AI workspace, so you need one that supports the agent workflow for your specific repo: its agents, instructions, skills and pipeline.
    Start from [workspace-template/](workspace-template/): copy it, describe your repos in `repos/`, and add your own agents and pipelines.

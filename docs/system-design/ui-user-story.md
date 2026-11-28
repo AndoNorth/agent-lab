@@ -4,7 +4,7 @@ Frame of reference for what the user does and sees in the SPA.
 It records the decisions locked in the design session, plus the behaviour added later by the spec review.
 Where this file differs from the spec (`docs/superpowers/specs/2026-10-10-ticket-to-mr-agent-poc-design.md`), the spec wins.
 The source page is `.lavish/ui-user-story.html` in the main checkout (untracked scratch).
-Visual design is in `docs/design/ui-theme.md`.
+Visual design is in `docs/system-design/ui-theme.md`.
 
 ## Who and why
 

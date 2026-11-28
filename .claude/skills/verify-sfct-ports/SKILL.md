@@ -12,7 +12,7 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first for the stack, t
 ## When to use
 
 - You changed an `int-*` workflow, a backend under `workflows/backends/`, the local backend service, or the contract.
-- You are adding a tracker or a code host (see `docs/agents/adding-a-provider.md`): this is the bar the new backend must pass.
+- You are adding a tracker or a code host (see `docs/guides/adding-a-provider.md`): this is the bar the new backend must pass.
 
 ## Run
 

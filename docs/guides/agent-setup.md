@@ -13,7 +13,7 @@
 | n8n REST API (`/api/v1`) | everything the editor can do | Fallback for building workflows when `n8n-community` is not connected |
 
 `n8n-mcp` can inspect and run workflows. It cannot create, edit, validate or publish them.
-Older notes in `.claude/CLAUDE.md` and `docs/n8n/README.md` say it can. They are out of date.
+Older notes in `.claude/CLAUDE.md` and `docs/guides/n8n.md` say it can. They are out of date.
 Building a workflow needs `n8n-community` or the REST API.
 
 ## 1. Two different tokens

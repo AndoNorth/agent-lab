@@ -11,7 +11,7 @@
 
 ## How to get to it (user POV)
 
-The owner reads `docs/dev-env-setup.md` and runs the pieces by hand.
+The owner reads `docs/guides/dev-env-setup.md` and runs the pieces by hand.
 Here:
 
 ```bash
