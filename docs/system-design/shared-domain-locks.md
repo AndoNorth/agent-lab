@@ -80,7 +80,7 @@ State of an exclusive lock survives release until it expires, so the next holder
 
 **Ephemeral by design.**
 Every state row carries `expires_at`, taken from a `ttl_s` on its state key in `locks.yaml` (one hour by default), and an expired row is ignored on read and deleted on the next write.
-Nothing in the registry is history: a run's own record is its artifact directory (see `sdlc/README.md`), and the registry holds only what is true enough to act on now.
+Nothing in the registry is history: a run's own record is its artifact directory (see `sdlc/artifacts.md`), and the registry holds only what is true enough to act on now.
 The file is SQLite in WAL mode with the wrapper as the only writer, so there is no daemon, no replication and no file locking between processes.
 
 **Domain state without a lock.**
@@ -117,7 +117,7 @@ The wait counts toward neither the agent time nor the waiting-on-a-person time o
 ## References
 
 - `python/inference_gateway/ledger.py`: the SQLite on a volume pattern.
-- `docs/system-design/sdlc/README.md` and `sdlc/shape.md`: the artifact store, the `factory` block of the spec and the in-flight snapshot.
+- `docs/archive/stage-1-shaping-design.md`: the artifact store, the `factory` block of the spec and the in-flight snapshot.
 - [Zed's DeltaDB](https://zed.dev/blog/introducing-deltadb): fine grained operations with stable identities, linked to the agent conversation that produced them.
   Adopted: provenance on every row (run id, job id, time) and reading prior state with its source.
   Not adopted: CRDT style operation logs and sync.
