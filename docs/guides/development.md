@@ -1,0 +1,90 @@
+# Developing the factory
+
+How to work on this repo day to day.
+Do the one-time setup in [repo-setup.md](repo-setup.md) first, then bring the stacks up with [dev-env-setup.md](dev-env-setup.md).
+What runs is described in [stacks/README.md](../../stacks/README.md), and the scripts are catalogued in [scripts/README.md](../../scripts/README.md).
+
+## How the repo is built
+
+The factory has two parts that deploy together to one machine and stay separate in the repo.
+The engine is `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`.
+It owns the step types, schemas, gates, the run record and the UI.
+The AI workspace is `workspace-template/`, copied and filled in per environment.
+It owns the prompts, agent definitions, skills, pipelines and the command guard in `.claude/hooks/`.
+
+- Keep `workspace-template/` generic: no hosts, accounts or lab paths. `scripts/check-workspace-template.sh` fails on them.
+  An environment's own rules go in its copy, for example `.claude/hooks/local-patterns.txt`.
+- The template's `.claude/CLAUDE.md` is a symlink to `AGENTS.md`, because Claude Code loads `CLAUDE.md` and the check enforces the link.
+- A new run step is a registry entry in `python/pipelines.py` plus an activity, and a new workflow behaviour is behind `workflow.patched` so runs in flight replay.
+- Specs live in [docs/system-design/](../system-design/) and are updated in place, one per problem.
+  Read the one for the area you touch before changing it, and the epic #68 for how the pieces fit.
+  The phases a run moves through are in [docs/system-design/sdlc/](../system-design/sdlc/README.md).
+- Nothing here may depend on a contributor's personal skills, plugins or notes: every prompt, skill, agent and schema a run uses is a file in this repo or the workspace.
+
+## The default flow
+
+The ticket-to-MR agent (`python/ticket_agent`, `web/`) is the default pipeline, and it follows this pattern:
+
+```
+[Web app: pick a ticket and a budget]
+  -> tracker: fetch the issue (GitHub by default, a local file tracker with no account)
+  -> plan: a model call, then a human approval gate
+  -> implement: Claude Code in the agent runner, on a local model, pushes a branch
+  -> code host: open a pull request (GitHub by default, a local bare repo with no account), then a human review gate
+  -> tracker: set the status and comment on the ticket with the PR link
+```
+
+Temporal runs the workflow, and n8n holds one `int-*` workflow per tracker or code host operation.
+The code host is GitHub or GitLab (`SFCT_CODEHOST_BACKEND`), and a mixed run (GitHub tracker, GitLab code host) works on the mock profile.
+The JIRA tracker (#14) is read-only through `acli`.
+
+## Developing n8n workflows
+
+1. **Design**: describe the workflow to Claude. Use `search_nodes` and `get_workflow_best_practices` to find appropriate nodes and patterns.
+2. **Build**: use `create_workflow_from_code` to push the workflow to n8n.
+3. **Validate**: always run `validate_workflow` before activating.
+4. **Test**: trigger manually from the n8n UI, and check executions with `search_workflow_executions`.
+5. **Export**: run `./scripts/export-workflows.sh` to save JSON to `workflows/`.
+   This is not for the ticket-agent workflows: copy the change into `workflows/*.json` by hand and deploy with `./scripts/deploy-workflows.sh`.
+6. **Commit**: `git add workflows/ && git commit -m "feat: <workflow name>"`.
+
+The MCP servers and the n8n skills that support this are described in [AGENTS.md](../../AGENTS.md#claude--n8n-integration).
+
+## Daily commands
+
+```bash
+# All three stacks in one profile (live: GitHub sandbox + Ollama, mock: no network), with workflows deployed
+./scripts/stack.sh mock up
+./scripts/stack.sh live up
+
+# Quick local gate: format check, lint, types and unit tests for python/ and web/ (no stack needed)
+./scripts/check.sh
+
+# Optional nix dev shell (direnv allow): pins the toolchain and runs the format and lint checks as git hooks,
+# and ./scripts/check.sh as the pre-push hook (about 85 s). Bypass with --no-verify (see dev-env-setup.md)
+
+# Check a tracker and code host against the port contract, and the ticket-agent system end to end (mock)
+./scripts/check-ports.sh http://localhost/webhook/int http://localhost/webhook/int --ticket 1
+./scripts/check-ticket-agent.sh
+
+# Guardrails (budget, rate limits, retries, pause, offline worker) end to end, about 4.5 minutes, not in CI:
+# run it before pushing a change to the workflow, gateway, budget or retry code (stack up with SFCT_RATE_CAP_PER_HOUR=50)
+./scripts/check-guardrails.sh
+
+# No-account demo: file tracker + local code host (see python/local_backend/README.md)
+SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
+./scripts/check-local-backends.sh
+
+# One stack on its own, and its logs
+docker compose -f stacks/n8n/compose.yaml up -d
+docker compose -f stacks/n8n/compose.yaml down
+docker compose -f stacks/temporal/compose.yaml up -d
+docker compose -f stacks/n8n/compose.yaml logs -f n8n
+
+# Export all workflows to workflows/, or import them into n8n
+./scripts/export-workflows.sh
+./scripts/import-workflows.sh
+
+# Generate a secure encryption key
+openssl rand -hex 32
+```
