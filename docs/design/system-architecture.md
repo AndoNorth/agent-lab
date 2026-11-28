@@ -1,0 +1,184 @@
+---
+status: draft
+date: 2026-11-28
+updated: 2026-11-28
+issues: []
+scope: [architecture, deployment, runner, workflow]
+---
+
+# System architecture: planes, deployment and the path to many VMs
+
+## Problem
+
+The factory has a system context diagram, and many design docs for single parts, but no one page says how the whole system is meant to be deployed and why.
+Three assumptions are held by the people building it and are written nowhere:
+the factory and the AI workspace live together on one machine, agents run on that machine without a sandbox, and a change reaches a dev environment only after it is merged.
+Without them in one place, each design doc re-derives them, and a decision such as "do we need a sandbox?" or "where does Tilt belong?" gets made again in every thread.
+Typical cloud agent platforms make different choices, and we need to say where we diverge, why, and what we would build if resources allowed.
+
+## Goals
+
+- State the short-term target: one VM that holds one factory, the AI workspace dispatched into it and the provisioned repo checkouts, with agents running in per-run worktrees and no sandbox.
+- State the long-term goal: one central control plane that dispatches runs to a pool of worker VMs, each running ephemeral sandboxes.
+- Name the seam between the two, so the long-term goal is a change of harness and not a rewrite of the workflow.
+- Say, for each place we differ from a typical cloud agent platform, what we give up and why we accept it.
+- Settle the concepts (planes, locks, takeover, shared state, validation) without describing any pipeline in detail.
+
+## Non-Goals
+
+- The steps, gates and state machine of a run, which are described per phase in `shaping-phase.md` and later low-level docs.
+- The contents of a pipeline, an agent definition or a workspace, which `platform-provisioning.md` covers.
+- A sandbox implementation, a scheduler, or a choice of VM technology for the long-term goal.
+- Security hardening beyond naming what the short-term target gives up.
+
+## Architecture / Design
+
+### Two planes
+
+The **control plane** decides, remembers and gates: the web app, n8n, the wrapper, the Temporal workflow and worker, and the agent runner.
+It holds the durable state of a run and turns every question, approval and failure into a gate that a person answers.
+The **execution plane** is where an agent edits files and runs commands.
+The two planes talk both ways.
+The control plane starts and stops runs and delivers answers.
+The execution plane reports progress and raises the points where a person is needed.
+
+Today a model-backed step ends by returning questions, the workflow puts them to a person at a gate, and the step is called again with the answers.
+The target is that the agent SDK raises the same points inside a running session, and the workflow turns each one into a gate, so a question does not cost a restarted step.
+In that target the workflow and the workspace's pipeline configuration own the steps, and the agent only raises the points where it needs a person.
+The contract for such a point (what is sent up, what the workflow does with it, what comes back) is the one concept to settle before the low-level state machines, and it is an open question below.
+
+### Short-term target: one VM, no sandbox
+
+![Short-term target](../architecture/02-short-term-target.drawio.svg)
+
+**One VM.**
+The VM is reprovisioned for this system and shared with developers.
+It is described by its CPU and RAM, and that size caps how many agents can be active at once.
+It holds one factory and one AI workspace, and the workspace references repositories checked out on the VM.
+Those checkouts are part of provisioning and follow `main`.
+The internal dev and test platforms are outside the VM.
+
+**Execution without a sandbox.**
+The runner dispatches over a channel to an agent session manager on the same VM.
+The session manager runs an agent in a per-run git worktree cut from the provisioned checkouts, and the agent runs against its own Docker stack.
+The agent runs as the dispatching person's own user, so the worktree is a directory and not a jail.
+This is a resource decision: a sandbox per run needs memory and disk for each run's tooling and stack, and the VM cannot carry that for several runs.
+It is the main place we diverge from a typical cloud agent platform, and the cost is weaker isolation, a shared host for credentials, and one agent at a time.
+
+**Resource locks.**
+A run can need something only one run, or a few runs, can use: a Docker stack slot, the shared dev stack, a range of ports it exposes for testing.
+This extends `shared-domain-locks.md`: a lock type has a capacity (for example Docker stack slots up to 3, the shared dev stack 1), the wrapper records which run holds which slot, and a port registry shows which ports a run has exposed.
+A lock is released when the run ends or when cleanup reclaims it.
+The numbers are proposals and are open questions below.
+
+**One agent at a time.**
+The short-term target assumes one run agent at a time, plus one agent that keeps the shared dev stack stable.
+Worktrees and Docker stacks are cleaned up periodically as agents work, so disk and ports do not fill.
+Cleanup is a recurring job of the platform and is not part of a run.
+
+**Takeover and handback.**
+A developer can take a running session over and hand it back, so they can apply their own skills and tools on the remote agent.
+The headless agent stops, the worktree and session are kept under a lease, the developer attaches as themselves and not with the run's token, and on handback the workflow continues from the branch as it now stands.
+`run-takeover.md` holds the design, and none of it is built.
+
+**Platform environment.**
+The shared dev environment (Tilt in the first platform) follows `main`, or `main` moved to the branch under test, and a platform operator or agent keeps it stable for testing a feature.
+It sits outside any run.
+GitLab, the internal dev platform and the test platforms are outside the VM.
+
+**Shared agent state.**
+The control plane owns what people need to see, and the execution plane owns what only the running agent needs.
+How much of the second kind is shared is left to `shared-agent-state.md`.
+
+### Validation after the factory
+
+The short-term diagram shows a shared dev environment kept stable by a platform operator or agent, which is the coupled version.
+The direction is that the factory's job ends at a merged change, and validation happens in the platform's own environments and pipelines, with roll-forward on failure.
+`post-factory-validation.md` holds the intent.
+
+### What a typical cloud agent platform looks like
+
+A typical platform has a stateless control plane with durable state: an API gateway and auth, a session service, a workflow engine, a scheduler with quotas, and metering.
+It places each run in an ephemeral sandbox, a container or microVM that clones the repository fresh, runs the agent and its tools, and is destroyed or snapshotted at the end.
+Services around the sandbox mean it holds no long-lived secret: a model gateway keeps the provider keys, an egress proxy restricts the network, a credential broker issues short-lived repository tokens, and an artifact store keeps logs and snapshots.
+Questions and approvals travel up from the sandbox as events, and answers come back down.
+Two variants are common: the agent loop runs inside the sandbox, or it runs in the control plane and calls a tool API into the sandbox.
+
+| Typical part | Ours in the short term | State |
+| ------------ | ---------------------- | ----- |
+| API gateway and auth | n8n webhooks and the wrapper, a token entered per run | Partial |
+| Session service and database | Temporal history and run records on a host volume | Equivalent |
+| Workflow engine | Temporal workflow with approval gates | Equivalent |
+| Scheduler and quotas | One agent at a time, resource locks proposed | Partial |
+| Metering | Per-stage usage panel and a run budget | Equivalent |
+| Sandbox | Per-run worktree and the run's own Docker stack | Weaker |
+| Model gateway | None, the person's token is staged per run | Missing |
+| Credential broker | Run token handle held in wrapper memory | Partial |
+| Egress proxy | None | Missing |
+| Artifact and snapshot store | Run artifacts on a host volume, no snapshots | Partial |
+| Git provider and rollout | A code host adapter, a shared dev environment, rollout platforms outside the VM | Equivalent |
+
+### Long-term goal: a central control plane and many worker VMs
+
+![Long-term target](../architecture/03-long-term-target.drawio.svg)
+
+The control plane stays central and stateless apart from its durable state.
+A scheduler with a worker registry places each run on a worker VM that has free capacity.
+Each worker VM runs a worker daemon that reports its capacity, starts and stops sandboxes, and enforces limits on CPU, RAM, disk, time, network and ports.
+A sandbox holds the agent, its tools, a fresh clone and its own dev stack, and is destroyed or snapshotted when the run ends, or kept when a developer takes it over.
+Shared services serve every sandbox: a model gateway, an egress proxy, a credential broker, an artifact and snapshot store, and a repository mirror cache.
+Git and the rollout environments stay outside the worker VMs.
+
+With the short-term target on one VM, this is the same design scaled out: the single VM becomes one worker, and the dispatch channel becomes the worker daemon.
+
+### The seam
+
+The runner calls a harness with an adapter input and receives an adapter output.
+`SFCT_HARNESS` chooses the harness, `fake` for tests and the herdr-core dispatcher for the first platform.
+A sandbox harness implements the same interface, so the workflow, the gates and the control plane do not change.
+Another agent session manager (another wrapper or runtime) is another harness behind the same interface.
+
+## Validation
+
+- Harness contract tests run the same cases against every harness, so a new harness proves it honours the adapter input and output, cancellation and cleanup.
+- The mock stack (`scripts/stack.sh mock up`) keeps proving the control plane without an execution plane.
+- `scripts/check-token-leak.sh` keeps failing the build if a run token appears where it must not, and a sandbox harness must pass it unchanged.
+- Lock tests (exclusive and capacity locks, release on every end state, lease expiry) belong to `shared-domain-locks.md` and extend to the Docker stack and port locks.
+
+## References
+
+- `docs/architecture/01-system-context.drawio.svg`, `02-short-term-target.drawio.svg`, `03-long-term-target.drawio.svg`
+- `docs/platform-provisioning.md`: the three repos and the settings that wire a platform.
+- `docs/design/per-run-token.md`: the run token handle and the dispatch harness.
+- `docs/design/run-takeover.md`: takeover and handback, designed and not built.
+- `docs/design/shared-domain-locks.md`: lock types, leases and cached domain state.
+- `docs/design/shared-agent-state.md`: which agent state is shared, intent only.
+- `docs/design/post-factory-validation.md`: validation outside the factory, intent only.
+- `docs/design/shaping-phase.md`: the first phase of a run and its gates.
+- `python/agent_runner/harness/hc_dispatch.py`: the harness for the first platform.
+
+## Open Questions
+
+Shared agent state and validation after the factory keep their own open questions in their documents.
+
+- What are the lock limits and where does lock state live?
+  Docker stack slots (3?), the shared dev stack (1), a port range per slot.
+  The wrapper keeps the registry in `shared-domain-locks.md`, so the question is what happens to a lock when a run dies without cleanup.
+- What is the contract for a human-in-the-loop point raised from inside a session?
+- What server size do we plan for, and how many concurrent runs with their own Docker stacks must it carry?
+- Is member-owned execution a requirement or a means?
+  If usage must be attributed to the person's own token, a sandbox still has to receive it, and if it was only a way to avoid shared credentials, a model gateway removes the need.
+- What tells us to move to sandboxes: two runs wanted at once, a run touching another run's files, a security review, or a second team?
+
+## Out of Scope
+
+- The low-level state machines of a run, the per-run job lifecycle on the host, and the token handle lifecycle: these come next, once the concepts here are agreed.
+- The SDLC phases after merge, which have no design yet.
+- The worker scheduler, placement policy and autoscaling for the long-term goal.
+
+## Rollout / Migration
+
+1. Harden the shared host: takeover with a lease, rootless Docker in place of broad Docker access, a naming and port scheme for per-run stacks, and the lock extensions.
+2. Add a container harness on the same VM behind the same interface, with resource caps and a fresh clone instead of a worktree, to prove the seam without new hardware.
+3. Move credentials out of the run: a model gateway and a repository token broker replace the staged token and the runner's key.
+4. Move execution to a pool of worker VMs with a worker daemon, a scheduler with a worker registry, and quotas.
