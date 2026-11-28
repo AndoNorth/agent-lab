@@ -4,7 +4,7 @@ import { STEP_LABELS } from '@/lib/steps'
 import type { RunView, StepRow } from '@/lib/types'
 
 const COLUMNS = [
-  'Stage',
+  'Step',
   'Model',
   'Turns',
   'Tools',
@@ -24,7 +24,7 @@ const num = `${cell} text-right`
 /** A row is model-backed once it has recorded a model or any tokens. */
 const modelBacked = (row: StepRow) => Boolean(row.detail?.model) || row.tokens > 0
 
-/** What each model-backed stage attempt used, a total for the run, and the mix of models. */
+/** What each model-backed step attempt used, a total for the run, and the mix of models. */
 export function UsagePanel({ view }: { view: RunView }) {
   const rows = view.steps.filter(modelBacked)
   if (rows.length === 0) return null
@@ -52,7 +52,7 @@ export function UsagePanel({ view }: { view: RunView }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="overflow-x-auto">
-          <table aria-label="Usage by stage" className="w-full min-w-max text-left tabular-nums">
+          <table aria-label="Usage by step" className="w-full min-w-max text-left tabular-nums">
             <thead className="text-[11px] text-muted-foreground">
               <tr>
                 {COLUMNS.map((h, i) => (

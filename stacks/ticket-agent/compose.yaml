@@ -1,6 +1,6 @@
 name: ticket-agent
 
-# Wrapper API, Temporal worker, agent runner and inference gateway for the ticket-to-MR PoC, plus by profile:
+# Wrapper API, Temporal worker, agent runner and inference gateway for the factory, plus by profile:
 #   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
 #   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
 # Every model call goes through the inference gateway (the plan call from n8n, the coding harness from the runner),

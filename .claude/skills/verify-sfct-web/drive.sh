@@ -58,7 +58,7 @@ fi
 
 axi_open "$SFCT_VERIFY_WEB_URL/"
 axi_wait_for "document.querySelectorAll('input[name=ticket]').length > 0"
-axi_check "tab title" "$(axi_js 'document.title')" "Ticket-to-MR agent"
+axi_check "tab title" "$(axi_js 'document.title')" "Software Factory"
 axi_check "profile pill" "$(axi_js "[...document.querySelectorAll('header span')].map((s) => s.textContent).find((t) => t === 'MOCK') ?? ''")" "MOCK"
 axi_check "tickets on the page equal the tickets the API lists" "$(axi_js "document.querySelectorAll('input[name=ticket]').length")" \
 	"$(curl -fs "$SFCT_N8N_URL/webhook/tickets" | jq length)"

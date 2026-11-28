@@ -1,6 +1,6 @@
 # Demo script
 
-> Show the ticket-to-MR agent to a colleague, in either profile, without narration.
+> Show the factory to a colleague, in either profile, without narration.
 > Every step says what to do and what you should see, so it can be followed cold.
 > Setup lives in [repo-setup.md](repo-setup.md) and [dev-env-setup.md](dev-env-setup.md), and this page only adds what a demo needs on top of them.
 

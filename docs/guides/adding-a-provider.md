@@ -1,8 +1,8 @@
 # Adding a provider
 
-Four things are swappable in the ticket-to-MR agent, and each is chosen by one configuration value, not by code.
+Four things are swappable in the factory, and each is chosen by one configuration value, not by code.
 This page is the bar a provider has to clear before it becomes a built-in, and the extension point for one that does not.
-The design is in [the ticket-to-MR spec](../superpowers/specs/2026-10-10-ticket-to-mr-agent-poc-design.md), section Providers.
+The design is in [the original PoC spec](../superpowers/specs/2026-10-10-ticket-to-mr-agent-poc-design.md), section Providers.
 
 | Provider kind | Setting | Built in today | Extension point |
 |---|---|---|---|

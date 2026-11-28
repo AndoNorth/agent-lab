@@ -1,6 +1,6 @@
 ---
 name: verify-sfct-shared
-description: Shared harness for the verify-sfct-* skills - starts this checkout's isolated mock stack on spare ports without touching any stack it did not start, runs a read-only doctor, runs a domain verifier (ports, workflow, web, guardrails, sandbox), keeps and redacts the evidence, and cleans up. Use it to prove a change to the ticket-to-MR agent works before opening a PR, when a verify-sfct-<domain> skill points here, or to start, check or stop the verification environment. It verifies no feature itself.
+description: Shared harness for the verify-sfct-* skills - starts this checkout's isolated mock stack on spare ports without touching any stack it did not start, runs a read-only doctor, runs a domain verifier (ports, workflow, web, guardrails, sandbox), keeps and redacts the evidence, and cleans up. Use it to prove a change to the factory works before opening a PR, when a verify-sfct-<domain> skill points here, or to start, check or stop the verification environment. It verifies no feature itself.
 ---
 
 # verify-sfct-shared

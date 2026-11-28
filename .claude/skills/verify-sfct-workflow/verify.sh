@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The ticket-to-MR system end to end on the isolated mock stack, through n8n and the whole worker path:
+# A run end to end on the isolated mock stack, through n8n and the whole worker path:
 #   1. scripts/check-ticket-agent.sh on the mock tracker and code host: a run through both gates with a rejection and a
 #      change request, clarifying questions, a flaky merge request step, the trace, cancel, and a run that fails
 #      then scripts/check-targets.sh: the targets route, what a run start refuses, and a targeted run to the MR gate

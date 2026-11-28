@@ -57,7 +57,7 @@ function Layout() {
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-nav px-4 py-2.5 md:px-6">
         <nav aria-label="Main" className="flex items-center gap-5">
           <Link to="/" className="whitespace-nowrap font-bold">
-            <span className="text-primary">&gt;_</span> Ticket-to-MR
+            <span className="text-primary">&gt;_</span> Software Factory
           </Link>
           <NavLink
             to="/runs"

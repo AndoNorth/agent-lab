@@ -1,0 +1,89 @@
+# Glossary
+
+The project's own words, so people and agents mean the same thing by them.
+Use these terms in docs, code comments, issues and PRs.
+Where a word has more than one sense, the entry says which to use, and an ambiguous word is written with its qualifier: "Temporal worker", "n8n workflow".
+
+## The system
+
+| Term | Meaning |
+| ---- | ------- |
+| Software factory | The whole system: it runs coding agents as durable, reviewable runs. "The factory" for short. The first pipeline takes a ticket to a merge request, and that is a pipeline, not the name of the system. |
+| Engine | The part of this repo that runs the factory: `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`. It owns the step types, schemas, gates, the run record and the UI. |
+| AI workspace | The repo a dispatched agent session starts in: `AGENTS.md`, agents, pipelines, `domains.yaml`, `locks.yaml`, skills, repo cards. Started from `workspace-template/`, one per deployment. "Workspace" alone means this. |
+| Workspace template | `workspace-template/`, the generic example AI workspace in this repo. It names no host, account or product. |
+| Operator repo | The deployment's own repo: runbooks, the inventory of hosts and accounts, and the scripts that stage and start the stack. |
+| Platform | One deployment of the factory: a host that runs the stack, an AI workspace and the repos agents work on. |
+| Platform environments | The dev, test and prod environments a merged change rolls through. They are outside the factory. |
+| Target | The repo, and optionally a working directory in it, that a run works on. Chosen at Start. |
+| `SFCT_` | The prefix of every factory setting (environment variable). |
+
+## Planes
+
+| Term | Meaning |
+| ---- | ------- |
+| Control plane | What decides, remembers and gates: the web app, n8n, the wrapper, the Temporal workflow and worker, and the agent runner. |
+| Execution plane | Where an agent edits files and runs commands: the dispatch channel, the agent session manager, and a per-run worktree with the run's own Docker stack. |
+| Dispatch channel | How the agent runner reaches the execution plane. Today an `hc` connection to herdr-core. |
+| Agent session manager | The runtime on the execution host that starts and watches agent sessions. Herdr-core today, and another wrapper or runtime could replace it. |
+| Harness | The adapter the agent runner calls to run a session, with one input and one output. `SFCT_HARNESS` chooses it (`fake` for tests, a dispatch harness for a real host). A sandbox would be another harness. |
+| Agent runner | The control-plane service that runs one step at a time through a harness, owns the artifact store and returns results. |
+| Agent session | One headless agent process doing one step (`claude -p` today). |
+| Worktree | The per-run git worktree, cut from the provisioned checkout, that a session works in. It is a directory, not a jail. |
+| Run's own Docker stack | The Compose stack an agent brings up for its own testing. Not the factory's stacks. |
+| Resource lock | A claim on something a few runs can share: a Docker stack slot, the shared dev stack, a port range. |
+| Takeover, handback | A developer stepping into a running session and giving it back. Designed, not built. |
+
+## Runs
+
+| Term | Meaning |
+| ---- | ------- |
+| Run | One pass of one ticket through a pipeline, with a durable run record. |
+| Run record | Everything a run produced and decided: artifacts, answers, gate decisions, timings, tokens, outcome. |
+| Pipeline | An ordered list of steps in the AI workspace (`pipelines/*.yaml`). The person who dispatches a run picks one at Start. |
+| Phase | One of the five fixed stages of the SDLC: preflight, investigate, shape, execute, close. Write "phase", and do not write "stage". |
+| Step | One entry in a pipeline today, such as `investigate` or `implement`. A step belongs to a phase. |
+| Workflow | In a pipeline, a unit of work inside a phase. Today a step is one workflow. Always qualify the other two senses: "Temporal workflow" (the durable run orchestration) and "n8n workflow" (a tracker or code host operation). |
+| Gate | A point where the run waits for a person to approve, answer or send back. |
+| Decision | A choice the agent puts to a person at the shape gate, with options, trade-offs and a recommendation. The agent never answers its own decisions. |
+| Spec | The approved intent a run executes against. Its `factory` block names the domains, profile and needs. |
+| Artifact | A named, versioned output of a step with one writer. |
+| Artifact store | Where a run's artifacts live, on the runner. |
+| Task attributes | `tag`, `size` and `sensitivity`, set early and read by later phases. |
+| Preflight | The first phase: prove the run can start and pin the base commit. |
+| Domain | An area of the code that a spec names, from `domains.yaml` in the AI workspace. Not a DNS domain. |
+| Profile | Two senses. The stack profile (`mock`, `live`) chooses which services run. The spec profile (`backend`, `full-stack`, `docs`) says what a change needs. Say "stack profile" or "spec profile". |
+| Design status | The `status` in a design's front matter: `draft` (being written), `placeholder` (intent only, to be designed), `in-progress` (being built), `implemented` (built) or `superseded`. |
+| Run token | The dispatching person's own Claude token, entered per run. Held behind a handle, never in the run history. |
+
+## Backends
+
+| Term | Meaning |
+| ---- | ------- |
+| Tracker | Where tickets live: GitHub, JIRA, a file. |
+| Code host | Where the repo and its merge requests live: GitHub, GitLab, a local bare repo. |
+| Backend | One implementation of a port: GitHub, GitLab, JIRA, file or local. |
+| Port | The fixed set of operations a tracker or code host must answer, so a backend can be swapped. `scripts/check-ports.sh` is the bar. |
+| Merge request (MR), pull request (PR) | The same thing under two names. Say "merge request" in general, and "PR" for GitHub work such as this repo's own. |
+| Integration key | The `X-Integration-Key` secret that calls into the factory's n8n webhooks and services must carry. |
+| Inference gateway | The service every model call goes through. It counts tokens and enforces budgets and limits. |
+
+## Stacks
+
+| Term | Meaning |
+| ---- | ------- |
+| Stack | A Docker Compose stack. The factory has three: n8n, Temporal and ticket-agent (see `stacks/README.md`). Qualify the others: "the run's own Docker stack", "the shared dev stack". |
+| Wrapper | The ticket-agent service that exposes the run API and holds the run token handle. |
+| Temporal worker | The service that executes the Temporal workflow and its activities. Not an agent, and not a worker VM. |
+| Worker agent | The `worker` agent definition in the AI workspace, the one that implements a change. |
+| Worker VM | In the long-term goal, a machine that runs sandboxes for a central control plane. |
+| Lab, ozzy2 | The first deployment: a shared VM. Appears in operator docs, never in the generic engine. |
+
+## Names that predate these terms
+
+These are kept because renaming them would break running systems or history.
+
+- `ticket_agent` (the Python package), `stacks/ticket-agent/`, the `TicketToMrWorkflow` class and the `ticket-to-mr` Temporal task queue come from the first pipeline.
+  Treat them as the factory's default pipeline code.
+- "Stage 1" in the archived shaping design means the preflight, investigate and shape phases.
+- The `verify-sfct-*` skills and the `SFCT_` settings keep their prefix.

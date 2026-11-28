@@ -16,6 +16,7 @@ Start at [README.md](README.md), then [ARCHITECTURE.md](ARCHITECTURE.md) for the
 - The concept, the short-term target (one VM, no sandbox) and the long-term goal: [ARCHITECTURE.md](ARCHITECTURE.md).
 - What runs, the ports, the three stacks, the profiles and where config lives: [stacks/README.md](stacks/README.md).
 - The phases a run moves through and the artifacts each owes: [docs/system-design/sdlc/](docs/system-design/sdlc/README.md).
+- The project's own terms, and which word to use when one has several senses: [docs/glossary.md](docs/glossary.md).
 - Setup: [docs/guides/repo-setup.md](docs/guides/repo-setup.md) (one-time repo setup, skills), then [docs/guides/dev-env-setup.md](docs/guides/dev-env-setup.md) (stacks up, MCP connected, gotchas).
 - Day-to-day development, the engine and workspace rules and the commands: [docs/guides/development.md](docs/guides/development.md).
 - Adding a tracker, code host, harness or model: [docs/guides/adding-a-provider.md](docs/guides/adding-a-provider.md).
@@ -65,7 +66,7 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 | Domain | Proves |
 |--------|--------|
 | `verify-sfct-ports` | tracker and code host operations against the port contract |
-| `verify-sfct-workflow` | the ticket-to-MR run end to end, on the mock and the local backends |
+| `verify-sfct-workflow` | a run end to end, on the mock and the local backends |
 | `verify-sfct-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |

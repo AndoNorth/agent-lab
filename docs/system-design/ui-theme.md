@@ -1,4 +1,12 @@
-# Ticket-to-MR agent UI: theme and layout
+---
+status: implemented
+date: 2026-10-10
+updated: 2026-11-28
+issues: []
+scope: [web]
+---
+
+# Factory UI: theme and layout
 
 Frame of reference for building the SPA in `web/`.
 It records the decisions locked in the design session and the exact token values from the approved mockup (theme B).

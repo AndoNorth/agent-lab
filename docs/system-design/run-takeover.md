@@ -1,6 +1,13 @@
+---
+status: draft
+date: 2026-11-27
+updated: 2026-11-28
+issues: [101]
+scope: [runner, workflow, web]
+---
+
 # Take a run over and hand it back
 
-Status: design only, nothing is built.
 Issue: #101.
 Related: #64 (hc dispatch hardening), #62 (token handle lifecycle), `docs/archive/stage-1-shaping-design.md` (live session state).
 

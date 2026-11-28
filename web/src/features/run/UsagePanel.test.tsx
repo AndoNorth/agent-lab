@@ -62,9 +62,9 @@ const cells = (row: HTMLElement) =>
     .map((c) => c.textContent)
 
 describe('UsagePanel', () => {
-  it('lists one line per model-backed stage attempt with its token types, cost and time', () => {
+  it('lists one line per model-backed step attempt with its token types, cost and time', () => {
     render(<UsagePanel view={view} />)
-    const rows = within(screen.getByRole('table', { name: 'Usage by stage' })).getAllByRole('row')
+    const rows = within(screen.getByRole('table', { name: 'Usage by step' })).getAllByRole('row')
     // header, three attempts, total
     expect(rows).toHaveLength(5)
     expect(cells(rows[1])).toEqual([
@@ -84,7 +84,7 @@ describe('UsagePanel', () => {
 
   it('totals the run and shows the budget it counts against', () => {
     render(<UsagePanel view={view} />)
-    const rows = within(screen.getByRole('table', { name: 'Usage by stage' })).getAllByRole('row')
+    const rows = within(screen.getByRole('table', { name: 'Usage by step' })).getAllByRole('row')
     expect(cells(rows[4])).toEqual([
       'Total',
       '',
@@ -108,7 +108,7 @@ describe('UsagePanel', () => {
     expect(items).toEqual(['haiku - 7,000 tokens - $0.0100', 'sonnet - 5,300 tokens - $0.0331'])
   })
 
-  it('renders nothing before a model-backed stage has run', () => {
+  it('renders nothing before a model-backed step has run', () => {
     const { container } = render(
       <UsagePanel view={runView({ steps: [stepRow({ step: 'fetch_ticket' })] })} />,
     )

@@ -110,7 +110,7 @@ Two variants are common: the agent loop runs inside the sandbox, or it runs in t
 | Session service and database | Temporal history and run records on a host volume | Equivalent |
 | Workflow engine | Temporal workflow with approval gates | Equivalent |
 | Scheduler and quotas | One agent at a time, resource locks proposed | Partial |
-| Metering | Per-stage usage panel and a run budget | Equivalent |
+| Metering | Per-step usage panel and a run budget | Equivalent |
 | Sandbox | Per-run worktree and the run's own Docker stack | Weaker |
 | Model gateway | None, the person's token is staged per run | Missing |
 | Credential broker | Run token handle held in wrapper memory | Partial |

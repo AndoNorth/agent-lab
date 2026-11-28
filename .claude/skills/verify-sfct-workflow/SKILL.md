@@ -1,6 +1,6 @@
 ---
 name: verify-sfct-workflow
-description: Prove the ticket-to-MR system works end to end through n8n, Temporal and the worker on the isolated mock stack, then again on the file tracker and local code host. Use after changing the run workflow, a Temporal activity, the wrapper, an api-* or int-llm-plan workflow, the planner, the trace, or the local backends. Wraps scripts/check-ticket-agent.sh and scripts/check-local-backends.sh. Needs verify-sfct-shared.
+description: Prove a run works end to end through n8n, Temporal and the worker on the isolated mock stack, then again on the file tracker and local code host. Use after changing the run workflow, a Temporal activity, the wrapper, an api-* or int-llm-plan workflow, the planner, the trace, or the local backends. Wraps scripts/check-ticket-agent.sh and scripts/check-local-backends.sh. Needs verify-sfct-shared.
 ---
 
 # verify-sfct-workflow
