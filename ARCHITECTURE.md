@@ -26,7 +26,7 @@ Typical cloud agent platforms make different choices, and we need to say where w
 
 ## Non-Goals
 
-- The steps, gates and state machine of a run, which are described per phase in `shaping-phase.md` and later low-level docs.
+- The steps, gates and state machine of a run, which are framed in `sdlc-pipeline.md` and described per phase in `shaping-phase.md` and later low-level docs.
 - The contents of a pipeline, an agent definition or a workspace, which `platform-provisioning.md` covers.
 - A sandbox implementation, a scheduler, or a choice of VM technology for the long-term goal.
 - Security hardening beyond naming what the short-term target gives up.
@@ -154,6 +154,7 @@ Another agent session manager (another wrapper or runtime) is another harness be
 - `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
 - `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
 - `docs/system-design/post-factory-validation.md`: validation outside the factory, intent only.
+- `docs/system-design/sdlc-pipeline.md`: the phases a run moves through and the artifacts each owes.
 - `docs/system-design/shaping-phase.md`: the first phase of a run and its gates.
 - `python/agent_runner/harness/hc_dispatch.py`: the harness for the first platform.
 
