@@ -12,10 +12,11 @@ Each level goes deeper and links to the next, and a fact lives on one page that 
 | 4 | [guides/](guides/) | How to set up, run, check and extend the repo |
 
 [diagrams/](diagrams/) holds the draw.io sources and exports that the pages above embed.
+[scripts/README.md](../scripts/README.md) catalogues the scripts, and lives with them.
 
 ## Component READMEs
 
-A component is a directory with a job of its own, such as `python/agent_runner/`, `python/jira_tracker/`, `web/` or `workspace-template/`.
+A component is a directory with a job of its own, such as `python/agent_runner/`, `python/jira_tracker/`, `scripts/`, `web/` or `workspace-template/`.
 Its `README.md` is the overview of that directory and holds:
 
 - **Intent**: what the component is for, in a few lines.
