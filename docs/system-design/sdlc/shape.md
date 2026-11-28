@@ -12,6 +12,8 @@ This phase is one part of the SDLC framework: the vocabulary, ownership, task at
 
 ## Contract
 
+Inputs and outputs for every phase are in [artifacts.md](artifacts.md#what-a-phase-reads-and-writes).
+
 Purpose: turn the investigation into an intent that execute can follow without asking.
 The decisions are made here, and the agent never answers them.
 The platform requires: decisions answered by a person in rounds, and for `size` above `small` an approved spec.

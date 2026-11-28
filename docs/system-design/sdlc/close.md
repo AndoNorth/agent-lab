@@ -15,6 +15,8 @@ The validation pipeline, the test runner, rebase and push and the hand back come
 
 ## Contract
 
+Inputs and outputs for every phase are in [artifacts.md](artifacts.md#what-a-phase-reads-and-writes).
+
 Purpose: prove the change, put it in front of a person and hand over.
 The platform requires: the checks the spec's validation strategy names have run, the branch is rebased and pushed, a merge request is open with a summary, and a person reviews it.
 Gate: a person reviews the merge request and merges it. Mandatory, and the factory never merges.

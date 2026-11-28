@@ -12,6 +12,8 @@ This phase is one part of the SDLC framework: the vocabulary, ownership, task at
 
 ## Contract
 
+Inputs and outputs for every phase are in [artifacts.md](artifacts.md#what-a-phase-reads-and-writes).
+
 Purpose: prove the run can start, and pin what it works on.
 The platform requires: the ticket read, the repo aligned to latest `main` with the commit pinned, and the credentials, domains and locks the run needs checked.
 Gate: none. A failed check fails the run before any session starts, with a message that names the fix.

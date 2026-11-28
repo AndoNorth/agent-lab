@@ -71,7 +71,7 @@ The factory reads the workspace at run start, so a team's change ships by mergin
 | - | ---------------------------- | ------------------------ |
 | Phases | The five phases, their order, and that a run cannot skip one | Which workflows run inside a phase |
 | Gates | The mandatory gates and their loop caps | Extra gates, and the `sensitivity` levels that add them |
-| Artifacts | The required artifacts, their names, schemas and single writer | Extra artifacts under a team prefix, and the content of the free-text parts |
+| Artifacts | The required artifacts, their names, schemas and single writer ([artifacts.md](artifacts.md)) | Extra artifacts under a team prefix, and the content of the free-text parts |
 | Agents | How a session is dispatched, its token and its budget | The agent definitions, prompts and skills a workflow names |
 | Stack | The locks and the run's own Docker stack | The domains, the stack profiles and what each needs |
 | Checks | That the checks the spec names have run before close | What the checks are: a test command, a visual diff, a lint |
@@ -129,40 +129,10 @@ Validation against a running environment after the merge is outside the factory 
 
 ### Artifacts
 
-One writer per name: a session writes its own artifacts and the engine writes the rest.
-Each write is a new immutable version, and the workflow carries references and never content.
-Required artifacts have a JSON Schema, or a front matter schema for a markdown file, in this repo.
+Every phase reads artifacts from earlier phases and writes its own.
+[artifacts.md](artifacts.md) says what each artifact is, who writes it, which phases read and write it, how a pipeline declares its inputs and outputs, and how the artifact store works.
+One rule holds everywhere: one writer per name, and each write is a new immutable version.
 A team may add artifacts under its own prefix, such as `team-frontend/visual-diff.json`, which the store keeps and shows and the engine never reads.
-
-| Artifact | Phase | Writer | State | Content |
-| -------- | ----- | ------ | ----- | ------- |
-| `preflight.json` | preflight | engine | proposed | The ticket as read, the pinned `base_sha`, the checks and their results. |
-| `investigation.md` | investigate | session | designed | Front matter `tag`, `size`, `base_sha`, `candidates`. Body: findings with `file:line` citations, unknowns. |
-| `feedback.vN.json` | investigate, shape | engine | designed | The free text and size override a person gave at the investigation or spec gate, read by the session that reruns. |
-| `decisions.json` | shape | session | designed | `destination`, `decisions` (id, title, why, options with trade-offs, recommended, status, answer), `decided` (title and gist per closed decision), `fog` (questions not yet sharp enough to decide), `adr_candidates`. At most ten decisions are open per round. |
-| `answers.vN.json` | shape | engine | designed | A person's answers to one decisions round: the option id or free text per decision, and which decisions kept the agent's recommendation. |
-| `spec.md` | shape | session | designed | The spec template sections, plus a `factory` front matter block. |
-| `plan.md` | shape | session | proposed | The ordered tasks for execute, when a plan is written. |
-| `execution.md` | execute | session | proposed | What was built, what was checked, what is left. |
-| `validation.md` | close | session | proposed | The test plan if any, and the results. |
-| `review.md` | close | session | proposed | The findings of a review, when one ran. |
-| `summary.md` | close | session | proposed | Intent, validation and risk. It becomes the merge request description. |
-| `run.json` | close | engine | designed | Base SHA, steps and durations, rounds, gate actions and who took them, tokens, outcome. |
-
-A phase may not start until the artifacts its inputs name exist.
-
-#### The artifact store
-
-A run's artifacts live in a store on the runner, under an artifacts volume keyed by run id.
-Each write creates an immutable version (`decisions.v2.json`), a `current` pointer names the latest, and a version records its sha256, size, the writing step, the job id of the session that wrote it (so the run page can open that session's trace) and its time.
-Names come from a fixed allow list and a version suffix, sizes are capped, and the runner redacts the run token from content before it is stored.
-Each artifact name has one writer: a session (`investigation.md`, `decisions.json`, `spec.md`) or the engine (`answers`, `feedback`, `run.json`).
-The runner serves `GET /artifacts/{run_id}` and `GET /artifacts/{run_id}/{name}?version=N`, and a `PUT /artifacts/{run_id}/{name}` that only the worker uses, for engine artifacts, with a runner-held `SFCT_ARTIFACT_KEY` that defaults to the integration key and can be a narrower one so the runner holds nothing broader.
-Session artifacts are never written over HTTP: the job that produced them writes them into the store directly, and the store refuses a write from the wrong writer.
-The store warns at start-up about runs with artifacts older than `SFCT_ARTIFACT_WARN_DAYS` (90 by default) and deletes nothing, so clearing old runs is a decision for the operator.
-A person's answers are never written into `decisions.json`: the worker writes them as the engine artifact `answers.vN.json`, and the next `shape` session reads both files.
-The wrapper proxies reads for the UI behind an `api-run-artifact` n8n webhook, the same front door as the other run reads, so the UI gets no new origin.
-The workflow carries artifact references (name, version, sha256) in step rows and gate payloads, and never the content, so Temporal history stays small.
 
 ### How today's pipelines map
 
@@ -185,7 +155,7 @@ The validator extends that into a check a team runs in its own repo and the engi
 It is one command in this repo, run against a workspace path, and it checks:
 
 - Every step has a `phase`, the phases appear in order, and none of the five is missing.
-- Each step's inputs are produced by an earlier step.
+- Each step's `reads` are written by an earlier step and its `writes` belong to its phase or the team prefix (`artifacts.md`).
 - Every mandatory gate is present, and no `sensitivity` value removes one.
 - Every agent a step names exists, and its definition parses.
 - Every domain, profile and lock a spec may name is declared in the workspace.
@@ -264,24 +234,11 @@ An artifacts list on every run page shows each artifact with its versions and a 
 #### AI workspace and engine
 
 The workspace owns: the pipeline files, the agent definitions, the vendored `grill-with-docs` and `to-spec` skills (MIT, adapted to write `decisions.json` and `spec.md` instead of holding a conversation, with the licence and attribution kept), `domains.yaml`, and the `intent/` and `adr/` directories the sessions read.
-The engine owns: the step types, the schemas, the gates, the artifact store, the run record and the UI.
+The engine owns: the step types, the schemas, the gates, the artifact store ([artifacts.md](artifacts.md)), the run record and the UI.
 They are deployed to one host and coupled through a directory contract written in `workspace-template/README.md`: the files the engine reads and the files a session may expect.
 Nothing in the engine hard codes a prompt, so the two can be separated later without changing the contract.
 Sessions only read `intent/` and `adr/`.
 A decision flagged as an ADR candidate is exported with the run record, and promoting it into the workspace is a reviewed change by a person.
-
-#### Run record and learning data
-
-The artifact store is the run record: its root is `<state dir>/runs/<run id>/`, mounted read and write into the runner, and at run end the worker writes `run.json` there as the last engine artifact.
-No second copy is made, and a run's directory is never deleted by the runner's own job cleanup.
-The state directory is `/opt/agent-lab/workspace-state/` on the lab host: a sibling of the workspace, never inside it, because `deploy-workspace.sh` deletes files that exist only on the host and the dispatcher snapshots the workspace with `git add -A`.
-Version one records, per run: rounds used, decisions opened, the share of decisions where the person kept the agent's recommendation, spec revisions requested, time spent at each gate, tokens per step and the final outcome.
-Analysis is not built here: the data comes first, and the first use is a person reading it to tune the prompts.
-
-#### Security
-
-Artifacts are model output and may be shaped by an injected ticket, so the UI renders them as text and sanitised markdown, the store caps names, sizes and counts, and the runner redacts the run token before anything is stored.
-Scanning for the run token before commit (#103) applies to the execution stage, and the artifact redaction here is a separate, narrower rule.
 
 #### What stage 1 had to preserve
 

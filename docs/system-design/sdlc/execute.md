@@ -15,6 +15,8 @@ Dispatch by domain, the Docker stack, hot reload and migrations come next as the
 
 ## Contract
 
+Inputs and outputs for every phase are in [artifacts.md](artifacts.md#what-a-phase-reads-and-writes).
+
 Purpose: make the change the spec describes, in the run's own worktree and Docker stack.
 The platform requires: the locks the spec's `needs` name are taken before anything comes up, and the change matches the spec.
 Gate: none by default, and a person is asked only when the agent raises a point it cannot settle. Optional gates by `sensitivity`.

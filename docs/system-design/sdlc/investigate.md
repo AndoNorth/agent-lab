@@ -12,6 +12,8 @@ This phase is one part of the SDLC framework: the vocabulary, ownership, task at
 
 ## Contract
 
+Inputs and outputs for every phase are in [artifacts.md](artifacts.md#what-a-phase-reads-and-writes).
+
 Purpose: build enough context to shape, and no more.
 It gathers what is known, never chooses a solution, and settles the task's identity.
 The platform requires: a read-only session over the pinned checkout, and a person's approval.
