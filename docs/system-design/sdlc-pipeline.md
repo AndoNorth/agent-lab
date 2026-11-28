@@ -27,7 +27,7 @@ Without that contract, every team's pipeline is a one-off that the run page, tak
 - Let a team add or change a pipeline and its agents in its own AI workspace repo without changing this repo.
 - Ship a workspace template that runs out of the box, and a validator that checks any workspace against the contract at load.
 - Give every artifact a name, one writer and a phase, so a pipeline can be checked and a person can step into any phase.
-- Build the evals in this repo, so a workflow's quality is measured the same way for every team.
+- Keep the evals in this repo, so a workflow's quality is measured the same way for every team (detailed later).
 - Follow industry conventions where one exists, so a team's agents are portable.
 
 ## Non-Goals
@@ -45,7 +45,7 @@ Without that contract, every team's pipeline is a one-off that the run page, tak
 | Repo | Holds | Changed by |
 | ---- | ----- | ---------- |
 | This repo (the factory) | The engine, the contract and its schemas, the workspace validator, the evals harness and its base cases, and `workspace-template/`, an example workspace that works out of the box | The platform team |
-| A team's AI workspace repo, one per deployment such as the ozzy2 factory | Pipelines, agent definitions, skills, domains, locks, repo map, prompts, team checks and team eval cases | Any team that works in it |
+| A team's AI workspace repo, one per deployment (`cs-agent-lab` for the ozzy2 factory) | Pipelines, agent definitions, skills, domains, locks, repo map, prompts, team checks and team eval cases | Any team that works in it |
 | The deployment's operator repo | Where the stack runs, its settings and credentials | The operator |
 
 The template in this repo is the reference.
@@ -91,6 +91,13 @@ preflight -> investigate -> shape -> execute -> close
 A phase ends when its exit criteria hold and its gate, if it has one, is passed.
 A person's send-back at a gate reruns the workflow that wrote the artifact, with the person's feedback as an input, up to a cap.
 Any phase can end the run as failed or cancelled, and the run record says in which phase and why.
+
+### Choosing a pipeline
+
+The person who dispatches a run picks its pipeline at Start, from the pipelines the workspace lists, and the workspace names a default.
+The choice is made once, at dispatch, and a run keeps its pipeline.
+For now the workspace holds a single pipeline, the full default workflow, so the choice is one option.
+That single pipeline is what validates the framework end to end before a team adds a second.
 
 ### Task attributes
 
@@ -227,14 +234,8 @@ These are the direction, and each is adopted only where it fits the current harn
 ### Evals
 
 Evals live in this repo, with the engine, so every team's workflow is measured the same way and a platform change can be checked against every workspace.
-The harness runs a pipeline against fixed cases, with the real harness or a recorded one, and scores each phase's artifacts against the contract and against expected results.
-Three layers:
-
-- **Contract evals** (platform): the schemas and phase rules hold for every artifact a run wrote. They need no model and run in CI.
-- **Phase evals** (platform and team): given a recorded input artifact, does the phase's workflow produce an artifact a person would approve? The platform ships base cases for the template workspace, and a team adds cases for its own domains beside its workspace.
-- **Run evals** (platform): a whole run on a seeded ticket reaches a merge request that passes the case's checks, with cost and turns recorded.
-
-Scores and costs are written to the run record, so a change to an agent can be compared with the one before it.
+The first layer is the contract itself: the schemas and phase rules hold for every artifact a run wrote, with no model needed.
+The harness, the phase and run evals and where a team's cases live are left to their own design.
 
 ### Risk: team code runs unsandboxed
 
@@ -247,7 +248,7 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 - A load test per validator rule, each with a workspace that breaks only that rule.
 - The template workspace passes the validator and runs all five phases on the mock stack (`scripts/stack.sh mock up`) with the fake harness.
 - Each required artifact has a schema check at write time, and the store already refuses a write from the wrong writer.
-- The contract evals run in CI against the template workspace and against a second, deliberately different workspace, so the contract is not tuned to one.
+- The contract checks run in CI against the template workspace.
 
 ## References
 
@@ -261,11 +262,9 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 
 ## Open Questions
 
-- Who picks the pipeline for a ticket: the person at Start from the ones the workspace lists, a ticket label, or the spec's domains?
-  The recommendation is the person at Start, with a workspace default, and the spec's domains used only to warn.
+- ~~Who picks the pipeline for a ticket?~~ The person who dispatches, at Start, from the workspace's list. One pipeline exists for now.
 - Is a team's workspace one repo per deployment, with every team's pipelines in it, or may a team have its own?
   The assumption here is one per deployment, as today.
-- Where do a team's eval cases live, and does the platform harness run them from the workspace checkout?
 - How is the contract versioned, and how long does the engine support an older version?
 - Does preflight take the locks, or only check they exist, with the lock taken at the start of execute?
 - Is `plan` its own workflow in shape or a section of `spec.md`?
@@ -285,6 +284,6 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 1. Add `phase` to the step registry and show it on the run page, with no change to behaviour.
 2. Write the schemas for the required artifacts and the validator, starting with phase order and mandatory gates, and run it on `workspace-template/`.
 3. Add the contract version to the workspace and have the engine check it at load.
-4. Add the contract evals to CI, then the phase evals for the template workspace.
-5. Move the ozzy2 workspace onto named phases, and let a team add its first pipeline there.
+4. Add the contract checks to CI, then the evals design.
+5. Move `cs-agent-lab` onto named phases with its single default pipeline, and let a team add a second pipeline there once the first is validated.
 6. Add `preflight.json`, `execution.md` and `summary.md` as their workflows are built.
