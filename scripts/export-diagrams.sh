@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Regenerate docs/architecture/*.drawio.svg from the .drawio sources.
+# Regenerate docs/diagrams/*.drawio.svg from the .drawio sources.
 # --check: fail if an SVG is missing or older than its source (no Docker needed).
 set -euo pipefail
 
-dir="$(cd "$(dirname "$0")/../docs/architecture" && pwd)"
+dir="$(cd "$(dirname "$0")/../docs/diagrams" && pwd)"
 shopt -s nullglob
 
 if [ "${1:-}" = "--check" ]; then

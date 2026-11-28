@@ -107,9 +107,9 @@ It relabels the ticket it is given and puts it back as it found it.
 
 `python/jira_tracker/` is the same service shape as `local_backend`: it reuses its app and answers the tracker operations at `http://jira-tracker:8300`.
 It reads through `acli jira workitem view` and `acli jira workitem search` and nothing else, only for tickets that carry the `aiatm-sandbox` label, scoped further by `SFCT_JIRA_BASE_JQL`.
-The setup, the mount of the owner's `acli` login and the settings are in [the JIRA tracker](../dev-env-setup.md#the-jira-tracker-acli).
-An `acli` login carries write scopes, so read-only rests on that allowlist and not on JIRA, and a dedicated Browse-only account is the recommended login once the organisation approves `acli` ([details](../dev-env-setup.md#the-jira-tracker-acli)).
-To point it at another JIRA workspace, with other project keys, teams and workflow states, follow [applying the JIRA backend to your own workspace](../dev-env-setup.md#applying-the-jira-backend-to-your-own-workspace).
+The setup, the mount of the owner's `acli` login and the settings are in [the JIRA tracker](dev-env-setup.md#the-jira-tracker-acli).
+An `acli` login carries write scopes, so read-only rests on that allowlist and not on JIRA, and a dedicated Browse-only account is the recommended login once the organisation approves `acli` ([details](dev-env-setup.md#the-jira-tracker-acli)).
+To point it at another JIRA workspace, with other project keys, teams and workflow states, follow [applying the JIRA backend to your own workspace](dev-env-setup.md#applying-the-jira-backend-to-your-own-workspace).
 In the mock profile `python/jira_tracker/bin/fake-acli` answers the same two commands from the mock JIRA, so the service and the allowlist run unchanged.
 
 ### The local backends (`file` and `local`)
@@ -205,7 +205,7 @@ A model is one string, `provider/model`, such as `ollama/gemma4:e2b`.
 `SFCT_MODEL_PLAN` is used by the plan call and `SFCT_MODEL_IMPLEMENT` by the harness, so the two phases can use different providers.
 `python/providers/model.py` has `resolve_model`, which parses the string into the provider, the bare model id, the upstream URL and the key variable, and `require_model_keys`, which stops the worker at startup with a message naming the missing variable instead of failing mid-run.
 Neither phase calls a model directly: `int-llm-plan` and the harness runner send the full `provider/model` string to the inference gateway, which resolves it with the same `resolve_model`, forwards the call, counts the tokens and enforces the budget and the shared rate limit.
-So a new provider row needs no change in n8n or the runner, and the model keys live only on the gateway (see [Guardrails and the Dev drawer](../dev-env-setup.md#guardrails-and-the-dev-drawer)).
+So a new provider row needs no change in n8n or the runner, and the model keys live only on the gateway (see [Guardrails and the Dev drawer](dev-env-setup.md#guardrails-and-the-dev-drawer)).
 
 A model becomes a built-in when it speaks the Anthropic Messages shape (or is wrapped to), reports token usage, and stops generating when the connection closes.
 Ollama serves that shape at `/v1/messages`.

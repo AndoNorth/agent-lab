@@ -1,6 +1,6 @@
 # Run targets
 
-Spec: `docs/design/targets.md`.
+Spec: `docs/system-design/targets.md`.
 The mock profile reads `seeds/targets-mock.yaml` (set in `stacks/ticket-agent/mock.env`): `sandbox` (default), `mock-service` (writable, working directories `.`, `src`, `docs`, `tests`) and `mock-deploy` (read only).
 All of them clone the one mock sandbox repo, which has `docs`, `migrations`, `src` and `tests`, so this proves the plumbing and not a real repo or mirror.
 

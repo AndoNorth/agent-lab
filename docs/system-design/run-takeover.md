@@ -2,7 +2,7 @@
 
 Status: design only, nothing is built.
 Issue: #101.
-Related: #64 (hc dispatch hardening), #62 (token handle lifecycle), `docs/design/shaping-phase.md` (live session state).
+Related: #64 (hc dispatch hardening), #62 (token handle lifecycle), `docs/system-design/shaping-phase.md` (live session state).
 
 ## Problem
 

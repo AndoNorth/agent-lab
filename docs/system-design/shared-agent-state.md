@@ -53,6 +53,6 @@ A sandbox per run keeps the same split, with the sandbox as the thing that is le
 
 ## References
 
-- `docs/design/run-takeover.md`: the first requirement that needs session state to outlive the job.
-- `docs/design/shared-domain-locks.md`: small per-lock state that agents on one host can read and write.
-- `docs/design/system-architecture.md`: the planes this split rests on.
+- `docs/system-design/run-takeover.md`: the first requirement that needs session state to outlive the job.
+- `docs/system-design/shared-domain-locks.md`: small per-lock state that agents on one host can read and write.
+- `ARCHITECTURE.md`: the planes this split rests on.

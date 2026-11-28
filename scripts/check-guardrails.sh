@@ -17,7 +17,7 @@
 #     passes and the one after is a 429 with the cap in the body
 #
 # It is a local integration check and is not part of CI: run it before pushing a change to the workflow, the gateway,
-# the budget or the retry code (docs/dev-env-setup.md, "Guardrails and the Dev drawer"). It takes about 4.5 minutes.
+# the budget or the retry code (docs/guides/dev-env-setup.md, "Guardrails and the Dev drawer"). It takes about 4.5 minutes.
 #
 # It starts about a dozen runs, so the stack must have been brought up with the hourly cap raised, and the script
 # stops at once if it was not:

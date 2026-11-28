@@ -11,7 +11,7 @@
 # that the harness process is gone within 10 seconds, the run is CANCELLED and the ticket is ready again.
 # --cancel-only skips the first run and does only that.
 #
-# It needs the three stacks up on the live profile, which needs a GPU and the sandbox token (see docs/dev-env-setup.md):
+# It needs the three stacks up on the live profile, which needs a GPU and the sandbox token (see docs/guides/dev-env-setup.md):
 #   SFCT_OLLAMA=host ./scripts/stack.sh live up
 # A run takes a few minutes on a small GPU, and it spends only local inference.
 #

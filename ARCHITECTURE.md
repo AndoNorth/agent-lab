@@ -49,7 +49,7 @@ The contract for such a point (what is sent up, what the workflow does with it, 
 
 ### Short-term target: one VM, no sandbox
 
-![Short-term target](../architecture/02-short-term-target.drawio.svg)
+![Short-term target](docs/diagrams/02-short-term-target.drawio.svg)
 
 **One VM.**
 The VM is reprovisioned for this system and shared with developers.
@@ -120,7 +120,7 @@ Two variants are common: the agent loop runs inside the sandbox, or it runs in t
 
 ### Long-term goal: a central control plane and many worker VMs
 
-![Long-term target](../architecture/03-long-term-target.drawio.svg)
+![Long-term target](docs/diagrams/03-long-term-target.drawio.svg)
 
 The control plane stays central and stateless apart from its durable state.
 A scheduler with a worker registry places each run on a worker VM that has free capacity.
@@ -147,14 +147,14 @@ Another agent session manager (another wrapper or runtime) is another harness be
 
 ## References
 
-- `docs/architecture/01-system-context.drawio.svg`, `02-short-term-target.drawio.svg`, `03-long-term-target.drawio.svg`
-- `docs/platform-provisioning.md`: the three repos and the settings that wire a platform.
-- `docs/design/per-run-token.md`: the run token handle and the dispatch harness.
-- `docs/design/run-takeover.md`: takeover and handback, designed and not built.
-- `docs/design/shared-domain-locks.md`: lock types, leases and cached domain state.
-- `docs/design/shared-agent-state.md`: which agent state is shared, intent only.
-- `docs/design/post-factory-validation.md`: validation outside the factory, intent only.
-- `docs/design/shaping-phase.md`: the first phase of a run and its gates.
+- `docs/diagrams/01-system-context.drawio.svg`, `02-short-term-target.drawio.svg`, `03-long-term-target.drawio.svg`
+- `docs/guides/platform-provisioning.md`: the three repos and the settings that wire a platform.
+- `docs/system-design/per-run-token.md`: the run token handle and the dispatch harness.
+- `docs/system-design/run-takeover.md`: takeover and handback, designed and not built.
+- `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
+- `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
+- `docs/system-design/post-factory-validation.md`: validation outside the factory, intent only.
+- `docs/system-design/shaping-phase.md`: the first phase of a run and its gates.
 - `python/agent_runner/harness/hc_dispatch.py`: the harness for the first platform.
 
 ## Open Questions

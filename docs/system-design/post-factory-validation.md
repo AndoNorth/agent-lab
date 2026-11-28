@@ -49,5 +49,5 @@ That is the coupled version, and this document is the direction away from it.
 
 ## References
 
-- `docs/design/system-architecture.md`: the short-term and long-term targets this boundary applies to.
-- `docs/design/shared-domain-locks.md`: the locks that stay inside the factory.
+- `ARCHITECTURE.md`: the short-term and long-term targets this boundary applies to.
+- `docs/system-design/shared-domain-locks.md`: the locks that stay inside the factory.

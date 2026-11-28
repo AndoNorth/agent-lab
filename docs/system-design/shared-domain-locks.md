@@ -117,13 +117,13 @@ The wait counts toward neither the agent time nor the waiting-on-a-person time o
 ## References
 
 - `python/inference_gateway/ledger.py`: the SQLite on a volume pattern.
-- `docs/design/shaping-phase.md`: the artifact store, the `factory` block of the spec and the in-flight snapshot.
+- `docs/system-design/shaping-phase.md`: the artifact store, the `factory` block of the spec and the in-flight snapshot.
 - [Zed's DeltaDB](https://zed.dev/blog/introducing-deltadb): fine grained operations with stable identities, linked to the agent conversation that produced them.
   Adopted: provenance on every row (run id, job id, time) and reading prior state with its source.
   Not adopted: CRDT style operation logs and sync.
   They exist so many writers can edit one text buffer without conflicts, and here there is one writer, a few small facts and one machine, so last write wins with provenance is enough.
-- `python/targets.yaml` and `docs/design/targets.md`: the reviewed file pattern.
-- `python/ticket_agent/secrets.py` and `docs/design/per-run-token.md`: handles, and issues #61 to #63 for scoping them.
+- `python/targets.yaml` and `docs/system-design/targets.md`: the reviewed file pattern.
+- `python/ticket_agent/secrets.py` and `docs/system-design/per-run-token.md`: handles, and issues #61 to #63 for scoping them.
 - #73 pipelines as data, and #68 the factory components epic.
 - The ozzy2 operator repo (`cs-agent-lab-support`): `docs/rollout.md` step 2, the dispatch lock this generalises, and `docs/vision.md`.
 

@@ -1,7 +1,7 @@
 # n8n reference
 
 n8n-specific notes: routing through Traefik, workflow export and import, building workflows with Claude, and credentials.
-Setup lives in [repo-setup.md](../repo-setup.md); bring-up and MCP in [dev-env-setup.md](../dev-env-setup.md).
+Setup lives in [repo-setup.md](repo-setup.md); bring-up and MCP in [dev-env-setup.md](dev-env-setup.md).
 
 ---
 
@@ -66,7 +66,7 @@ are human-readable and diff-friendly — you can review changes with `git diff`.
 
 ## Using Claude to Build Workflows
 
-With the MCP servers connected (see [MCP setup](../dev-env-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
+With the MCP servers connected (see [MCP setup](dev-env-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
 
 - Search for nodes by capability and validate configs (`search_nodes`, `validate_node_config`)
 - Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`) on `n8n-mcp`
@@ -94,7 +94,7 @@ not in environment variables or workflow nodes.
 | GitLab   | HTTP Header Auth        | `PRIVATE-TOKEN: <your-pat>`                |
 | Slack    | OAuth2 or Webhook URL   | Incoming webhook URL                       |
 
-The ticket-to-MR agent reads JIRA through `acli` in its own service, with no n8n credential: see [the JIRA tracker](../dev-env-setup.md#the-jira-tracker-acli).
+The ticket-to-MR agent reads JIRA through `acli` in its own service, with no n8n credential: see [the JIRA tracker](dev-env-setup.md#the-jira-tracker-acli).
 GitLab PATs: Profile → Access Tokens → create with `api` scope
 
 ---

@@ -4,7 +4,7 @@
 # Turns a fresh n8n (no owner yet) into one the deploy and check scripts can drive: creates the owner,
 # logs in and mints an API key with every scope. Prints the key on stdout, so the caller decides where
 # it goes. CI uses it because nobody can click through the setup wizard there; on a dev machine you do
-# that once in the UI (see docs/dev-env-setup.md), so this is only for a throwaway stack.
+# that once in the UI (see docs/guides/dev-env-setup.md), so this is only for a throwaway stack.
 #
 # Usage:
 #   N8N_API_KEY="$(./scripts/bootstrap-n8n-owner.sh)"

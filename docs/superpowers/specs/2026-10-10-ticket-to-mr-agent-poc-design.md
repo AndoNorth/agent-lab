@@ -143,7 +143,7 @@ Rules that keep it one pattern and not four special cases:
   A swap is an env change and a restart.
   The harness and the model are also chosen per run, from a short list (see Agent process).
 - The four kinds are independent, so any combination works.
-- A provider is built in only if it clears the bar, which is written down in `docs/agents/adding-a-provider.md` (slice 4), after Sandcastle's `docs/agents/adding-an-agent-provider.md`:
+- A provider is built in only if it clears the bar, which is written down in `docs/guides/adding-a-provider.md` (slice 4), after Sandcastle's `docs/agents/adding-an-agent-provider.md`:
   - Tracker or code host: it passes `scripts/check-ports.sh` (the rate-limit assertion only where failures can be injected), maps its failures to the integration error contract, and takes its configuration from env only.
   - Harness: a non-interactive run mode, a prompt through stdin or a file, a tool allow-list so it never waits on a permission prompt, authentication through the environment, and a machine readable result with token usage.
     It passes the adapter contract test that `fake` already passes.
@@ -288,7 +288,7 @@ A commit through the provider API would only be needed if a future host could no
 |---|---|---|---|
 | GitHub (first) | Issues API. Status is a single `agent:*` label. | Pulls API for the MR. Git over HTTPS for branch and commit. | Details in the GitHub backend section. |
 | Mock GitHub | Same workflows, base URL changed to `mock-apis` | Same, with a local bare repo as the git remote | Identical workflow JSON. Only env differs. |
-| JIRA (slice 11) | Read-only, through `acli`, which the owner has logged in, so no token is configured. Opt-in by a label (`aiatm-sandbox`): only tickets that carry it are listed or readable. The agent never writes: `tracker-comment` and `tracker-set-status` answer the read-only result, and a person moves the ticket. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter, and ticket status is `null` unless a scope file maps JIRA statuses (`status_map`), so every labelled ticket is listed as ready. The scope file also names team groups, sprints, several opt-in labels and a read-through cache, and a skipped status write names the JIRA status a person should move the ticket to (see `docs/dev-env-setup.md#the-jira-tracker-acli`). `acli` runs in the `jira-tracker` service, with the owner's `~/.config/acli` mounted read-only, and an allowlist of the two read commands is the one place that enforces read-only. |
+| JIRA (slice 11) | Read-only, through `acli`, which the owner has logged in, so no token is configured. Opt-in by a label (`aiatm-sandbox`): only tickets that carry it are listed or readable. The agent never writes: `tracker-comment` and `tracker-set-status` answer the read-only result, and a person moves the ticket. | None. Pair it with any code host. | JIRA ids are keys (`HOOK-102`), which the neutral `id` already allows. Reads are scoped by a configured base JQL, always combined with the label filter, and ticket status is `null` unless a scope file maps JIRA statuses (`status_map`), so every labelled ticket is listed as ready. The scope file also names team groups, sprints, several opt-in labels and a read-through cache, and a skipped status write names the JIRA status a person should move the ticket to (see `docs/guides/dev-env-setup.md#the-jira-tracker-acli`). `acli` runs in the `jira-tracker` service, with the owner's `~/.config/acli` mounted read-only, and an allowlist of the two read commands is the one place that enforces read-only. |
 | Local file (`file`, slice 9) | A json or yaml file named by `SFCT_TRACKER_FILE`, served by `local-backend`. Status is a field on the item. | None. Pair it with any code host. | No account needed. See the service below. |
 | GitLab (slice 10) | None | `POST /projects/:id/merge_requests` (`source_branch`, `target_branch`, `title`, `description`). An open MR is found with `GET /projects/:id/merge_requests?source_branch=&state=opened`. Comments are notes (`POST .../merge_requests/:iid/notes`) with the marker in the body. `opened` maps to `Mr.state` `open`, `head_sha` is `sha`, and `ci` is `head_pipeline.status`. The digest uses the repository tree and raw file endpoints. | Config: `GITLAB_URL` (default `https://gitlab.com`), `GITLAB_PROJECT` (the `group/name` path, URL-encoded by the workflows), `SFCT_GIT_TOKEN` (the deploy script fills `GITLAB_TOKEN` from it when the GitLab backend is selected), a project access token with `api` and `write_repository`. `stack.sh` builds `SFCT_GIT_CLONE_URL` as `${GITLAB_URL}/${GITLAB_PROJECT}.git`, and the runner pushes over HTTPS with `SFCT_GIT_USERNAME=oauth2`. `Mr.id` is the MR `iid`. A 429 carries `Retry-After` and maps like GitHub's. Same idempotency pattern as GitHub. |
 | Local (`local`, slice 9) | None. Pair it with any tracker. | A bare repo and one JSON record per MR on a volume, served by `local-backend`. | No account and no web page. A person reviews with `git diff`. See the service below. |
@@ -435,7 +435,7 @@ Two profiles run the same system.
   This was verified with a probe workflow.
 - n8n tooling in a Claude session:
   - The `n8n-community` MCP server (`npx -y n8n-mcp`, needs `N8N_API_URL` and `N8N_API_KEY`) is the known workflow builder: create, partial update, validate and autofix.
-  - The instance MCP server `n8n-mcp` was found to expose only `search_workflows`, `get_workflow_details` and `execute_workflow`, while `AGENTS.md` and `docs/dev-env-setup.md` say it can build workflows.
+  - The instance MCP server `n8n-mcp` was found to expose only `search_workflows`, `get_workflow_details` and `execute_workflow`, while `AGENTS.md` and `docs/guides/dev-env-setup.md` say it can build workflows.
     The two disagree and neither was re-checked for this revision.
     Confirm which is true before the first slice that edits workflows.
   - If neither can build, the fallback is the n8n REST API (`/api/v1/workflows`) with the API key.
@@ -1676,7 +1676,7 @@ Everything below was shown on an isolated copy of the stack (`SFCT_STACK_SUFFIX=
 | Any run can be found and reopened from the list, including one waiting at a gate | `/runs` lists every open run and the 50 most recent. A run left at the plan gate with the tab closed shows `Waiting for approval`, `At Approve plan` and its spend, and opens at the same plan with Approve and Reject. The `Needs you` chip counts it. With the worker stopped the list shows every run as `Offline` with an unknown spend, and the filter row gains an `Offline` chip. |
 | Every badge is readable in both themes | The light tokens were darkened (`--s-run #09628e`, `--s-wait #875000`, `--s-pause` and `--s-cancel #525f73`, `--s-retry #994508`, `--s-budget #783cc2`, `--s-fail #b41c32`, `--s-done` and `--pri` `#0c6a41` and `#0c7a4b`) until each reaches a contrast of 4.5 on its tint over the page, card and muted backgrounds. A web test reads the tokens from `index.css` and fails on drift, and it failed against the old values. Switching the emulated system colour mode flips the app live, with the mode button at `system`. |
 | No raw error code is a primary message | Every wrapper and mock error code has a plain sentence (`PLAIN_ERRORS`), and an unknown snake_case code reads `The server answered N`. A failed run reads `The run failed at Fetch ticket.` followed by the last error. The injected tracker error still reads `injected 503`, because it is the text the mock sends. |
-| Someone other than the author follows the demo script cold | `docs/demo-script.md` was written from the screen text and checked against it: the happy path, S0 to S12 on the mock, the file tracker with the local code host, and the narrow window. |
+| Someone other than the author follows the demo script cold | `docs/guides/demo-script.md` was written from the screen text and checked against it: the happy path, S0 to S12 on the mock, the file tracker with the local code host, and the narrow window. |
 
 The live happy path (`live` profile, private Ollama with a context of 32768, the sandbox repo) followed the demo script from the Start page: the pill read `LIVE · github/github · ollama/gemma4:latest`, `#5 BUG-403` with the 200k budget planned in 25 s (850 tokens), the implement step took 105 s (95,312 tokens, 11 turns, 9 tool calls) and left a pull request with 1 commit and 2 files changed (`src/acme/auth.py`, `tests/test_auth.py`), and the run ended `Completed` with the ticket `done` and the pull request `open`, both in sync.
 `verify-sandbox.sh 5` agreed with the page: label `agent:done`, one `kind=result` comment from the run, and the open pull request with the same two files.
@@ -1750,7 +1750,7 @@ New, in order:
   - The neutral `Ticket` and `Mr` shapes through the wrapper, workflow and web, the `profile` and `run-sync` workflows, and the Tracker and MR strip.
   - The `live` and `mock` compose profiles, with mock GitHub and a bare git remote for `mock`.
   - `scripts/stack.sh`, `scripts/seed-sandbox.sh` and `scripts/check-ports.sh`.
-  - The provider framework: `SFCT_TRACKER_BASE_URL` and `SFCT_CODEHOST_BASE_URL` read by the worker and the `api-*` workflows, `SFCT_MODEL_PLAN` and `SFCT_MODEL_IMPLEMENT` with `resolve_model`, the generic `SFCT_GIT_CLONE_URL`, `SFCT_GIT_USERNAME` and `SFCT_GIT_TOKEN` for the runner, and `docs/agents/adding-a-provider.md`.
+  - The provider framework: `SFCT_TRACKER_BASE_URL` and `SFCT_CODEHOST_BASE_URL` read by the worker and the `api-*` workflows, `SFCT_MODEL_PLAN` and `SFCT_MODEL_IMPLEMENT` with `resolve_model`, the generic `SFCT_GIT_CLONE_URL`, `SFCT_GIT_USERNAME` and `SFCT_GIT_TOKEN` for the runner, and `docs/guides/adding-a-provider.md`.
   - The `ticket_busy` guard and the run-list cap.
 - Acceptance outline:
   - On `live`, an issue labelled `agent:ready` shows on the Start page, and a run makes a real plan call to Ollama and opens a PR from the canned edit.
@@ -2082,7 +2082,7 @@ Decided in slice 5: (a), as a guard and not a convention (see "Subscription guar
   If wanted, the worker would have to record attempts itself.
 - The total budget equals the sum of the phase allowances, so the total check is redundant.
   Kept as designed.
-- Final status hex values and badge icons were finalised in slice 8 (`docs/design/ui-theme.md`, "Status badges").
+- Final status hex values and badge icons were finalised in slice 8 (`docs/system-design/ui-theme.md`, "Status badges").
 - `SFCT_MIN_LLM_TOKENS` (500) and the gateway limit defaults are guesses to tune in slice 7.
 
 Closed since the original: `$env` access in n8n nodes, the shared network name, and workflow updates on the dev server.
@@ -2132,7 +2132,7 @@ What is superseded:
   Issues #3 and #4 need rewriting to match.
 - The preset numbers, pending the spike.
 
-Stories in `docs/design/ui-user-story.md` that need rewording (not edited in this task):
+Stories in `docs/system-design/ui-user-story.md` that need rewording (not edited in this task):
 
 - The header paragraph that names this spec as the winner on conflict is still right and needs no change.
   The source mockup note stays.
@@ -2163,7 +2163,7 @@ Stories in `docs/design/ui-user-story.md` that need rewording (not edited in thi
   The "Awaiting plan approval" badge text becomes "Waiting for you", because three states share it.
 - "Where the original design session differs from the spec": add the JIRA, GitLab and mock changes.
 
-Also in `docs/design/ui-theme.md` (listed for completeness): the Start screen columns (size is not a GitHub field, so show labels), the Dev drawer failure toggles (GitHub targets, mock only), and the "Waiting for approval" badge label.
+Also in `docs/system-design/ui-theme.md` (listed for completeness): the Start screen columns (size is not a GitHub field, so show labels), the Dev drawer failure toggles (GitHub targets, mock only), and the "Waiting for approval" badge label.
 
 Also stale elsewhere: `AGENTS.md` and `.claude/CLAUDE.md` describe a JIRA to opencode to GitLab flow.
 They were corrected in slice 8.
@@ -2172,9 +2172,9 @@ They were corrected in slice 8.
 
 - Existing Temporal example: `python/worker.py`, `python/start_workflow.py`, `stacks/temporal/compose.yaml`.
 - Built after slice 2: `python/ticket_agent/` (workflow, activities, service, wrapper), `python/mock_apis/` (`llm.py`, `jira.py`, `seed.py`), `python/n8n_integration/`, `stacks/ticket-agent/compose.yaml`, `workflows/`, `web/src/`, `scripts/check-ticket-agent.sh`, `scripts/deploy-workflows.sh`.
-- n8n stack: `stacks/n8n/compose.yaml`; repo conventions: `.claude/CLAUDE.md`, `.claude/rules/git-conventions.md`; setup: `docs/dev-env-setup.md`.
-- UI user story (locked decisions, rewording listed above): `docs/design/ui-user-story.md`.
-- UI theme, tokens and layout (locked decisions): `docs/design/ui-theme.md`.
+- n8n stack: `stacks/n8n/compose.yaml`; repo conventions: `.claude/CLAUDE.md`, `.claude/rules/git-conventions.md`; setup: `docs/guides/dev-env-setup.md`.
+- UI user story (locked decisions, rewording listed above): `docs/system-design/ui-user-story.md`.
+- UI theme, tokens and layout (locked decisions): `docs/system-design/ui-theme.md`.
 - Issues: #2 (human gates, merged), #3 (guardrails, to be rewritten), #4 (polish, to be rewritten).
 - Ollama Anthropic compatibility (usage fields, unsupported request fields, Claude Code setup): https://docs.ollama.com/api/anthropic-compatibility
 - falanx, the author's Rust agent project (`~/workspace/automations/falanx`): the `provider/model` setting (`FALANX_MODEL`, `is_keyless_local`), `docs/OLLAMA.md` (measured local-model limits) and `docs/SANDCASTLE.md`.

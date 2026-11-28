@@ -1,6 +1,6 @@
 # Independent checks for every PR and every push to main. No secret is used: the mock stack runs on
-# dummy tokens and a canned LLM. The jobs run the same commands as docs/dev-env-setup.md and
-# docs/ci.md, so a failure reproduces locally.
+# dummy tokens and a canned LLM. The jobs run the same commands as docs/guides/dev-env-setup.md and
+# docs/guides/ci.md, so a failure reproduces locally.
 name: CI
 
 on:
