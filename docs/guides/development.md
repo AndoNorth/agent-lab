@@ -23,7 +23,7 @@ It owns the prompts, agent definitions, skills, pipelines and the command guard 
 
 ## The default flow
 
-The ticket-to-MR agent (`python/ticket_agent`, `web/`) is the default pipeline, and it follows this pattern:
+The default pipeline takes a ticket to a merge request (`python/ticket_agent`, `web/`), and it follows this pattern:
 
 ```
 [Web app: pick a ticket and a budget]

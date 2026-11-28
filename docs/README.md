@@ -11,6 +11,7 @@ Each level goes deeper and links to the next, and a fact lives on one page that 
 | 3 | [system-design/](system-design/) | Feature designs: one page per capability, with its status |
 | 4 | [guides/](guides/) | How to set up, run, check and extend the repo |
 
+[glossary.md](glossary.md) defines the project's own terms, so use it when a word could mean more than one thing.
 [diagrams/](diagrams/) holds the draw.io sources and exports that the pages above embed.
 [scripts/README.md](../scripts/README.md) catalogues the scripts, and lives with them.
 

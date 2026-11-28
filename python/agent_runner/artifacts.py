@@ -1,4 +1,4 @@
-"""The per-run artifact store: versioned files that pass a stage's output to the next session and to the run page.
+"""The per-run artifact store: versioned files that pass a step's output to the next session and to the run page.
 
 A run's artifacts live under `<root>/runs/<run id>/`. Every write creates an immutable version file
 (`decisions.v2.json`) and records its sha256, size, writing step, job id and time in `manifest.json`, so a rerun adds a

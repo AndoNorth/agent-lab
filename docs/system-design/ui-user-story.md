@@ -1,4 +1,12 @@
-# Ticket-to-MR agent UI: user story
+---
+status: implemented
+date: 2026-10-10
+updated: 2026-11-28
+issues: []
+scope: [web]
+---
+
+# Factory UI: user story
 
 Frame of reference for what the user does and sees in the SPA.
 It records the decisions locked in the design session, plus the behaviour added later by the spec review.

@@ -1,6 +1,6 @@
 # verify-sfct-*
 
-Skills that let an agent prove a change to the ticket-to-MR agent works, by driving the product the way its owner does.
+Skills that let an agent prove a change to the factory works, by driving the product the way its owner does.
 `verify-sfct-shared` is the harness.
 Each `verify-sfct-<domain>` skill owns one slice of the product and wraps the repository's own check scripts, so the owner's manual test and the agent's test are the same test.
 

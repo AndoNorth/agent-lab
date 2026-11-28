@@ -94,7 +94,7 @@ not in environment variables or workflow nodes.
 | GitLab   | HTTP Header Auth        | `PRIVATE-TOKEN: <your-pat>`                |
 | Slack    | OAuth2 or Webhook URL   | Incoming webhook URL                       |
 
-The ticket-to-MR agent reads JIRA through `acli` in its own service, with no n8n credential: see [the JIRA tracker](../../python/jira_tracker/README.md).
+The factory reads JIRA through `acli` in its own service, with no n8n credential: see [the JIRA tracker](../../python/jira_tracker/README.md).
 GitLab PATs: Profile → Access Tokens → create with `api` scope
 
 ---

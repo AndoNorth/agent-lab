@@ -51,8 +51,8 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 
 	await ev.step("Home lists the tickets of the tracker and names the profile", async () => {
 		await page.goto("/");
-		ev.check("tab title", await page.title(), "Ticket-to-MR agent");
-		await expect(page.getByRole("navigation", { name: "Main" }).getByText("Ticket-to-MR")).toBeVisible();
+		ev.check("tab title", await page.title(), "Software Factory");
+		await expect(page.getByRole("navigation", { name: "Main" }).getByText("Software Factory")).toBeVisible();
 		ev.check("profile pill", await page.getByText("MOCK", { exact: true }).textContent(), "MOCK");
 		await expect(page.getByRole("heading", { name: "Pick a ticket" })).toBeVisible();
 		const tickets = await ticketList();
