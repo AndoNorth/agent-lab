@@ -150,6 +150,7 @@ Another agent session manager (another wrapper or runtime) is another harness be
 - `docs/diagrams/01-system-context.drawio.svg`, `02-short-term-target.drawio.svg`, `03-long-term-target.drawio.svg`
 - `docs/guides/platform-provisioning.md`: the three repos and the settings that wire a platform.
 - `docs/system-design/per-run-token.md`: the run token handle and the dispatch harness.
+- `docs/system-design/pipeline-driven-workflow.md`: how the workflow runs the pipeline's step list, and how artifacts pass between steps.
 - `docs/system-design/run-takeover.md`: takeover and handback, designed and not built.
 - `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
 - `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
