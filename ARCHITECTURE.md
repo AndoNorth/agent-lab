@@ -154,6 +154,7 @@ Another agent session manager (another wrapper or runtime) is another harness be
 - `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
 - `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
 - `docs/system-design/post-factory-validation.md`: validation outside the factory, intent only.
+- `stacks/README.md`: the running system, its ports, stacks and profiles.
 - `docs/system-design/sdlc/README.md`: the phases a run moves through, who owns what, and the artifacts each phase owes, with a page per phase.
 - `python/agent_runner/harness/hc_dispatch.py`: the harness for the first platform.
 
