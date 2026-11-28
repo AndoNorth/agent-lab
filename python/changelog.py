@@ -6,6 +6,7 @@ and a markdown copy is regenerated from git whenever one is needed.
 
     python3 python/changelog.py                      # last v* tag to HEAD, or the whole history
     python3 python/changelog.py --start v0.1.0 --end v0.2.0
+    python3 python/changelog.py --links gitlab       # a copy for readers who only have GitLab
 """
 
 from __future__ import annotations
@@ -100,19 +101,34 @@ def commits(start: str | None, end: str) -> list[tuple[str, str]]:
     return [tuple(line.split("\x1f", 1)) for line in out.splitlines() if "\x1f" in line]  # type: ignore[misc]
 
 
-def repo_url(remote: str = "origin") -> str:
-    """The https URL of a remote, from either its ssh or https form. Empty when there is none."""
-    try:
-        url = run_git("remote", "get-url", remote)
-    except RuntimeError:
-        return ""
+def to_https(url: str) -> str:
+    """The https form of a remote URL (ssh or https), or an empty string for anything else."""
     if m := re.match(r"^git@([^:]+):(.+)$", url):
         url = f"https://{m.group(1)}/{m.group(2)}"
     return url.removesuffix(".git") if url.startswith("http") else ""
 
 
-def render(entries: list[Entry], base_url: str = "") -> str:
-    """Markdown grouped as a Breaking changes section first, then each category in display order."""
+def repo_url(links: str = "github") -> str:
+    """The https URL the links point at: `origin` for github, the first gitlab remote for gitlab."""
+    try:
+        if links == "github":
+            return to_https(run_git("remote", "get-url", "origin"))
+        for name in run_git("remote").splitlines():
+            url = to_https(run_git("remote", "get-url", name))
+            if url and "gitlab" in url.split("/")[2]:
+                return url
+    except RuntimeError:
+        pass
+    return ""
+
+
+def render(entries: list[Entry], base_url: str = "", links: str = "github") -> str:
+    """Markdown grouped as a Breaking changes section first, then each category in display order.
+
+    links="github" links PRs and issues, which live on GitHub, and falls back to the commit for a
+    change with no PR. links="gitlab" links only the commit, which exists on both forges, and
+    leaves PR and issue numbers as plain text because a reader there may not reach GitHub.
+    """
     by_cat: dict[str, list[Entry]] = defaultdict(list)
     for e in entries:
         by_cat[e.category].append(e)
@@ -121,14 +137,24 @@ def render(entries: list[Entry], base_url: str = "") -> str:
     def link(label: str, path: str) -> str:
         return f"[{label}]({base_url}/{path})" if base_url else label
 
+    def commit_ref(sha: str) -> str:
+        return link(sha[:7], f"-/commit/{sha}" if links == "gitlab" else f"commit/{sha}")
+
     def line(e: Entry) -> str:
         scope = f"**{e.scope}**: " if e.scope else ""
         refs = []
-        if e.pr is not None:
-            refs.append(link(f"#{e.pr}", f"pull/{e.pr}"))
-        elif e.sha:
-            refs.append(link(e.sha[:7], f"commit/{e.sha}"))
-        refs += [f"issue {link(f'#{n}', f'issues/{n}')}" for n in e.issues]
+        if links == "gitlab":
+            if e.sha:
+                refs.append(commit_ref(e.sha))
+            if e.pr is not None:
+                refs.append(f"#{e.pr}")
+            refs += [f"issue #{n}" for n in e.issues]
+        else:
+            if e.pr is not None:
+                refs.append(link(f"#{e.pr}", f"pull/{e.pr}"))
+            elif e.sha:
+                refs.append(commit_ref(e.sha))
+            refs += [f"issue {link(f'#{n}', f'issues/{n}')}" for n in e.issues]
         return f"- {scope}{e.message} ({', '.join(refs)})" if refs else f"- {scope}{e.message}"
 
     def section(title: str, items: list[Entry]) -> list[str]:
@@ -144,8 +170,8 @@ def render(entries: list[Entry], base_url: str = "") -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-def build(start: str | None, end: str, base_url: str) -> str:
-    return render([parse_subject(s, sha) for sha, s in commits(start, end)], base_url)
+def build(start: str | None, end: str, base_url: str, links: str = "github") -> str:
+    return render([parse_subject(s, sha) for sha, s in commits(start, end)], base_url, links)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -155,14 +181,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--end", default="HEAD", help="inclusive end ref (default: HEAD)")
     p.add_argument("--output", help="write to this file instead of stdout")
-    p.add_argument("--repo-url", help="base URL for links (default: from the origin remote)")
+    p.add_argument(
+        "--links",
+        choices=["github", "gitlab"],
+        default="github",
+        help="github: link PRs and issues (default). gitlab: link commits only, refs as plain text",
+    )
+    p.add_argument(
+        "--repo-url", help="base URL for links (default: the origin or first gitlab remote)"
+    )
     args = p.parse_args(argv)
 
     start = args.start or latest_tag()
     if start is None:
         print("no v* tag found: listing the whole history", file=sys.stderr)
-    base = args.repo_url if args.repo_url is not None else repo_url()
-    notes = build(start, args.end, base)
+    base = args.repo_url if args.repo_url is not None else repo_url(args.links)
+    notes = build(start, args.end, base, args.links)
     if args.output:
         with open(args.output, "w") as f:
             f.write(notes)

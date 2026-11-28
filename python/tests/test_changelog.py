@@ -55,6 +55,20 @@ def test_render_orders_sections_and_links():
     assert "- direct ([ccccccc](https://github.com/o/r/commit/" + "c" * 40 + "))" in out
 
 
+def test_render_for_gitlab_links_the_commit_and_leaves_refs_as_text():
+    entries = [
+        Entry("feat", "a", sha="a" * 40, scope="web", pr=1, issues=[7]),
+        Entry("fix", "b", sha="b" * 40),
+    ]
+    out = render(entries, "https://gitlab.com/g/r", links="gitlab")
+    assert (
+        "- **web**: a ([aaaaaaa](https://gitlab.com/g/r/-/commit/" + "a" * 40 + "), #1, issue #7)"
+        in out
+    )
+    assert "- b ([bbbbbbb](https://gitlab.com/g/r/-/commit/" + "b" * 40 + "))" in out
+    assert "/pull/" not in out and "/issues/" not in out
+
+
 def test_render_without_a_url_has_no_links():
     out = render([Entry("feat", "a", pr=1)])
     assert "- a (#1)" in out and "](" not in out
@@ -71,6 +85,22 @@ def test_render_without_a_url_has_no_links():
 def test_repo_url(monkeypatch, remote, expected):
     monkeypatch.setattr(changelog, "run_git", lambda *a: remote)
     assert changelog.repo_url() == expected
+
+
+def test_gitlab_repo_url_picks_the_gitlab_remote(monkeypatch):
+    remotes = {
+        "origin": "git@github.com:o/r.git",
+        "mirror": "git@gitlab.com:g/sub/r.git",
+    }
+
+    def fake(*a):
+        return "\n".join(remotes) if a == ("remote",) else remotes[a[-1]]
+
+    monkeypatch.setattr(changelog, "run_git", fake)
+    assert changelog.repo_url("gitlab") == "https://gitlab.com/g/sub/r"
+    assert changelog.repo_url("github") == "https://github.com/o/r"
+    del remotes["mirror"]
+    assert changelog.repo_url("gitlab") == ""
 
 
 def test_range_starts_after_the_latest_tag(tmp_path, monkeypatch):
