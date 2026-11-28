@@ -207,7 +207,7 @@ docker compose -f stacks/temporal/compose.yaml up -d
 # run it before pushing a change to the workflow, gateway, budget or retry code (stack up with SFCT_RATE_CAP_PER_HOUR=50)
 ./scripts/check-guardrails.sh
 
-# No-account demo: file tracker + local code host (see docs/guides/dev-env-setup.md#local-backends-no-account)
+# No-account demo: file tracker + local code host (see python/local_backend/README.md)
 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
 

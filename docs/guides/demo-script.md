@@ -310,7 +310,7 @@ The tickets come from a file you can edit while the stack runs, and the merge re
      The branch name is in the comment. Replace `ticket-agent-local-backend-1` with your project's container name if you use a stack suffix.
 5. `./scripts/check-local-backends.sh` runs this end to end and puts the file back as it found it.
 
-Details and the merge step are in [Local backends](dev-env-setup.md#local-backends-no-account).
+Details and the merge step are in [Local backends](../../python/local_backend/README.md).
 With a local Ollama, `SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh live up` is the whole live demo on one machine, without GitHub.
 
 ### 3.3 GitLab code host
@@ -365,7 +365,7 @@ The mock profile runs a fake `acli` over the mock JIRA, so it needs no account.
 3. The ticket in JIRA is untouched: a person moves it.
 4. `./scripts/check-jira-tracker.sh` runs this end to end and proves the mock JIRA is byte for byte the same afterwards.
 
-The live run uses the owner's `acli` login: [the JIRA tracker](dev-env-setup.md#the-jira-tracker-acli).
+The live run uses the owner's `acli` login: [the JIRA tracker](../../python/jira_tracker/README.md).
 
 ## 4. A narrow window
 

@@ -233,7 +233,7 @@ use_jira_tracker() {
   else
     dir="${SFCT_ACLI_CONFIG_DIR:-$HOME/.config/acli}"
     [ -f "$dir/jira_config.yaml" ] || {
-      echo "no acli login at $dir. Log in once on this machine with: acli jira auth login (docs/guides/dev-env-setup.md#the-jira-tracker-acli)." >&2
+      echo "no acli login at $dir. Log in once on this machine with: acli jira auth login (python/jira_tracker/README.md)." >&2
       exit 1
     }
   fi
