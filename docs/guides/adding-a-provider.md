@@ -19,140 +19,15 @@ The four kinds are independent, so any combination works.
 
 ## Tracker and code host
 
-A tracker and a code host are each a set of n8n webhooks under `/webhook/int/`, called by the worker with the `X-Integration-Key` header.
-The webhook names are neutral (`tracker-*`, `codehost-*`), and a backend is a folder of workflows that implements them:
+A tracker and a code host are ports, and a backend is whatever answers their operations.
+The operations, the read-only tracker, the error contract, the bar a backend has to clear and the listing cache are in [workflows/backends/README.md](../../workflows/backends/README.md).
+Each built-in backend describes itself where its code lives:
 
-```
-workflows/backends/<backend>/int-tracker-get-issue.json
-workflows/backends/<backend>/int-tracker-list-issues.json
-workflows/backends/<backend>/int-tracker-comment.json
-workflows/backends/<backend>/int-tracker-set-status.json
-workflows/backends/<backend>/int-codehost-get-digest.json
-workflows/backends/<backend>/int-codehost-open-mr.json
-workflows/backends/<backend>/int-codehost-get-mr.json
-workflows/backends/<backend>/int-codehost-comment-mr.json
-```
+- `github` and `gitlab` are n8n folders in `workflows/backends/`, covered by the same page.
+- `file` and `local` are [python/local_backend/](../../python/local_backend/README.md).
+- `jira` is [python/jira_tracker/](../../python/jira_tracker/README.md).
 
-`./scripts/deploy-workflows.sh` deploys the folder named by `SFCT_TRACKER_BACKEND` (the `int-tracker-*` files) and the one named by `SFCT_CODEHOST_BACKEND` (the `int-codehost-*` files), and deletes every other `int-*` workflow, so a switch leaves no stale webhook behind.
-A backend that is not an n8n folder runs as a service instead: set `SFCT_TRACKER_BASE_URL` or `SFCT_CODEHOST_BASE_URL` to its URL, and it answers the same operations.
-Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GITHUB_TOKEN`, which `export_git_tool_token` fills from `SFCT_GIT_TOKEN`; a new code host adds its case there).
-
-`gitlab` is the second n8n folder: it goes through `lib-gitlab-request` the way `github` goes through `lib-github-request`, maps GitLab's failures in `lib-integration-response`, and has its own fake in `python/mock_apis/gitlab.py` with `check-gitlab.sh` for what the neutral contract does not cover.
-A code host that reports CI returns it as `ci` on the Mr (`passing`, `failing` or `pending`, left out when there is no pipeline), which `check-ports.sh` checks for shape.
-GitLab's `head_pipeline.status` becomes `ci` in the `Shape` code of `int-codehost-get-mr`.
-When there is a pipeline, a second call (`Call GitLab 2`) reads `/pipelines/<id>/jobs` and `Step 3` maps each job that is not skipped or manual to a check, with a failing job's `failure_reason` as its `summary`.
-The GitHub folder reads the pull request's head commit check runs in a second call (`Call GitHub 2`) and maps them in `Step 3`: `checks` is one `{name, state}` per run (a failing run also carries `summary`, its output summary cut to 500 characters, which Watch CI puts in the fix feedback), `ci` is `failing` when any run failed, else `pending` when any has not completed, else `passing`, and `pipeline_url` is the first failing run's page, or the first run's.
-
-`file` and `local` are the built-in example of that service shape: `python/local_backend/` answers the same eight operations, so `stack.sh` sets `SFCT_TRACKER_BASE_URL` or `SFCT_CODEHOST_BASE_URL` to it and `deploy-workflows.sh` deploys nothing for that port.
-It is also the shortest model to copy for another backend that is not an n8n folder: [the local backends](#the-local-backends-file-and-local) below.
-
-### The operations
-
-| Operation | Input | Answer |
-|---|---|---|
-| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria`, and `read_only: true` on a tracker the agent never writes to |
-| `tracker-list-issues` | `status`, `limit` | TicketSummary rows: the same fields without `body` |
-| `tracker-comment` | `ticket_id`, `body`, `marker` | `comment_id`. A second call with the same `marker` updates that comment in place. A read-only tracker answers the read-only result instead. |
-| `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. A read-only tracker answers the read-only result instead. |
-| `codehost-get-digest` | `hint_paths` | `default_branch`, `files`, `readme`, `snippets`: the repo digest the plan call reads |
-| `codehost-open-mr` | `ticket_id`, `branch`, `title`, `body` | an Mr: `id`, `url`, `branch`, `base`, `title`, `state`, `head_sha`. The same branch twice returns the one MR. |
-| `codehost-get-mr` | `mr_id` | the Mr. `ci` is `passing`, `failing` or `pending` and is left out when there is no CI. `checks` lists `{name, state}` per check. `pipeline_url` links to the pipeline or failing check and is left out with `ci`. |
-| `codehost-comment-mr` | `mr_id`, `body`, `marker` | `comment_id`, updated in place on a repeated `marker` |
-
-The status values are `ready`, `running`, `needs-input`, `in-review`, `done` and `failed`.
-An unknown status is a non-retryable 400.
-The ids are strings, and the backend decides what they hold (a GitHub issue number, a JIRA key).
-Writes must be idempotent, because Temporal retries an activity after a timeout and the retry must not duplicate a comment or a pull request.
-
-### A read-only tracker
-
-A tracker may be read-only, like `jira`: a person moves the ticket and the agent never writes to it.
-It answers `tracker-comment` and `tracker-set-status` with HTTP 200 and `{"read_only": true, "applied": false, "message": "..."}`, and marks its tickets `read_only: true`.
-That is a defined answer, not a failure: it is not retried, and the workflow records the write as skipped (the Comment step is `skipped`, `skipped` on the run lists each write, and the run page and the Tracker and MR strip say read-only).
-`check-ports.sh` reads `read_only` from `tracker-get-issue` and asserts that shape instead of the write contract, and that the ticket is unchanged afterwards.
-It is the one place a service that is not an n8n folder holds the rule, so `python/jira_tracker/acli.py` is an allowlist of the two `acli` read commands and the tests prove every write is refused before a process starts.
-
-### The error contract
-
-A failure answers with the HTTP status and one body shape:
-
-```json
-{"error": {"status": 429, "retryable": true, "retry_after_s": 30, "message": "rate limited"}}
-```
-
-- `retryable` is true for 5xx and for rate limits, false for the rest (a 404 on an unknown ticket, a 400 on bad input, a 401 or 403 on a bad credential).
-- A rate limit maps to a retryable 429 with `retry_after_s` greater than zero.
-  GitHub signals one with a 429, or with a 403 that carries `x-ratelimit-remaining: 0` or a rate limit message.
-- An upstream timeout is shorter than the activity timeout, so the backend answers with its own error before Temporal gives up.
-- A message never contains a credential.
-
-`workflows/lib-integration-response.json` maps an HTTP node's result to this shape, so a backend built from the same pattern as the GitHub one gets the contract by reusing it.
-
-### The bar
-
-A tracker or code host becomes a built-in when it:
-
-1. passes `./scripts/check-ports.sh <tracker-url> <codehost-url> --ticket <id>` against a real sandbox, with `--branch <existing branch>` so the pull request operations run too;
-2. passes the rate-limit assertions where failures can be injected (`--mock-admin`, which today means the mock service);
-3. maps its failures to the error contract above;
-4. takes its configuration from env only, with the names listed in a committed `.env.example`;
-5. writes only to the one sandbox repo or project it is configured for.
-
-A service that is not an n8n folder, like `local-backend`, clears the same bar against its own URL: `./scripts/check-ports.sh http://localhost:8300 http://localhost:8300 --ticket HOOK-102 --branch <branch in the repo>`, with the rate-limit assertions skipped.
-
-`check-ports.sh` speaks only the neutral operations, so it is the same command for every backend.
-It relabels the ticket it is given and puts it back as it found it.
-
-### The JIRA tracker (`jira`)
-
-`python/jira_tracker/` is the same service shape as `local_backend`: it reuses its app and answers the tracker operations at `http://jira-tracker:8300`.
-It reads through `acli jira workitem view` and `acli jira workitem search` and nothing else, only for tickets that carry the `aiatm-sandbox` label, scoped further by `SFCT_JIRA_BASE_JQL`.
-The setup, the mount of the owner's `acli` login and the settings are in [the JIRA tracker](dev-env-setup.md#the-jira-tracker-acli).
-An `acli` login carries write scopes, so read-only rests on that allowlist and not on JIRA, and a dedicated Browse-only account is the recommended login once the organisation approves `acli` ([details](dev-env-setup.md#the-jira-tracker-acli)).
-To point it at another JIRA workspace, with other project keys, teams and workflow states, follow [applying the JIRA backend to your own workspace](dev-env-setup.md#applying-the-jira-backend-to-your-own-workspace).
-In the mock profile `python/jira_tracker/bin/fake-acli` answers the same two commands from the mock JIRA, so the service and the allowlist run unchanged.
-
-### The local backends (`file` and `local`)
-
-`python/local_backend/` is one small FastAPI service with two groups of routes, `POST /<operation>` with `X-Integration-Key`, answering the contract above and its error shape.
-`SFCT_TRACKER_BACKEND=file` turns on the tracker group, `SFCT_CODEHOST_BACKEND=local` the code host group, and a group that is not selected has no routes.
-`stack.sh` adds the `file-tracker` and `local-git` compose profiles from those two values and points the base URLs at `http://local-backend:8300`.
-Nothing else changes: the workflows, the worker and the web app run as they do for GitHub.
-
-The tracker reads `SFCT_TRACKER_FILE`, and the extension picks the format.
-The sample files are `seeds/file-tracker/tickets.yaml` and `tickets.json`, one item for each live seed, with the `id` equal to the name of its canned patch.
-
-```yaml
-tickets:
-  - id: HOOK-102              # required, [A-Za-z0-9._-]{1,64}, unique
-    key: HOOK-102             # display string, defaults to id
-    title: Sign webhook payloads with HMAC-SHA256
-    body: Markdown body.
-    status: ready             # ready | running | needs-input | in-review | done | failed, absent means none
-    type: Story               # type, priority and project are optional
-    labels: ["sim:small"]
-    acceptance_criteria: ["Header is the hex HMAC-SHA256 of the raw body"]
-    comments: []              # written by the agent: {id, body, marker, at}
-```
-
-- The file is read on every request, so a hand edit shows on the next one, and a status or comment write replaces the file by an atomic rename under a lock.
-  A person saving in the same instant can lose one of the two edits, so run one instance.
-- A yaml file keeps its comments when the service rewrites it.
-- An item with a missing or repeated `id`, an unknown `status` or no `title` fails every operation with a non-retryable 422 that names the item.
-- `Ticket.url` is null, and only items whose `status` is `ready` are listed as ready.
-
-The code host keeps `SFCT_LOCAL_GIT_DIR` with `repo.git` (the bare repo the runner clones and pushes to) and `mrs/` (one JSON file per MR, `id` is the branch with `/` replaced by `-`).
-
-- `codehost-open-mr` returns the record for the branch when there is one, so the same branch twice is one MR, and it refuses a branch that is not in the repo.
-- `codehost-get-mr` reads the head from the branch ref and reports `merged` when the branch tip is an ancestor of the base and has moved since the MR opened.
-  `url` is null, so a person reviews with `git diff` in the repo.
-- A person merges by working in the bare repo directly, as the repo's owner, because the hook only stops pushes:
-  `docker exec -u 10001 ticket-agent-local-backend-1 git -c safe.directory='*' -C /local-git/repo.git update-ref refs/heads/main refs/heads/agent/<branch>` fast-forwards main, and the MR then reads `merged`.
-- Isolation, because a path remote has no token and no branch protection: the runner mounts the `repo.git` volume and not `mrs/`, the seed step (`python -m local_backend.seed`, the one-shot `local-git-init` service) gives `repo.git` to the runner's user (10001) with no group or other write bit, and installs a `pre-receive` hook that rejects a push to the base branch.
-  A harness process running as any other user cannot write the repo, and the runner itself cannot move the base branch.
-  The real harness runs as its own user (uid 10002), so it cannot write the repo.
-
-The service runs as the host user (`SFCT_LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
+To add one, copy the shortest model that fits (`local_backend` for a service, the `github` folder for n8n workflows), make `./scripts/check-ports.sh` pass, and add a README beside it.
 
 ## Agent harness
 
