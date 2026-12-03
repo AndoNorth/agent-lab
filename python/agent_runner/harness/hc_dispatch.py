@@ -10,6 +10,7 @@ user, so it can read that user's environment and files (the sandbox is a directo
 """
 
 import asyncio
+import hashlib
 import io
 import json
 import logging
@@ -38,6 +39,11 @@ BASH_TOOL = "Bash"
 STEP_TIMEOUT_S = 60.0
 # Copying the workspace in and out moves a whole tree, so it is not held to the short step limit.
 COPY_TIMEOUT_S = 600.0
+# `hc exec` refuses more than 8 MiB on stdin and cuts its output at 8 MiB without an error, so a workspace moves in
+# pieces well under that and is checked by size and checksum at the end. This needs nothing but `hc exec`, so it holds
+# on every deployment, whatever way the machine was paired.
+CHUNK = 4 * 1024 * 1024
+HC_EXEC_MAX_TIMEOUT_S = 600
 CLEANUP_STEP_TIMEOUT_S = 30.0
 POLL_S = 1.0
 WAIT_S = 30
@@ -207,6 +213,9 @@ class HcDispatchHarness:
         self, script: str, stdin: bytes | None = None, *, step: str, timeout: float | None = None
     ) -> bytes:
         args = ["exec", "--on", self._machine] + (["-i"] if stdin is not None else [])
+        if timeout and timeout > STEP_TIMEOUT_S:
+            # hc ends the program itself after 60s unless told otherwise, whatever this side waits for.
+            args += ["--timeout", str(min(int(timeout), HC_EXEC_MAX_TIMEOUT_S))]
         code, out = await asyncio.wait_for(
             self._hc.exec([*args, "sh", "-c", script], stdin), timeout or STEP_TIMEOUT_S
         )
@@ -215,6 +224,51 @@ class HcDispatchHarness:
                 f"{step} failed ({code}): {out.decode(errors='replace')[-ERROR_TAIL:]}"
             )
         return out
+
+    async def _push(self, data: bytes, dest: str, *, step: str) -> None:
+        """Writes `data` to `dest` on the host in pieces, then checks the host's copy against its checksum."""
+        target = shlex.quote(dest)
+        pieces = [data[i : i + CHUNK] for i in range(0, len(data), CHUNK)] or [b""]
+        for n, piece in enumerate(pieces):
+            await self._rx(
+                f"umask 077; cat {'>>' if n else '>'} {target}",
+                piece,
+                step=f"{step} (part {n + 1} of {len(pieces)})",
+                timeout=COPY_TIMEOUT_S,
+            )
+        out = await self._rx(
+            f"sha256sum < {target}", step=f"{step} (check)", timeout=COPY_TIMEOUT_S
+        )
+        if out.decode(errors="replace").split()[:1] != [hashlib.sha256(data).hexdigest()]:
+            raise _StepFailed(f"{step} failed: the copy on the host does not match what was sent")
+
+    async def _pull(self, src: str, archive: str, *, step: str) -> bytes:
+        """Packs `src` on the host into `archive`, reads it back in pieces and checks size and checksum. A short or
+        altered read is an error, because a truncated archive must never be unpacked over the job workspace."""
+        a = shlex.quote(archive)
+        meta = await self._rx(
+            f"cd {shlex.quote(src)} && tar czf {a} --exclude=.git . && sha256sum < {a} && wc -c < {a}",
+            step=f"{step} (pack)",
+            timeout=COPY_TIMEOUT_S,
+        )
+        fields = meta.decode(errors="replace").split()
+        try:
+            digest, size = fields[0], int(fields[-1])
+        except (IndexError, ValueError):
+            raise _StepFailed(f"{step} failed: the host did not report the archive size") from None
+        count = max(-(-size // CHUNK), 1)
+        parts = [
+            await self._rx(
+                f"tail -c +{n * CHUNK + 1} {a} | head -c {CHUNK}",
+                step=f"{step} (part {n + 1} of {count})",
+                timeout=COPY_TIMEOUT_S,
+            )
+            for n in range(count)
+        ]
+        data = b"".join(parts)
+        if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+            raise _StepFailed(f"{step} failed: the archive was cut short or changed in transit")
+        return data
 
     async def _hc_call(self, *args: str, step: str) -> bytes:
         code, out = await asyncio.wait_for(self._hc.exec(list(args)), STEP_TIMEOUT_S)
@@ -272,10 +326,11 @@ class HcDispatchHarness:
         if inp.task.preflight:
             return await self._preflight(inp, sb, started)
         archive = await asyncio.to_thread(_pack, inp.workspace)
+        incoming = f"{sb.dir}/.transfer-in.tgz"
+        await self._push(archive, incoming, step="copy the workspace in")
         await self._rx(
-            f"cd {d}/work/project && tar xzf -",
-            archive,
-            step="copy the workspace in",
+            f"cd {d}/work/project && tar xzf {shlex.quote(incoming)} && rm -f {shlex.quote(incoming)}",
+            step="unpack the workspace",
             timeout=COPY_TIMEOUT_S,
         )
 
@@ -377,10 +432,8 @@ class HcDispatchHarness:
                 ).strip() or f"claude exited with status {code}"
             return _failed("harness_error", message, log_tail=message[-1500:])
 
-        back = await self._rx(
-            f"cd {d}/work/project && tar czf - --exclude=.git .",
-            step="copy the workspace back",
-            timeout=COPY_TIMEOUT_S,
+        back = await self._pull(
+            f"{sb.dir}/work/project", f"{sb.dir}/.transfer-out.tgz", step="copy the workspace back"
         )
         await asyncio.to_thread(_unpack, back, inp.workspace, inp.run_as)
 

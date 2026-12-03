@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -20,6 +21,7 @@ from agent_runner.harness.hc_dispatch import (
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
+HC_LIMIT = 8 * 1024 * 1024
 RESULT = {
     "type": "result",
     "subtype": "success",
@@ -64,8 +66,19 @@ class FakeHc:
         self.fail_on: str | None = None
         self.base: str | None = None
         self.preflight_out = b""
+        self.incoming = b""
+        self.outgoing = b""
+        self.cut_pull_short = False
 
     async def exec(self, args, stdin=None):
+        """Applies the limits the real `hc exec` has: 8 MiB piped in is an error, 8 MiB of output is cut silently."""
+        if stdin is not None and len(stdin) > HC_LIMIT:
+            self.calls.append((list(args), None))
+            return 1, b'{"error":{"kind":"invalid_params","message":"at most 8 MB piped in"}}'
+        code, out = await self._exec(args, stdin)
+        return code, out[: HC_LIMIT + 63]
+
+    async def _exec(self, args, stdin=None):
         self.calls.append((list(args), stdin))
         verb, script = args[0], args[-1]
         if self.fail_on and self.fail_on in script:
@@ -99,9 +112,27 @@ class FakeHc:
         if "worktree add" in script:
             self.sandboxes.add(re.search(r"run/(j[0-9a-f]+)", script).group(1))
             return 0, b""
+        if ".transfer-in.tgz" in script:
+            if "cat >" in script:
+                self.incoming = (self.incoming if "cat >>" in script else b"") + (stdin or b"")
+                return 0, b""
+            if "sha256sum" in script:
+                return 0, hashlib.sha256(self.incoming).hexdigest().encode() + b"  -\n"
+            if "tar xzf" in script:
+                self.project_tar = self.incoming
+                return 0, b""
         if "tar xzf" in script:
             self.project_tar = stdin
             return 0, b""
+        if "tar czf" in script and ".transfer-out.tgz" in script:
+            self.outgoing = self.back or tar_of({})
+            digest = hashlib.sha256(self.outgoing).hexdigest()
+            return 0, f"{digest}  -\n{len(self.outgoing)}\n".encode()
+        if "tail -c +" in script and ".transfer-out.tgz" in script:
+            start = int(re.search(r"tail -c \+(\d+)", script).group(1)) - 1
+            size = int(re.search(r"head -c (\d+)", script).group(1))
+            piece = self.outgoing[start : start + size]
+            return 0, piece[:-1] if self.cut_pull_short and piece else piece
         if "cat >" in script:
             self.files["tok" if ".tok" in script else "prompt"] = stdin or b""
             return 0, b""
@@ -878,3 +909,74 @@ async def test_a_slow_step_that_is_not_a_copy_still_hits_the_short_limit(tmp_pat
     out = await harness(SlowRead()).run(adapter_input(tmp_path))
 
     assert out.outcome == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_over_the_hc_stdin_limit_is_copied_in_pieces(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    inp = adapter_input(work)
+    (work / "big.bin").write_bytes(os.urandom(20 * 1024 * 1024))
+    fake = FakeHc()
+    out = await harness(fake).run(inp)
+    assert out.outcome == "done", out.failure
+    assert len(fake.project_tar) > HC_LIMIT
+    sent = [len(stdin) for _, stdin in fake.calls if stdin]
+    assert max(sent) <= 4 * 1024 * 1024
+    with tarfile.open(fileobj=io.BytesIO(fake.project_tar)) as tf:
+        assert "./big.bin" in tf.getnames()
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_over_the_hc_output_limit_comes_back_whole(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    big = os.urandom(20 * 1024 * 1024)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        info = tarfile.TarInfo("big.bin")
+        info.size = len(big)
+        tf.addfile(info, io.BytesIO(big))
+    out = await harness(FakeHc(back=buf.getvalue())).run(adapter_input(work))
+    assert out.outcome == "done", out.failure
+    assert (work / "big.bin").read_bytes() == big
+
+
+@pytest.mark.asyncio
+async def test_a_copy_back_cut_short_fails_loudly_and_changes_nothing(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    fake = FakeHc(back=tar_of({"a.txt": "two"}))
+    fake.cut_pull_short = True
+    out = await harness(fake).run(adapter_input(work))
+    assert out.outcome == "failed"
+    assert "cut short or changed in transit" in out.failure.message
+    assert (work / "a.txt").read_text() == "one"
+
+
+@pytest.mark.asyncio
+async def test_a_host_copy_that_does_not_match_is_refused(tmp_path):
+    class Corrupting(FakeHc):
+        async def _exec(self, args, stdin=None):
+            if stdin and ".transfer-in.tgz" in args[-1]:
+                stdin = stdin[:-1]
+            return await super()._exec(args, stdin)
+
+    work = tmp_path / "w"
+    work.mkdir()
+    out = await harness(Corrupting()).run(adapter_input(work))
+    assert out.outcome == "failed"
+    assert "does not match what was sent" in out.failure.message
+
+
+@pytest.mark.asyncio
+async def test_the_bulk_steps_raise_hcs_own_exec_timeout(tmp_path):
+    work = tmp_path / "w"
+    work.mkdir()
+    fake = FakeHc()
+    await harness(fake).run(adapter_input(work))
+    copy_calls = [a for a, _ in fake.calls if any(".transfer-" in x for x in a[-1:])]
+    assert copy_calls
+    for args in copy_calls:
+        assert "--timeout" in args
+        assert 60 < int(args[args.index("--timeout") + 1]) <= 600
