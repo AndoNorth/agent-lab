@@ -73,12 +73,12 @@ def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
         parts.append(f"Answers to your earlier questions:\n{answered}")
     if can_run_tests:
         parts.append(
-            "Run the tests with `python -m pytest -q` and fix any failure you caused. Do not run git and do not change the tests "
-            "to make them pass. Finish with a two or three sentence summary of what you changed."
+            "Run the tests with `python -m pytest -q` and fix any failure you caused. Do not run git. Make every test change the approved plan or the ticket asks for, "
+            "and never weaken or delete a test only to hide a failure. Finish with a two or three sentence summary of what you changed."
         )
     else:
         parts.append(
-            "You cannot run commands. Do not change the tests. Finish with a two or three sentence summary of what you changed."
+            "You cannot run commands. Make every test change the approved plan or the ticket asks for, and never weaken or delete a test only to hide a failure. Finish with a two or three sentence summary of what you changed."
         )
     return "\n\n".join(parts)
 
