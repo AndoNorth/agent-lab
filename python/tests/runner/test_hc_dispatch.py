@@ -983,12 +983,16 @@ async def test_the_bulk_steps_raise_hcs_own_exec_timeout(tmp_path):
 
 
 @pytest.mark.parametrize("can_run_tests", [True, False])
-def test_the_implement_prompt_asks_for_planned_test_changes_and_bans_only_hiding_failures(tmp_path, can_run_tests):
+def test_the_implement_prompt_asks_for_planned_test_changes_and_bans_only_hiding_failures(
+    tmp_path, can_run_tests
+):
     # N8T-14: "Do not change the tests" after the plan made a session skip the tests the plan named.
     from agent_runner.harness.claude_code import build_prompt
 
     inp = adapter_input(tmp_path)
-    inp.task.plan_md = "1. Fix driver.go\n2. Update TestMainDriver_GetTLSConfig in ftpserver_test.go"
+    inp.task.plan_md = (
+        "1. Fix driver.go\n2. Update TestMainDriver_GetTLSConfig in ftpserver_test.go"
+    )
     prompt = build_prompt(inp, can_run_tests=can_run_tests)
 
     assert "Make every test change the approved plan or the ticket asks for" in prompt
