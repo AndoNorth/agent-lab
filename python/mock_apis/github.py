@@ -282,6 +282,22 @@ async def get_issue(owner: str, repo: str, number: int, request: Request):
     return not_found() if row is None else issue_json(owner, repo, row)
 
 
+@router.patch("/issues/{number}")
+async def update_issue(owner: str, repo: str, number: int, request: Request, body: dict):
+    if (failed := await inject(request, _target_of(request, number))) is not None:
+        return failed
+    if _item(request, number) is None:
+        return not_found()
+    with request.app.state.db.conn() as conn:
+        for field in ("title", "body"):
+            if field in body:
+                conn.execute(
+                    f"UPDATE gh_items SET {field} = ?, updated_at = ? WHERE number = ?",
+                    (body[field], _now(), number),
+                )
+    return issue_json(owner, repo, _item(request, number))
+
+
 @router.get("/issues/{number}/comments")
 async def list_comments(
     owner: str,
