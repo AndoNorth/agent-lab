@@ -22,6 +22,7 @@ Typical cloud agent platforms make different choices, and we need to say where w
 - State the long-term goal: one central control plane that dispatches runs to a pool of worker VMs, each running ephemeral sandboxes.
 - Name the seam between the two, so the long-term goal is a change of harness and not a rewrite of the workflow.
 - Say, for each place we differ from a typical cloud agent platform, what we give up and why we accept it.
+- Say who is standing and who is not: the human operator is the one standing role, and every agent lives for one task or run.
 - Settle the concepts (planes, locks, takeover, shared state, validation) without describing any pipeline in detail.
 
 ## Non-Goals
@@ -46,6 +47,20 @@ Today a model-backed step ends by returning questions, the workflow puts them to
 The target is that the agent SDK raises the same points inside a running session, and the workflow turns each one into a gate, so a question does not cost a restarted step.
 In that target the workflow and the workspace's pipeline configuration own the steps, and the agent only raises the points where it needs a person.
 The contract for such a point (what is sent up, what the workflow does with it, what comes back) is the one concept to settle before the low-level state machines, and it is an open question below.
+
+### Standing roles and task-scoped agents
+
+The factory has one standing role, the human operator: the person or people who run a platform, start runs, answer decisions, approve at gates and merge.
+Every agent is task-scoped.
+A worker, a scout or a manager agent starts for one run, or one step of a run, with everything it knows given to it as inputs: the ticket, the approved spec, the handoff packet from the previous step and named artifacts.
+It writes its outputs as artifacts and ends, and it keeps nothing between runs.
+What has to last is the run record, a ticket in the tracker or a file in the AI workspace, where a person can read and correct it.
+
+Four things follow.
+No agent starts a run, picks a ticket, answers a decision, approves a gate or merges, and the operator does.
+A recurring job is a trigger that the operator owns and that starts task-scoped runs, and the trigger decides nothing.
+The wrapper, the Temporal worker, the runner, n8n, the model gateway and a future scheduler or worker daemon are infrastructure and not agents, and they may run for years.
+Another factory, a script or an agent session on a person's machine may act for the operator, only for the task it was started for and with a credential that the operator holds or granted for that task.
 
 ### Short-term target: one VM, no sandbox
 
@@ -82,7 +97,7 @@ The headless agent stops, the worktree and session are kept under a lease, the d
 `run-takeover.md` holds the design, and none of it is built.
 
 **Platform environment.**
-The shared dev environment (Tilt in the first platform) follows `main`, or `main` moved to the branch under test, and a platform operator or agent keeps it stable for testing a feature.
+The shared dev environment (Tilt in the first platform) follows `main`, or `main` moved to the branch under test, and a platform operator keeps it stable for testing a feature, in person or through a script or agent session started for that task.
 It sits outside any run.
 GitLab, the internal dev platform and the test platforms are outside the VM.
 
@@ -92,7 +107,7 @@ How much of the second kind is shared is left to `shared-agent-state.md`.
 
 ### Validation after the factory
 
-The short-term diagram shows a shared dev environment kept stable by a platform operator or agent, which is the coupled version.
+The short-term diagram shows a shared dev environment kept stable by a platform operator, which is the coupled version.
 The direction is that the factory's job ends at a merged change, and validation happens in the platform's own environments and pipelines, with roll-forward on failure.
 `post-factory-validation.md` holds the intent.
 
