@@ -53,5 +53,6 @@ On a failure read the `dispatch-host` and `agent-runner` logs first: the runner 
 ## When it fails
 
 - `hc machine add failed` or `Permission denied (publickey)`: the key in the evidence directory and the one the host accepts differ. Run `cleanup.sh`, then `launch.sh --dispatch` again.
+- `Host key verification failed` after the host container was removed: it has new host keys the runner does not trust. Run `cleanup.sh`, then `launch.sh --dispatch` again, which recreates the runner too.
 - `template repo lock busy`: a run died holding the host's lock. Remove the host (`launch.sh` without `--dispatch`) and start again.
 - A step fails only here: the stand-in is the thing that differs from a lab host, so compare what `python/dispatch_host/` gives the session with what the workspace needs.

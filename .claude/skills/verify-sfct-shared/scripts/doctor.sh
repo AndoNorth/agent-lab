@@ -117,7 +117,7 @@ if [ "$check_stack" = 1 ]; then
 			host="$(verify_dispatch_container)"
 			runner="$(verify_runner_container)"
 			if [ -z "$host" ] || [ "$(docker inspect -f '{{.State.Health.Status}}' "$host" 2>/dev/null)" != healthy ]; then
-				bad "the stand-in dispatch host is ${host:+$host is $(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' "$host" 2>/dev/null), not running healthy}${host:-missing}: run launch.sh --dispatch"
+				bad "the stand-in dispatch host is $([ -n "$host" ] && echo "$host is $(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' "$host" 2>/dev/null), not running healthy" || echo missing): run launch.sh --dispatch"
 			else
 				ok "the stand-in dispatch host is up and healthy ($host), its workspace copy started at commit $(docker exec "$host" cat /run/dispatch/ready 2>/dev/null)"
 				info "the stand-in holds $(docker exec -u lab "$host" sh -c 'ls ~/.lab/worktrees 2>/dev/null | wc -l') sandbox(es) and $(docker exec -u lab "$host" git -C /home/lab/workspace log --format=%s 2>/dev/null | grep -c 'dispatch snapshot') dispatch snapshot commit(s)"
