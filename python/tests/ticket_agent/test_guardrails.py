@@ -8,7 +8,7 @@ from temporalio.exceptions import ApplicationError
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeGateway, FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
-from ticket_agent.budget import PRESETS, new_budget
+from ticket_agent.budget import PRESETS, PRESETS_BEFORE_PLAN_SESSIONS
 from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
@@ -297,9 +297,9 @@ async def test_a_run_started_before_plan_sessions_keeps_its_old_budget(
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
         await handle.cancel()
 
-    old = new_budget("100k", before_plan_sessions=True)
-    assert view.budget.phases["plan"].allowance == old.phases["plan"].allowance
-    assert view.gate["default_extend_tokens"] == old.phases["plan"].allowance
+    old_plan = PRESETS_BEFORE_PLAN_SESSIONS["100k"][0]
+    assert view.budget.phases["plan"].allowance == old_plan
+    assert view.gate["default_extend_tokens"] == old_plan
     assert view.budget.phases["plan"].spent == sum(
         REAL_PLAN_SESSION_USAGE[k]
         for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens")
