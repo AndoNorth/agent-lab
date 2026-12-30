@@ -98,7 +98,9 @@ A merged suggestion that the metric does not support (see "Did it help") can be 
 ### Who drafts it
 
 - The first three kinds are mechanical: the diff is a line in a file, built from the evidence by the wrapper with no model call.
-- The rework kind needs prose. Its draft is one run of a small pipeline in the workspace, `improve-prompt`: an agent reads the feedback texts and the agent file, and proposes the edit. It uses a Haiku-class model by default and never Opus, as the project's standing direction for dispatched test runs asks. The suggestion's pull request is the only output; the run has no gates because the pull request is the gate.
+- The rework kind needs prose. Its draft is one run of a small pipeline in the workspace, `improve-prompt`, with the shape the captain asked for: a `preflight` step first, then a `plan` that must list the validation steps it will run, then `implement`, then a validation step that runs exactly the plan's list, then `open_mr`. It uses a Haiku-class model by default and never Opus, as the project's standing direction for dispatched test runs asks. The pull request is the only output and its body carries the validation output; the run has no other gate because the pull request is the gate.
+- Validation for a workspace change is the layer's own checks: `scripts/check-workspace-template.sh`, the guard's `test-guard.sh` and a fresh build with `build-workspace.sh` followed by `preflight.sh`. The plan names them, and a failed validation stops the run before any pull request is opened.
+- The mechanical kinds run the same validation before the wrapper opens their pull request, so a suggestion that breaks the template check never reaches a person.
 - A person can edit the draft on the pull request's branch before merging, as with any pull request.
 
 ### Where a pull request goes
@@ -178,7 +180,7 @@ Each is one pull request and works alone, in this order. Stories 1 and 2 need th
 4. **Lessons.** The hourly job and `workspace.db` for the three mechanical kinds, with `GET /suggestions`. Needs story 1, and metrics story 6 for the guard kind. Proof: unit tests with seeded run records that trip each trigger and each near miss.
 5. **Suggestions page and Open pull request.** The `/suggestions` route and `POST /suggestions/{id}/open`, which creates the branch, the commit and the pull request on a sandbox repo and refuses a second open. Proof: the mock code host holds the branch and the pull request with the marker, and a second call returns the same one.
 6. **Before and after.** Merge detection, the build that carried it, the verdict and its display. Proof: a unit test of the windows and the verdict bounds, and a mock-stack run through merge, build and ten runs.
-7. **The rework kind.** The `improve-prompt` pipeline and its lesson. Needs the pipeline's agent name to be read by steps (a delivery pipeline piece, not filed here); until then the kind stays off and the side says so. Proof: a seeded send-back history yields one pull request whose diff touches only the named agent file.
+7. **The rework kind.** The `improve-prompt` pipeline (preflight, plan with its validation steps, implement, validate, open the pull request) and its lesson. Needs the pipeline's agent name to be read by steps and a validation step type (delivery pipeline pieces, not filed here); until then the kind stays off and the side says so. Proof: a seeded send-back history yields one pull request whose diff touches only the named agent file.
 
 ## Risks
 
