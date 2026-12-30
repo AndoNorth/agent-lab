@@ -46,8 +46,8 @@ FILE_EDIT_TOOLS = ("Edit", "Write")
 # Each job's sandbox is a folder of this one, under the lab user's home.
 SANDBOX_ROOT = ".lab/worktrees"
 # Left to itself, claude 2.1.301 writes ~/.claude.json and ~/.claude (backups of that file, the account's synced policy
-# and settings, project memory and a folder per session) and /tmp/claude-<uid>. On a shared lab host those outlive the
-# run, pile up and are read by the next member's sessions. CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR point them at this
+# and settings, project memory and a folder per session) and /tmp/claude-<uid>. On a lab host those outlive the run,
+# pile up and are read by the sessions of later runs. CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR point them at this
 # folder of the sandbox instead, which goes with the sandbox. Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
 # folder shared by every session of the user that its own socket leaves empty on exit; moving it would mean changing
 # XDG_RUNTIME_DIR, where programs the session runs through Bash look for their own sockets.
