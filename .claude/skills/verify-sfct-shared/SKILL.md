@@ -77,6 +77,23 @@ It answers "is this copy worth driving?": the tools exist, the env names are set
 The last line is the verdict: `doctor: worth driving`, or `doctor: NOT worth driving, fix the FAIL lines first`, and each `FAIL` line says what to fix.
 Run it first, and again whenever a result looks strange.
 
+## MCP servers of the copy
+
+Crew sessions do not mount the repository's `.mcp.json`, so `scripts/mcp.sh` is the way to reach the copy's two n8n MCP servers from a shell:
+
+```bash
+$S/mcp.sh instance list                                  # n8n's built-in server: 3 tools
+$S/mcp.sh instance call search_workflows '{}'            # the copy's deployed workflows
+$S/mcp.sh community list                                 # n8n-mcp through npx: the n8n_* tools
+$S/mcp.sh community call n8n_list_workflows '{"limit":3}'
+```
+
+The owner's setup is automatic: `scripts/bootstrap-n8n-owner.sh` turns on instance-level MCP while it holds the owner's session and saves the token to `stacks/.n8n-mcp-token<suffix>` (mode 600) beside the API key.
+`mcp.sh` reads both files and never prints them.
+The copy deploys its workflows with `availableInMCP`, so `search_workflows` finds them; `execute_workflow` runs them with their real (mock) effects.
+`community` runs `npx -y n8n-mcp` with `WEBHOOK_SECURITY_MODE=moderate`, without which it refuses localhost, and needs network for the first fetch.
+The doctor lists the tools of both servers.
+
 ## Evidence
 
 Every run writes to `$SFCT_VERIFY_EVIDENCE_DIR/<domain>/<run-id>/`, default `.verify-evidence/` at the repo root, which is gitignored.

@@ -122,7 +122,7 @@ if [ "$s" = "401" ]; then pass "a missing key is rejected with 401"; else fail "
 
 # The run-action webhook needs the ticket-agent stack and the deployed workflows, so it is skipped without them.
 echo "run-action webhook"
-SFCT_WRAPPER_DIRECT_URL="${SFCT_WRAPPER_DIRECT_URL:-http://localhost:8100}"
+SFCT_WRAPPER_DIRECT_URL="${SFCT_WRAPPER_DIRECT_URL:-http://localhost:${SFCT_WRAPPER_PORT:-8100}}"
 act() { curl -s -w '\n%{http_code}' -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$1"; }
 probe="$(act '{"run_id":"run-NOPE-1-aaaaaaaa","action":"approve_plan"}')"
 if [ "$(jq -r '.error // empty' <<<"${probe%$'\n'*}" 2>/dev/null)" != "not_found" ]; then
@@ -131,7 +131,9 @@ elif [ -z "$SFCT_INTEGRATION_KEY" ]; then
   warn "SFCT_INTEGRATION_KEY not found: skipping the run-action checks"
 else
   llm_mode_fixed
-  RUN_ID="$(curl -s -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d '{"ticket_key":"HOOK-102","budget_preset":"100k"}' | jq -r '.run_id // empty')"
+  # HOOK-102 is the seeded small ticket; the github mock serves it as issue 2.
+  case "${SFCT_TRACKER_BACKEND:-github}" in file) TICKET=HOOK-102 ;; *) TICKET=2 ;; esac
+  RUN_ID="$(curl -s -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET\",\"budget_preset\":\"100k\"}" | jq -r '.run_id // empty')"
   state_of() { curl -s "$SFCT_N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty'; }
   wait_state() { for _ in $(seq 1 60); do [ "$(state_of)" = "$1" ] && return 0; sleep 1; done; return 1; }
   if wait_state AWAITING_PLAN_APPROVAL; then pass "a run reached the plan gate ($RUN_ID)"; else fail "the run never reached the plan gate"; fi

@@ -99,6 +99,16 @@ if [ "$check_stack" = 1 ]; then
 		else
 			bad "no n8n API key file for this copy ($key_file)"
 		fi
+		if ! command -v uv >/dev/null; then
+			bad "uv is not on PATH, so mcp.sh cannot reach the MCP servers"
+		else
+			out="$("$SFCT_VERIFY_SKILL_DIR/scripts/mcp.sh" instance list 2>&1)" && ok "instance MCP server: $(head -1 <<<"$out")" || bad "instance MCP server: $(tail -1 <<<"$out")"
+			if ! command -v npx >/dev/null; then
+				info "npx is not on PATH, so the n8n-community MCP server was not checked"
+			else
+				out="$("$SFCT_VERIFY_SKILL_DIR/scripts/mcp.sh" community list 2>&1)" && ok "n8n-community MCP server: $(head -1 <<<"$out")" || bad "n8n-community MCP server: $(tail -1 <<<"$out")"
+			fi
+		fi
 		open="$(curl -fs -m 10 "$SFCT_N8N_URL/webhook/runs" 2>/dev/null | jq -r '[.[]? | select(.state | IN("COMPLETED","CANCELLED") | not)] | length' 2>/dev/null)"
 		info "runs not finished on this copy: ${open:-unknown}"
 	fi

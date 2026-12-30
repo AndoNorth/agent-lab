@@ -17,7 +17,8 @@
         "MCP_MODE": "stdio",
         "LOG_LEVEL": "error",
         "N8N_API_URL": "http://localhost:5678/api/v1",
-        "N8N_API_KEY": "${N8N_API_KEY:-}"
+        "N8N_API_KEY": "${N8N_API_KEY:-}",
+        "WEBHOOK_SECURITY_MODE": "moderate"
       }
     }
   }

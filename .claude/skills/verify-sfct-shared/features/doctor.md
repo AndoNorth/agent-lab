@@ -7,6 +7,7 @@
 - A refusal when a Claude subscription token (`CLAUDE_CODE_OAUTH_TOKEN`) is in the environment, because the runner must never use one.
 - Ownership: the stack was started by this skill, and each port of the block is published by a container of that stack.
 - Product health: the profile, the backends, the wrapper, the mock service, the gateway, the Temporal UI, and at least ten active workflows.
+- MCP: the instance MCP server and n8n-community each answer a tool list through `mcp.sh` (n8n-community is skipped when `npx` is missing).
 - `--web`: `web/node_modules`, node, Playwright, the Chromium binary, `chrome-devtools-axi`, and the web app (its working directory, its page, its `/webhook` proxy).
 - `--browser`: just the browser tooling.
 - Info lines such as the number of runs that are not finished.

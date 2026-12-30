@@ -9,7 +9,7 @@ Each script's header comment says what it needs and what it prints.
 | Script | Does |
 | ------ | ---- |
 | [stack.sh](stack.sh) | Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n workflows |
-| [bootstrap-n8n-owner.sh](bootstrap-n8n-owner.sh) | Turns a fresh n8n with no owner into one the deploy and check scripts can drive |
+| [bootstrap-n8n-owner.sh](bootstrap-n8n-owner.sh) | Turns a fresh n8n with no owner into one the deploy and check scripts can drive, with instance-level MCP on |
 | [ollama-private.sh](ollama-private.sh) | Runs a private Ollama for the live profile with the context length the harness needs |
 
 ## Gate a change

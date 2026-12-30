@@ -450,7 +450,7 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 4. Restart Claude Code.
 
 The skills in `.claude/skills/` use the `n8n-community` tool names (`n8n_*`).
-Use `n8n-mcp` to build and run workflows, `n8n-community` for node docs and autofix.
+Use `n8n-mcp` to find, read and run workflows (it cannot build them), `n8n-community` to build and change them, for node docs and for autofix.
 
 Step-by-step agent setup, a smoke test script and troubleshooting are in [agent-setup.md](agent-setup.md).
 

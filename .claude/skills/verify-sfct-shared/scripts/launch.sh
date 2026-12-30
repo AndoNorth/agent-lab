@@ -70,7 +70,7 @@ else
 	# A key file with no n8n volume belongs to a database that is gone (volumes removed by hand, or by an older
 	# cleanup.sh), and stack.sh would reuse it and fail on the new n8n. It is this suffix's own file, so it goes.
 	if [ -e "$(verify_n8n_key_file)" ] && ! verify_n8n_volume_exists; then
-		rm -f "$(verify_n8n_key_file)"
+		rm -f "$(verify_n8n_key_file)" "$(verify_n8n_mcp_token_file)"
 		echo "launch: removed the stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $SFCT_STACK_SUFFIX, so stack.sh makes a new owner and key"
 	fi
 	# Recorded before the start, so a start that fails half way is still ours to stop.
