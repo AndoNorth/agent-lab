@@ -70,6 +70,9 @@
 # each stack, passed after .env so the profile wins for every name it defines. `mock` unsets the real
 # secret names in this shell, so no real token reaches its containers or its n8n credentials.
 #
+# `up` creates the network the stacks share (SFCT_NETWORK) when it is missing, and `down` removes that network again once
+# no container, running or stopped, is on it. An `ai-atm` made by hand with `docker network create` is left in place.
+#
 # Switching profile or either backend recreates the Temporal volume, so the run list never mixes histories
 # whose ticket ids and branches belong to different systems. It refuses while a run is still going,
 # unless --force is given.
@@ -94,6 +97,7 @@ SFCT_CODEHOST_BACKEND="${SFCT_CODEHOST_BACKEND:-github}"
 SFCT_N8N_ENV_FILE="${SFCT_N8N_ENV_FILE:-$ROOT/stacks/n8n/.env}"
 SFCT_AGENT_ENV_FILE="${SFCT_AGENT_ENV_FILE:-$ROOT/stacks/ticket-agent/.env}"
 source "$ROOT/scripts/lib/env-names.sh"
+source "$ROOT/scripts/lib/stack-network.sh"
 reject_old_env_names "$SFCT_N8N_ENV_FILE" "$SFCT_AGENT_ENV_FILE"
 STATE_FILE="$ROOT/stacks/.stack-state$SUFFIX"
 SFCT_WRAPPER_PORT="${SFCT_WRAPPER_PORT:-8100}"
@@ -389,6 +393,10 @@ case "$ACTION" in
     compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
     compose n8n "$N8N_PROJECT" down --remove-orphans
     compose temporal "$TEMPORAL_PROJECT" down --remove-orphans
+    # An isolated copy's network is its own only under the name `up` gives it, not under an SFCT_NETWORK the caller chose.
+    isolated=no
+    [ -z "$SUFFIX" ] || [ "$SFCT_NETWORK" != "ai-atm$SUFFIX" ] || isolated=yes
+    stack_network_remove_if_unused "$SFCT_NETWORK" "$isolated"
     ;;
 
   up)
@@ -399,7 +407,7 @@ case "$ACTION" in
     mkdir -p "$ROOT/stacks/ticket-agent/data/mirrors"
     use_local_backends
     use_jira_tracker
-    docker network inspect "$SFCT_NETWORK" >/dev/null 2>&1 || docker network create "$SFCT_NETWORK" >/dev/null
+    stack_network_create "$SFCT_NETWORK"
     want="profile=$PROFILE_NAME
 tracker=$SFCT_TRACKER_BACKEND
 codehost=$SFCT_CODEHOST_BACKEND"

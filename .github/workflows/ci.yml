@@ -88,6 +88,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # On a stack suffix and network of its own, so it touches nothing the later steps start.
+      - name: stack.sh down removes the network its up created
+        run: ./scripts/test-stack-network.sh
+
       # The env files are gitignored; make them from the examples with fresh random keys.
       - name: Create env files
         run: |
