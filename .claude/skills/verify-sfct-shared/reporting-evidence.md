@@ -23,7 +23,8 @@ The rule holds on both delivery paths, and for text the pipeline generated as mu
 | Screenshots | Embedded inline through a link that opens for a reviewer: the pipeline's own `user-attachments` image, or a published commit-pinned image link | `see screenshot at <path>` |
 | Code | A permalink to a commit SHA and line range: `https://github.com/<owner>/<repo>/blob/<full-sha>/<path>#L<start>-L<end>` | A branch name (branches move) or a bare file path |
 
-Screenshots are an expectation of the `verify-sfct-web` domain only.
+Screenshots are an expectation of the `verify-sfct-web` and `verify-sfct-dispatch` domains, which drive the run page in a browser.
+The push hook (`scripts/verify-owed.sh`) stops a branch whose web or dispatch run kept no PNG.
 Every other domain proves its claim with pasted output, JSON or a permalink, and none needs an image.
 
 ## Who owns the body

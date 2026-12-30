@@ -3,6 +3,8 @@
 # Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv, docker (the built workspace copy's preflight checks for it) and the web deps (`cd web && vp install`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# As a pre-push hook in a linked worktree git exports GIT_DIR, which would point the scratch repos below at the real one.
+unset $(git rev-parse --local-env-vars)
 
 echo "== env names"
 ./scripts/check-env-names.sh
@@ -16,6 +18,9 @@ trap 'rm -rf "$deployed"' EXIT
 ./scripts/check-workspace-template.sh "$deployed/copy" | grep -E "^FAIL|workspace template" 
 "$deployed/copy/.claude/hooks/test-guard.sh" | tail -1
 ./scripts/test-build-workspace.sh >/dev/null
+
+echo "== verify-owed"
+./scripts/test-verify-owed.sh | tail -1
 
 echo "== python: format, lint, tests"
 (

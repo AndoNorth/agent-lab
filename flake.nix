@@ -129,6 +129,10 @@
             ${pkgs.prek}/bin/prek -C "$top" install --allow-missing-config -c .pre-commit-config.yaml -t pre-commit -t pre-push \
               && ln -sfn ${hooks.config.configFile} "$top/.pre-commit-config.yaml"
           fi
+          # The verify-owed hooks are plain git config, registered beside prek's.
+          if top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -x "$top/scripts/install-hooks.sh" ]; then
+            "$top/scripts/install-hooks.sh" >/dev/null || true
+          fi
         '';
       };
     });

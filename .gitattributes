@@ -1,0 +1,117 @@
+# Path tags for agent-lab. Two attributes, read with `git check-attr area verify -- <path>`:
+#   area    the code area a path belongs to: an id of workspaces/agent-lab/domains.yaml
+#   verify  the verify-sfct-* domains a change under the path owes, comma separated
+# The last matching line wins per attribute, so a broad line comes first and a narrow one after it.
+# scripts/verify-owed.sh reads these to say what a branch owes before it is pushed.
+
+# Path tags themselves
+
+.gitattributes                              area=stacks-scripts
+
+# Documentation
+
+docs/**                                     area=docs
+
+# Web app: owes the web domain, which keeps screenshots
+web/**                                      area=web verify=web
+
+# Wrapper and Temporal workflow
+python/ticket_agent/**                      area=wrapper verify=workflow
+python/ticket_agent/budget.py               verify=workflow,guardrails
+python/worker.py                            area=wrapper verify=workflow
+python/start_workflow.py                    area=wrapper verify=workflow
+python/pipelines.py                         area=wrapper verify=workflow
+python/targets.*                            area=wrapper verify=workflow
+python/providers/**                         area=wrapper verify=workflow
+python/Dockerfile                           area=wrapper verify=workflow
+python/pyproject.toml                       area=wrapper verify=workflow
+python/uv.lock                              area=wrapper verify=workflow
+
+# Agent runner and its harnesses
+python/agent_runner/**                      area=agent-runner verify=workflow
+python/agent_runner/guard.py                verify=workflow,guardrails
+python/agent_runner/env.py                  verify=workflow,guardrails
+python/agent_runner/harness/hc_dispatch.py  verify=dispatch
+python/dispatch_host/**                     area=agent-runner verify=dispatch
+
+# Inference gateway
+python/inference_gateway/**                 area=inference-gateway verify=guardrails
+
+# n8n workflows, trackers and code hosts
+workflows/**                                area=n8n-workflows verify=ports,workflow
+workflows/api-*.json                        verify=workflow
+workflows/int-llm-plan.json                 verify=workflow
+workflows/backends/**                       verify=ports
+python/n8n_integration/**                   area=n8n-workflows verify=ports,workflow
+python/local_backend/**                     area=n8n-workflows verify=ports,workflow
+python/jira_tracker/**                      area=n8n-workflows verify=ports
+python/mock_apis/**                         area=n8n-workflows verify=ports
+
+# Seeds and the vendored CLI the backends read
+seeds/**                                    area=n8n-workflows verify=ports,workflow
+vendor/acli/**                              area=n8n-workflows verify=ports
+
+# Release and title tooling
+python/changelog.py                         area=stacks-scripts
+python/engine_version.py                    area=stacks-scripts
+python/title_check.py                       area=stacks-scripts
+python/tests/test_*.py                      area=stacks-scripts
+
+# Stacks, scripts and CI
+stacks/**                                   area=stacks-scripts verify=workflow
+scripts/**                                  area=stacks-scripts
+scripts/stack.sh                            verify=workflow
+scripts/check-ports.sh                      verify=ports
+scripts/check-ticket-agent.sh               verify=workflow
+scripts/check-local-backends.sh             verify=workflow
+scripts/check-guardrails.sh                 verify=guardrails
+scripts/check-env-names.sh                  verify=guardrails
+scripts/live-pass.sh                        verify=sandbox
+scripts/*-sandbox.sh                        verify=sandbox
+scripts/build-workspace.sh                  verify=workspace
+scripts/check-workspace-template.sh         verify=workspace
+scripts/test-build-workspace.sh             verify=workspace
+.github/**                                  area=stacks-scripts
+flake.*                                     area=stacks-scripts
+.envrc                                      area=stacks-scripts
+
+# Workspace template and this repo's layer
+workspace-template/**                       area=workspace-template verify=workspace
+workspaces/**                               area=workspace-template verify=workspace
+
+# A verify skill owes its own domain
+.claude/skills/verify-sfct-web/**           verify=web
+.claude/skills/verify-sfct-dispatch/**      verify=dispatch
+.claude/skills/verify-sfct-ports/**         verify=ports
+.claude/skills/verify-sfct-workflow/**      verify=workflow
+.claude/skills/verify-sfct-guardrails/**    verify=guardrails
+.claude/skills/verify-sfct-workspace/**     verify=workspace
+.claude/skills/verify-sfct-sandbox/**       verify=sandbox
+
+# Tests follow the area they test and owe nothing beyond scripts/check.sh
+python/tests/ticket_agent/**                area=wrapper
+python/tests/pipelines/**                   area=wrapper
+python/tests/providers/**                   area=wrapper
+python/tests/targets/**                     area=wrapper
+python/tests/runner/**                      area=agent-runner
+python/tests/gateway/**                     area=inference-gateway
+python/tests/workflows/**                   area=n8n-workflows
+python/tests/n8n_integration/**             area=n8n-workflows
+python/tests/local_backend/**               area=n8n-workflows
+python/tests/jira_tracker/**                area=n8n-workflows
+python/tests/mock_apis/**                   area=n8n-workflows
+
+# Markdown anywhere is documentation and owes no stack run
+*.md                                        area=docs -verify
+# ...except the workspace's own markdown: agent and skill definitions are what the 2 s workspace check reads
+workspace-template/**/*.md                  area=workspace-template verify=workspace
+workspaces/**/*.md                          area=workspace-template verify=workspace
+
+# The shared harness: ports is the quickest run through launch, doctor, evidence and cleanup; web runs its Playwright lib
+.claude/skills/verify-sfct-shared/scripts/launch.sh   verify=ports
+.claude/skills/verify-sfct-shared/scripts/doctor.sh   verify=ports
+.claude/skills/verify-sfct-shared/scripts/env.sh      verify=ports
+.claude/skills/verify-sfct-shared/scripts/run.sh      verify=ports
+.claude/skills/verify-sfct-shared/scripts/cleanup.sh  verify=ports
+.claude/skills/verify-sfct-shared/lib/**              verify=web
+.claude/skills/verify-sfct-shared/playwright.config.ts verify=web
