@@ -10,16 +10,16 @@ It is the working style for developing the factory itself, for now, and it is no
 | ----- | -------- | ---- |
 | What an epic must deliver | The epic issue, labelled `epic` and one `theme:` | GitHub issue from the epic template |
 | How to deliver it | `docs/system-design/` design page of each piece, reviewed as a pull request | Repo file |
-| A unit of work | One issue per piece, filed after the epic's approval, linked from the epic's Pieces list | GitHub issue from the feature or fix template |
+| A unit of work | One issue per piece, filed once that piece's design page is approved, linked from the epic's Pieces list | GitHub issue from the feature or fix template |
 | Why the system has this shape | [ARCHITECTURE.md](../../ARCHITECTURE.md) and `docs/diagrams/` | Repo files |
 
 A fact lives in one of these, and the others link to it.
 
 ## The steps
 
-1. **Prepare.** The author reads the epic and the pages it touches, then writes the design page of the first piece. Questions for the person who decides come first on the page, at most five, each with a recommendation and a default.
+1. **Prepare.** The author reads the epic and the pages it touches, then writes the design page of one piece. Questions for the person who decides come first on the page, at most five, each with a recommendation and a default.
 2. **Align.** The person who decides reviews the design pull request once. Approval is the alignment, so no separate meeting is held.
-3. **File.** After approval, the epic's pieces become issues, each with acceptance criteria that name a command or page and an observable result. A criterion that cannot run yet names the work it waits for.
+3. **File.** Once that design page is approved, its piece becomes an issue, with acceptance criteria that name a command or page and an observable result. A criterion that cannot run yet names the work it waits for.
 4. **Build.** One pull request per piece, with a title that follows the repo's commit convention. Pieces in different areas run in parallel, and a piece that changes a shared file says so in its issue.
 5. **Verify.** The pull request body follows the `pr-format` skill, and every Test plan line names the exact command run with its captured output. Evidence is output that was captured, never a description of it, and a visible change carries a picture.
 6. **Close.** The epic closes when every piece is closed with its evidence linked, the architecture page and diagram are refined with what was learned, and a closing comment says what was built, what moved and what was deferred to which epic.

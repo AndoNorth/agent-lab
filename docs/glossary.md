@@ -14,7 +14,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Workspace template | `workspace-template/`, the generic example AI workspace in this repo. It names no host, account or product. |
 | Project layer | Planned, not built. What one project adds on top of the workspace template: its repo cards, domains, pipelines, tools and checks. The AI workspace is the template plus a project layer. This repo's own layer is the first. |
 | Direction | The plan that turns the proof of concept into a shared factory that improves its workspace and then builds itself, in `docs/system-design/direction.md`. It is carried by epics. |
-| Epic | A GitHub issue with a `theme:` label and its pieces as a list. The direction's epics are listed in [direction.md](system-design/direction.md). |
+| Epic | A GitHub issue from the epic template (`.github/ISSUE_TEMPLATE/epic.md`), with the `epic` label, a `theme:` label and its pieces as a list. The direction's epics are listed in [direction.md](system-design/direction.md). |
 | Operations side | Planned, not built. The part of the web app people use to run work together: the board, the runs, the resources and the flow. |
 | Self-improvement side | Planned, not built. The part of the web app that shows the AI workspace's tools, pipelines and state, and the lessons and suggestions that runs produce. A suggestion arrives as a pull request on the workspace. |
 | Suggestion | Planned, not built. A change to the AI workspace that the factory proposes from the lessons of runs, as a pull request that a person reviews. |

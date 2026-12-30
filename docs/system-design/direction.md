@@ -76,18 +76,18 @@ That step, the cutover, waits for the epics below to be built, and is one of the
 The standing-role rule stays: the operator is the one standing role, every agent is task-scoped, and no agent starts a run, approves or merges.
 See [ARCHITECTURE.md](../../ARCHITECTURE.md#standing-roles-and-task-scoped-agents).
 
-## Epics to file now
+## Epics
 
 Each epic is a GitHub issue from the [epic template](../../.github/ISSUE_TEMPLATE/epic.md), with the `epic` label, a `theme:` label and its pieces as a list, and it is delivered as [epic-delivery.md](../guides/epic-delivery.md) describes.
 
-1. **Direction** (`theme: factory`).
+1. **Direction** (#181, `theme: factory`).
    - Vision: this page, the README purpose, ARCHITECTURE.md, the glossary and the target diagrams.
-2. **Factory UX** (`theme: ui`).
+2. **Factory UX** (#182, `theme: ui`).
    - Metrics design: dispatch tags and the metric groups, from the step rows, `run.json` and the usage ledger.
    - Operations design: the board, the runs, the resources and the flow in the web app.
    - Self-improvement design: the workspace's tools, pipelines and state, lessons and suggestions as workspace pull requests.
    - Dogfood workspace: this repo's project layer on the workspace template.
-3. **Releases** (`theme: factory`).
+3. **Releases** (#183, `theme: factory`).
    - Release titles: a check that holds pull request titles to the convention, squash merges that take the pull request title, and the choice of making the repo public so the check can block a merge, after a scan of its history for secrets and private names.
    - Release workflow: one engine version from tags, the next version from the commit types, a Release button, and the version shown in the web app and in run records.
 

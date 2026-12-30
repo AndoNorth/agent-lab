@@ -37,7 +37,7 @@ labels: epic
 
 ## Pieces
 
-<!-- One task-list line per piece. A piece becomes an issue once the epic's breakdown spec is approved. -->
+<!-- One task-list line per piece. A piece gets its own issue once its design page is approved. -->
 
 - [ ] 
 
