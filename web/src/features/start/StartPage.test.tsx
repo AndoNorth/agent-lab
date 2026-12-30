@@ -112,8 +112,8 @@ describe('StartPage', () => {
 
     await user.click(await screen.findByRole('radio', { name: /100k/ }))
 
-    expect(screen.getByText(/Plan 10,000/)).toBeInTheDocument()
-    expect(screen.getByText(/Implement 90,000/)).toBeInTheDocument()
+    expect(screen.getByText(/Plan 30,000/)).toBeInTheDocument()
+    expect(screen.getByText(/Implement 70,000/)).toBeInTheDocument()
   })
 
   it('starts the run and opens its page', async () => {

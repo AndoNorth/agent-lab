@@ -1,14 +1,18 @@
 import pytest
 
-from ticket_agent.budget import PRESETS, cost_usd, new_budget
+from ticket_agent.budget import PRESETS, cost_usd, counted_tokens, new_budget
+
+from .conftest import REAL_PLAN_SESSION_USAGE
 
 
+# The plan's share was raised from 10 to 30 percent so a plan session, a re-plan and a question round fit the smallest
+# preset.
 @pytest.mark.parametrize(
     ("preset", "plan", "implement", "total"),
     [
-        ("100k", 10_000, 90_000, 100_000),
-        ("200k", 20_000, 180_000, 200_000),
-        ("400k", 40_000, 360_000, 400_000),
+        ("100k", 30_000, 70_000, 100_000),
+        ("200k", 60_000, 140_000, 200_000),
+        ("400k", 120_000, 280_000, 400_000),
     ],
 )
 def test_presets_split_plan_and_implement(preset, plan, implement, total):
@@ -18,6 +22,27 @@ def test_presets_split_plan_and_implement(preset, plan, implement, total):
     assert budget.phases["plan"].allowance == plan
     assert budget.phases["implement"].allowance == implement
     assert budget.spent_tokens == 0
+
+
+@pytest.mark.parametrize(
+    ("preset", "plan", "implement"),
+    [("100k", 10_000, 90_000), ("200k", 20_000, 180_000), ("400k", 40_000, 360_000)],
+)
+def test_a_run_started_before_plan_sessions_keeps_the_ten_and_ninety_split(preset, plan, implement):
+    budget = new_budget(preset, before_plan_sessions=True)
+
+    assert budget.phases["plan"].allowance == plan
+    assert budget.phases["implement"].allowance == implement
+
+
+def test_the_budget_counts_ten_cache_read_tokens_as_one():
+    assert counted_tokens(new_budget("100k"), REAL_PLAN_SESSION_USAGE) == 4 + 2_195 + 1_108 + 5_094
+
+
+def test_a_run_started_before_plan_sessions_counts_cache_reads_in_full():
+    budget = new_budget("100k", before_plan_sessions=True)
+
+    assert counted_tokens(budget, REAL_PLAN_SESSION_USAGE) == 18_373
 
 
 def test_unknown_preset_is_a_key_error():

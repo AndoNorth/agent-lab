@@ -10,6 +10,7 @@ from temporalio.worker import Worker
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
+from ticket_agent.budget import CACHE_READS_PER_TOKEN
 from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.registry import Registry
 from ticket_agent.worker import build_worker
@@ -217,7 +218,7 @@ async def test_cache_tokens_count_against_the_budget_and_are_recorded(
         handle = await start(skip_env)
         view = await approve_through(handle)
 
-    assert view.budget.phases["implement"].spent == 4_000 + 32_000
+    assert view.budget.phases["implement"].spent == 4_000 + 30_000 // CACHE_READS_PER_TOKEN + 2_000
     row = next(r for r in view.steps if r.step == "implement")
     assert row.detail["cache_read_tokens"] == 30_000
     assert row.detail["cache_creation_tokens"] == 2_000
@@ -2236,6 +2237,10 @@ async def test_a_failed_run_writes_its_record_while_it_waits_for_a_restart(skip_
     assert record["error"] == {"step": "implement", "message": "the harness changed nothing"}
 
 
+# Counted from the usage `failing_investigation` reports, so the two change together.
+INVESTIGATION_TOKENS = 500 + 300 + 200 // CACHE_READS_PER_TOKEN
+
+
 def failing_investigation(job_result, failures: int):
     """An investigate job that fails after using tokens `failures` times, then succeeds."""
     seen = {"n": 0}
@@ -2282,11 +2287,15 @@ async def test_a_failed_session_still_counts_the_usage_it_spent_and_a_retry_adds
     async with worker(skip_env, n8n, runner):
         handle = await start_investigating(skip_env)
         view = await failed_view(skip_env, handle)
-        assert view.budget.spent_tokens == 1_000
-        assert view.budget.phases["plan"].spent == 1_000
+        assert view.budget.spent_tokens == INVESTIGATION_TOKENS
+        assert view.budget.phases["plan"].spent == INVESTIGATION_TOKENS
         assert view.budget.cost_usd > 0
         row = view.steps[-1]
-        assert (row.step, row.status, row.tokens) == (Step.investigate, StepStatus.failed, 1_000)
+        assert (row.step, row.status, row.tokens) == (
+            Step.investigate,
+            StepStatus.failed,
+            INVESTIGATION_TOKENS,
+        )
         assert row.cost_usd == view.budget.cost_usd
         assert row.detail["model"] == "sonnet"
         assert (row.detail["turns"], row.detail["tool_calls"]) == (4, 7)
@@ -2295,8 +2304,8 @@ async def test_a_failed_session_still_counts_the_usage_it_spent_and_a_retry_adds
         view = await at_state(handle, INVESTIGATION_GATE)
         await handle.cancel()
 
-    assert view.budget.spent_tokens == 2_000
-    assert view.budget.phases["plan"].spent == 2_000
+    assert view.budget.spent_tokens == 2 * INVESTIGATION_TOKENS
+    assert view.budget.phases["plan"].spent == 2 * INVESTIGATION_TOKENS
 
 
 async def test_a_failure_with_no_usage_spends_nothing(skip_env, n8n_results, job_result):

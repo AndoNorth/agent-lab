@@ -134,7 +134,7 @@ wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
 act approve_plan
 wait_run "$RUN_ID" '.state == "BUDGET_EXCEEDED"' || true
 check "a large ticket on 100k stops at Budget exceeded with the spend equal to the allowance" 200 \
-  '.state == "BUDGET_EXCEEDED" and .gate.kind == "budget" and .gate.phase == "implement" and .gate.spent == .gate.allowance and .gate.allowance == 90000 and .gate.default_extend_tokens == 90000 and .steps[-1].last_error != null'
+  '.state == "BUDGET_EXCEEDED" and .gate.kind == "budget" and .gate.phase == "implement" and .gate.spent == .gate.allowance and .gate.allowance == 70000 and .gate.default_extend_tokens == 70000 and .steps[-1].last_error != null'
 check "the run keeps the plan it already paid for as one finished row" 200 '[.steps[] | select(.step == "plan")] | length == 1'
 act extend_budget '{"tokens":0}'
 check "an extension of zero tokens is a 400" 400 '.error == "invalid_payload"'
@@ -142,7 +142,7 @@ act extend_budget
 check "Extend is accepted and the run is working again" 202 '.state == "RUNNING"'
 wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
 check "the run continues to the MR gate from the pushed work in progress, without a second plan" 200 \
-  '.state == "AWAITING_MR_REVIEW" and ([.steps[] | select(.step == "plan")] | length == 1) and ([.steps[] | select(.step == "implement")] | length == 2) and .mr.commits == 2 and .budget.phases.implement.allowance == 180000'
+  '.state == "AWAITING_MR_REVIEW" and ([.steps[] | select(.step == "plan")] | length == 1) and ([.steps[] | select(.step == "implement")] | length == 2) and .mr.commits == 2 and .budget.phases.implement.allowance == 140000'
 act approve_mr
 wait_run "$RUN_ID" '.state == "COMPLETED"' || true
 check "and completes after the review" 200 '.state == "COMPLETED"'

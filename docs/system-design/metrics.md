@@ -110,7 +110,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Tokens and cost per run | `tokens` and `cost_usd` of the run | R |
 | Per step | The same per step row. Step `cost_usd` is not in `run.json` today and is new there. | S, R new |
 | Per merged PR | Cost of a run whose outcome is `COMPLETED` and whose merge request was merged, plus the cost of earlier failed or cancelled runs of the same ticket. The run ends at the merge request review gate today, so the merged state needs the code host's answer, which the story that adds this metric reads. | R, new link |
-| Ledger check | For gateway-routed jobs that started inside the retention window, the ledger's total beside the step rows' `detail` `input_tokens` plus `output_tokens`. `run.json` tokens also hold cache tokens, which the ledger does not, so they are not compared. A gap above 5 percent is a warning, and an `estimated` call is marked estimated. | L, S |
+| Ledger check | For gateway-routed jobs that started inside the retention window, the ledger's total beside the step rows' `detail` `input_tokens` plus `output_tokens`. `run.json` tokens also count cache tokens (a cache read as a tenth of a token), which the ledger does not, so they are not compared. A gap above 5 percent is a warning, and an `estimated` call is marked estimated. | L, S |
 
 ### 4. Workspace
 

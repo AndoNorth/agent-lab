@@ -108,6 +108,21 @@ describe('UsagePanel', () => {
     expect(items).toEqual(['haiku - 7,000 tokens - $0.0100', 'sonnet - 5,300 tokens - $0.0331'])
   })
 
+  // Cache reads count a tenth against the budget, so the counted total is less than the columns add up to.
+  it('says how cache reads count when the budget counts them at a fraction', () => {
+    const counting = (cache_reads_per_token?: number) =>
+      runView({ ...view, budget: { ...view.budget, cache_reads_per_token } })
+
+    const { unmount } = render(<UsagePanel view={counting(10)} />)
+    expect(
+      screen.getByText('Cache reads count 1 token in 10 against the budget.'),
+    ).toBeInTheDocument()
+    unmount()
+
+    render(<UsagePanel view={counting(undefined)} />)
+    expect(screen.queryByText(/Cache reads count/)).not.toBeInTheDocument()
+  })
+
   it('renders nothing before a model-backed step has run', () => {
     const { container } = render(
       <UsagePanel view={runView({ steps: [stepRow({ step: 'fetch_ticket' })] })} />,
