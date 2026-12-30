@@ -71,6 +71,8 @@ The trace is redacted and truncated by the runner, and no transcript stays on th
 
 `claude` runs with `--tools` limited to the step's list, `--permission-mode acceptEdits`, `--setting-sources project,local`, `--strict-mcp-config` and `--no-session-persistence`.
 The user's own Claude settings are ignored.
+`--disallowedTools` refuses Read, Glob and Grep under `/proc`, where the session's own environment holds the token, and in the lab user's credential stores: `~/.ssh`, `~/.gnupg`, `~/.claude`, `~/.claude.json`, `~/.config`, `~/.local`, `~/.netrc`, `~/.git-credentials`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.pypirc` and the shell histories (`DENIED_READS` in `hc_dispatch.py`).
+The rest of the home folder stays readable, because the sandbox is under `~/.lab/worktrees` and a deny rule wins over every allow rule, so a rule for the whole home folder would refuse the session its own files.
 The token is never in argv, logs, exceptions, results or Temporal history, and a per-job redactor scrubs the whole job result.
 
 ### Configuration
