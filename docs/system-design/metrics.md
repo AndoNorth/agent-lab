@@ -93,7 +93,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 
 | Metric | Formula | Source |
 | ------ | ------- | ------ |
-| Runs in flight | Runs whose state is not `COMPLETED` or `CANCELLED`, split into running and waiting on a person (a gate, `FAILED`, `PAUSED` or `BUDGET_EXCEEDED`). The code keeps a `FAILED` run open for a restart or a cancel. | live run view |
+| Runs in flight | Runs whose state is not `COMPLETED` or `CANCELLED`, split into running, waiting on you (the five gates before the merge request, `BUDGET_EXCEEDED`, `FAILED` and `PAUSED`, the board's Waiting on you states) and in review (`AWAITING_MR_REVIEW`). The code keeps a `FAILED` run open for a restart or a cancel, and every pause waits for a person's Resume. | live run view |
 | Time per step | `duration_ms` per step name, as median and 90th percentile over a window. Gate rows are left out. | S, R |
 | Waits at gates | `duration_ms` of the gate rows, per gate step | S, R |
 | Rework loops | Count of `gate_actions` whose action is `reject_plan` or `request_changes` (the send-backs), per run. Question rounds are shown as their own number, not as rework. | R |
@@ -206,8 +206,8 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 
 | Screen | Numbers it reads, in the order the captain chose in round 2 question 1: flow and cost first |
 | ------ | ------------------------------------------------------------------- |
-| Operations: resources strip | Runs in flight, host CPU and memory with the factory's share, the Claude share (against other use, from the host's logs) |
-| Operations: board and run list | Per run: state, current step, wait at gate, cost so far |
+| Operations: resources strip | Laid out in [ops-ui.md](ops-ui.md#the-resources-and-flow-view) |
+| Operations: board and run list | Per run: state, current step, cost so far; the time in column comes from `step_started_at`, added to the run summary in [ops-ui.md](ops-ui.md#decisions-after-review) |
 | Operations: run page | The run's steps with time and cost, gate waits, resource peak |
 | Self-improvement: overview | First-pass success, rework loops, guard denials, preflight failures |
 | Self-improvement: workspace use | Pipelines by use (agents and skills wait for a source), failure reasons by step, cost per merged PR |
