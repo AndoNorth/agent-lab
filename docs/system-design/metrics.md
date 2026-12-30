@@ -17,9 +17,9 @@ Both need numbers, and today the numbers are scattered.
 
 - The step rows live in the Temporal workflow state and are gone from the run list once the workflow is old.
 - `run.json` is written when a run ends, but it keeps only part of a step row: no cost, no start time, no error text, no tool calls.
-- The inference gateway keeps one ledger row per model call, keyed by run and job, and answers one run's token total.
+- The inference gateway keeps one ledger row per model call, keyed by run and job, and answers one run's token total, for the jobs routed through it. The `hc` harness does not route through it.
 - Nothing records how much of the computer the factory uses, because the `hc` session name, the worktree and the process tree carry no run id that a monitor can filter on.
-- Nothing stores guard denials, preflight failures or why a step failed, so the self-improvement side has nothing to learn from.
+- Nothing stores guard denials, and a failed step's error text is not in `run.json`, so the self-improvement side has little to learn from.
 
 Without one settled place and one API, each side builds its own reader and the two disagree.
 
@@ -41,13 +41,14 @@ Without one settled place and one API, each side builds its own reader and the t
 
 | Source | What it holds | What it lacks |
 | ------ | ------------- | ------------- |
-| `StepRow` in `python/ticket_agent/models.py` | `step`, `iteration`, `status`, `attempts`, `started_at`, `duration_ms`, `tokens`, `cost_usd`, `last_error`, `feedback`, `detail` (`model`, `input_tokens`, `output_tokens`; for a harness job `job_id`, `turns`, `tool_calls`) and `answers` | It lives in workflow state. The time a run waits at a gate is not a row. |
-| `run.json`, written by the `record_run` activity when a run ends or fails | outcome, ticket, owner, pipeline, per step `step`, `iteration`, `status`, `attempts`, `duration_ms`, `tokens`; `rounds`, `spec_revisions`, `investigation_reworks`, `decision_answers`, `recommendation_overrides`, `gate_actions` (`action`, `by`, `at`), `tokens`, `cost_usd`, `error` | Per step `cost_usd`, `started_at`, `last_error` and `detail`. When a gate opened, so only the time it was acted on is known. |
-| The gateway ledger, `calls` table in `python/inference_gateway/ledger.py` | per model call `ts`, `run_id`, `job_id`, `step` (`plan` or `implement`), `model`, `input_tokens`, `output_tokens`, `status`, `estimated`; `GET /runs/{run_id}/usage` returns one run's or job's totals | No cost, no cache tokens, no list of calls over the API, and no clean-up of old rows. |
-| The harness, `python/agent_runner/harness/hc_dispatch.py` | One `hc` session and one git worktree per job, under `~/.lab/worktrees` on the lab host | The session is named `j` plus 12 random hex characters, so nothing ties it to a run. |
+| `StepRow` in `python/ticket_agent/models.py` | `step`, `iteration`, `status`, `attempts`, `started_at`, `duration_ms`, `tokens`, `cost_usd`, `last_error`, `feedback`, `detail` (`model`, `input_tokens`, `output_tokens`; for a harness job `job_id`, `turns`, `tool_calls`) and `answers` | It lives in workflow state, so it is gone once the workflow is old. Every gate is a row of its own (`approve_plan`, `review_mr`, `approve_investigation`, `approve_spec`, `answer`, `answer_decisions`), whose `started_at` is when the gate opened and `duration_ms` the wait. |
+| `run.json`, written by the `record_run` activity when a run ends or fails | outcome, ticket, owner, pipeline, per step `step`, `iteration`, `status`, `attempts`, `duration_ms`, `tokens`; `rounds`, `spec_revisions`, `investigation_reworks`, `decision_answers`, `recommendation_overrides`, `gate_actions` (`action`, `by`, `at`), `tokens`, `cost_usd`, `error` | Per step `cost_usd`, `started_at`, `last_error` and `detail`. |
+| The gateway ledger, `calls` table in `python/inference_gateway/ledger.py` | per model call `ts`, `run_id`, `job_id`, `step` (`plan` or `implement`), `model`, `input_tokens`, `output_tokens`, `status`, `estimated`; `GET /runs/{run_id}/usage` returns one run's or job's totals | No cost, no cache tokens, no list of calls over the API, and no clean-up of old rows. It holds only calls routed through the gateway: see below. |
+| The harness, `python/agent_runner/harness/hc_dispatch.py` | One `hc` session and one git worktree per job, under `~/.lab/worktrees` on the lab host | The session is named `j` plus 12 random hex characters, so nothing ties it to a run. It starts `claude -p` with the subscription token and no `ANTHROPIC_BASE_URL` (`hc_dispatch.py`), so its model calls never reach the gateway. |
 
 Two facts the design leans on.
-The job id is already `<run_id>-<step>-<n>`, so the gateway ledger can already be summed by run (`workflows.py` builds it for every step). The ledger's `step` column reads only `plan` and `implement` off that id, so the ledger story widens it to every step name.
+The job id is already `<run_id>-<step>-<n>` (`workflows.py` builds it for every step), so ledger rows of gateway-routed jobs can be summed by run. A retried attempt reuses its job id, and the ledger's `step` column reads only `plan` and `implement` off it, so the ledger story widens that to every step name.
+The `hc` harness, which runs the subscription runs, leaves no ledger rows at all. Claude usage per job therefore comes from the step rows (`tokens` and `detail`, which carry run, job, model and cache tokens), and the ledger is the source only for jobs routed through the gateway.
 The workflow already records step cost in `StepRow.cost_usd`, from `python/ticket_agent/budget.py` list prices, so cost does not need a second price table.
 
 ## The dispatch pattern: one run id on everything a run causes
@@ -57,11 +58,11 @@ The same id is stamped on each thing the run starts, so any of them points back 
 
 | What | Today | Tag |
 | ---- | ----- | --- |
-| `hc` session name | `j` + random hex | `sfct-<run_id>-<step>-<n>`, which is the job id with a prefix. A step retry gets the next `n`. |
-| Process scope | none | The session command is wrapped in a transient scope named `sfct-<run_id>-<step>-<n>.scope`, one scope per job, so its CPU and memory are the scope's own counters, and one run is the scopes matching `sfct-<run_id>-*`. |
-| Worktree | `~/.lab/worktrees/<random>` | `~/.lab/worktrees/<run_id>/<step>-<n>`, so one folder per run under the one factory folder, and `du` or a monitor's working-folder match sums a run. |
-| Branch in the template repo | `run/<random>` | `run/<run_id>-<step>-<n>` |
-| Claude usage | The per-run token routes through the gateway at `/run/{run_id}/v1/messages`, so rows already carry run and job | Unchanged. The job id format is the contract, and it gets a test. |
+| `hc` session name | `j` + random hex | `sfct-<job_id>-<attempt>`, where `<job_id>` is `<run_id>-<step>-<n>` and `<attempt>` is 4 random hex characters per attempt. A retried attempt reuses its job id, and a name that is only the job id would collide with what a lost or half-cleaned attempt left, so the suffix stays. |
+| Process scope | none | The session command is wrapped in a transient scope named `sfct-<job_id>-<attempt>.scope`, one scope per job, so its CPU and memory are the scope's own counters, and one run is the scopes matching `sfct-<run_id>-*`. |
+| Worktree | `~/.lab/worktrees/<random>` | `~/.lab/worktrees/<run_id>/<step>-<n>-<attempt>`, so one folder per run under the one factory folder, and `du` or a monitor's working-folder match sums a run. |
+| Branch in the template repo | `run/<random>` | `run/<job_id>-<attempt>` |
+| Claude usage | Gateway-routed jobs have ledger rows carrying run and job. `hc` jobs have none | Per job from the step rows, whose `detail.job_id` is the job id. The ledger is a second source for gateway-routed jobs. The job id format is the contract, and it gets a test. |
 
 How a monitor reads it.
 The captain's Infinitary dashboard attributes CPU and memory to tasks by process roots and working folders.
@@ -85,18 +86,18 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Host CPU and memory | Whole-computer CPU percent and memory used, sampled every 15 seconds | H, new |
 | The factory's share | Sum of the CPU and memory of `sfct-*` scopes (or process-tree roots), divided by the host totals | H, new |
 | Share per run | The same sum for one run's scopes | H, new |
-| Claude usage | Tokens and requests through the gateway in the window, from `calls` | L |
-| Claude share | Gateway tokens in the window divided by the configured token cap of the window. Other use of the same Claude account is not visible to the gateway, so the share is the factory's part of its own allowance, and the page says so. | L plus the existing rate setting |
+| Claude usage | Tokens and cost per job and per run in the window, summed from the step rows. The ledger adds requests for gateway-routed jobs only. | S, R, L for gateway jobs |
+| Claude share | The factory's tokens in the window divided by all Claude Code tokens on the lab host in the window. The other tokens are read from the host's local Claude Code session logs, outside the `sfct-*` worktrees. Round 2 question 3 asks whether to build this or to show usage with no share. | S, H new |
 
 ### 2. Flow
 
 | Metric | Formula | Source |
 | ------ | ------- | ------ |
-| Runs in flight | Runs whose state is not `COMPLETED`, `FAILED` or `CANCELLED`, split into running and waiting at a gate | live run view |
-| Time per step | `duration_ms` per step name, as median and 90th percentile over a window | S, R |
-| Waits at gates | Time from a gate opening to its action. The gate open time is new: the workflow records `gate_opened_at` beside each `gate_actions` entry, which holds only the action time today. | R, new |
-| Rework loops | `spec_revisions + investigation_reworks + rounds` and the count of step rows with `iteration > 1`, per run | R, S |
-| First-pass success | Share of ended runs with outcome `COMPLETED` and zero rework loops and no step with `attempts > 1` | R |
+| Runs in flight | Runs whose state is not `COMPLETED` or `CANCELLED`, split into running and waiting on a person (a gate, `FAILED`, `PAUSED` or `BUDGET_EXCEEDED`). The code keeps a `FAILED` run open for a restart or a cancel. | live run view |
+| Time per step | `duration_ms` per step name, as median and 90th percentile over a window. Gate rows are left out. | S, R |
+| Waits at gates | `duration_ms` of the gate rows, per gate step | S, R |
+| Rework loops | Count of `gate_actions` whose action is `reject_plan` or `request_changes` (the send-backs), per run. Question rounds are shown as their own number, not as rework. | R |
+| First-pass success | Of the ended runs (`COMPLETED` or `CANCELLED`), the share with outcome `COMPLETED`, zero send-backs and no step with `attempts > 1` | R |
 | CI fix attempts | Count of `watch_ci` rows with `iteration > 1` per run | S, R |
 
 ### 3. Cost
@@ -106,33 +107,33 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Tokens and cost per run | `tokens` and `cost_usd` of the run | R |
 | Per step | The same per step row. Step `cost_usd` is not in `run.json` today and is new there. | S, R new |
 | Per merged PR | Cost of a run whose outcome is `COMPLETED` and whose merge request was merged, plus the cost of earlier failed or cancelled runs of the same ticket. The run ends at the merge request review gate today, so the merged state needs the code host's answer, which the story that adds this metric reads. | R, new link |
-| Ledger check | The ledger's total for the run beside `run.json` tokens. A gap above 5 percent is shown as a warning, and an `estimated` call is marked estimated. | L, R |
+| Ledger check | For gateway-routed jobs only, the ledger's total beside the step rows' `detail` `input_tokens` plus `output_tokens`. `run.json` tokens also hold cache tokens, which the ledger does not, so they are not compared. A gap above 5 percent is a warning, and an `estimated` call is marked estimated. | L, S |
 
 ### 4. Workspace
 
 | Metric | Formula | Source |
 | ------ | ------- | ------ |
-| Agent, skill and pipeline use | Count of jobs per agent name, per skill invoked and per pipeline id, from the run record and the session's trace | R, W new |
+| Agent, skill and pipeline use | Per pipeline id: count of runs, from `run.json`. Per agent and per skill: these wait. No run records an agent name today, because a pipeline step's `agent:` is parsed and never read, and `hc` sessions get no Skill tool, so a trace holds no skill call. They are filled once steps run as their named agent and a session can invoke a skill. | R; agent and skill wait |
 | Guard denials | Tool calls the workspace's hooks or the allow list refused, by rule | W, new |
-| Preflight failures | `.claude/preflight.sh` non-zero exits, with the failing check's name | W, new |
+| Preflight failures | Failed `preflight` step rows, whose `last_error` carries the `FAIL` lines that name the failing checks | S, R new |
 | Failure reasons by step | Count of failed step rows by step and by the error kind in `last_error` (`timeout`, `harness_error`, a validation error and so on) | S, R new |
 
-W events come from the runner, which already reads the session's event stream for the trace (`python/agent_runner/trace.py`).
-It writes one small `workspace-events.json` artifact per job, named by the existing artifact rules with the runner as writer, and `run.json` references it.
-Denials and skill use are read from the trace's tool results and hook output, so a lab with no hooks reports zero, not an error.
+W events are guard denials only. They come from the runner, which already reads the session's event stream for the trace (`python/agent_runner/trace.py`).
+The runner keeps each job's trace for 24 hours only, so the wrapper builds one run-level `workspace-events.json` from the job traces before they expire and writes it as an engine artifact. Artifact names have one writer from a fixed table, so story 6 adds the name to `python/agent_runner/artifacts.py` and its row to [sdlc/artifacts.md](sdlc/artifacts.md).
+Denials are read from the trace's tool results and hook output, so a lab with no hooks reports zero, not an error.
 
 ## Where metrics are stored
 
-Recommendation: one SQLite file in the wrapper's state, `metrics.db`, beside the run artifacts volume, written by the wrapper and rebuildable.
+Recommendation: one SQLite file, `metrics.db`, written by the wrapper. The wrapper has no writable volume today (its compose service mounts only read-only seeds and pipelines, and the artifacts volume is the runner's), so story 2 adds a wrapper data volume.
 
 | Table | One row per | Filled from |
 | ----- | ----------- | ----------- |
 | `runs` | Run | `run.json` when it is written, plus the live view while the run is in flight |
 | `steps` | Step row | `run.json`, with the new step fields |
-| `gates` | Gate opened | `gate_opened_at`, `gate_actions` |
+| `usage` | Job | The step rows' tokens and `detail`, plus the gateway ledger totals for gateway-routed jobs, copied when the run ends, so they outlive the ledger's 90 days |
 | `samples` | 15-second host sample, and one per `sfct-*` scope | The host sampler |
 | `rollups` | Hour of samples | Folded from `samples` |
-| `workspace_events` | Denial, preflight failure or skill use | `workspace-events.json` |
+| `workspace_events` | Guard denial | `workspace-events.json` |
 
 The gateway ledger stays where it is and keeps its own table.
 The wrapper reads the ledger over the gateway's existing API (extended below) and never opens its file, so the two services stay separate.
@@ -153,18 +154,19 @@ Recommendation, which round 2 question 2 asks the captain to confirm.
 | Data | Kept | Why |
 | ---- | ---- | --- |
 | `run.json` and run artifacts | Unchanged: they are the record and the evidence | The metrics database can be rebuilt from them |
-| `runs`, `steps`, `gates`, `workspace_events` | 365 days | A year is enough to see a trend across releases, and rows are small |
+| `runs`, `steps`, `usage`, `workspace_events` | 365 days | A year is enough to see a trend across releases, and rows are small |
 | Raw host samples | 14 days | Needed to explain a recent spike, and the largest table |
 | Hourly rollups | 180 days | Keeps the shape of use after raw samples are gone |
 | Gateway ledger `calls` | 90 days, then deleted by the gateway | The ledger has no clean-up today and grows with every call |
 
 Pruning runs once a day inside the wrapper and writes a count of deleted rows to its log.
-Deleting `metrics.db` loses samples and rollups only, and a rebuild restores the rest.
+Deleting `metrics.db` loses samples, rollups and the ledger totals of runs older than 90 days, and a rebuild restores the rest from `run.json`.
 
 ## The API both sides read
 
 The wrapper (`python/ticket_agent/api.py`) already serves `/runs`, `/runs/active` and `/rate` behind the engine key.
 This adds read-only endpoints beside them.
+The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, forwards `GET /webhook/api/metrics/*` and `GET /webhook/api/runs/{run_id}/metrics` to these paths, and the web app's `web/src/lib/api.ts` reads the webhook paths.
 Both sides of the web app use the same ones, so a number cannot differ between them.
 
 | Endpoint | Returns | Read by |
@@ -173,7 +175,7 @@ Both sides of the web app use the same ones, so a number cannot differ between t
 | `GET /metrics/resources?window=1h&by=run` | Host series, factory series, and per-run series when `by=run`; the sampling method per point | Operations side |
 | `GET /metrics/flow?window=7d` | Runs in flight, step time percentiles by step, gate waits, rework counts, first-pass rate, CI fix attempts | Both sides |
 | `GET /metrics/cost?window=30d&by=step` | Tokens and cost per run, per step or per merged PR, with the ledger check | Both sides |
-| `GET /metrics/workspace?window=30d` | Use by agent, skill and pipeline, denials by rule, preflight failures, failure reasons by step | Self-improvement side |
+| `GET /metrics/workspace?window=30d` | Use by pipeline (agent and skill when they have a source), denials by rule, preflight failures, failure reasons by step | Self-improvement side |
 | `GET /runs/{run_id}/metrics` | One run: its steps with cost, time and tokens, its gate waits, its resource peak, its ledger total | The run page |
 
 Rules every endpoint follows.
@@ -183,7 +185,7 @@ Rules every endpoint follows.
 - Money is `cost_usd` as a number rounded to 6 places, as in the run view. Time is milliseconds. Shares are 0 to 1.
 - Data about the lab host is served from the sampler's last report, and a host that has not reported answers `sampler: "offline"`, which the screens show.
 
-The gateway gains one read endpoint, `GET /usage/calls?since=<ts>` behind the same key, returning rows in pages, so the wrapper can fill and check its tables without reading the gateway's file.
+The gateway gains one read endpoint, `GET /usage/calls?since=<ts>` behind the same key, returning rows in pages, so the wrapper can copy ledger totals into `usage` and run the ledger check without reading the gateway's file.
 
 ## What the screens show
 
@@ -210,17 +212,21 @@ Each has a recommendation and a default.
 2. **How long are metrics kept?**
    Recommendation and default: the table under "How long metrics are kept", with 365 days for run rows and 14 days for raw samples.
    A shorter window saves disk and loses year-on-year comparison. A longer one costs more disk for samples only.
+3. **What is the Claude share measured against?**
+   The plan asked for the factory's share of Claude usage against other use. The gateway cannot give it, because subscription runs bypass it.
+   (b) Recommendation and default: read other Claude Code token counts from the lab host's local session logs, so the share is the factory's tokens over all Claude Code tokens on that host. It gives the real share and depends on a log format Claude Code does not promise.
+   (c) Show the factory's usage with no share. It is always correct and does not say how much of the allowance the factory takes.
 
 ## Build stories
 
 Each is one pull request and works alone, in this order.
 
-1. **Record the missing fields.** Step `cost_usd`, `started_at`, `last_error` and `detail` in `run.json`, and `gate_opened_at` beside each gate action. Proof: a mock-stack run's `run.json` holds them.
-2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups. Proof: the endpoints answer on the mock stack after a run.
-3. **Dispatch tags.** Session, scope, worktree and branch names from the run id, with a test that each name parses back to its run id. Proof: a mock-stack job's names, and a harness unit test.
-4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point. Proof: a sampled run's scope shows under its run id.
-5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the 90-day delete, the ledger check on cost. Proof: a unit test of the delete and the endpoint on the mock stack.
-6. **Workspace events.** The runner writes `workspace-events.json`, the wrapper stores it, `/metrics/workspace`. Proof: a seeded denial shows in the endpoint.
+1. **Record the missing fields.** Step `cost_usd`, `started_at`, `last_error` and `detail` in `run.json`. Proof: a mock-stack run's `run.json` holds them.
+2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups, the wrapper data volume, and the n8n webhook for them. Proof: the endpoints answer on the mock stack after a run.
+3. **Dispatch tags.** Session, scope, worktree and branch names from the job id and a per-attempt suffix, with a test that each name parses back to its run id and that two attempts of one job get different names. Proof: a mock-stack job's names, and a harness unit test.
+4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, and the webhook path for it. Proof: a sampled run's scope shows under its run id.
+5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the 90-day delete, the widened `step` column, the ledger check on gateway-routed jobs. Proof: a unit test of the delete and the endpoint on the mock stack.
+6. **Workspace events.** The wrapper builds `workspace-events.json` from the job traces, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
 7. **Seed runs for the mock stack.** A script that starts a fixed set of runs on the mock stack so the screens have data. Proof: the run list on the mock stack shows them.
 8. **Pruning.** The daily prune of metrics rows and its log line. Proof: a unit test with rows past their window.
 
@@ -230,7 +236,7 @@ The operations and self-improvement designs file the screens that read these end
 
 - A transient scope needs a user service manager on the lab host. The fallback is the process-group root, and the sampler names the method.
 - `run.json` is written when a run ends, so a run that crashes before that has live numbers only. The wrapper backfills `runs` from the live view at each state change.
-- The Claude share is the factory's part of its own cap. If the captain wants the computer-wide Claude share, a later story needs the account's usage report.
+- The Claude share reads other Claude Code use from local session logs, whose format Claude Code does not promise. The sampler marks the share `partial` when it cannot read them, and question 3 offers the option with no share.
 
 ## References
 

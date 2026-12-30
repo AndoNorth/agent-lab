@@ -48,6 +48,7 @@ A team may add artifacts under its own prefix, such as `team-frontend/visual-dif
 | `review.md` | close | session | proposed | The findings of a review, when one ran. |
 | `summary.md` | close | session | proposed | Intent, validation and risk. It becomes the merge request description. |
 | `run.json` | close | engine | designed | Base SHA, steps and durations, rounds, gate actions and who took them, tokens, outcome. |
+| `workspace-events.json` | close | engine | proposed | Guard denials of the run, by rule, built from the job traces before they expire. Read by the metrics API. |
 
 ## Declaring inputs and outputs in a pipeline
 
