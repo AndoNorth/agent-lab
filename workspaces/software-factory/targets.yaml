@@ -1,0 +1,20 @@
+# The run target for this repo, in the format of python/targets.yaml. Point SFCT_TARGETS_FILE at it in a deployment.
+# `verify` is what a run executes before it hands back: the CI commands, in CI's order. Each runs from the repo root.
+default: ai-atm-n8n
+targets:
+  - id: ai-atm-n8n
+    name: Software factory engine
+    kind: real
+    project: AndoNorth/ai-atm-n8n
+    base: main
+    workdirs: [".", "python", "web", "workflows", "scripts", "stacks", "docs", "workspace-template", "workspaces"]
+    context: ["AGENTS.md", "README.md", "ARCHITECTURE.md"]
+    write: true
+    verify:
+      - cd python && uv run --frozen ruff format --check
+      - cd python && uv run --frozen ruff check
+      - cd python && uv run --frozen pytest
+      - cd web && npm run fmt:check
+      - cd web && npm test
+      - cd web && npm run lint
+      - cd web && npm run build

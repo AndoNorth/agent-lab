@@ -49,6 +49,7 @@ The AI workspace carries the repos' context and skills, and the registry is a fa
 | `workdirs` | The working directories the Start page offers (`.` is the whole repo) |
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
 | `read_repos` | Other targets offered read only for context (recorded, not used yet) |
+| `verify` | Commands a run executes from the repo root before it hands back, in order (recorded, not run by the engine yet) |
 | `write` | `true` when the run may push and open a merge request. `false` means plan only |
 
 ### Run input

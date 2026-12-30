@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 import targets
@@ -93,3 +95,22 @@ def test_resolve_workdir_refuses_a_symlink_out_of_the_checkout(tmp_path):
 
     with pytest.raises(TargetError, match="leaves the repository"):
         targets.resolve_workdir(repo, "link")
+
+
+def test_software_factory_layer_target_carries_the_ci_commands_as_its_verify_list():
+    # The layer's targets file (workspaces/software-factory/targets.yaml) must stay loadable by the engine, and its
+    # verify list must be the commands .github/workflows/ci.yml runs for python and web.
+    layer = Path(__file__).resolve().parents[3] / "workspaces" / "software-factory" / "targets.yaml"
+
+    reg = targets.load(layer)
+
+    assert reg.get(None).id == "ai-atm-n8n"
+    assert reg.get("ai-atm-n8n").verify == (
+        "cd python && uv run --frozen ruff format --check",
+        "cd python && uv run --frozen ruff check",
+        "cd python && uv run --frozen pytest",
+        "cd web && npm run fmt:check",
+        "cd web && npm test",
+        "cd web && npm run lint",
+        "cd web && npm run build",
+    )

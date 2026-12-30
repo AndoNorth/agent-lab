@@ -1,0 +1,18 @@
+# The areas of the factory engine, for a spec's `factory.domains`. This replaces the template's generic list.
+domains:
+  - id: wrapper
+    description: The wrapper and the Temporal workflow with its activities (python/ticket_agent)
+  - id: agent-runner
+    description: The agent runner, its harnesses and its guard (python/agent_runner)
+  - id: inference-gateway
+    description: The shared inference gateway and its limits (python/inference_gateway)
+  - id: web
+    description: The React web app (web/)
+  - id: n8n-workflows
+    description: The n8n workflows and the tracker and code host backends (workflows/, python/n8n_integration)
+  - id: stacks-scripts
+    description: The compose stacks, the scripts that run them and CI (stacks/, scripts/, .github/)
+  - id: docs
+    description: Documentation only
+  - id: workspace-template
+    description: The shared workspace template and this layer (workspace-template/, workspaces/)

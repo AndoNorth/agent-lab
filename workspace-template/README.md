@@ -13,6 +13,7 @@ Copy it, fill in `repos/` for your own repositories, and deploy the copy next to
 - `.claude/settings.json` - permissions and hooks.
 - `.claude/hooks/` - the command guard: `dangerous-patterns.txt` is the denylist, `deny-dangerous.sh` is the PreToolUse hook on Bash, and `test-guard.sh` is its test suite.
   Put patterns that name your own hosts and paths in `.claude/hooks/local-patterns.txt`, which the guard reads too and the template leaves out.
+  Put the test cases for those patterns in `.claude/hooks/local-cases.sh`, which `test-guard.sh` runs after its own (the template leaves it out too).
   Edit the patterns file to tune it, add a block and an allow case to the tests, and run `.claude/hooks/test-guard.sh`.
 - `pipelines/` - one YAML file per pipeline, `default.yaml` reproduces the factory's built-in flow, `investigate-first.yaml` and `shaped.yaml` add an investigation or a shaping phase before the code is written.
 - `domains.yaml` and `locks.yaml` - the domains and lock types a spec's `factory` block may name. The factory refuses a spec with a value that is not listed.

@@ -1,0 +1,18 @@
+# This project's denied commands, read by deny-dangerous.sh after dangerous-patterns.txt. One POSIX-ERE regex per line.
+
+# The serving stack: a run must never bring up, take down or rebuild the stack that is serving it
+(^|[;&|[:space:]])(\./)?(scripts/)?stack\.sh[[:space:]]+[a-z-]+[[:space:]]+(up|down|restart|reset)([[:space:]]|$)
+(^|[;&|[:space:]])docker[[:space:]]+compose[^;&|]*[[:space:]](up|down|restart|stop|rm|build)([[:space:]]|$)
+(^|[;&|[:space:]])docker-compose[[:space:]]
+
+# .env files hold the integration key and tokens; .env.example is fine
+(^|[;&|[:space:]])(cat|less|more|head|tail|bat|cp|mv|source|\.|grep|rg|sed|awk|base64|xxd|strings)[[:space:]][^;&|]*\.env([[:space:]"';&|]|$)
+>>?[[:space:]]*["']?[^[:space:];&|]*\.env([[:space:]"';&|]|$)
+
+# n8n's credential encryption key must never be read or printed, and changing it makes saved credentials unreadable
+N8N_ENCRYPTION_KEY
+
+# Removing Docker volumes loses n8n's credentials and the run history
+(^|[;&|[:space:]])docker[[:space:]]+volume[[:space:]]+(rm|prune)([[:space:]]|$)
+(^|[;&|[:space:]])docker[[:space:]]+(system|builder)[[:space:]]+prune[^;&|]*--volumes
+(^|[;&|[:space:]])docker[[:space:]]+(container[[:space:]]+)?rm[^;&|]*[[:space:]](-v|--volumes)([[:space:]]|$)

@@ -245,6 +245,11 @@ check allow 'kubectl logs api-0 -n services'
 check allow 'kubectl describe pod api-0 -n services'
 check allow 'kubectl get pods -o name | grep sudo-test'
 
+# A deployment's own cases for local-patterns.txt. The file is optional and uses check() above.
+LOCAL_CASES="$(dirname "$GUARD")/local-cases.sh"
+# shellcheck disable=SC1090
+[ -f "$LOCAL_CASES" ] && . "$LOCAL_CASES"
+
 echo ""
 echo "passed: $pass, failed: $fail"
 [ "$fail" -eq 0 ] || exit 1
