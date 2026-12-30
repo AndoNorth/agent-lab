@@ -26,14 +26,14 @@ The captain answered all six on the round 2 card; recommendations and answers ar
 5. **Where do the resources go?**
    Answered (a): a tile strip on the board and the full view at `/resources`. The alternative was the page only.
 6. **Which build stories are filed?**
-   Answered (b): all five, with stories 4 and 5 marked as waiting on their metrics stories. Filing follows [epic-delivery.md](../guides/epic-delivery.md), after the open points below are settled, because they change stories 1 and 3.
+   Answered (b): all five, with stories 4 and 5 marked as waiting on their metrics stories. The stories are filed now, as the captain asked, and are written with the two decisions above.
 
-## Open points for the captain
+## Decisions after review
 
-Two findings of the review change the design and need a call, and neither has a default that ships without it.
+Two findings of the review needed a call, and the captain made both.
 
-1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run today, so a card would show the run's whole age, not its wait. Recommended: add the current step row's `started_at` to the run summary, and count the card's time from it. Without it the card shows no time in column.
-2. **The run page panel.** The run page already tells waiting from working in its header and its step timeline, so three bars repeat numbers it shows. Recommended: one line above the Usage table naming the largest step of time, tokens and cost, with the resource peak when it exists, and no bars. The section below describes the bars; it shrinks to that line if you agree.
+1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run (`python/ticket_agent/service.py`), so it cannot give a wait. Decided: the engine adds the current step row's `started_at` to the run list's summary, and a card counts its time in column from it. A gate step starts when its wait begins, so for a Waiting on you card it is the wait so far. This is a small engine change inside story 1.
+2. **The run page panel.** The run page already shows waiting against working in its header and each step's time in its timeline and Usage table. Decided: a new panel with time, token and cost bars, as designed in "The run page: where time and tokens went". It adds the share of each step and the largest one, which the page does not show.
 
 ## Problem
 
@@ -113,7 +113,7 @@ A paused run needs a person too, because every pause, the inference limit's incl
 
 - The issue key and title, the state badge the app already draws, and the current step.
 - Cost so far and tokens against the budget, from the run summary.
-- How long the card has been in its column. The run list's `updated_at` is the start time for every open run today, so this needs the change in open point 1, and the card shows no time in column until it is made.
+- How long the card has been in its column. Counted from the current step's `started_at`, which story 1 adds to the run summary, because `updated_at` is the start time of every open run today.
 - The action buttons of the next section. The card opens the run page when pressed anywhere else.
 
 A Waiting on you card is drawn with the warning colour of the badge, so the column reads at a glance.
@@ -202,8 +202,8 @@ They are listed in build order.
 The mock stack seeds issues, not finished runs, so the proofs that show a populated board use the seed story of the metrics design (its story 7) or start runs by the verifier's own journey, as `verify-sfct-web` does today.
 
 1. **Board, read-only.**
-   `web/src/lib/board.ts` maps an issue list and a run list to the five columns with the table above, the `/board` route, a Board item in the header and a count on it. Cards show key, title, badge, step, cost and time in column.
-   Proof: a unit test names every `RunState` and its column. `verify-sfct-web`: start a run on `HOOK-102`, its card is in Running, then in Waiting on you at the plan gate, then in Review, then in Done, with a screenshot of each.
+   `web/src/lib/board.ts` maps an issue list and a run list to the five columns with the table above, the `/board` route, a Board item in the header and a count on it. Cards show key, title, badge, step, cost and time in column. The engine adds `step_started_at`, the current step row's `started_at`, to each run in `GET /webhook/runs` and to `RunSummary` in `web/src/lib/types.ts`.
+   Proof: a Python test that the run list carries `step_started_at` for an open run, and a unit test that names every `RunState` and its column. `verify-sfct-web`: start a run on `HOOK-102`, its card is in Running, then in Waiting on you at the plan gate, then in Review, then in Done, with a screenshot of each.
 2. **Card actions.**
    Start with the budget preset, the approval peeks, Answer links to the run page, Pause, Resume, Cancel, Extend budget and Restart, all through `web/src/lib/actions.ts` and the existing API calls.
    Proof: `verify-sfct-web`: approve the plan from the board and see the same run state the API reports. A stale card is refused with the 409 message. Cancel from the board shows the run as Cancelled in Done.
@@ -217,13 +217,13 @@ The mock stack seeds issues, not finished runs, so the proofs that show a popula
    `/resources` with the host and factory series, per-run rows, Claude usage and the share, and the offline and partial states.
    Proof: a sampled run's scope shows under its run id, and with the sampler stopped the page says the host has not reported. Waits on metrics stories 3 and 4.
 
-Stories 1 to 3 need no new engine work and can start at once.
+Story 1 adds one field to the run list, and stories 2 and 3 need no new engine work. Stories 1 to 3 can start at once.
 Stories 4 and 5 are blocked by the metrics stories named in each.
 Metrics story 7 (seed runs) serves the proofs of all five.
 
 ## Risks
 
-- A card's time in column is wrong until the run summary carries the current step's start (open point 1). Gate waits are exact only in the metrics API, so the card is an estimate and the Waits at gates bars are the record.
+- A card's time in column counts from the current step's start, so a long working step shows its own length, not a wait. Gate waits of ended runs are exact only in the metrics API, and the Waits at gates bars are the record.
 - A one-click path past the peek would let a plan be approved unread. The design keeps the peek, and question 2 lets the captain choose otherwise.
 - The board and the run list show the same runs, so a person can wonder which to use. The board is for acting and the run list is for filtering, and both read the same capped list. The header names them for that.
 - The board polls the run list, which reads each run's workflow. A large number of open runs makes that read slow, and the shared use epic revisits it.

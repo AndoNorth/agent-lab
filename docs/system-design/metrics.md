@@ -207,7 +207,7 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 | Screen | Numbers it reads, in the order the captain chose in round 2 question 1: flow and cost first |
 | ------ | ------------------------------------------------------------------- |
 | Operations: resources strip | Laid out in [ops-ui.md](ops-ui.md#the-resources-and-flow-view) |
-| Operations: board and run list | Per run: state, current step, cost so far; the time in column waits on the run summary change in [ops-ui.md](ops-ui.md#open-points-for-the-captain) |
+| Operations: board and run list | Per run: state, current step, cost so far; the time in column comes from `step_started_at`, added to the run summary in [ops-ui.md](ops-ui.md#decisions-after-review) |
 | Operations: run page | The run's steps with time and cost, gate waits, resource peak |
 | Self-improvement: overview | First-pass success, rework loops, guard denials, preflight failures |
 | Self-improvement: workspace use | Pipelines by use (agents and skills wait for a source), failure reasons by step, cost per merged PR |
