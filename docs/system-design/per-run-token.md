@@ -73,6 +73,9 @@ The trace is redacted and truncated by the runner, and no transcript stays on th
 The user's own Claude settings are ignored.
 `dontAsk` refuses every call that needs approval and is not in `--allowedTools`.
 `acceptEdits` would also run `touch`, `mkdir`, `cp`, `mv` and `rm` with no entry for them.
+`--allowedTools` approves Edit and Write only under `./work/project`, the folder copied back over the job workspace (`EDIT_RULE` in `hc_dispatch.py`).
+A bare `Edit,Write` approval would let a session change any file the lab user can write, such as other runs' sandboxes, the template workspace the next run is cut from and the sandbox's own `AGENTS.md`.
+Claude Code applies that rule to Write and to the output redirect of a listed command as well, and takes its `./` path from the session's folder, the sandbox root.
 `--disallowedTools` refuses Read, Glob and Grep under `/proc`, where the session's own environment holds the token, in `$XDG_RUNTIME_DIR`, where every job's token and prompt wait until that job's session starts, and in the lab user's credential stores: `~/.ssh`, `~/.gnupg`, `~/.claude`, `~/.claude.json`, `~/.config`, `~/.local`, `~/.netrc`, `~/.git-credentials`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.pypirc` and the shell histories (`DENIED_READS` in `hc_dispatch.py`).
 The session's shell fills in `$XDG_RUNTIME_DIR`, because only the lab host knows where it is.
 The rest of the home folder stays readable, because the sandbox is under `~/.lab/worktrees` and a deny rule wins over every allow rule, so a rule for the whole home folder would refuse the session its own files.
@@ -89,7 +92,7 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 | `SFCT_HC_WORKSPACE` | Template workspace the worktree is cut from | none |
 | `SFCT_HC_WORKSPACE_SOURCE` | Checkout of this repo on the core. When set, each run's first job builds `SFCT_HC_WORKSPACE` from it with its `scripts/build-workspace.sh` | none, no build |
 | `SFCT_HC_WORKSPACE_LAYER` | The layer under `workspaces/` that build lays over the template | `agent-lab` |
-| `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, the harness passes the `permissions.allow` entries of the workspace's `.claude/settings.json` as `--allowedTools`, because Claude Code ignores that list in a sandbox nobody has trusted. A listed command runs and any other is refused, except the commands Claude Code counts as read-only, such as `ls`, `cat` and `grep`, which run inside the sandbox only. An entry that is not a permission rule fails the step | off |
+| `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, the harness passes the `permissions.allow` entries of the workspace's `.claude/settings.json` as `--allowedTools`, because Claude Code ignores that list in a sandbox nobody has trusted. A listed command runs and any other is refused, except the commands Claude Code counts as read-only, such as `ls`, `cat` and `grep`, which run inside the sandbox only. An entry that is not a permission rule, or an Edit or Write entry, which would approve edits outside `./work/project`, fails the step | off |
 | `SFCT_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
 
 `factory()` raises `HarnessUnavailable` naming `SFCT_HC_MACHINE` or `SFCT_HC_WORKSPACE` when either is empty.
