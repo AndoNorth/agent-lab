@@ -62,6 +62,7 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 3. Tar the working files into the worktree, skipping symlinks.
 4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.
 5. Start `claude -p` through `hc run --bg`, which reads the file into the child environment and deletes it first.
+   `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` point Claude Code's own state for the session (`.claude.json`, its backups, synced account settings, project memory, the session folders and its temp folder) at `.claude-session/` in the worktree, so none of it is left in the lab user's home or `/tmp`.
 6. Wait with a `timeout` wrapper and a `kill -0` liveness probe on a pid file.
 7. Tar the result back, skipping symlinks, and remove the worktree and any staged file.
 
@@ -78,6 +79,7 @@ A bare `Edit,Write` approval would let a session change any file the lab user ca
 Claude Code applies that rule to Write and to the output redirect of a listed command as well, and takes its `./` path from the session's folder, the sandbox root.
 `--disallowedTools` refuses Read, Glob and Grep under `/proc`, where the session's own environment holds the token, in `$XDG_RUNTIME_DIR`, where every job's token and prompt wait until that job's session starts, and in the lab user's credential stores: `~/.ssh`, `~/.gnupg`, `~/.claude`, `~/.claude.json`, `~/.config`, `~/.local`, `~/.netrc`, `~/.git-credentials`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.pypirc` and the shell histories (`DENIED_READS` in `hc_dispatch.py`).
 The session's shell fills in `$XDG_RUNTIME_DIR`, because only the lab host knows where it is.
+It also refuses every worktree's `.claude-session/`, its own included, which holds what `~/.claude` held before.
 The rest of the home folder stays readable, because the sandbox is under `~/.lab/worktrees` and a deny rule wins over every allow rule, so a rule for the whole home folder would refuse the session its own files.
 The token is never in argv, logs, exceptions, results or Temporal history, and a per-job redactor scrubs the whole job result.
 

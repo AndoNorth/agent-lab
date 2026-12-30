@@ -4,11 +4,17 @@
 It takes the flags and the stdin prompt the hc dispatch harness gives the real binary, needs the same run token in its
 environment, and prints a stream-json result. A session with no Edit tool (the plan step) reads README.md under
 ./work/project and answers with a plan. Any other session edits that file, so the harness has a change to copy back.
+Like the real binary, it leaves its own state where Claude Code keeps it (write_state), so a check of the host after a
+run sees what a real session would have left.
 """
 
 import json
 import os
+import re
 import sys
+import tempfile
+import time
+import uuid
 
 # The model ids claude 2.1.337 names in its init event for these aliases. Like the real binary, any other name is used
 # as given.
@@ -17,6 +23,25 @@ ALIASES = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "
 
 def emit(event: dict) -> None:
     print(json.dumps(event), flush=True)
+
+
+def write_state() -> None:
+    """Writes the files claude 2.1.301 left for each -p session on a lab host, in the places it chose: .claude.json in
+    CLAUDE_CONFIG_DIR, else the home folder; a backup of it, the project's memory folder and the sessions folder in
+    CLAUDE_CONFIG_DIR, else ~/.claude; and its temp folder claude-<uid> in CLAUDE_CODE_TMPDIR, else the system temp
+    folder. It leaves out $XDG_RUNTIME_DIR/cc-socks, which the real binary shares between sessions and leaves empty."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    state = config or os.path.expanduser("~/.claude")
+    project = re.sub(r"[^A-Za-z0-9]", "-", os.getcwd())
+    for folder in ("backups", os.path.join("projects", project, "memory"), "sessions"):
+        os.makedirs(os.path.join(state, folder), exist_ok=True)
+    settings = json.dumps({"firstStartTime": time.time(), "userID": uuid.uuid4().hex})
+    backup = os.path.join(state, "backups", f".claude.json.backup.{int(time.time() * 1000)}")
+    for path in (os.path.join(config or os.path.expanduser("~"), ".claude.json"), backup):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(settings)
+    temp = os.environ.get("CLAUDE_CODE_TMPDIR") or tempfile.gettempdir()
+    os.makedirs(os.path.join(temp, f"claude-{os.getuid()}"), exist_ok=True)
 
 
 def tool(args: list[str]) -> str:
@@ -31,6 +56,7 @@ def main(args: list[str]) -> int:
     if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
         print("fake-claude: CLAUDE_CODE_OAUTH_TOKEN is not set", file=sys.stderr)
         return 1
+    write_state()
     prompt = sys.stdin.read()
     model = args[args.index("--model") + 1] if "--model" in args else "fake-claude"
     usage = {"input_tokens": 120, "output_tokens": 40, "cache_read_input_tokens": 0}

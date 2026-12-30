@@ -81,6 +81,7 @@ It needs no account, no Claude token, no administrator step and no file outside 
 - The container runs sshd, git, `hc` and a fake `claude` (`python/dispatch_host/`).
   The fake prints a stream-json result, reads `README.md` and answers with a plan in the plan step, and edits that file in an implement step.
   Its init event names the model id the real binary resolves an alias to (`haiku` is `claude-haiku-5-5`), which is what the step rows record.
+  It also writes Claude Code's own state (`.claude.json`, `.claude/`, `claude-<uid>`) where the real binary does, so a check of the host after a run sees what a real session leaves.
 - `launch.sh` makes an ed25519 key in `$SFCT_VERIFY_EVIDENCE_DIR/stack/dispatch/`. The runner mounts the private half, and the host accepts the public half. `hc` pairs on the first run.
 - At start the host copies `workspace-template/` (mounted read-only) into its own filesystem and commits it there.
   `hc_dispatch` commits a snapshot into the folder it points at, so `SFCT_HC_WORKSPACE` is that copy, never the repo.

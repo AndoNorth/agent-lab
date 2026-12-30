@@ -2,15 +2,16 @@
 
 The sandbox is a git worktree of a template workspace, in the dispatching user's own home. The job's workspace is
 copied into it, the run token is staged as a 0600 file on tmpfs (over stdin, never argv) and read into the session
-environment as it starts, and the changed files are copied back over the job workspace. The sandbox, the staged files
-and the `hc` session are removed on success, failure, timeout and cancel.
+environment as it starts, and the changed files are copied back over the job workspace. Claude Code keeps its own state
+for the session in the sandbox too (SESSION_STATE). The sandbox, the staged files and the `hc` session are removed on
+success, failure, timeout and cancel.
 
 Limits: files the agent deletes in the sandbox are not deleted in the job workspace, and the agent runs as the lab
 user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refused only /proc, the runtime folder where
-the tokens are staged and the credential stores in DENIED_READS, so the rest of that user's home, other runs' sandboxes
-included, stays readable. Its Edit and Write reach only the sandbox's work/project (EDIT_RULE), but a command on the
-workspace's Bash allow list can write wherever the lab user can, and `git commit` adds to the template repository's
-objects, which the sandbox's worktree shares.
+the tokens are staged, the credential stores and the sessions' Claude Code state in DENIED_READS, so the rest of that
+user's home, other runs' sandboxes included, stays readable. Its Edit and Write reach only the sandbox's work/project
+(EDIT_RULE), but a command on the workspace's Bash allow list can write wherever the lab user can, and `git commit`
+adds to the template repository's objects, which the sandbox's worktree shares.
 """
 
 import asyncio
@@ -42,10 +43,20 @@ TOOLS = "Read,Glob,Grep,Edit,Write"
 # the sandbox root, so the rule needs no host path.
 EDIT_RULE = "Edit(./work/project/**)"
 FILE_EDIT_TOOLS = ("Edit", "Write")
+# Each job's sandbox is a folder of this one, under the lab user's home.
+SANDBOX_ROOT = ".lab/worktrees"
+# Left to itself, claude 2.1.301 writes ~/.claude.json and ~/.claude (backups of that file, the account's synced policy
+# and settings, project memory and a folder per session) and /tmp/claude-<uid>. On a shared lab host those outlive the
+# run, pile up and are read by the next member's sessions. CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR point them at this
+# folder of the sandbox instead, which goes with the sandbox. Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
+# folder shared by every session of the user that its own socket leaves empty on exit; moving it would mean changing
+# XDG_RUNTIME_DIR, where programs the session runs through Bash look for their own sockets.
+SESSION_STATE = ".claude-session"
 # Where a session could read a credential from: every process environment under /proc (its own holds the run token), the
 # lab user's runtime folder and the credential stores in the lab user's home. The sandbox is under that home too, and
 # Claude Code puts a deny rule above any allow rule, so denying the whole home folder would refuse the session its own
-# files. Claude Code applies Read rules to Glob and Grep as well.
+# files. Claude Code applies Read rules to Glob and Grep as well. Every session's Claude Code state is refused as well,
+# as it was while it lived in ~/.claude.
 DENIED_READS = ",".join(
     f"Read({path})"
     for path in (
@@ -58,6 +69,7 @@ DENIED_READS = ",".join(
         "~/.gnupg/**",
         "~/.claude/**",
         "~/.claude.json",
+        f"~/{SANDBOX_ROOT}/*/{SESSION_STATE}/**",
         "~/.config/**",
         "~/.local/**",
         "~/.netrc",
@@ -399,7 +411,7 @@ class HcDispatchHarness:
 
     async def _dispatch(self, inp: AdapterInput, sb: "_Sandbox", started: float) -> AdapterOutput:
         base = (
-            (await self._rx("echo $HOME/.lab/worktrees", step="locate the sandbox root"))
+            (await self._rx(f"echo $HOME/{SANDBOX_ROOT}", step="locate the sandbox root"))
             .decode()
             .strip()
         )
@@ -497,6 +509,8 @@ class HcDispatchHarness:
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
+            f'S="$PWD/{SESSION_STATE}"; (umask 077; mkdir -p "$S/config" "$S/tmp"); '
+            'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$S/tmp"; '
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
             f'--disallowedTools "{DENIED_READS}" '
