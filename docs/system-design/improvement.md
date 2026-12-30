@@ -1,5 +1,5 @@
 ---
-status: draft
+status: deferred
 date: 2026-12-30
 updated: 2026-12-30
 issues: [182]
@@ -7,6 +7,8 @@ scope: [web, workspace, metrics, wrapper, runner, code-host]
 ---
 
 # Self-improvement side: the AI workspace in view, lessons from runs, and suggestions as workspace pull requests
+
+> **Deferred.** The captain chose to build metrics first: metrics that show the loops (rework, CI fixes, question rounds) and the tools (agents, skills, guard, scripts) of one project's AI workspace, so the workspace and the project's factory operations can be upgraded from evidence. This design stays as the target those metrics lead to. Its build stories are filed but wait, and nothing here is built until the captain asks.
 
 Part of the Factory UX epic (#182), serving the self-improvement side of [direction.md](direction.md).
 It reads the numbers that [metrics.md](metrics.md) defines, and it is the other side of the split web app from the operations side.
