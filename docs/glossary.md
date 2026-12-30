@@ -12,7 +12,9 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Engine | The part of this repo that runs the factory: `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`. It owns the step types, schemas, gates, the run record and the UI. |
 | AI workspace | The repo a dispatched agent session starts in: `AGENTS.md`, agents, pipelines, `domains.yaml`, `locks.yaml`, skills, repo cards. Started from `workspace-template/`, one per deployment. "Workspace" alone means this. |
 | Workspace template | `workspace-template/`, the generic example AI workspace in this repo. It names no host, account or product. |
-| Operator repo | The deployment's own repo: runbooks, the inventory of hosts and accounts, and the scripts that stage and start the stack. |
+| Operator repo | The deployment's own repo: runbooks, the inventory of hosts and accounts, and the scripts that stage and start the stack. It is the operator's repo. |
+| Operator | The one standing role of the factory: the person or people who run a platform, start runs, answer decisions, approve at gates and merge. Several people can hold the role. It is a role and not a program, and an agent never holds it. |
+| Task-scoped agent | An agent in any role (worker, scout, manager, reviewer) lives only for one task or run. It starts with its inputs, ends with its outputs and keeps nothing between runs. What must last goes in the run record, a ticket or a file. A schedule the operator owns, or another factory, may start one on the operator's behalf, and no agent decides by itself to start a run. The wrapper, the Temporal worker and the runner are services and not agents. |
 | Platform | One deployment of the factory: a host that runs the stack, an AI workspace and the repos agents work on. |
 | Platform environments | The dev, test and prod environments a merged change rolls through. They are outside the factory. |
 | Target | The repo, and optionally a working directory in it, that a run works on. Chosen at Start. |

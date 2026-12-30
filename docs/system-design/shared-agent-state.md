@@ -17,6 +17,7 @@ A run's record is visible to everyone, but the state of the agent that did the w
 The session transcript and the worktree live on the host that ran the job and are removed when the job ends.
 A second person, or a second machine, cannot see what the agent did, resume its session, or pick up where it stopped.
 Takeover and handback, a retried run, and a run that moves between worker VMs all need some of this state to outlive the job.
+This follows the rule in `ARCHITECTURE.md` ("Standing roles and task-scoped agents"): an agent keeps nothing between runs, so what must last is shared state, not a resident agent.
 
 ## Goals
 
