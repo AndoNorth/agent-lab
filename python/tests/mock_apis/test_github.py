@@ -1,4 +1,8 @@
 import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -373,3 +377,54 @@ def test_a_check_runs_summary_is_served_as_its_output(client):
     client.post("/_admin/github/check-runs", json={"runs": [run]})
     served = get(client, f"/commits/{pull['head']['sha']}/check-runs").json()["check_runs"][0]
     assert served["output"] == {"title": "lint", "summary": "E501"}
+
+
+GITHUB_WORKFLOWS = Path(__file__).parents[3] / "workflows" / "backends" / "github"
+CRITERIA_SCRIPT = "const criteria = (text) => {BODY}; console.log(JSON.stringify(criteria(JSON.parse(process.argv[1]))));"
+
+
+def criteria_through(workflow: str, text: str) -> list[str]:
+    wf = json.loads((GITHUB_WORKFLOWS / workflow).read_text())
+    code = next(
+        n["parameters"]["jsCode"]
+        for n in wf["nodes"]
+        if "const criteria" in n["parameters"].get("jsCode", "")
+    )
+    fn = re.search(r"const criteria = \(text\) => (\{.*?\n\});\n", code, re.S).group(1)
+    script = CRITERIA_SCRIPT.replace("{BODY}", fn)
+    out = subprocess.run(
+        ["node", "-e", script, json.dumps(text)], capture_output=True, text=True, check=True
+    )
+    return json.loads(out.stdout)
+
+
+def with_body(client, number: int, body: str) -> str:
+    return client.patch(f"{REPO}/issues/{number}", json={"body": body}, headers=AUTH).json()["body"]
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node runs the n8n code node")
+
+
+@needs_node
+@pytest.mark.parametrize("workflow", ["int-tracker-get-issue.json", "int-tracker-list-issues.json"])
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("## Acceptance", ["first", "second"]),
+        ("## Acceptance criteria", ["first", "second"]),
+        ("### acceptance:", ["first", "second"]),
+        ("## Acceptance tests", []),
+        (None, []),
+    ],
+)
+def test_criteria_read_under_a_tolerant_heading(client, workflow, heading, expected):
+    text = "Why.\n\n" + (f"{heading}\n- first\n- second\n" if heading else "- stray\n")
+
+    assert criteria_through(workflow, with_body(client, 3, text)) == expected
+
+
+@needs_node
+def test_the_vague_ticket_yields_no_criteria(client):
+    body = get(client, "/issues/16").json()["body"]
+
+    assert criteria_through("int-tracker-get-issue.json", body) == []
