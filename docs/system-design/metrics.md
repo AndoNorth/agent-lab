@@ -130,7 +130,7 @@ Recommendation: one SQLite file, `metrics.db`, written by the wrapper. The wrapp
 | ----- | ----------- | ----------- |
 | `runs` | Run | `run.json` when it is written, plus the live view while the run is in flight |
 | `steps` | Step row | `run.json`, with the new step fields |
-| `usage` | Job | The step rows' tokens and `detail`, plus the gateway ledger totals for gateway-routed jobs, copied when the run ends, so they outlive the ledger's 90 days |
+| `usage` | Job | The step rows' tokens and `detail`, plus the gateway ledger totals for gateway-routed jobs, copied when the run ends, so they outlive the ledger's retention window |
 | `samples` | 15-second host sample, and one per `sfct-*` scope | The host sampler |
 | `rollups` | Hour of samples | Folded from `samples` |
 | `workspace_events` | Guard denial | `workspace-events.json` |
@@ -149,18 +149,26 @@ Why this and not the alternatives.
 
 ## How long metrics are kept
 
-Recommendation, which round 2 question 2 asks the captain to confirm.
+The captain answered round 2 question 2: keep 30 days, make it configurable, and take monthly snapshots so history survives the short window.
 
 | Data | Kept | Why |
 | ---- | ---- | --- |
 | `run.json` and run artifacts | Unchanged: they are the record and the evidence | The metrics database can be rebuilt from them |
-| `runs`, `steps`, `usage`, `workspace_events` | 365 days | A year is enough to see a trend across releases, and rows are small |
-| Raw host samples | 14 days | Needed to explain a recent spike, and the largest table |
-| Hourly rollups | 180 days | Keeps the shape of use after raw samples are gone |
-| Gateway ledger `calls` | 90 days, then deleted by the gateway | The ledger has no clean-up today and grows with every call |
+| `runs`, `steps`, `usage`, `workspace_events` | `SFCT_METRICS_RETENTION_DAYS`, default 30 | The captain's answer |
+| Raw host samples | The smaller of that setting and 14 days | The largest table, needed only to explain a recent spike |
+| Hourly rollups | `SFCT_METRICS_RETENTION_DAYS` | Same window as the run rows |
+| Gateway ledger `calls` | `SFCT_METRICS_RETENTION_DAYS`, deleted by the gateway | The ledger has no clean-up today and grows with every call |
+| Monthly snapshot | Kept until a person deletes it | See below |
 
 Pruning runs once a day inside the wrapper and writes a count of deleted rows to its log.
-Deleting `metrics.db` loses samples, rollups and the ledger totals of runs older than 90 days, and a rebuild restores the rest from `run.json`.
+Deleting `metrics.db` loses samples, rollups and the ledger totals older than the gateway's window, and a rebuild restores the rest from `run.json`.
+
+### Monthly snapshots
+
+On the first day of each month the wrapper writes `metrics-snapshot-<YYYY-MM>.json` and a short markdown report of the month that just ended: the headline numbers of the four groups, the top failure reasons by step and cost per merged PR.
+A snapshot holds aggregates only, so it is small and outlives the 30-day rows; its folder is a wrapper setting and is not pruned.
+The report is what the captain wants to read from month to month, and the self-improvement side links the latest one.
+Snapshots are a goal rather than part of the first builds: story 9 delivers them.
 
 ## The API both sides read
 
@@ -203,18 +211,17 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 
 ## Round 2 questions
 
-Each has a recommendation and a default.
+The captain answered all three: flow and cost first, 30 days with monthly snapshots, and the Claude share against other use read from the host's logs.
 
 1. **Which numbers come first?**
-   Recommendation and default: first the flow and cost headline (runs in flight, first-pass success, cost per merged PR), then resources.
+   Answered: first the flow and cost headline (runs in flight, first-pass success, cost per merged PR), then resources.
    Flow and cost are already recorded, so they work after the first build story, while resources need the dispatch tags.
    The alternative puts resources first, which matches the Infinitary dashboard and waits for the sampler.
 2. **How long are metrics kept?**
-   Recommendation and default: the table under "How long metrics are kept", with 365 days for run rows and 14 days for raw samples.
-   A shorter window saves disk and loses year-on-year comparison. A longer one costs more disk for samples only.
+   Answered: 30 days, configurable by `SFCT_METRICS_RETENTION_DAYS`, with monthly snapshots as a goal (see "How long metrics are kept").
 3. **What is the Claude share measured against?**
    The plan asked for the factory's share of Claude usage against other use. The gateway cannot give it, because subscription runs bypass it.
-   (b) Recommendation and default: read other Claude Code token counts from the lab host's local session logs, so the share is the factory's tokens over all Claude Code tokens on that host. It gives the real share and depends on a log format Claude Code does not promise.
+   Answered, (b): read other Claude Code token counts from the lab host's local session logs, so the share is the factory's tokens over all Claude Code tokens on that host. It gives the real share and depends on a log format Claude Code does not promise.
    (c) Show the factory's usage with no share. It is always correct and does not say how much of the allowance the factory takes.
 
 ## Build stories
@@ -225,10 +232,11 @@ Each is one pull request and works alone, in this order.
 2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups, the wrapper data volume, and the n8n webhook for them. Proof: the endpoints answer on the mock stack after a run.
 3. **Dispatch tags.** Session, scope, worktree and branch names from the job id and a per-attempt suffix, with a test that each name parses back to its run id and that two attempts of one job get different names. Proof: a mock-stack job's names, and a harness unit test.
 4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, and the webhook path for it. Proof: a sampled run's scope shows under its run id.
-5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the 90-day delete, the widened `step` column, the ledger check on gateway-routed jobs. Proof: a unit test of the delete and the endpoint on the mock stack.
+5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the delete after the retention setting, the widened `step` column, the ledger check on gateway-routed jobs. Proof: a unit test of the delete and the endpoint on the mock stack.
 6. **Workspace events.** The workflow adds each harness job's denials by an activity after the job, which writes `workspace-events.json` from the worker, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
 7. **Seed runs for the mock stack.** A script that starts a fixed set of runs on the mock stack so the screens have data. Proof: the run list on the mock stack shows them.
-8. **Pruning.** The daily prune of metrics rows and its log line. Proof: a unit test with rows past their window.
+8. **Pruning.** The daily prune of metrics rows by `SFCT_METRICS_RETENTION_DAYS`, its log line, and the setting added to the env-name check. Proof: a unit test with rows past their window.
+9. **Monthly snapshots.** The first-of-month JSON snapshot and markdown report, and a link to the latest on the self-improvement side. Proof: a unit test with a month of rows, and the report on the mock stack.
 
 The operations and self-improvement designs file the screens that read these endpoints.
 
