@@ -56,6 +56,15 @@ _MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 # A session that is gone and wrote no exit code for this many checks in a row is dead, not slow.
 DEAD_CHECKS = 2
 LOCK_WAIT_S = 120
+# A run's first job builds the workspace and pins the commit it cut its sandbox from in a file named for the run, in
+# this folder of the workspace's git directory. The run's later jobs cut from that commit, so a build at another run's
+# start never changes a run between its steps.
+PINS_DIR = "sfct-runs"
+# A run's pin is deleted this many days after its first job. A run still waiting at a gate after that gets a fresh
+# build at its next job.
+PIN_KEEP_DAYS = 30
+# The run id names the run's pin file, so it is held to a file name alphabet with no leading dot.
+_RUN_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
 NO_TOKEN_EXIT = 97
 # What GNU `timeout` exits with when it ends the command at its deadline.
 TIMEOUT_EXIT = 124
@@ -201,10 +210,15 @@ class HcDispatchHarness:
         template: str,
         bash: bool = False,
         nix: bool = False,
+        source: str = "",
+        layer: str = "",
     ) -> None:
         self._hc, self._machine, self._template = runner, machine, template
         self._bash = bash
         self._nix = nix
+        # A checkout of this repository on the dispatch host. When set, each run's first job builds the workspace from
+        # it with its scripts/build-workspace.sh, and `layer` names the layer (empty keeps the script's default).
+        self._source, self._layer = source, layer
         self.poll_s = POLL_S
 
     # -- hc plumbing
@@ -289,6 +303,10 @@ class HcDispatchHarness:
             return _failed(
                 "harness_error", "the reasoning effort is not one of " + ", ".join(EFFORTS)
             )
+        if self._source and not _RUN_ID.fullmatch(inp.run_id):
+            return _failed(
+                "harness_error", "building the workspace at run start needs a valid run id"
+            )
         started = asyncio.get_running_loop().time()
         name = "j" + uuid.uuid4().hex[:12]
         sandbox = _Sandbox(name)
@@ -314,14 +332,36 @@ class HcDispatchHarness:
         g = "git -c user.name=lab -c user.email=lab@localhost"
         # Jobs share the template repo, so the snapshot and worktree add run one at a time. A commit is made only
         # when something is staged, so a commit that fails for another reason fails the step.
-        lock = shlex.quote(f"{self._template.rstrip('/')}/.git/sfct-dispatch.lock")
+        git_dir = f"{self._template.rstrip('/')}/.git"
+        lock = shlex.quote(f"{git_dir}/sfct-dispatch.lock")
+        snapshot = f"{g} add -A; if ! {g} diff --cached --quiet; then {g} commit -q -m 'dispatch snapshot'; fi; "
+        if self._source:
+            # The build, the snapshot, the run's pin and the worktree add all hold the one lock, so no other job
+            # cuts a sandbox from a half-built copy or moves the copy between this run's build and its sandbox. The
+            # build script uses the lock it finds open on fd 9 instead of taking it again.
+            pins = f"{git_dir}/{PINS_DIR}"
+            pin = shlex.quote(f"{pins}/{inp.run_id}")
+            script = shlex.quote(f"{self._source.rstrip('/')}/scripts/build-workspace.sh")
+            layer = f" --layer {shlex.quote(self._layer)}" if self._layer else ""
+            # The lock file is in the workspace's git folder, so the first build's folder must exist before the lock.
+            prepare = f"mkdir -p {ws}; [ -e {shlex.quote(git_dir)} ] || git -C {ws} init -q; "
+            cut = (
+                f"if [ ! -s {pin} ]; then "
+                f"find {shlex.quote(pins)} -type f -mtime +{PIN_KEEP_DAYS} -delete 2>/dev/null || true; "
+                f"{script} {ws} --repo {shlex.quote(self._source)}{layer}; {snapshot}"
+                f"mkdir -p {shlex.quote(pins)}; git rev-parse HEAD > {pin}; fi; "
+                f'{g} worktree add -q -b run/{n} {d} "$(cat {pin})"'
+            )
+            # The lock wait and the build both fall inside this one call.
+            timeout: float | None = LOCK_WAIT_S + STEP_TIMEOUT_S
+        else:
+            prepare, cut, timeout = "", f"{snapshot}{g} worktree add -q -b run/{n} {d}", None
         await self._rx(
-            f"set -e; mkdir -p {shlex.quote(base)}; cd {ws}; "
+            f"set -e; mkdir -p {shlex.quote(base)}; {prepare}cd {ws}; "
             f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
-            f"{g} add -A; "
-            f"if ! {g} diff --cached --quiet; then {g} commit -q -m 'dispatch snapshot'; fi; "
-            f"{g} worktree add -q -b run/{n} {d} ) 9>{lock}; mkdir -p {d}/work/project",
+            f"{cut} ) 9>{lock}; mkdir -p {d}/work/project",
             step="create the sandbox",
+            timeout=timeout,
         )
         if inp.task.preflight:
             return await self._preflight(inp, sb, started)
@@ -652,4 +692,6 @@ def factory() -> HcDispatchHarness:
         workspace,
         bash=os.environ.get("SFCT_HC_BASH", "0") == "1",
         nix=os.environ.get("SFCT_HC_NIX", "0") == "1",
+        source=os.environ.get("SFCT_HC_WORKSPACE_SOURCE", ""),
+        layer=os.environ.get("SFCT_HC_WORKSPACE_LAYER", ""),
     )

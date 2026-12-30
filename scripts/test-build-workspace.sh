@@ -85,6 +85,17 @@ wait "$holder"
 B "$c2"
 same "the build runs once the lock is free" "$c2" "$(cat "$dest/.deployed-from")"
 
+# hc dispatch builds at run start inside the lock it holds, open on fd 9 (hc_dispatch.py): the build uses that lock
+# instead of waiting on it, and leaves it held for the snapshot and worktree add that follow in the same lock.
+(
+	flock 9
+	SFCT_BUILD_LOCK_WAIT_S=1 "$root/scripts/build-workspace.sh" "$dest" "$c1" --repo "$src" >/dev/null 2>&1 && echo built >"$work/inner"
+	if flock -n "$dest/.git/sfct-dispatch.lock" true; then echo free; else echo held; fi >"$work/inner-after"
+) 9>"$dest/.git/sfct-dispatch.lock"
+same "a build inside the caller's dispatch lock runs" "built" "$(cat "$work/inner" 2>/dev/null || true)"
+same "a build inside the caller's dispatch lock builds its commit" "$c1" "$(cat "$dest/.deployed-from")"
+same "the caller still holds the dispatch lock after the build" "held" "$(cat "$work/inner-after")"
+
 # A destination path with a space still rebuilds: the second build reads the manifest the first one wrote.
 spaced="$work/a copy"
 "$root/scripts/build-workspace.sh" "$spaced" "$c1" --repo "$src" >/dev/null && "$root/scripts/build-workspace.sh" "$spaced" "$c2" --repo "$src" >/dev/null \

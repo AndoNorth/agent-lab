@@ -58,6 +58,7 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 
 1. Pair the `hc` machine once, with `hc machine add --via "ssh ..."` using the dedicated key.
 2. Take a flock on the workspace, snapshot it into git and add a worktree at `~/.lab/worktrees/j<hex>`.
+   With `SFCT_HC_WORKSPACE_SOURCE` set, a run's first job first builds the workspace inside the same flock and pins the commit it cut from, and the run's later jobs cut from that commit.
 3. Tar the working files into the worktree, skipping symlinks.
 4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.
 5. Start `claude -p` through `hc run --bg`, which reads the file into the child environment and deletes it first.
@@ -81,6 +82,8 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 | `SFCT_HC_SSH_TARGET` | `user@host` the runner uses to reach the core | none |
 | `SFCT_HC_SSH_KEY` | Path of the runner's private key inside the container | none |
 | `SFCT_HC_WORKSPACE` | Template workspace the worktree is cut from | none |
+| `SFCT_HC_WORKSPACE_SOURCE` | Checkout of this repo on the core. When set, each run's first job builds `SFCT_HC_WORKSPACE` from it with its `scripts/build-workspace.sh` | none, no build |
+| `SFCT_HC_WORKSPACE_LAYER` | The layer under `workspaces/` that build lays over the template | `agent-lab` |
 | `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, Bash is never pre-approved, so only the workspace `.claude/settings.json` allow list decides which commands run | off |
 | `SFCT_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
 

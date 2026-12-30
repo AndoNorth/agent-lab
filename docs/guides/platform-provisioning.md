@@ -61,10 +61,22 @@ The runner then reaches the dispatch host over ssh, with `hc`, and starts `claud
 | `SFCT_HC_SSH_KEY` | Host path of the dedicated key `hc` uses, mounted into the runner | None |
 | `SFCT_HC_MACHINE` | The name the machine has in `hc` | None, required |
 | `SFCT_HC_WORKSPACE` | Path of the workspace on the dispatch host, the template of each worktree | None, required |
+| `SFCT_HC_WORKSPACE_SOURCE` | Path of a checkout of this repo on the dispatch host. When set, each run's first job builds the workspace from it, see below | None, the workspace is deployed by hand |
+| `SFCT_HC_WORKSPACE_LAYER` | The layer under `workspaces/` the build lays over the template | `agent-lab` |
 | `SFCT_HC_NIX`, `SFCT_HC_BASH` | Run the session in the workspace's nix shell, or in bash | `0` |
 
 `SFCT_HC_MACHINE` and `SFCT_HC_WORKSPACE` have no default.
 The harness fails naming whichever one is unset.
+
+### Building the workspace at run start
+
+With `SFCT_HC_WORKSPACE_SOURCE` set, the first job of each run runs `scripts/build-workspace.sh` from that checkout, at its `HEAD`, into `SFCT_HC_WORKSPACE`.
+The build runs inside the dispatch lock with the snapshot and the worktree add, so no other job sees a half-built copy.
+The harness pins the commit the run's first sandbox was cut from in a file in the workspace's `.git/sfct-runs/`, and the run's later jobs cut from it, so a build at another run's start never changes a run between its steps.
+A run's pin is deleted 30 days after its first job, and a run still waiting at a gate after that gets a fresh build at its next job.
+A failed build fails the job with the build's message, and no session starts.
+The dispatch host needs `git`, `flock` and `jq` for the build, and the checkout's `HEAD` is what gets built, so keep it on `main` or the commit you want.
+`SFCT_WORKSPACE_DIR` reads the same copy when the stack and the dispatch host are one machine.
 
 ### What a run reads and keeps
 
@@ -99,6 +111,6 @@ Run `verify-sfct-dispatch` to check it, and `verify-sfct-shared`'s doctor to see
 
 1. Copy `workspace-template/` into a new workspace repo, fill in `repos/`, set the permissions, and add `.claude/platform-preflight.sh` for the platform's own checks.
 2. Create the operator repo, with an inventory of the hosts, ports and accounts and a launch script that sets the settings above.
-3. Deploy the workspace to the dispatch host, at the path `SFCT_HC_WORKSPACE` names.
+3. Deploy the workspace to the dispatch host, at the path `SFCT_HC_WORKSPACE` names, or put a checkout of this repo there and set `SFCT_HC_WORKSPACE_SOURCE` so each run builds it.
 4. Start the stack with `SFCT_WORKSPACE_DIR`, `SFCT_PIPELINES_DIR`, `SFCT_REGISTRY_DIR` and the dispatch settings set.
 5. Start a run on a small ticket, check that Preflight passes and that the run reaches its first gate.

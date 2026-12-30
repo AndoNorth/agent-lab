@@ -185,6 +185,10 @@ services:
       - SFCT_HC_SSH_TARGET=${SFCT_HC_SSH_TARGET:-}
       - SFCT_HC_SSH_KEY=/run/hc/id
       - SFCT_HC_WORKSPACE=${SFCT_HC_WORKSPACE:-}
+      # A checkout of this repo on the lab host. When set, each run's first job builds SFCT_HC_WORKSPACE from it with
+      # its scripts/build-workspace.sh and layer SFCT_HC_WORKSPACE_LAYER (empty means agent-lab).
+      - SFCT_HC_WORKSPACE_SOURCE=${SFCT_HC_WORKSPACE_SOURCE:-}
+      - SFCT_HC_WORKSPACE_LAYER=${SFCT_HC_WORKSPACE_LAYER:-}
       - SFCT_HC_BASH=${SFCT_HC_BASH:-0}
       - SFCT_HC_NIX=${SFCT_HC_NIX:-0}
       # Only the runner process redeems a per-run token handle with these. harness_env never forwards them.

@@ -57,6 +57,8 @@ class AdapterInput:
     # The directory inside the repo the run is scoped to (empty means the whole repo), and the repo files to read first.
     workdir: str = ""
     context: tuple[str, ...] = ()
+    # Every job of one run carries the same id, so a harness can tell a run's first job from its later ones.
+    run_id: str = ""
 
 
 @dataclass
