@@ -42,7 +42,7 @@ if [ -n "${refs+x}" ]; then
 fi
 root="$(git rev-parse --show-toplevel)"
 base="${base:-origin/main}"
-report_only=" sandbox workflow " # workflow leaves this list once run.sh workflow passes on main again
+report_only=" sandbox " # sandbox needs the owner's GitHub sandbox and a GPU, so it is reported and never stops a push
 evid="${SFCT_VERIFY_EVIDENCE_DIR:-$root/.verify-evidence}"
 skills="$root/.claude/skills"
 
