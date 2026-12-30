@@ -62,9 +62,16 @@ DENIED_READS = ",".join(
         "~/.*_history",
     )
 )
-# Bash is made available to the session but never pre-approved: which commands may run comes only from the
-# workspace's own `.claude/settings.json` allow list, and an unlisted command is refused in a headless session.
+# Claude Code ignores the permissions.allow list of a project nobody accepted its trust dialog for, which a fresh sandbox
+# never has, so a session that gets Bash is handed the workspace's own list as --allowedTools, and the dontAsk mode
+# refuses every command that needs approval and is not on it (acceptEdits would also approve touch, mkdir, cp, mv and
+# rm). Commands Claude Code counts as read-only, such as ls, cat and grep, still run without approval, but only inside
+# the working directory and under DENIED_READS.
 BASH_TOOL = "Bash"
+WORKSPACE_SETTINGS = ".claude/settings.json"
+# An allow entry is a tool name with an optional specifier in brackets. Anything else, a leading dash above all, would
+# reach claude's command line as a flag of its own.
+_ALLOW_RULE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(\(.*\))?")
 STEP_TIMEOUT_S = 60.0
 # Copying the workspace in and out moves a whole tree, so it is not held to the short step limit.
 COPY_TIMEOUT_S = 600.0
@@ -313,6 +320,31 @@ class HcDispatchHarness:
             raise _StepFailed(f"{step} failed: the archive was cut short or changed in transit")
         return data
 
+    async def _workspace_allow(self, d: str) -> list[str]:
+        """The permissions.allow entries of the sandbox's `.claude/settings.json`, none when it has no such file."""
+        out = await self._rx(
+            f"cat {d}/{WORKSPACE_SETTINGS} 2>/dev/null || true",
+            step="read the workspace allow list",
+        )
+        if not out.strip():
+            return []
+        try:
+            settings = json.loads(out)
+        except ValueError:
+            raise _StepFailed(f"the workspace's {WORKSPACE_SETTINGS} is not valid JSON") from None
+        permissions = settings.get("permissions") if isinstance(settings, dict) else None
+        allow = permissions.get("allow", []) if isinstance(permissions, dict) else []
+        if not isinstance(allow, list):
+            raise _StepFailed(
+                f"permissions.allow in the workspace's {WORKSPACE_SETTINGS} is not a list"
+            )
+        for rule in allow:
+            if not isinstance(rule, str) or not _ALLOW_RULE.fullmatch(rule):
+                raise _StepFailed(
+                    f"the workspace's {WORKSPACE_SETTINGS} allows {rule!r}, which is not a permission rule"
+                )
+        return allow
+
     async def _hc_call(self, *args: str, step: str) -> bytes:
         code, out = await asyncio.wait_for(self._hc.exec(list(args)), STEP_TIMEOUT_S)
         if code != 0:
@@ -403,6 +435,11 @@ class HcDispatchHarness:
             timeout=COPY_TIMEOUT_S,
         )
 
+        tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
+        bash = self._bash and not inp.task.read_only
+        available = f"{tools},{BASH_TOOL}" if bash else tools
+        approved = shlex.join([tools, *await self._workspace_allow(d)]) if bash else tools
+
         prompt = _prompt(inp)
         await self._rx(
             f'umask 077; cat > "$XDG_RUNTIME_DIR/{n}.prompt"',
@@ -423,8 +460,6 @@ class HcDispatchHarness:
         deadline = max(
             inp.limits.timeout_s - min(DEADLINE_MARGIN_S, inp.limits.timeout_s * 0.1), 0.1
         )
-        tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
-        available = f"{tools},{BASH_TOOL}" if self._bash and not inp.task.read_only else tools
         # With nix on and a flake.nix in the workspace, `claude` runs inside the flake's dev shell for this step's
         # profile, so the session has the tools the workspace declares. A workspace without a flake is left alone,
         # and a flake on a core without nix fails the step instead of quietly using the host's tools.
@@ -445,9 +480,9 @@ class HcDispatchHarness:
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
             f"{nix_step}"
-            f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {tools} "
+            f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
             f'--disallowedTools "{DENIED_READS}" '
-            "--permission-mode acceptEdits --setting-sources project,local --strict-mcp-config "
+            "--permission-mode dontAsk --setting-sources project,local --strict-mcp-config "
             '--no-session-persistence --output-format stream-json --verbose < "$P" > events.jsonl 2> stderr; '
             'echo $? > exitcode; rm -f "$P"'
         )
