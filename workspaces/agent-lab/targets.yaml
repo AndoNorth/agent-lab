@@ -4,7 +4,7 @@
 default: ai-atm-n8n
 targets:
   - id: ai-atm-n8n
-    name: Software factory engine
+    name: agent-lab engine
     kind: real
     project: AndoNorth/ai-atm-n8n
     base: main

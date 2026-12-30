@@ -19,15 +19,15 @@ src="$work/src" dest="$work/deployed"
 mkdir "$src"
 git -C "$root" archive HEAD workspace-template workspaces | tar -x -C "$src"
 # A layer file named like a top-level layer file, deeper down, replaces the template's file and is not mistaken for the layer README.
-mkdir -p "$src/workspaces/software-factory/adr"
-echo 'the layer adr index' >"$src/workspaces/software-factory/adr/README.md"
+mkdir -p "$src/workspaces/agent-lab/adr"
+echo 'the layer adr index' >"$src/workspaces/agent-lab/adr/README.md"
 git -C "$src" init -q && git -C "$src" add -A && git -C "$src" commit -q -m first
 c1="$(git -C "$src" rev-parse HEAD)"
 B() { "$root/scripts/build-workspace.sh" "$dest" "$@" --repo "$src" >/dev/null; }
 
 B "$c1"
 same "first build records its commit" "$c1" "$(cat "$dest/.deployed-from")"
-[ -f "$dest/repos/ai-atm-n8n.md" ] && grep -q 'software factory engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
+[ -f "$dest/repos/ai-atm-n8n.md" ] && grep -q 'agent-lab engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
 jq -e '.permissions.deny | index("Bash(git push:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& jq -e '.permissions.allow | index("Bash(npm run build:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& ok "settings keep the template's push denial and gain the layer's allowances" || fail "settings were not merged"

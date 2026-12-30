@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- The title "Software Factory" and the MOCK profile pill.
+- The title "agent-lab" and the MOCK profile pill.
 - The ticket list: the count on the page equals what `GET /webhook/tickets` returns.
 - The budget presets and the split of the budget across the steps.
 - The Start button: disabled until a ticket and a budget are chosen, enabled after.

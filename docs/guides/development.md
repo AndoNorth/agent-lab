@@ -12,10 +12,10 @@ It owns the step types, schemas, gates, the run record and the UI.
 The AI workspace is `workspace-template/`, copied and filled in per environment.
 It owns the prompts, agent definitions, skills, pipelines and the command guard in `.claude/hooks/`.
 
-- `workspaces/software-factory/` is this repo's own layer on the template, with its repo card, domains, run target, guard patterns and preflight.
+- `workspaces/agent-lab/` is this repo's own layer on the template, with its repo card, domains, run target, guard patterns and preflight.
   `scripts/build-workspace.sh DEST [COMMIT]` makes a deployed copy from the template plus the layer at a commit, in its own git folder, and leaves the copy's run state alone.
   Build at run start instead of linking the folder, because the `hc` harness commits snapshots into the folder it points at.
-  Improve a generic rule in the template and a rule that names this repo in the layer; see [the layer's README](../../workspaces/software-factory/README.md).
+  Improve a generic rule in the template and a rule that names this repo in the layer; see [the layer's README](../../workspaces/agent-lab/README.md).
 - Keep `workspace-template/` generic: no hosts, accounts or lab paths. `scripts/check-workspace-template.sh` fails on them.
   An environment's own rules go in its copy, for example `.claude/hooks/local-patterns.txt`.
 - The template's `.claude/CLAUDE.md` is a symlink to `AGENTS.md`, because Claude Code loads `CLAUDE.md` and the check enforces the link.

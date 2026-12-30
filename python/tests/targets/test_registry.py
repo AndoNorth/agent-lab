@@ -119,12 +119,12 @@ def _ci_commands(ci: Path) -> tuple[str, ...]:
     return (*commands["python"], "cd web && vp install", *commands["web"])
 
 
-def test_software_factory_layer_target_verifies_with_the_commands_ci_runs():
+def test_agent_lab_layer_target_verifies_with_the_commands_ci_runs():
     # The layer's targets file must load in the engine, and its verify list must stay the python and web commands of
     # .github/workflows/ci.yml, so a change to either one is noticed.
     repo = Path(__file__).resolve().parents[3]
 
-    reg = targets.load(repo / "workspaces" / "software-factory" / "targets.yaml")
+    reg = targets.load(repo / "workspaces" / "agent-lab" / "targets.yaml")
 
     assert reg.get(None).id == "ai-atm-n8n"
     assert reg.get("ai-atm-n8n").verify == _ci_commands(repo / ".github" / "workflows" / "ci.yml")

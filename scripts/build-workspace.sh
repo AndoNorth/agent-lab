@@ -3,7 +3,7 @@
 # Usage: build-workspace.sh DEST [COMMIT] [--layer NAME] [--repo DIR]
 #   DEST      the deployed copy, its own git folder outside this repository (created and initialised when missing)
 #   COMMIT    the commit of this repository to build from (default HEAD). Files come from that commit, never the working tree.
-#   --layer   the layer under workspaces/ (default software-factory)
+#   --layer   the layer under workspaces/ (default agent-lab)
 #
 # A build owns only the files it laid down last time, listed in DEST/.git/sfct-managed. It replaces those, deletes the ones
 # the commit dropped, and commits just those paths in DEST. Everything else in DEST (artifacts, run records, worktrees,
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-layer=software-factory
+layer=agent-lab
 dest="" commit=""
 while [ $# -gt 0 ]; do
 	case "$1" in

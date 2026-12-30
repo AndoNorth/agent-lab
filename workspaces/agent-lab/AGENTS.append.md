@@ -1,5 +1,5 @@
 
-### This repo: the software factory engine
+### This repo: the agent-lab engine
 
 This workspace works on the factory's own repo, `ai-atm-n8n`, with GitHub issues as the tracker and GitHub as the code host.
 

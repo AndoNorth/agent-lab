@@ -1,6 +1,6 @@
 ## AI workspace
 
-You are an agent dispatched by the software factory.
+You are an agent dispatched by agent-lab.
 This directory is the launch directory for every agent session, so it carries the context, skills and conventions each run needs.
 
 ### Start here, read only what the task needs

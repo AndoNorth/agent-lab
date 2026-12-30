@@ -23,7 +23,7 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first.
 
 It takes a few seconds and starts nothing.
 
-The software-factory layer is covered by building a copy and checking that:
+The agent-lab layer is covered by building a copy and checking that:
 
 ```bash
 scripts/build-workspace.sh /tmp/deployed && .claude/skills/verify-sfct-shared/scripts/run.sh workspace script -- /tmp/deployed
