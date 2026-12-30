@@ -57,6 +57,7 @@ Three things the captain asked for shape this page:
 
 The round cap stays at 3, and the shaper re-ranks after each round.
 Nothing is taken by a deadline: a decision stays open until a person answers it or approves the spec with the agent's call standing (the alignment report in PR #180 recommends against a question clock that takes the recommendation).
+The one exception is a must-ask decision, which a person's approval never binds (see [Must-ask rules](#must-ask-rules)), and which only auto mode may accept.
 
 ## Decision tiers
 
@@ -113,6 +114,32 @@ The shaper may rate a decision low and the engine still asks it, because the rul
 The engine places a decision marked `approaches` first among the must-ask decisions.
 The engine refuses an `agent` decision that carries any of the four marks.
 The marks are the shaper's own report, so an unmarked call can slip through; the Risks section names it.
+
+A must-ask decision is never bound by approval with the agent's pick standing:
+
+- **A person at the gate.** An unanswered must-ask decision stays open for that person. The spec gate does not accept approval while one is open, and the decision is asked again, past the round cap if need be, since the cap bounds the shaper's re-ranking and not the person's answers.
+- **Auto mode.** A run may be started with no person at the spec gate. The agent then reviews the spec and may accept it, must-ask decisions included, once the spec's confidence reaches the threshold. If it has not reached it after the turn limit, the run stops at the gate and asks a person, the human in the loop.
+
+### Auto mode
+
+Auto mode has two settings, whose values a build piece sets as it does `ask_floor`, from reopen counts and real sessions.
+
+| Setting | Default | Meaning |
+| ------- | ------- | ------- |
+| `auto_threshold` | 0.8 | The least spec confidence at which the agent may accept the spec itself. |
+| `auto_turns` | 3 | The review turns the agent gets to reach the threshold before it asks a person. |
+
+The confidence is derived, never the model's own word, as [evidence-scoring.md](evidence-scoring.md) derives a plan's confidence from verdicts and their evidence.
+Each decision counts by its score, so the calls that matter weigh most, and it counts 1 when evidence settles it and 0 when it does not:
+
+- a `fact` with a citation counts 1;
+- an `ask` decision a person answered counts 1;
+- an `agent` call counts 1 when its reason cites evidence, and 0 when it gives only an opinion;
+- an open or reopened decision counts 0.
+
+The confidence is the weighted share. A small pure module computes it, with a table of examples, so changing the weights is a reviewed edit with tests.
+Each turn the agent reviews the spec, folds in what it finds, and the engine recomputes the confidence.
+The engine records the confidence and the turns used in `run.json`.
 
 ## The spec.json contract
 
@@ -192,6 +219,7 @@ Its rules, which the engine's check enforces:
 - A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, and enforces the cap and the cut. The shaper's ratings and marks still decide what qualifies to be asked.
 - At most `ask_cap` decisions are `ask` and open, and never more than 10.
 - An `ask` decision that is closed has an answer from a person, recorded in `answers.vN.json`.
+- A must-ask decision is closed only by a person's answer, or by the agent in auto mode with the confidence at or above `auto_threshold`. The engine refuses any other close.
 - `template` is `decision-cards` or `superpowers`, and `destination` is `pipeline` or `spec-only` (see [Spec-only runs](#spec-only-runs)).
 - Each figure names its pair, `source` and `image`, kept with the run's artifacts.
 - `scope` lists the areas the spec covers, and it holds no task breakdown, because `implement` plans from the spec.
@@ -257,12 +285,13 @@ Its sections map into `spec.json`: the intent into `summary`, the goals, non-goa
 
 Every figure in a spec is a `.drawio` and `.drawio.svg` pair, as in [docs/diagrams/](../diagrams/README.md), made with one tool.
 
-- The agent makes a figure with the `drawio` skill and the headless draw.io this repo already runs ([scripts/export-diagrams.sh](../../scripts/export-diagrams.sh), image `rlespinasse/drawio-desktop-headless`). The agent may write Mermaid or draw.io XML inside the skill, and draw.io lays it out.
+- The shaper stays read-only, so it writes only the figure's draw.io XML, or Mermaid, as the `drawio` skill directs. The engine runs the headless draw.io this repo already runs (the image `rlespinasse/drawio-desktop-headless`, as [scripts/export-diagrams.sh](../../scripts/export-diagrams.sh) does) on that file and writes the `.drawio.svg`, laying out Mermaid on the way.
 - No other diagram tool is added: no Mermaid renderer, no hand-drawn SVG and no layout checker.
 - The session shows the `.drawio.svg` in a viewer where a person zooms and selects. The viewer opens a figure fitted to the window, switches to actual size on the next press, and pans by drag. It shows the picture and runs no script.
-- In the session a person changes a figure only with words: they select it and write what should change. The note goes with the round's answers, and the shaper redraws the figure. Only the shaper changes a pair, and a changed figure is marked in the next version.
+- In the session a person changes a figure only with words: they select it and write what should change. The note goes with the round's answers, and the shaper redraws the figure. Only the shaper changes a figure's source, the engine re-exports its image, and a changed figure is marked in the next version.
 - Outside the session, anyone may download the pair, edit it in draw.io and export it.
-- `spec.json` names each pair, kept with the run's artifacts. The sandboxed HTML frame stays only for runs already in flight.
+- `spec.json` names each pair, kept with the run's other artifacts and staged into the session's workspace as the `.factory/` files are. The sandboxed HTML frame stays only for runs already in flight.
+- The artifact store refuses a version over 256 KiB, and four of the six SVGs on this page (05, 06, 08 and 10) are over it. Piece 7 sets a figure size rule: a size limit the engine checks, and a way to export a smaller image, such as `--optimize-svg`, when a figure is over it.
 
 The `drawio` skill goes into the workspace template once piece 7 checks its source and licence. It points at draw.io's own `drawio-mcp` repository, and `scripts/check-workspace-template.sh` must pass with it.
 
@@ -301,6 +330,8 @@ Reply to the pull request with a number to reopen one.
 | A5 | In the session a person drives a diagram with words and zooms and selects it. Anyone may download the pair to edit and export it. | Their words: an interactive draw.io window is hard to maintain. |
 | A6 | The superpowers template covers the spec only. | Their words: nobody pairs on the plan breakdown, and the focus is the interactive spec. |
 | A7 | This page gets a careful review. | Their choice on the plan: it reverses a glossary rule and sets the contract eight pieces build on. |
+| A8 | In auto mode the agent may review and accept the spec once its confidence is acceptable, and after a set number of turns without it, asks a person. Their words: "for decision 1, the must-ask for auto mode the agent may review and accept the spec once its reached a confidence score acceptable to move on, else if its not able to after a certain number of turns, it should ask for human in the loop." | See [Auto mode](#auto-mode). With a person at the gate, an unanswered must-ask decision stays open for that person, which is the design's reading of the human in the loop. |
+| A9 | The spec's diagrams live alongside the run's other artifacts, and how they are grouped and whether tasks share them in the shared AI workspace is decided later. Their words: "the spec's diagrams should live alongside the other task based artifacts in the ai workspace? we will decide how these are grouped and whether tasks can share information in the shared ai workspace." | The engine runs the export, so the shaper stays read-only. See [Diagrams](#diagrams) and the open question. |
 
 ### Decisions made for the plan
 
@@ -325,7 +356,7 @@ Reply to the pull request with a number to reopen one.
 | 17 | Switching template in the middle of a run is left out. | It needs a way to map answers between templates. |
 | 18 | The viewer opens every figure fitted, then at actual size, and pans by drag. A note on a selected figure goes with the round's answers. | It is the way Infinitary shows a figure. |
 | 19 | The `drawio` skill goes into the workspace template after piece 7 checks its source and licence. | The skill is the one diagram tool. |
-| 20 | `spec.json` names each figure's pair, and only the shaper changes a pair inside the session. | One writer per artifact. |
+| 20 | `spec.json` names each figure's pair. Only the shaper changes the source and only the engine writes the image. | One writer per artifact, and the shaper stays read-only. |
 
 ## Lessons from the kit debriefs
 
@@ -349,11 +380,11 @@ The `verify-sfct-*` commands are run through `.claude/skills/verify-sfct-shared/
 | ----- | ----- | ---------- |
 | 1 | **Spec contract** (`theme: factory`): the schema for `spec.json`, the tier, rating, rank, reason and citation fields, versions with `parent`, the engine's floor-and-cap cut, `spec.md` rendered from it, and `implement` reading it. | `cd python && uv run --frozen pytest -q tests/runner/test_artifacts.py` refuses an ask or agent decision with no options, recommendation or reason, a fact with no citation and an agent call that carries a must-ask mark, and the cut asks exactly the decisions above the floor, at most 10. `run.sh workflow` passes. |
 | 2 | **Shape and Investigate write files** (`theme: factory`), adopting #151. | A canned reply with text before the first marker no longer fails, and a repair turn names only the bad file. `run.sh workflow` passes. |
-| 3 | **Decision triage in the shaper** (`theme: factory`): ratings, must-ask marks, re-ranking each round, counts in `run.json`. | On the fake harness a 24-decision round asks only the decisions above the floor and lists the rest, and a decision that reverses an ADR is always asked. `run.sh workflow` passes. |
+| 3 | **Decision triage and auto mode** (`theme: factory`): ratings, must-ask marks, re-ranking each round, counts in `run.json`, and auto mode with its confidence, threshold, turn limit and hand-off to a person. | On the fake harness a 24-decision round asks only the decisions above the floor and lists the rest, and a decision that reverses an ADR is always asked. With a person at the gate an unanswered must-ask decision refuses approval. In auto mode a run at or above `auto_threshold` accepts the spec, and one below it stops at the gate after `auto_turns` and waits for a person. `run.sh workflow` passes. |
 | 4 | **Two spec templates and the choice at Start** (`theme: factory`): `workspace-template/spec-templates/`, the adapted skill, `spec_template` in pipelines, a template select on the Start page. | `run.sh workspace` passes, and `run.sh web` starts the mock stack's HOOK-102 with each template. |
 | 5 | **Decision cards view with the full list** (`theme: ui`), with the version compare. | `run.sh web` shows the asked cards with tradeoff tables and the list filtered by tier, and Reopen moves a decision into the next round, which the run API shows. The compare view shows two versions' difference. |
 | 6 | **Superpowers spec view** (`theme: ui`). | `run.sh web` shows the spec sections and the person's calls for a superpowers run, and no plan. |
-| 7 | **draw.io diagrams in a spec** (`theme: ui`): the skill in the workspace template, the viewer, a note on a selected figure, and a working export script on rootless Docker. | `run.sh workspace` passes with the skill, `scripts/export-diagrams.sh --check` is clean, `run.sh web` opens a figure fitted then at actual size, a note on a selected figure comes back as a redrawn pair, and the pair downloads and opens in draw.io. |
+| 7 | **draw.io diagrams in a spec** (`theme: ui`): the skill in the workspace template, the engine-side export, a figure size rule against the store's 256 KiB limit, the viewer, a note on a selected figure, and a working export script on rootless Docker. | `run.sh workspace` passes with the skill, `scripts/export-diagrams.sh --check` is clean, `run.sh web` opens a figure fitted then at actual size, a note on a selected figure comes back as a redrawn pair, and the pair downloads and opens in draw.io. |
 | 8 | **Prove the session on both templates** (`theme: factory`). | `run.sh workflow` and `run.sh web both` pass for each template on the fake harness, and one real Sonnet 5.5 medium shape session per template on the mock stack keeps its `run.json` counts. |
 | 9 | **Spec-only runs** (`theme: factory`). | A spec-only run ends at the approved spec and saves it on the ticket, and `run.sh workflow` shows a later run from that ticket skip `shape`. |
 
@@ -363,6 +394,7 @@ Pieces 1 and 2 merge before 3. A piece that changes a shared file, `python/agent
 
 - The shaper leaves the mark off a security or ADR call, so the engine lets the agent decide it. Reopened agent calls in `run.json` show it, and the proof piece reads them.
 - The model rates badly and decides a big call quietly. The must-ask rules, the full list and the reopen counts in `run.json` show it early, and the proof piece reads them on real sessions.
+- The confidence score can be wrong: it counts evidence, not truth, so a spec may clear the threshold and still hold a bad must-ask call. The threshold and turn limit are settings, auto mode is a choice made at Start, and `run.json` records the confidence for review.
 - The floor is a guess. It is a setting, and piece 3 tunes it from reopen counts.
 - Longer replies cost more per round, which #149 already tracks.
 - The headless draw.io image is large and slow to start, and the repo's exports run 0.6 to 1.3 MB each as SVG. Piece 7 measures a session's cost before it commits.
@@ -373,6 +405,7 @@ Pieces 1 and 2 merge before 3. A piece that changes a shared file, `python/agent
 - Can a run switch template mid-session? The design page owner decides after the proof piece.
 - Where does a spec-only run save the spec on a ticket? Piece 9's design decides.
 - Does `decisions.json` merge into `spec.json`? Piece 1 decides.
+- How are a run's figures grouped in the shared AI workspace, and may tasks share them? The captain will decide.
 
 ## References
 

@@ -16,7 +16,7 @@ What it reads and writes is in [artifacts.md](artifacts.md#what-a-phase-reads-an
 Turn the investigation into an intent that execute can follow without asking.
 The decisions are made here with a person, in rounds.
 The shaper rates every decision, the engine asks the person the ones that matter most, and the agent decides the smaller ones and keeps them, with a reason, for review.
-The agent never decides a call that reverses an ADR or intent entry, touches credentials or security, or answers what the ticket asks.
+The agent never decides a call that reverses an ADR or intent entry, touches credentials or security, or answers what the ticket asks, except in auto mode, where it may accept the spec once its derived confidence reaches a threshold, and otherwise asks a person after a set number of turns.
 For a task above `small` the output is an approved spec, and for a `large` one a plan.
 
 ## Gate
