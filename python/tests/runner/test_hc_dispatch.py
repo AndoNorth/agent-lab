@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
@@ -71,6 +72,7 @@ class FakeHc:
         self.incoming = b""
         self.outgoing = b""
         self.cut_pull_short = False
+        self.settings = b""
 
     async def exec(self, args, stdin=None):
         """Applies the limits the real `hc exec` has: 8 MiB piped in is an error, 8 MiB of output is cut silently."""
@@ -111,6 +113,8 @@ class FakeHc:
             return 0, (b"alive" if self.alive else b"dead")
         if "echo $HOME" in script:
             return 0, (self.base or BASE).encode() + b"\n"
+        if hc_dispatch.WORKSPACE_SETTINGS in script:
+            return 0, self.settings
         if "worktree add" in script:
             self.sandboxes.add(re.search(r"run/(j[0-9a-f]+)", script).group(1))
             return 0, b""
@@ -462,7 +466,6 @@ async def test_the_session_ignores_the_lab_users_claude_settings(tmp_path):
     script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
     for flag in (
         "--tools Read,Glob,Grep,Edit,Write",
-        "--permission-mode acceptEdits",
         "--setting-sources project,local",
         "--strict-mcp-config",
         "--no-session-persistence",
@@ -631,15 +634,24 @@ async def test_other_add_errors_still_fail(monkeypatch):
         await hc._ensure_machine()
 
 
-async def test_bash_is_available_but_never_pre_approved_for_a_writing_session(tmp_path):
+async def test_an_allow_entry_that_is_not_a_permission_rule_fails_before_the_token_is_staged(
+    tmp_path,
+):
+    """Intent: with SFCT_HC_BASH=1 a session runs only the commands the workspace's allow list names. An entry that is
+    a flag of claude's own, such as one that skips every permission check, would let any command run."""
+    settings = json.loads((ROOT / "workspace-template/.claude/settings.json").read_text())
+    settings["permissions"]["allow"].append("--dangerously-skip-permissions")
     fake = FakeHc()
+    fake.settings = json.dumps(settings).encode()
     h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
     h.poll_s = 0
-    await h.run(adapter_input(tmp_path))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
-    assert "--tools Read,Glob,Grep,Edit,Write,Bash " in script
-    assert "--allowedTools Read,Glob,Grep,Edit,Write " in script
+    out = await h.run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "'--dangerously-skip-permissions', which is not a permission rule" in out.failure.message
+    assert not [a for a, _ in fake.calls if a[0] == "run"]
+    assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
 
 
 async def _session_script(tmp_path, **kwargs):
@@ -1173,9 +1185,9 @@ def checkout(tmp_path) -> Path:
 
 
 class DispatchHostHc(FakeHc):
-    """FakeHc, except that the sandbox and cleanup scripts run in sh on this machine, so the build, the lock and the
-    worktree are the build script's, flock's and git's own. `cut` keeps, for each sandbox as it was cut, the commit
-    named by the newest build in its history and its AGENTS.md."""
+    """FakeHc, except that the sandbox, allow list and cleanup scripts run in sh on this machine, so the build, the
+    lock, the worktree and the settings file are the build script's, flock's and git's own. `cut` keeps, for each
+    sandbox as it was cut, the commit named by the newest build in its history and its AGENTS.md."""
 
     def __init__(self, tmp_path: Path):
         super().__init__()
@@ -1185,6 +1197,12 @@ class DispatchHostHc(FakeHc):
 
     async def _exec(self, args, stdin=None):
         script = args[-1]
+        if args[0] == "exec" and hc_dispatch.WORKSPACE_SETTINGS in script:
+            self.calls.append((list(args), stdin))
+            proc = await asyncio.to_thread(
+                subprocess.run, ["sh", "-c", script], capture_output=True, env=self.env
+            )
+            return proc.returncode, proc.stdout + proc.stderr
         if args[0] == "exec" and ("worktree add" in script or "worktree remove" in script):
             proc = await asyncio.to_thread(
                 subprocess.run, ["sh", "-c", script], capture_output=True, env=self.env
@@ -1249,6 +1267,44 @@ async def test_a_runs_first_job_builds_the_workspace_and_cuts_its_sandbox_from_t
     subjects = git_on_host(host.env, "-C", str(workspace), "log", "--format=%s").splitlines()
     assert f"build: workspace-template and agent-lab layer at {c1[:12]}" in subjects
     assert not any(Path(host.base).iterdir())
+
+
+@needs_build_tools
+async def test_a_bash_session_pre_approves_exactly_the_built_workspaces_allow_list(
+    tmp_path, checkout
+):
+    """Intent: with SFCT_HC_BASH=1 a session runs exactly the commands the workspace's .claude/settings.json allow list
+    names, and every other command is refused. claude 2.1.301 ignores that list in a sandbox nobody has trusted, so
+    the harness must pass it, and acceptEdits approved touch, mkdir, cp, mv and rm with no entry for them."""
+    host = DispatchHostHc(tmp_path)
+    h = HcDispatchHarness(
+        host,
+        machine="lab",
+        template=str(tmp_path / "host" / "workspace"),
+        bash=True,
+        source=str(checkout),
+        layer="agent-lab",
+    )
+    h.poll_s = 0
+
+    out = await h.run(job_of(tmp_path, "run-9-bash"))
+
+    assert out.outcome == "done"
+    words = shlex.split(next(a[-1] for a, _ in host.calls if a[0] == "run"))
+    start = words.index("--allowedTools") + 1
+    approved = words[start : words.index("--disallowedTools")]
+    named = {
+        *json.loads((checkout / "workspace-template/.claude/settings.json").read_text())[
+            "permissions"
+        ]["allow"],
+        *json.loads((checkout / "workspaces/agent-lab/settings.add.json").read_text())[
+            "permissions"
+        ]["allow"],
+    }
+    assert approved[0] == "Read,Glob,Grep,Edit,Write"
+    assert sorted(approved[1:]) == sorted(named)
+    assert words[words.index("--tools") + 1] == "Read,Glob,Grep,Edit,Write,Bash"
+    assert words[words.index("--permission-mode") + 1] == "dontAsk"
 
 
 @needs_build_tools
