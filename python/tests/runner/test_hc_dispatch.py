@@ -1222,11 +1222,16 @@ async def test_no_other_job_gets_the_lock_between_a_runs_build_and_its_sandbox(t
     assert git_on_host(host.env, "-C", str(workspace), "rev-parse", "HEAD~1") == pinned
 
 
-async def test_building_at_run_start_without_a_run_id_fails_before_any_hc_call(tmp_path):
+@pytest.mark.parametrize("run_id", ["", "../../hooks/pre-commit", ".", "..", "run 1;touch pwn"])
+async def test_a_run_id_that_cannot_name_a_pin_file_fails_before_any_hc_call(tmp_path, run_id):
+    """A run id names the run's pin file in the workspace's git folder, so one that is empty or could leave that
+    folder or the shell word is refused before anything reaches the dispatch host."""
     fake = FakeHc()
     h = HcDispatchHarness(fake, machine="lab", template="/srv/workspace", source="/srv/factory")
+    inp = adapter_input(tmp_path)
+    inp.run_id = run_id
 
-    out = await h.run(adapter_input(tmp_path))
+    out = await h.run(inp)
 
     assert out.outcome == "failed" and "valid run id" in out.failure.message
     assert fake.calls == []
