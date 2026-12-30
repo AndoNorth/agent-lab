@@ -219,6 +219,16 @@ Shared agent state and validation after the factory keep their own open question
 - Is member-owned execution a requirement or a means?
   If usage must be attributed to the person's own token, a sandbox still has to receive it, and if it was only a way to avoid shared credentials, a model gateway removes the need.
 - What tells us to move to sandboxes: two runs wanted at once, a run touching another run's files, a security review, or a second team?
+- Should agent-lab be carved into domains, such as operational, pipeline executor, factory engine, self-improvement and UI, and where would the lines go?
+  Deferred: nothing is locked yet.
+  The product sides come from `direction.md`, the code areas from the eight in `workspaces/agent-lab/domains.yaml`, and self-improvement has no code yet.
+  The boundaries that hold today are the separate services, the port contract and the harness seam.
+  Revisit when one of these is true:
+  - the first metrics story merges, or self-improvement resumes;
+  - changes keep touching three or more `domains.yaml` areas, or two pages claim one part;
+  - a second project layer or a second team appears;
+  - the cutover epic starts.
+  When a map is locked, pick a word other than domain or engine, since both are glossary terms, and hold the map with an import test that checks import direction rather than product area.
 
 ## Out of Scope
 
