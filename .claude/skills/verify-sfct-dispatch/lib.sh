@@ -28,6 +28,10 @@ wait_state() { # <state> [tries]
 }
 act() { curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$(jq -nc --arg id "$RUN_ID" --arg a "$1" '{run_id: $id, action: $a, payload: null}')" >/dev/null; }
 
+# Where Claude Code keeps its state for a session when nothing points it elsewhere: .claude.json and .claude in the home
+# folder and claude-<uid> in the temp folder. The fake claude writes there too unless the session points it into the sandbox.
+claude_state() { on_host sh -c 'find "$HOME" -maxdepth 1 -name ".claude*"; find /tmp -maxdepth 1 -name "claude-*"' | sort | tr '\n' ' '; }
+
 # What a finished run must leave on the stand-in: nothing of its own.
 host_is_clean() {
 	check "no sandbox directory is left" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
@@ -35,4 +39,5 @@ host_is_clean() {
 	check "no run branch is left on the host's repo" "$(on_host git -C "$WORKSPACE" branch --list 'run/*' | wc -l)" "0"
 	check "no staged token or prompt file is left" "$(on_host sh -c 'ls "$XDG_RUNTIME_DIR" | grep -c -E "\.(tok|prompt)$" || true')" "0"
 	check "no hc session is left" "$(on_host hc ls --all | jq -r '.terminals // . | length')" "0"
+	check "no Claude Code state is left in the lab user's home or /tmp" "$(claude_state)" ""
 }

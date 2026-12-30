@@ -8,7 +8,8 @@
 #   - the first run's workspace build is pinned at the clone's HEAD it started from
 #   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and
 #     its build stay as they were
-#   - hc on the runner is paired with the stand-in, and after the runs the host holds no sandbox, branch, session or staged file
+#   - hc on the runner is paired with the stand-in, and after the runs the host holds no sandbox, branch, session or staged file,
+#     and no state of Claude Code's in the lab user's home or /tmp
 #   - the repo's workspace-template/ is byte for byte what git holds, because the host works on its own copy
 #   - scripts/check-token-leak.sh passes with the hc harness
 # Usage: verify.sh                           the fake claude, with a dummy token
@@ -52,6 +53,7 @@ echo "== the stand-in host before the run"
 check "the stand-in's workspace is a git copy with its own commit" "$(on_host git -C "$WORKSPACE" log --format=%s -1)" "workspace template copy"
 check "the stand-in holds no sandbox yet" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
 check "the stand-in's clone is at this checkout's HEAD" "$(host_head)" "$HEAD_A"
+check "the lab user's home and /tmp hold no Claude Code state yet" "$(claude_state)" ""
 
 echo "== a run through hc_dispatch with a dummy token"
 start_run

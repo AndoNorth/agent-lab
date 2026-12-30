@@ -8,7 +8,8 @@
 #   - the implement session edits the repo through its own tool calls, and the merge request opens with that change
 #   - scripts/check-token-leak.sh --run ID --finish finds the token nowhere at the MR gate, approves the merge request, checks
 #     the handle is revoked and finds the token nowhere after the run completes
-#   - the stand-in holds no sandbox, worktree, run branch, staged file or session afterwards
+#   - the stand-in holds no sandbox, worktree, run branch, staged file or session afterwards, and no state of Claude Code's in
+#     the lab user's home or /tmp
 # The run spends the token's own account, at most the 200k preset's 200,000 tokens. A size S ticket on Haiku has taken about 50,000.
 # Usage: real-claude.sh [--run ID], or through verify.sh --real-claude (run.sh dispatch script -- --real-claude)
 set -euo pipefail
@@ -80,6 +81,7 @@ check "the stand-in runs the runner image's claude" "$(on_host claude --version 
 if [ -z "$RUN_ARG" ]; then
 	echo "== a run through hc_dispatch with your own token"
 	check "the stand-in holds no sandbox yet" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
+	check "the lab user's home and /tmp hold no Claude Code state yet" "$(claude_state)" ""
 	# A run that completed moved the ticket out of the ready list, so the mock is reset first. That would pull the tracker
 	# from under a run still open, which may be one a person started on the Start page, so an open run stops this instead.
 	open_runs="$(curl -fsS "$SFCT_N8N_URL/webhook/runs" | jq -r '[.[]? | select(.state | IN("COMPLETED", "CANCELLED", "FAILED", "BUDGET_EXCEEDED") | not) | .run_id] | join(" ")')"

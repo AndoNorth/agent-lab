@@ -58,17 +58,17 @@ The default script journey and the browser driver need the fake `claude`, becaus
 - `hc` on the runner is paired with the stand-in
 - the first run's workspace is pinned at a build of the clone's HEAD, as its first job builds it
 - the clone then gets a new commit that adds a file the layer lays in, and a second run, started and held at its plan gate, builds the new HEAD: its pin is new and holds the file, and the first run's pin, build and files are unchanged
-- after the runs: no sandbox directory, worktree, run branch or hc session on the host, the host's copy clean at the build of the clone's latest HEAD, the dummy token in no file of the host, and `workspace-template/` in this checkout unchanged
+- after the runs: no sandbox directory, worktree, run branch or hc session on the host, no Claude Code state (`~/.claude`, `~/.claude.json`, `/tmp/claude-<uid>`) in the lab user's home or `/tmp`, the host's copy clean at the build of the clone's latest HEAD, the dummy token in no file of the host, and `workspace-template/` in this checkout unchanged
 - `scripts/check-token-leak.sh` passes with the hc harness, and also searches the host's files
 
 `verify.spec.ts`, in a real browser: the Start page takes a ticket, a budget, a model, an effort and a token in a password field. The run page lists Preflight and Plan, stops at the plan gate with the fake claude's plan and a Plan row naming `claude-haiku-5-5 (low)` and its tool call, and after Approve lists Implement with the same model id, and stops at the merge request gate. The API agrees at each step.
 
 `real-claude.sh`, through `verify.sh --real-claude` on a stand-in with the real `claude`:
 
-- the stand-in's `claude` is the runner's own version, and it holds no sandbox before the run
+- the stand-in's `claude` is the runner's own version, and it holds no sandbox and no Claude Code state before the run
 - a run on HOOK-102 with your token: Preflight done, a plan on the gate that is not the fake's, the plan step on the model the run asked for, then after approval the implement step done, an `Edit`, `Write` or `MultiEdit` call in its trace, the merge request open from the agent's branch, and files changed on that branch in the bare repo
 - `scripts/check-token-leak.sh --run <id> --finish` finds the token nowhere at the merge request gate, approves the merge request, finds the handle revoked once the run completes, and finds the token nowhere again
-- afterwards no sandbox, worktree, run branch, staged token or prompt, or hc session on the host
+- afterwards no sandbox, worktree, run branch, staged token or prompt, or hc session on the host, and no Claude Code state in the lab user's home or `/tmp`
 - the run view and the plan and implement traces go into `data/` only once the leak check passed
 
 With `--run` it takes over a run you started on the Start page from wherever that run is, up to its merge request gate, approving its plan and its merge request as the journey does. It skips the model checks, because the run's model is yours to choose.
@@ -86,6 +86,7 @@ On a failure read the `dispatch-host` and `agent-runner` logs first: the runner 
 - `hc machine add failed` or `Permission denied (publickey)`: the key in the evidence directory and the one the host accepts differ. Run `cleanup.sh`, then `launch.sh --dispatch` again.
 - `Host key verification failed` after the host container was removed: it has new host keys the runner does not trust. Run `cleanup.sh`, then `launch.sh --dispatch` again, which recreates the runner too.
 - `template repo lock busy`: a run died holding the host's lock. Remove the host (`launch.sh` without `--dispatch`) and start again.
+- `the lab user's home and /tmp hold no Claude Code state yet` fails: a run on this stand-in with an older `hc_dispatch.py` left it there. Run `cleanup.sh`, then `launch.sh --dispatch` again, with `--real-claude` for that journey.
 - `the stand-in's clone is at this checkout's HEAD` fails: a commit landed after the host was launched, so its clone is older. Run `cleanup.sh`, then `launch.sh --dispatch` again.
 - `the plan session failed: ... 401`: the stand-in runs the real `claude` and the token is not a valid Claude token, or has expired. Paste a fresh one.
 - `the plan is the model's, not the fake claude's` fails: the host runs the fake. Run `launch.sh --dispatch --real-claude` and check that the doctor names the runner's `claude`.

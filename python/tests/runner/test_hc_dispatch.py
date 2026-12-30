@@ -1134,6 +1134,21 @@ async def test_a_session_may_edit_and_write_only_under_its_work_project(tmp_path
         assert [r for r in rules if approves_edit(r, path, sandbox)] == [], path
 
 
+async def test_a_session_may_not_read_its_own_or_another_runs_claude_code_state(tmp_path):
+    """Intent: moving Claude Code's state from ~/.claude into the sandbox keeps it as unreadable to the session as it
+    was there, for its own session and for a run beside it."""
+    sandbox, rules = await sandbox_and_denied_reads(tmp_path)
+    beside = f"{LAB_HOME}/.lab/worktrees/j0123456789ab"
+
+    for path in (
+        f"{sandbox}/.claude-session/config/.claude.json",
+        f"{sandbox}/.claude-session/config/backups/.claude.json.backup.1798648377533",
+        f"{beside}/.claude-session/config/policy-limits.json",
+        f"{beside}/.claude-session/tmp/claude-1000",
+    ):
+        assert any(refuses(r, path) for r in rules), path
+
+
 def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
     from agent_runner.harness import hc_dispatch
 
@@ -1540,3 +1555,68 @@ async def test_a_run_id_that_cannot_name_a_pin_file_fails_before_any_hc_call(tmp
 
     assert out.outcome == "failed" and "valid run id" in out.failure.message
     assert fake.calls == []
+
+
+needs_session_tools = pytest.mark.skipif(
+    not (shutil.which("flock") and shutil.which("timeout")),
+    reason="the sandbox and session scripts need util-linux flock and coreutils timeout, as a dispatch host has",
+)
+
+
+class ShellHost:
+    """Stands in for `hc` by running every script it is given in sh on this machine, with the lab user's home, temp
+    and runtime folders under the test's folder and `claude` being the stand-in dispatch host's fake, which leaves its
+    state where claude 2.1.301 does unless the session points it elsewhere. `hc run --bg` returns once the session
+    has ended."""
+
+    def __init__(self, tmp_path: Path):
+        self.home, self.temp, bin_dir = tmp_path / "home", tmp_path / "tmp", tmp_path / "bin"
+        for folder in (self.home, self.temp, bin_dir):
+            folder.mkdir()
+        (bin_dir / "claude").symlink_to(ROOT / "python" / "dispatch_host" / "fake-claude")
+        self.env = host_env(tmp_path) | {
+            "HOME": str(self.home),
+            "TMPDIR": str(self.temp),
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        }
+
+    async def exec(self, args, stdin=None):
+        if args[0] in ("wait", "kill", "rm", "interrupt"):
+            return 0, b""
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            ["sh", "-c", args[-1]],
+            input=stdin or b"",
+            capture_output=True,
+            env=self.env,
+            cwd=args[args.index("--cwd") + 1] if args[0] == "run" else None,
+        )
+        return proc.returncode, proc.stdout if proc.returncode == 0 else proc.stdout + proc.stderr
+
+
+@needs_session_tools
+async def test_a_session_leaves_no_claude_code_state_in_the_lab_users_home_or_temp_folder(tmp_path):
+    """Intent: after a dispatched run the lab user's home holds nothing Claude Code wrote for the session. A real
+    claude session left ~/.claude.json, ~/.claude and /tmp/claude-<uid> on the dispatch host after every run."""
+    host = ShellHost(tmp_path)
+    workspace = host.home / "workspace"
+    workspace.mkdir()
+    (workspace / "AGENTS.md").write_text("# The lab workspace\n")
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "workspace"]):
+        git_on_host(host.env, "-C", str(workspace), *step)
+    h = HcDispatchHarness(host, machine="lab", template=str(workspace))
+    h.poll_s = 0
+    job = tmp_path / "job"
+    job.mkdir()
+
+    out = await h.run(adapter_input(job))
+
+    assert out.outcome == "done", out.failure
+    assert "Changed by the stand-in claude" in (job / "README.md").read_text()
+    left = sorted(
+        str(p.relative_to(host.home))
+        for p in host.home.rglob("*")
+        if not p.is_relative_to(workspace)
+    )
+    assert left == [".lab", ".lab/worktrees"]
+    assert list(host.temp.iterdir()) == []
