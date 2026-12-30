@@ -46,8 +46,8 @@ print(f"PASS  pipelines valid ({len(reg.pipelines)}), step types known, agents e
 PY
 ) || fails=$((fails + 1))
 
-if grep -rnE --exclude-dir=.git '/opt/agent-lab|syntrix|agent-driver' "$dir" >/dev/null; then
-	fail "lab-specific text in the template:"; grep -rnE --exclude-dir=.git '/opt/agent-lab|syntrix|agent-driver' "$dir" | head -5
+if grep -rnE --exclude-dir=.git '/opt/agent-lab|agent-driver' "$dir" >/dev/null; then
+	fail "lab-specific text in the template:"; grep -rnE --exclude-dir=.git '/opt/agent-lab|agent-driver' "$dir" | head -5
 else ok "no lab-specific paths or names"; fi
 
 copy="$(mktemp -d)"

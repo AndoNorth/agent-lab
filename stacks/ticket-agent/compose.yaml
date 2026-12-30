@@ -43,12 +43,16 @@ services:
       - SFCT_CI_WAIT_S=${SFCT_CI_WAIT_S:-0}
       - SFCT_CI_FIX_ATTEMPTS=${SFCT_CI_FIX_ATTEMPTS:-2}
       - SFCT_INFERENCE_URL=http://inference-gateway:8400
-      # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml.
+      # Empty uses the registry shipped in the image. The mock profile points it at seeds/targets-mock.yaml, and a deployment
+      # with its own targets sets it to /config/targets.yaml (the container path of SFCT_TARGETS_HOST_FILE).
       - SFCT_TARGETS_FILE=${SFCT_TARGETS_FILE:-}
       # Empty runs every ticket on the built-in flow. The mock profile reads the workspace template's pipelines.
       - SFCT_PIPELINES_DIR=${SFCT_PIPELINES_DIR:-}
     volumes:
       - ../../seeds:/seeds:ro
+      # A deployment's own run targets (SFCT_TARGETS_HOST_FILE on the host, SFCT_TARGETS_FILE=/config/targets.yaml here).
+      # Unset, it mounts an empty file and the shipped registry is used.
+      - ${SFCT_TARGETS_HOST_FILE:-/dev/null}:/config/targets.yaml:ro
       # The pipelines come from the same workspace as the registries below, so one setting moves both.
       - ${SFCT_WORKSPACE_DIR:-../../workspace-template}/pipelines:/workspace/pipelines:ro
     depends_on:
@@ -154,6 +158,8 @@ services:
       - ../../seeds:/seeds:ro
       # Read-only bare mirrors of the repos a run target names (scripts/syntrix-mirror-sync.sh on the lab host keeps them current).
       - ${SFCT_MIRROR_DIR:-./data/mirrors}:/mirrors:ro
+      # The deployment's own run targets, as in the wrapper above.
+      - ${SFCT_TARGETS_HOST_FILE:-/dev/null}:/config/targets.yaml:ro
       # The dedicated SSH key `hc` uses to reach the lab host, for SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory.
       # Unset, it mounts an empty file and nothing uses it. It must be mode 0600 on the host.
       - ${SFCT_HC_SSH_KEY:-/dev/null}:/run/hc/id:ro

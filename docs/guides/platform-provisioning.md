@@ -43,7 +43,8 @@ Secrets (`SFCT_INTEGRATION_KEY`, `SFCT_REDEEM_KEY`, `SFCT_GIT_TOKEN`) belong in 
 | `SFCT_WORKSPACE_DIR` | Host path of the workspace, mounted read-only at `/workspace` in the worker and at `/workspace/pipelines` in the wrapper | `workspace-template/` in this repo |
 | `SFCT_PIPELINES_DIR` | Where the wrapper reads pipelines inside its container. Use `/workspace/pipelines` | Empty, the built-in flow |
 | `SFCT_REGISTRY_DIR` | Where the worker reads `domains.yaml` and `locks.yaml` inside its container. Use `/workspace` | Empty, any domain and lock is accepted |
-| `SFCT_TARGETS_FILE` | The registry of repos a run may target | Empty, the registry shipped in the image |
+| `SFCT_TARGETS_FILE` | The registry of repos a run may target, as the container sees it | Empty, the registry shipped in the image (the sandbox only) |
+| `SFCT_TARGETS_HOST_FILE` | The host path of the deployment's own registry, mounted at `/config/targets.yaml`; `stack.sh` also builds the code host allow list from it | Empty, `python/targets.yaml` |
 
 `SFCT_WORKSPACE_DIR` moves the pipelines and the registries together.
 The mock profile sets the other two in `stacks/ticket-agent/mock.env`, so a platform copies those two lines.
