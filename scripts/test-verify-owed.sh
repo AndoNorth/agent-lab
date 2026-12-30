@@ -107,11 +107,20 @@ git checkout -q -b feat/ws2 main; echo b >>workspace-template/t.sh; gc ws2
 FAKE_WORKSPACE_FAIL=1 push feat/ws2
 expect "9b a failing inline workspace run stops the push" stop "ran it here: FAIL"
 
-# 10. workflow is reported and never stops a push
+# 10. workflow owed stops a push with no passing run, and goes through once run.sh workflow passes at HEAD
 mkclone j10; addscript
 git checkout -q -b feat/wrapper; echo b >>python/ticket_agent/w.py; gc wrapper
 push feat/wrapper
-expect "10 workflow owed is reported only" pass "owes: workflow" "reported only"
+expect "10a push stops with no workflow run" stop "workflow" ".claude/skills/verify-sfct-shared/scripts/run.sh workflow"
+proof workflow
+push feat/wrapper
+expect "10b push goes through with a passing workflow run" pass "PASS at"
+
+# 27. sandbox owed is reported and never stops a push
+mkclone j27; addscript
+git checkout -q -b feat/live; echo a >scripts/live-pass.sh; gc live
+push feat/live
+expect "27 sandbox owed is reported only and pushes" pass "owes: sandbox" "reported only, never stops a push"
 
 # 11. a second worktree of the clone, never set up, runs the shared hooks
 mkclone j11; addscript
