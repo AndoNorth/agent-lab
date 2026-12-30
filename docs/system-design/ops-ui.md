@@ -32,7 +32,7 @@ The captain answered all six on the round 2 card; recommendations and answers ar
 
 Two findings of the review needed a call, and the captain made both.
 
-1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run (`python/ticket_agent/service.py`), so it cannot give a wait. Decided: the engine adds the current step row's `started_at` to the run list's summary, and a card counts its time in column from it. A gate step starts when its wait begins, so for the five gate states it is the wait so far. For a paused, failed or budget-stopped run the last row is the step that stopped, or the last finished step, so the number also counts that step's own run, and a Running card's number restarts at each step. This is a small engine change inside story 1.
+1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run (`python/ticket_agent/service.py`), so it cannot give a wait. Decided: the engine adds the current step row's `started_at` to the run list's summary, and a card counts its time in column from it. A gate step starts when its wait begins, so for the six gate states, the five in Waiting on you and the merge request review in Review, it is the wait so far. For a paused, failed or budget-stopped run the last row is the step that stopped, or the last finished step, so the number also counts that step's own run, and a Running card's number restarts at each step. This is a small engine change inside story 1.
 2. **The run page panel.** The run page already shows waiting against working in its header and each step's time in its timeline and Usage table. Decided: a new panel with time, token and cost bars, as designed in "The run page: where time and tokens went". It adds the share of each step and the largest one, which the page does not show.
 
 ## Problem
@@ -113,7 +113,7 @@ A paused run needs a person too, because every pause, the inference limit's incl
 
 - The issue key and title, the state badge the app already draws, and the current step.
 - Cost so far and tokens against the budget, from the run summary.
-- How long the card has been in its column. Counted from the current step's `started_at`, which story 1 adds to the run summary, because `updated_at` is the start time of every open run today. It is the wait so far only for the five gate states; for a paused, failed or budget-stopped run it also counts the step that stopped, and for a Running card it is the time in the current step.
+- How long the card has been in its column. Counted from the current step's `started_at`, which story 1 adds to the run summary, because `updated_at` is the start time of every open run today. It is the wait so far only for the six gate states (the five in Waiting on you and the merge request review); for a paused, failed or budget-stopped run it also counts the step that stopped, and for a Running card it is the time in the current step.
 - The action buttons of the next section. The card opens the run page when pressed anywhere else.
 
 A Waiting on you card is drawn with the warning colour of the badge, so the column reads at a glance.
