@@ -3,6 +3,8 @@
 #   - the host holds a clone of this checkout's HEAD, and each run's first job builds the workspace from it
 #   - the first run is started with a dummy Claude token through the secret handle path, passes Preflight, stops at the plan
 #     gate with the fake claude's plan, and after approval stops at the MR gate with the fake claude's edit on the branch
+#   - the run asks for the haiku alias, and its plan and implement steps record the model id the session reported, and
+#     the plan step its turns and the tool calls its trace holds
 #   - the first run's workspace build is pinned at the clone's HEAD it started from
 #   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and
 #     its build stay as they were
@@ -31,7 +33,7 @@ start_run() { # starts a run on the ticket, with a new secret handle for the dum
 	local handle
 	handle="$(jq -n --arg v "$DUMMY" '{value: $v, uses: 20, ttl_s: 3600}' | curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')"
 	[ -n "$handle" ] || { echo "verify: POST /webhook/secrets returned no handle" >&2; exit 1; }
-	RUN_ID="$(jq -n --arg t "$TICKET_ID" --arg h "$handle" '{ticket_id: $t, budget_preset: "100k", secret_handle: $h, claude_model: "claude-haiku-5-5", claude_effort: "low"}' \
+	RUN_ID="$(jq -n --arg t "$TICKET_ID" --arg h "$handle" '{ticket_id: $t, budget_preset: "100k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' \
 		| curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | jq -r '.run_id // empty')"
 	[ -n "$RUN_ID" ] || { echo "verify: POST /webhook/runs returned no run id" >&2; exit 1; }
 	echo "run $RUN_ID on ticket $TICKET_ID"
@@ -60,13 +62,19 @@ wait_state AWAITING_PLAN_APPROVAL || { fail "the run reaches the plan gate"; ech
 pass "the run reaches the plan gate"
 check "Preflight ran and passed on the stand-in" "$(view | jq -r '[.steps[] | select(.step == "preflight")] | .[0].status')" "done"
 check "the plan on the gate is the fake claude's" "$(view | jq -r '.gate.plan_md | contains("Add a line saying the change was made")')" "true"
-check "the plan step names the model the run asked for" "$(view | jq -r '[.steps[] | select(.step == "plan")] | .[0].detail.model')" "claude-haiku-5-5"
+# The run asked for the alias, and the session names the model id the alias resolved to.
+check "the plan step names the model id the session reported, not the alias" "$(view | jq -r '[.steps[] | select(.step == "plan")] | .[0].detail.model')" "claude-haiku-5-5"
+check "the plan step records its turns" "$(view | jq -r '[.steps[] | select(.step == "plan")] | .[0].detail.turns // 0 | . > 0')" "true"
+plan_calls="$(curl -fsS "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=plan&iteration=1" | jq -r '[.entries[]? | select(.kind == "tool_call")] | length')"
+check "the plan trace holds a tool call" "$([ "${plan_calls:-0}" -gt 0 ] && echo true || echo false)" "true"
+check "the plan step records the tool calls its trace holds" "$(view | jq -r '[.steps[] | select(.step == "plan")] | .[0].detail.tool_calls // 0')" "$plan_calls"
 PIN_A="$(pin_of "$RUN_A")"
 check "the first run's build is pinned at the clone's HEAD it started from" "$(subject_of "$PIN_A")" "$(build_of "$HEAD_A")"
 act approve_plan
 wait_state AWAITING_MR_REVIEW || { fail "the run reaches the MR gate"; echo "verify: $fails check(s) failed"; exit 1; }
 pass "the run reaches the MR gate"
 check "the implement step is done" "$(view | jq -r '[.steps[] | select(.step == "implement")] | .[0].status')" "done"
+check "the implement step names the model id the session reported" "$(view | jq -r '[.steps[] | select(.step == "implement")] | .[0].detail.model')" "claude-haiku-5-5"
 trace="$(curl -fsS "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1" || true)"
 check "the trace holds the fake claude's Edit call" "$(jq -r '[.entries[]? | select(.tool == "Edit")] | length > 0' <<<"$trace" 2>/dev/null)" "true"
 branch="$(view | jq -r '.mr.branch // empty')"

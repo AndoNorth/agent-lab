@@ -19,7 +19,12 @@ export interface RunView {
 	budget: { spent_tokens: number; total_tokens: number };
 	result?: { mr_url: string; comment_id?: string | null } | null;
 	gate?: unknown;
-	steps: { step: string; iteration?: number; status?: string }[];
+	steps: {
+		step: string;
+		iteration?: number;
+		status?: string;
+		detail?: { model?: string | null; effort?: string; turns?: number; tool_calls?: number } | null;
+	}[];
 	skipped?: { kind: string; message: string }[];
 	warnings?: unknown[];
 	error?: { step: string; message: string } | null;

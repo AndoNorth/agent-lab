@@ -610,6 +610,43 @@ async def test_plan_session_maps_confidence_to_a_number(given, want):
     assert result["confidence"] == want
 
 
+# What each read-only session activity is called with, and what its runner job ends with when it finishes.
+_SESSIONS = {
+    "plan_session": (
+        session_args(),
+        {"plan": {"outcome": "plan", "plan_md": "## P", "confidence": "high"}},
+    ),
+    "investigate": (
+        ["run-1", "run-1-investigate-1", {"id": "1"}, None, 500, "h"],
+        {"artifact": {"name": "investigation.md", "version": 1, "sha256": "s", "head": {}}},
+    ),
+    "shape": (
+        ["run-1", "run-1-shape-1", {"id": "1"}, False, 500, "h"],
+        {"artifacts": [{"name": "decisions.json", "version": 1, "sha256": "s", "head": {}}]},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(_SESSIONS))
+@pytest.mark.parametrize(
+    "ending",
+    [
+        {"outcome": "done"},
+        {"outcome": "interrupted", "failure": {"reason": "budget", "message": "spent"}},
+    ],
+)
+async def test_a_read_only_session_keeps_the_jobs_turns_and_tool_calls(name, ending):
+    """A plan row showed no turns or tool calls though its trace held two calls, because the activity dropped them.
+
+    The counts are a real plan session's: three model turns, a Glob and a Read."""
+    args, product = _SESSIONS[name]
+    runner = FakeRunner(plan_job_result(**product, **ending, turns=3, tool_calls=2))
+
+    result = await run(getattr(acts(FakeIntegrationClient(), runner), name), *args)
+
+    assert (result["turns"], result["tool_calls"]) == (3, 2)
+
+
 async def test_implement_passes_the_reasoning_effort_to_the_runner_job(job_result):
     runner = FakeRunner(job_result)
 

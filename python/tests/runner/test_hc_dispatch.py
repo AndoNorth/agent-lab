@@ -283,6 +283,37 @@ async def test_usage_is_read_from_the_result_event(tmp_path):
     assert out.summary == "Changed auth.py."
 
 
+# The init event claude 2.1.337 printed for `-p --model haiku`, trimmed to the fields a dispatch session's has and with
+# the session's own sandbox as its folder.
+INIT_HAIKU = {
+    "type": "system",
+    "subtype": "init",
+    "cwd": f"{BASE}/j0123456789ab",
+    "session_id": "8c93d1a5-22d4-44e5-b50c-723ad82eba64",
+    "tools": ["Read", "Glob", "Grep", "Edit", "Write"],
+    "mcp_servers": [],
+    "model": "claude-haiku-5-5",
+    "apiKeySource": "none",
+    "claude_code_version": "2.1.337",
+    "output_style": "default",
+}
+
+
+async def test_the_usage_names_the_model_the_session_reports_not_the_alias_it_was_asked_for(
+    tmp_path,
+):
+    """Runs recorded `haiku`, the alias, though the session ran claude-haiku-5-5, and a newer binary may map the alias
+    to another model without notice."""
+    fake = FakeHc()
+    fake.events = [INIT_HAIKU]
+
+    out = await harness(fake).run(adapter_input(tmp_path, model="haiku"))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    assert "--model haiku " in script
+    assert out.usage.model == "claude-haiku-5-5"
+
+
 async def test_an_error_result_or_nonzero_exit_is_a_harness_error(tmp_path):
     out = await harness(FakeHc(result={**RESULT, "is_error": True, "result": "bad"})).run(
         adapter_input(tmp_path)

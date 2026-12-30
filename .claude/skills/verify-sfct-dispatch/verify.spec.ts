@@ -45,6 +45,13 @@ test("Start with a token: the run page shows Preflight, Plan and Implement run o
 		ev.check("API: Preflight is done", view.steps.find((r) => r.step === "preflight")?.status, "done");
 		const plan = (await page.locator("pre").first().textContent()) ?? "";
 		ev.check("the plan on the page is the fake claude's", plan.includes("Add a line saying the change was made"), true);
+		// The run asked for the haiku alias: the row names the model id the session reported, and the plan's tool call.
+		const planRow = steps.getByRole("listitem").filter({ hasText: /^Plan/ });
+		await expect(planRow).toContainText("claude-haiku-5-5 (low)");
+		await expect(planRow).toContainText("1 tool call");
+		const planDetail = view.steps.find((r) => r.step === "plan")?.detail;
+		ev.check("API: the plan step's model is the id the session reported", planDetail?.model, "claude-haiku-5-5");
+		ev.check("API: the plan step's tool calls", planDetail?.tool_calls, 1);
 		await ev.shot(page, "dispatch-plan-gate");
 	});
 
@@ -52,7 +59,7 @@ test("Start with a token: the run page shows Preflight, Plan and Implement run o
 		await page.getByRole("button", { name: "Approve", exact: true }).click();
 		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 180_000 });
 		const steps = page.getByRole("list", { name: "Steps" });
-		await expect(steps.getByRole("listitem").filter({ hasText: "Implement" })).toContainText("haiku (low)");
+		await expect(steps.getByRole("listitem").filter({ hasText: "Implement" })).toContainText("claude-haiku-5-5 (low)");
 		const view = await runView(runId);
 		ev.check("API: implement is done", view.steps.find((r) => r.step === "implement")?.status, "done");
 		ev.check("API: the merge request is open", Boolean(view.mr?.id), true);

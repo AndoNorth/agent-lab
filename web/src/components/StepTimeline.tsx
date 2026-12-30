@@ -26,22 +26,24 @@ function StatusIcon({ status, budgetStop }: { status: StepRow['status']; budgetS
   return <Circle size={14} className="text-muted-foreground" aria-hidden="true" />
 }
 
+/** A count and its unit joined by no-break spaces, so the narrow Steps column wraps between facts, never inside one. */
+function count(n: number, one: string, many: string): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`.replaceAll(' ', '\u00a0')
+}
+
 /** The small print of a step: retries, the model that ran, its tokens, and for the agent its turns and tool calls. */
 function facts(row: StepRow, retries: number): string[] {
   const detail = row.detail
   const parts: string[] = []
   if (row.status === 'skipped') parts.push(`Skipped${detail?.skipped ? `: ${detail.skipped}` : ''}`)
-  if (retries > 0) parts.push(`${retries} ${retries === 1 ? 'retry' : 'retries'}`)
+  if (retries > 0) parts.push(count(retries, 'retry', 'retries'))
   if (detail?.model) parts.push(detail.effort ? `${detail.model} (${detail.effort})` : detail.model)
   if (detail?.ci) parts.push(`CI ${detail.ci}`)
   if (detail?.fix_attempts)
-    parts.push(
-      `${detail.fix_attempts} CI fix ${detail.fix_attempts === 1 ? 'attempt' : 'attempts'}`,
-    )
-  if (row.tokens > 0) parts.push(`${row.tokens.toLocaleString()} tokens`)
-  if (detail?.turns) parts.push(`${detail.turns} ${detail.turns === 1 ? 'turn' : 'turns'}`)
-  if (detail?.tool_calls)
-    parts.push(`${detail.tool_calls} ${detail.tool_calls === 1 ? 'tool call' : 'tool calls'}`)
+    parts.push(count(detail.fix_attempts, 'CI fix attempt', 'CI fix attempts'))
+  if (row.tokens > 0) parts.push(count(row.tokens, 'tokens', 'tokens'))
+  if (detail?.turns) parts.push(count(detail.turns, 'turn', 'turns'))
+  if (detail?.tool_calls) parts.push(count(detail.tool_calls, 'tool call', 'tool calls'))
   return parts
 }
 

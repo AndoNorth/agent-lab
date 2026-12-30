@@ -244,10 +244,17 @@ class _Stream:
         self._messages: dict[str, int] = {}  # assistant message id -> tokens seen
         self._result: dict | None = None
         self._retries = 0
+        self._model = ""
 
     @property
     def result(self) -> dict | None:
         return self._result
+
+    @property
+    def model(self) -> str:
+        """The model id the session's init event names, which Claude Code resolved from the alias it was given
+        (`haiku` is `claude-haiku-5-5` on 2.1.301), or empty when it named none."""
+        return self._model
 
     def feed(self, raw: bytes) -> None:
         try:
@@ -263,6 +270,9 @@ class _Stream:
             self._result = event
         elif kind == "system" and event.get("subtype") == "api_retry":
             self._retries += 1
+        elif kind == "system" and event.get("subtype") == "init":
+            model = event.get("model")
+            self._model = model if isinstance(model, str) else ""
 
     def _assistant(self, message: dict) -> None:
         usage = message.get("usage") or {}
