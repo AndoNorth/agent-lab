@@ -43,7 +43,8 @@ case "$url" in
     printf '\n200' ;;
   */redeem) printf '%s' "$RUN_TOKEN" >"$STUB/token"; printf '{"value":"%s"}\n' "$RUN_TOKEN" ;;
   */secrets/*)
-    if [ -e "$STUB/merged" ] && [ -z "${HANDLE_LIVE:-}" ]; then printf '404'; exit 22
+    if [ -n "${HANDLE_REVOKED_LATE:-}" ] && [ -e "$STUB/merged" ] && [ ! -e "$STUB/late" ]; then : >"$STUB/late"; printf '200'
+    elif [ -e "$STUB/merged" ] && [ -z "${HANDLE_LIVE:-}" ]; then printf '404'; exit 22
     elif [[ "$all" == *" -w "* ]]; then printf '200'
     elif [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'
     elif [ -n "${NO_USES:-}" ]; then echo '{"uses_left":0,"expires_in_s":3000}'
@@ -182,7 +183,9 @@ run_case "--run on a handle with no use left exits 2" 2 "has no use left to rede
 run_case "--run --finish on a clean run searches again after it completes, exit 0" 0 "checked: after the run completed: merge request body" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish checks the handle is revoked" 0 "the handle is revoked now the run has completed" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish: a leak only after completion exits 1 naming the phase" 1 "LEAK: after the run completed: ticket comments (mock github issue 2): 1" RUN_MODE=1 LEAK_IN=comments-after ARGS="--run run-2-aaaaaaaa --finish"
-run_case "--run --finish: a handle that still answers after completion exits 1" 1 "LEAK: the run's handle still answers (200)" RUN_MODE=1 HANDLE_LIVE=1 ARGS="--run run-2-aaaaaaaa --finish"
+run_case "--run --finish: a handle that still answers after completion exits 1" 1 "LEAK: the run's handle still answers (200)" RUN_MODE=1 HANDLE_LIVE=1 SFCT_HANDLE_WAIT_S=2 ARGS="--run run-2-aaaaaaaa --finish"
+# Seen on the live pass: the run was COMPLETED a moment before its workflow revoked the handle.
+run_case "--run --finish: a handle revoked a moment after completion is not a leak" 0 "the handle is revoked now the run has completed" RUN_MODE=1 HANDLE_REVOKED_LATE=1 ARGS="--run run-2-aaaaaaaa --finish"
 
 # The live profile reads the real repo's pull requests and ticket comments, with the sandbox token, instead of the mock's.
 run_case "live: a clean run reads GitHub's pull requests and ticket comments, exit 0" 0 "checked: at the MR gate: ticket comments (GitHub issue 2)" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken RUN_MODE=1 ARGS="--run run-2-aaaaaaaa"

@@ -314,8 +314,13 @@ if $FINISH; then
   wcurl -X POST "$WRAPPER/runs/$RUN_ID/actions/approve_mr" -H 'Content-Type: application/json' --data-binary @"$WORK/body" >/dev/null \
     || { echo "setup error: approve_mr failed for run $RUN_ID" >&2; exit 2; }
   wait_state COMPLETED 180 || { echo "setup error: run $RUN_ID did not complete after its merge request was approved" >&2; exit 2; }
-  # The run revokes its handle when it ends, so the wrapper no longer knows it.
-  code="$(wcurl -o /dev/null -w '%{http_code}' "$WRAPPER/secrets/$HANDLE" 2>/dev/null || true)"
+  # The workflow marks the run COMPLETED before it records the run and revokes the handle, each its own activity, so the
+  # handle is read until it goes, not once.
+  for _ in $(seq 1 "${SFCT_HANDLE_WAIT_S:-30}"); do
+    code="$(wcurl -o /dev/null -w '%{http_code}' "$WRAPPER/secrets/$HANDLE" 2>/dev/null || true)"
+    [ "$code" != 404 ] || break
+    sleep 1
+  done
   if [ "$code" = 404 ]; then echo "checked: the handle is revoked now the run has completed"; else LEAKS+=("the run's handle still answers ($code) after the run completed"); fi
   PHASE="after the run completed: "
   search_all
