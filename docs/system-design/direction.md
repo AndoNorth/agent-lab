@@ -2,7 +2,7 @@
 status: draft
 date: 2026-12-30
 updated: 2026-12-30
-issues: [181, 182, 183]
+issues: [181, 182, 183, 231]
 scope: [direction, vision, web, workspace, metrics, releases]
 ---
 

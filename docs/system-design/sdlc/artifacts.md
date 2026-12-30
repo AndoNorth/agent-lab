@@ -43,7 +43,7 @@ A team may add artifacts under its own prefix, such as `team-frontend/visual-dif
 | `answers.vN.json` | shape | engine | designed | A person's answers to one decisions round. |
 | `spec.json` | shape | engine | proposed | The spec as one checked contract: template, destination, figures, decisions with their tiers, requirements, scope and the `factory` block. Each round writes a new version with its `parent`, and approval pins one. Written by the engine from the shaper's output, see [speccing-session.md](../speccing-session.md#the-specjson-contract). |
 | `figures/*.drawio`, `figures/*.drawio.svg` | shape | session | proposed | The spec's diagrams, each a pair. `spec.json` names them, and only the shaper changes a pair in the session. |
-| `spec.md` | shape | session | designed | The spec, with a `factory` block that names the domains, profile and needs execute uses. When `spec.json` exists the engine renders `spec.md` from it. |
+| `spec.md` | shape | session | designed | The spec, with a `factory` block that names the domains, profile and needs execute uses. The session writes it today. Proposed: the engine becomes its writer and renders it from `spec.json`, and the session writes it only for runs already in flight. |
 | `plan.md` | shape | session | proposed | The ordered tasks for execute, when a plan is written. |
 | `execution.md` | execute | session | proposed | What was built, what was checked, what is left. |
 | `validation.md` | close | session | proposed | The test plan if any, and the results. |

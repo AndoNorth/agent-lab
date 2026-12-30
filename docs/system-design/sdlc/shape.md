@@ -35,4 +35,4 @@ The earlier detailed design is kept in [stage-1-shaping-design.md](../../archive
 ## Open Questions
 
 - Is `plan` its own workflow or a section of `spec.md`?
-- Does a `small` task skip the decisions rounds? With the engine's floor, a ticket with no decision above it asks nothing and goes to approval.
+- Does a `small` task skip the decisions rounds? With the engine's floor, a ticket with no must-ask decision and none above the floor asks nothing and goes to approval.

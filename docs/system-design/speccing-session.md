@@ -84,8 +84,10 @@ The shaper rates each decision from 1 to 5 on three scales:
 
 The engine, never the prompt, computes `score = impact × (undo cost + uncertainty)`, which runs from 2 to 50.
 It sorts by score, with ties broken by decision id.
-It asks every decision whose score is at or above the floor, up to N at most.
-A decision above the floor that does not fit under N spills into the next round.
+Facts sit outside the cut: the shaper marks a decision `fact` only when a citation settles it, and a fact is never asked.
+Every other decision carries options, tradeoffs, a recommendation and a one-line reason, so the engine can set it to `ask` or `agent`; an agent call's answer is its recommendation.
+The engine places the must-ask decisions first (see [Must-ask rules](#must-ask-rules)), then fills the remaining places in score order with the decisions at or above the floor, up to N at most.
+A decision that qualifies but does not fit under N spills into the next round.
 
 N is contextual, as the captain asked: a ticket with three meaningful decisions asks three, and a large one asks up to 10.
 The engine reads two settings.
@@ -96,18 +98,20 @@ The engine reads two settings.
 | `ask_floor` | 12 | The lowest score worth a person's time. 12 is impact 3 with undo cost 2 and uncertainty 2. |
 
 The floor is a starting value, not a measured one. Piece 3 sets it from the reopen counts that run records keep, and the proof piece checks it on real sessions.
-When no decision reaches the floor, the round asks nothing and goes to approval of the spec with its agent and fact decisions.
+When no must-ask decision exists and none reaches the floor, the round asks nothing and goes to approval of the spec with its agent and fact decisions.
 
 ### Must-ask rules
 
-The engine asks these whatever their score, and they spill into the next round when more than N qualify:
+The engine asks these whatever their score and takes their places before the score order, and they spill into the next round when more than N qualify:
 
 1. A decision that reverses an ADR or an intent entry.
 2. A decision that touches credentials or security.
 3. A decision the ticket itself asks.
+4. The approaches decision of the superpowers template, which is always its first asked decision.
 
 The shaper may rate a decision low and the engine still asks it, because the rules read the decision's marks (`reverses`, `touches`, `ticket_asks`) and not its rating.
 The engine refuses an `agent` decision that carries any of the three marks.
+The marks are the shaper's own report, so an unmarked call can slip through; the Risks section names it.
 
 ## The spec.json contract
 
@@ -152,7 +156,12 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
       "status": "closed",
       "ratings": { "impact": 1, "undo_cost": 1, "uncertainty": 2 },
       "score": 3,
-      "answer": "one line per retry",
+      "options": [
+        { "id": "one-line", "label": "One line per retry", "tradeoffs": "Greppable; no batching." },
+        { "id": "summary", "label": "One summary per run", "tradeoffs": "Short; hides which retry failed." }
+      ],
+      "recommended": "one-line",
+      "answer": "one-line",
       "reason": "Matches the existing dispatcher log lines."
     },
     {
@@ -178,7 +187,7 @@ Its rules, which the engine's check enforces:
 
 - `tier` is one of `ask`, `agent` and `fact`. An `agent` decision needs a `reason`, and a `fact` needs a `citation`.
 - A decision may carry the marks `reverses`, `touches` and `ticket_asks`, which the must-ask rules read.
-- A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, so a shaper cannot choose what is asked.
+- A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, and enforces the cap and the cut. The shaper's ratings and marks still decide what qualifies to be asked.
 - At most `ask_cap` decisions are `ask` and open, and never more than 10.
 - An `ask` decision that is closed has an answer from a person, recorded in `answers.vN.json`.
 - `template` is `decision-cards` or `superpowers`, and `destination` is `pipeline` or `spec-only` (see [Spec-only runs](#spec-only-runs)).
@@ -237,7 +246,7 @@ The skill's builder check, which sorts what the builder may decide, maps onto th
 | Minor, the builder's own call | `agent` |
 | Theirs, the person's call | `ask` |
 
-The approaches are the first asked decision.
+The approaches are the first asked decision, and a must-ask case.
 Its sections map into `spec.json`: the intent into `summary`, the goals, non-goals, anti-goals and constraints into `requirements`, and the approaches and design into `decisions` and `figures`.
 
 ## Diagrams
@@ -350,6 +359,7 @@ Pieces 1 and 2 merge before 3. A piece that changes a shared file, `python/agent
 
 ## Risks
 
+- The shaper leaves the mark off a security or ADR call, so the engine lets the agent decide it. Reopened agent calls in `run.json` show it, and the proof piece reads them.
 - The model rates badly and decides a big call quietly. The must-ask rules, the full list and the reopen counts in `run.json` show it early, and the proof piece reads them on real sessions.
 - The floor is a guess. It is a setting, and piece 3 tunes it from reopen counts.
 - Longer replies cost more per round, which #149 already tracks.
