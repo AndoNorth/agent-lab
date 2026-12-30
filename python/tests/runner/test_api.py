@@ -116,13 +116,28 @@ def test_a_clean_runner_is_ready(client):
     assert client.get("/healthz").json() == {"status": "ok"}
 
 
-# Intent: the live route on the stand-in dispatch host has Claude models and no provider key (the run's own pasted token
-# is what the host spends), so the runner must start without ANTHROPIC_API_KEY there, and only there.
-def test_the_dispatch_harness_needs_no_provider_key_for_a_claude_model():
-    from agent_runner.api import model_keys_to_check
-    from providers.model import ModelConfigError, require_model_keys
+# Intent (captain's choice on the SWF-79 review card): the runner skips its provider-key check whenever a gateway is
+# configured, because the gateway holds the keys; so the live stand-in route (Claude models, no key) and claude_code on an
+# anthropic/ model both start, and a runner with no gateway still refuses a Claude model it holds no key for.
+def _start(monkeypatch, tmp_path, gateway: bool):
+    monkeypatch.setenv("SFCT_GIT_CLONE_URL", str(tmp_path / "remote.git"))
+    monkeypatch.setenv("SFCT_HARNESS", "fake")
+    monkeypatch.setenv("SFCT_MODEL_IMPLEMENT", "anthropic/claude-haiku-5-5")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    if gateway:
+        monkeypatch.setenv("SFCT_INFERENCE_URL", "http://inference-gateway:8400")
+    else:
+        monkeypatch.delenv("SFCT_INFERENCE_URL", raising=False)
+    with TestClient(create_app()):
+        pass
 
-    claude = "anthropic/claude-haiku-5-5"
-    require_model_keys(model_keys_to_check("agent_runner.harness.hc_dispatch:factory", claude), {})
+
+def test_the_runner_starts_with_a_claude_model_and_no_key_behind_a_gateway(monkeypatch, tmp_path):
+    _start(monkeypatch, tmp_path, gateway=True)
+
+
+def test_the_runner_without_a_gateway_still_refuses_a_claude_model_it_holds_no_key_for(monkeypatch, tmp_path):
+    from providers.model import ModelConfigError
+
     with pytest.raises(ModelConfigError, match="needs ANTHROPIC_API_KEY"):
-        require_model_keys(model_keys_to_check("claude_code", claude), {})
+        _start(monkeypatch, tmp_path, gateway=False)

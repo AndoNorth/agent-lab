@@ -21,17 +21,6 @@ from providers.model import require_model_keys
 _JOB_ID = RUN_ID
 
 
-def model_keys_to_check(harness: str, model_implement: str) -> dict[str, str]:
-    """The model settings whose provider key this runner must hold to start.
-
-    The hc_dispatch harness runs the model on the dispatch host with each run's own Claude token, which the runner redeems
-    from its secret handle, so no provider key is read here and a Claude model there needs none.
-    """
-    if harness.partition(":")[0].endswith(".hc_dispatch"):
-        return {}
-    return {"SFCT_MODEL_IMPLEMENT": model_implement}
-
-
 def create_app(
     manager: JobManager | None = None,
     artifacts: ArtifactStore | None = None,
@@ -47,7 +36,10 @@ def create_app(
             settings = Settings.from_env()
             if not settings.git_clone_url:
                 raise RuntimeError("SFCT_GIT_CLONE_URL must be set")
-            require_model_keys(model_keys_to_check(settings.harness, settings.model_implement))
+            # With a gateway the provider key is the gateway's, which checks it at its own start, and the runner never holds one
+            # (compose gives it none). The dispatch harness spends each run's own token, so it also runs behind a gateway.
+            if not settings.inference_url:
+                require_model_keys({"SFCT_MODEL_IMPLEMENT": settings.model_implement})
             mgr = JobManager(settings, resolve_harness(settings.harness, settings.canned_patch_dir))
             if mgr.refusal:
                 logging.getLogger("agent_runner").error("refusing every job: %s", mgr.refusal)
