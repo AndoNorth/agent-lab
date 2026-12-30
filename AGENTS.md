@@ -48,6 +48,7 @@ Each directory with a README is described there, and the rest are described here
 - [workflows/](workflows/): n8n workflows, with the per-backend ones described in [workflows/backends/](workflows/backends/README.md).
 - [stacks/](stacks/README.md) and [scripts/](scripts/README.md): the stack definitions and the tooling that runs them (`scripts/stack.sh`).
 - [workspace-template/](workspace-template/README.md): the AI workspace the factory dispatches agents into (agents, pipelines, preflight), copied and filled in per environment.
+- [workspaces/software-factory/](workspaces/software-factory/README.md): this repo's own layer on the template, built into a deployed copy by `scripts/build-workspace.sh`.
 - `seeds/`: data the mock and local stacks start from.
 - [evals/harness-bench/](evals/harness-bench/README.md): a benchmark that is meant to be rerun against other harnesses and models.
 - [docs/](docs/README.md): `system-design/` for feature designs, `guides/` for how-tos, `diagrams/` for the draw.io diagrams, `archive/` for material kept for reference only.
@@ -71,7 +72,7 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 | `verify-sfct-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
-| `verify-sfct-workspace` | the AI workspace template in `workspace-template/`, with no stack |
+| `verify-sfct-workspace` | the AI workspace template in `workspace-template/` and the layer in `workspaces/`, with no stack |
 | `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `SFCT_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.

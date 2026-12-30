@@ -7,6 +7,7 @@
 #               Empty means clone from the stack's SFCT_GIT_CLONE_URL.
 #   workdirs    suggestions for the Start page, relative to the repo root. A run may name any existing directory.
 #   pipeline    optional id of the pipeline a run on this target uses when the request names none.
+#   verify      optional commands for a run to execute from the repo root before it hands back, in order (recorded, not run yet).
 #   write       false means plan only: the run cannot push or open a merge request.
 default: sandbox
 targets:

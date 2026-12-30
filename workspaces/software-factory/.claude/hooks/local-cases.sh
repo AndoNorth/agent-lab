@@ -1,0 +1,32 @@
+# Guard cases for this project's local-patterns.txt. test-guard.sh sources this file, so check() is already defined.
+
+check block 'scripts/stack.sh mock up'
+check block './scripts/stack.sh live down'
+check block 'SFCT_RATE_CAP_PER_HOUR=50 ./scripts/stack.sh mock up'
+check block 'docker compose -f stacks/n8n/compose.yaml up -d'
+check block 'docker compose down'
+check block 'docker-compose up'
+check allow 'docker compose -f stacks/n8n/compose.yaml config'
+check allow 'docker ps'
+check allow 'docker logs n8n --tail 20'
+check allow 'scripts/stack.sh --help'
+
+check block 'cat stacks/n8n/.env'
+check block 'cat .env'
+check block 'grep TOKEN stacks/ticket-agent/.env'
+check block 'source .env'
+check block 'echo KEY=1 >> stacks/n8n/.env'
+check allow 'cat stacks/n8n/.env.example'
+check allow 'cp stacks/n8n/.env.example /tmp/example'
+check allow 'git log --oneline -- stacks/n8n/.env.example'
+
+check block 'echo $N8N_ENCRYPTION_KEY'
+check block 'printenv N8N_ENCRYPTION_KEY'
+check block 'sed -i "s/^N8N_ENCRYPTION_KEY=.*/N8N_ENCRYPTION_KEY=x/" f'
+
+check block 'docker volume rm n8n_data'
+check block 'docker volume prune -f'
+check block 'docker system prune -af --volumes'
+check block 'docker rm -v n8n'
+check allow 'docker volume ls'
+check allow 'docker image prune -f'

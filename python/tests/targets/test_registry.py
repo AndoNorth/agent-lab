@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+from ruamel.yaml import YAML
 
 import targets
 from targets import TargetError
@@ -93,3 +96,32 @@ def test_resolve_workdir_refuses_a_symlink_out_of_the_checkout(tmp_path):
 
     with pytest.raises(TargetError, match="leaves the repository"):
         targets.resolve_workdir(repo, "link")
+
+
+def _ci_commands(ci: Path) -> tuple[str, ...]:
+    """The run steps of CI's python and web jobs, each prefixed with the directory the job works in."""
+    jobs = YAML(typ="safe").load(ci.read_text())["jobs"]
+    commands = {
+        job: [f"cd {job} && {step['run']}" for step in jobs[job]["steps"] if "run" in step]
+        for job in ("python", "web")
+    }
+    # CI installs web dependencies in its setup-vp action, which is not a run step. A run's clone has none, so the
+    # verify list installs them first.
+    return (*commands["python"], "cd web && vp install", *commands["web"])
+
+
+def test_software_factory_layer_target_verifies_with_the_commands_ci_runs():
+    # The layer's targets file must load in the engine, and its verify list must stay the python and web commands of
+    # .github/workflows/ci.yml, so a change to either one is noticed.
+    repo = Path(__file__).resolve().parents[3]
+
+    reg = targets.load(repo / "workspaces" / "software-factory" / "targets.yaml")
+
+    assert reg.get(None).id == "ai-atm-n8n"
+    assert reg.get("ai-atm-n8n").verify == _ci_commands(repo / ".github" / "workflows" / "ci.yml")
+
+
+def test_verify_list_is_read_in_order_from_a_registry():
+    reg = targets.parse("targets:\n  - {id: a, name: A, verify: [first, second]}\n")
+
+    assert reg.get("a").verify == ("first", "second")

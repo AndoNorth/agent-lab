@@ -20,8 +20,8 @@ The direction has four parts, described in [docs/system-design/direction.md](doc
 - **Releases.** The engine will have a version, release notes made from pull request titles, and a release a person starts.
 
 The factory and the AI workspace it dispatches agents into are deployed together to one machine.
-Today the workspace is [workspace-template/](workspace-template/), which you copy and fill in, as the steps below say.
-The direction adds a project layer to it, starting with this repo's own, so this repo can dogfood itself before it builds itself.
+The workspace is [workspace-template/](workspace-template/), which you copy and fill in, as the steps below say, plus an optional project layer.
+This repo's own layer is [workspaces/software-factory/](workspaces/software-factory/README.md), and `scripts/build-workspace.sh` builds a deployed copy from the template and a layer, so this repo can dogfood itself before it builds itself.
 
 ![System context](docs/diagrams/01-system-context.drawio.svg)
 

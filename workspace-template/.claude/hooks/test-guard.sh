@@ -192,7 +192,8 @@ check block 'kubectl delete svc my-service'
 check allow 'kubectl get pods --all-namespaces'
 check allow 'docker system prune -f'
 check allow 'docker system prune'
-check allow 'docker volume rm myvol'
+# The template alone allows a plain volume removal; a deployment's local-patterns.txt may deny it and owns that case.
+[ -f "$(dirname "$GUARD")/local-patterns.txt" ] || check allow 'docker volume rm myvol'
 check allow 'docker volume ls'
 check allow 'aws s3 rm s3://my-bucket/key --recursive'
 check allow 'aws s3 ls s3://my-bucket'
@@ -244,6 +245,11 @@ check allow 'kubectl get pods -A'
 check allow 'kubectl logs api-0 -n services'
 check allow 'kubectl describe pod api-0 -n services'
 check allow 'kubectl get pods -o name | grep sudo-test'
+
+# A deployment's own cases for local-patterns.txt. The file is optional and uses check() above.
+LOCAL_CASES="$(dirname "$GUARD")/local-cases.sh"
+# shellcheck disable=SC1090
+[ -f "$LOCAL_CASES" ] && . "$LOCAL_CASES"
 
 echo ""
 echo "passed: $pass, failed: $fail"

@@ -44,6 +44,8 @@ class Target:
     write: bool = True
     # The pipeline a run on this target uses when the request names none. Empty means the pipelines' own default.
     pipeline: str = ""
+    # Shell commands for a run to execute from the repo root before it hands back, in order. Recorded only: nothing runs them yet.
+    verify: tuple[str, ...] = ()
 
     def public(self) -> dict:
         """What the Start page needs. No project path or mirror name leaves the server."""
@@ -123,6 +125,7 @@ def _target(raw: dict) -> Target:
         read_repos=tuple(str(r) for r in raw.get("read_repos") or ()),
         write=bool(raw.get("write", True)),
         pipeline=pipeline,
+        verify=tuple(str(c) for c in raw.get("verify") or ()),
     )
 
 
