@@ -24,6 +24,8 @@ Set `S=.claude/skills/verify-sfct-shared/scripts` to keep the commands short.
 | the budget, the retries, the inference gateway, the run-start cap, the runner's environment, any env name | `$S/run.sh guardrails` | about 5 minutes |
 | the live profile, the sandbox scripts, the GitHub backend against a real repo | `$S/run.sh sandbox` (not on a machine without a GPU, see the sandbox skill) | several minutes per ticket |
 
+`.gitattributes` holds the path tags this table summarises: `git check-attr verify -- <path>` names the domains a file owes, and `scripts/verify-owed.sh` lists what the whole branch owes and whether a passing run still covers it.
+
 `$S/list-domains.sh` lists the domains that exist right now and the drivers each ships.
 A change that crosses domains runs each of them.
 

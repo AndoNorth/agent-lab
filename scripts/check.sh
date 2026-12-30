@@ -17,6 +17,9 @@ trap 'rm -rf "$deployed"' EXIT
 "$deployed/copy/.claude/hooks/test-guard.sh" | tail -1
 ./scripts/test-build-workspace.sh >/dev/null
 
+echo "== verify-owed"
+./scripts/test-verify-owed.sh | tail -1
+
 echo "== python: format, lint, tests"
 (
   cd python

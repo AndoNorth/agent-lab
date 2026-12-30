@@ -77,6 +77,12 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 | `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `SFCT_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.
+
+Paths are tagged in `.gitattributes`: `area=` is an id of `workspaces/agent-lab/domains.yaml` and `verify=` the domains a change owes.
+`scripts/verify-owed.sh` reads them for the branch against `origin/main` and says what is owed and whether a passing run still covers it; web and dispatch also need a screenshot.
+Run `scripts/install-hooks.sh` once per clone (the nix shell does it) so a commit prints the note and a push stops until each owed run passes.
+`SKIP=verify-owed git push` pushes unproven on purpose, and `tmp/*` branches are never stopped.
+`scripts/verify-owed.sh --markdown` prints the Test plan lines for the PR.
 The UI drivers launch a private Chromium by default.
 Set `SFCT_VERIFY_CDP_URL` to drive a real browser that is already running with remote debugging on, see "Which browser" in the shared skill.
 

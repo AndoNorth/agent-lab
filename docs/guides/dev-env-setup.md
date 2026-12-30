@@ -420,6 +420,11 @@ Enter the shell once per worktree, which is one `direnv allow`.
 The formatters fix the file and fail the commit, so stage the result and commit again.
 The hooks use the same tools and config as `check.sh` (`uv run --frozen ruff`, the project's `vp`), and need `uv sync` and `npm ci` done once.
 
+The shell also runs `scripts/install-hooks.sh`, which registers the verify-owed hooks (a note at commit, a check at push) as git config beside prek's.
+A clone without nix runs `./scripts/install-hooks.sh` once.
+The push check stops a branch that owes a `verify-sfct-*` run (web and dispatch with screenshots) until a passing run covers it; `scripts/verify-owed.sh` says what is owed, and `SKIP=verify-owed git push` pushes unproven on purpose.
+Branches named `tmp/*` are never stopped.
+
 In an emergency skip them: `git commit --no-verify`, `git push --no-verify`, or `SKIP=check git push` for one hook (ids: `ruff-format`, `ruff-check`, `vp-fmt`, `vp-lint`, `check`).
 Run every pre-commit hook on the whole tree with `prek run --all-files`.
 

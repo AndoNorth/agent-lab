@@ -37,6 +37,15 @@ The shared `ai-atm` network and `SFCT_INTEGRATION_KEY` for the ticket-agent stac
 Restores the skills in `skills-lock.json` into `.claude/skills/` (gitignored).
 Add or update one with `npx skills add <owner/repo> --skill <name> --full-depth -a claude-code -y`, then commit `skills-lock.json`.
 
+## Verify hooks
+
+```bash
+./scripts/install-hooks.sh
+```
+
+Registers two git hooks in the clone's shared config, so every worktree runs them: a note at commit and a check at push of which `verify-sfct-*` domains the branch owes (see [AGENTS.md](../../AGENTS.md#testing-a-change)).
+Needs git 2.54 or later. The nix dev shell runs it for you, and it is safe to run again.
+
 ## Claude Code config
 
 Already committed, nothing to create by hand yet:
