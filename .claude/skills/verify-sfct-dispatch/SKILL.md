@@ -54,14 +54,14 @@ The default script journey and the browser driver need the fake `claude`, becaus
 `verify.sh`, on the copy with the host:
 
 - the host's workspace is its own git copy of `workspace-template/`, with no sandbox yet, and the host's clone is at this checkout's HEAD
-- a run started with a dummy token through the secret handle: Preflight done, the fake claude's plan on the gate, the model the run asked for on the plan step, then after approval the implement step done, an `Edit` call in the trace, the merge request open from the agent's branch, and the edit on that branch in the bare repo
+- a run started with a dummy token through the secret handle and the `haiku` alias: Preflight done, the fake claude's plan on the gate, the plan step naming the model id the session reported (`claude-haiku-5-5`), its turns and as many tool calls as its trace holds, then after approval the implement step done with the same model id, an `Edit` call in the trace, the merge request open from the agent's branch, and the edit on that branch in the bare repo
 - `hc` on the runner is paired with the stand-in
 - the first run's workspace is pinned at a build of the clone's HEAD, as its first job builds it
 - the clone then gets a new commit that adds a file the layer lays in, and a second run, started and held at its plan gate, builds the new HEAD: its pin is new and holds the file, and the first run's pin, build and files are unchanged
 - after the runs: no sandbox directory, worktree, run branch or hc session on the host, the host's copy clean at the build of the clone's latest HEAD, the dummy token in no file of the host, and `workspace-template/` in this checkout unchanged
 - `scripts/check-token-leak.sh` passes with the hc harness, and also searches the host's files
 
-`verify.spec.ts`, in a real browser: the Start page takes a ticket, a budget, a model, an effort and a token in a password field. The run page lists Preflight and Plan, stops at the plan gate with the fake claude's plan, and after Approve lists Implement with the model, and stops at the merge request gate. The API agrees at each step.
+`verify.spec.ts`, in a real browser: the Start page takes a ticket, a budget, a model, an effort and a token in a password field. The run page lists Preflight and Plan, stops at the plan gate with the fake claude's plan and a Plan row naming `claude-haiku-5-5 (low)` and its tool call, and after Approve lists Implement with the same model id, and stops at the merge request gate. The API agrees at each step.
 
 `real-claude.sh`, through `verify.sh --real-claude` on a stand-in with the real `claude`:
 

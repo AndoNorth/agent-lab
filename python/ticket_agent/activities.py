@@ -75,15 +75,16 @@ def rate_limited(blocked_until: str) -> ApplicationError:
     )
 
 
+def _counts(result: dict) -> dict:
+    """The model turns and tool calls a runner job reports, which the workflow puts on the step's row."""
+    return {k: result[k] for k in ("turns", "tool_calls") if k in result}
+
+
 def _session_failed(message: str, error_type: str, result: dict) -> ApplicationError:
     """A failed session still spent what it used, so the usage rides along in the details for the workflow to count."""
     usage = result.get("usage") or {}
     spent = any(v for k, v in usage.items() if k.endswith("_tokens"))
-    details = (
-        [{"usage": usage, **{k: result[k] for k in ("turns", "tool_calls") if k in result}}]
-        if spent
-        else []
-    )
+    details = [{"usage": usage, **_counts(result)}] if spent else []
     return ApplicationError(message, *details, type=error_type, non_retryable=True)
 
 
@@ -433,7 +434,7 @@ class Activities:
         failure = result.get("failure") or {}
         if result.get("outcome") == "interrupted":
             if failure.get("reason") == "budget":
-                return {"outcome": "budget", "usage": result["usage"]}
+                return {"outcome": "budget", "usage": result["usage"], **_counts(result)}
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("artifact"):
@@ -442,7 +443,12 @@ class Activities:
                 "InvestigationFailed",
                 result,
             )
-        return {"outcome": "done", "artifact": result["artifact"], "usage": result["usage"]}
+        return {
+            "outcome": "done",
+            "artifact": result["artifact"],
+            "usage": result["usage"],
+            **_counts(result),
+        }
 
     @activity.defn
     async def shape(
@@ -481,7 +487,7 @@ class Activities:
         failure = result.get("failure") or {}
         if result.get("outcome") == "interrupted":
             if failure.get("reason") == "budget":
-                return {"outcome": "budget", "usage": result["usage"]}
+                return {"outcome": "budget", "usage": result["usage"], **_counts(result)}
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("artifacts"):
@@ -490,7 +496,12 @@ class Activities:
                 "ShapeFailed",
                 result,
             )
-        return {"outcome": "done", "artifacts": result["artifacts"], "usage": result["usage"]}
+        return {
+            "outcome": "done",
+            "artifacts": result["artifacts"],
+            "usage": result["usage"],
+            **_counts(result),
+        }
 
     @activity.defn
     async def check_spec(self, run_id: str, version: int) -> dict:
@@ -629,7 +640,7 @@ class Activities:
         failure = result.get("failure") or {}
         if result.get("outcome") == "interrupted":
             if failure.get("reason") == "budget":
-                return {"outcome": "budget", "usage": result["usage"]}
+                return {"outcome": "budget", "usage": result["usage"], **_counts(result)}
             if result.get("blocked_until"):
                 raise rate_limited(result["blocked_until"])
         if result.get("outcome") != "done" or not result.get("plan"):
@@ -638,7 +649,7 @@ class Activities:
                 "PlanSessionFailed",
                 result,
             )
-        plan = {**result["plan"], "usage": result["usage"]}
+        plan = {**result["plan"], "usage": result["usage"], **_counts(result)}
         if plan.get("outcome") == "plan":
             plan["confidence"] = confidence_score(plan.get("confidence"))
         return plan

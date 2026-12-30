@@ -2,13 +2,17 @@
 """Stands in for `claude -p` on the mock stack's dispatch host: no model, no network, no account.
 
 It takes the flags and the stdin prompt the hc dispatch harness gives the real binary, needs the same run token in its
-environment, and prints a stream-json result. A session with no Edit tool (the plan step) answers with a plan. Any
-other session edits README.md under ./work/project, so the harness has a change to copy back.
+environment, and prints a stream-json result. A session with no Edit tool (the plan step) reads README.md under
+./work/project and answers with a plan. Any other session edits that file, so the harness has a change to copy back.
 """
 
 import json
 import os
 import sys
+
+# The model ids claude 2.1.337 names in its init event for these aliases. Like the real binary, any other name is used
+# as given.
+ALIASES = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
 
 
 def emit(event: dict) -> None:
@@ -30,9 +34,15 @@ def main(args: list[str]) -> int:
     prompt = sys.stdin.read()
     model = args[args.index("--model") + 1] if "--model" in args else "fake-claude"
     usage = {"input_tokens": 120, "output_tokens": 40, "cache_read_input_tokens": 0}
-    emit({"type": "system", "subtype": "init", "model": model, "cwd": os.getcwd()})
+    emit({"type": "system", "subtype": "init", "model": ALIASES.get(model, model), "cwd": os.getcwd()})
+    path = os.path.join("work", "project", "README.md")
 
     if "Edit" not in tool(args).split(","):
+        try:
+            with open(path, encoding="utf-8") as f:
+                read = {"content": f.read()}
+        except FileNotFoundError:
+            read = {"content": "File does not exist.", "is_error": True}
         plan = {
             "outcome": "plan",
             "plan_md": "## Plan\n1. Read README.md.\n2. Add a line saying the change was made.\n",
@@ -42,8 +52,26 @@ def main(args: list[str]) -> int:
             {
                 "type": "assistant",
                 "message": {
+                    "id": "msg_read",
+                    "content": [
+                        {"type": "tool_use", "id": "tu_read", "name": "Read", "input": {"file_path": path}}
+                    ],
+                    "usage": usage,
+                },
+            }
+        )
+        emit(
+            {
+                "type": "user",
+                "message": {"content": [{"type": "tool_result", "tool_use_id": "tu_read", **read}]},
+            }
+        )
+        emit(
+            {
+                "type": "assistant",
+                "message": {
                     "id": "msg_plan",
-                    "content": [{"type": "text", "text": "Planning from the ticket."}],
+                    "content": [{"type": "text", "text": "Planning from the ticket and README.md."}],
                     "usage": usage,
                 },
             }
@@ -54,13 +82,12 @@ def main(args: list[str]) -> int:
                 "subtype": "success",
                 "is_error": False,
                 "result": json.dumps(plan),
-                "num_turns": 1,
+                "num_turns": 2,
                 "usage": usage,
             }
         )
         return 0
 
-    path = os.path.join("work", "project", "README.md")
     with open(path, "a", encoding="utf-8") as f:
         f.write("\nChanged by the stand-in claude on the mock dispatch host.\n")
     emit(

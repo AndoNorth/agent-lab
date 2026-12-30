@@ -520,7 +520,7 @@ class HcDispatchHarness:
                 "timeout", f"the session did not finish within {inp.limits.timeout_s:g}s"
             )
         raw = await self._rx(f"cat {d}/events.jsonl 2>/dev/null || true", step="read the result")
-        result = _replay(raw, inp)
+        result, reported = _replay(raw, inp)
         if code != "0" or result is None or result.get("is_error"):
             if result is None:
                 tail = await self._rx(
@@ -553,7 +553,8 @@ class HcDispatchHarness:
                 cache_read_tokens=usage_raw.get("cache_read_input_tokens") or 0,
                 cache_creation_tokens=usage_raw.get("cache_creation_input_tokens") or 0,
                 requests=turns,
-                model=inp.claude_model or "claude",
+                # The id the session reports, not the alias it was asked for: the binary decides what an alias means.
+                model=reported or inp.claude_model or "claude",
                 effort=inp.claude_effort or "",
             ),
             log_tail=summary[-1500:],
@@ -689,13 +690,14 @@ def _prompt(inp: AdapterInput) -> str:
     return "Read and edit files under ./work/project only.\n" + scope + "\n" + body
 
 
-def _replay(raw: bytes, inp: AdapterInput) -> dict | None:
-    """Feeds the session's event stream to the trace and returns its final result event, if there was one."""
+def _replay(raw: bytes, inp: AdapterInput) -> tuple[dict | None, str]:
+    """Feeds the session's event stream to the trace. Returns its final result event, if there was one, and the model id
+    its init event names, or empty when that is missing or not a model id."""
     stream = _Stream(inp)
     for line in raw.splitlines():
         if line.strip():
             stream.feed(line)
-    return stream.result
+    return stream.result, stream.model if _MODEL.fullmatch(stream.model) else ""
 
 
 def _escapes(member: tarfile.TarInfo) -> bool:
