@@ -49,6 +49,7 @@ The code host keeps `SFCT_LOCAL_GIT_DIR` with `repo.git` (the bare repo the runn
   The real harness runs as its own user (uid 10002), so it cannot write the repo.
 
 The service runs as the host user (`SFCT_LOCAL_UID`) so the ticket file a person edits stays theirs after a rewrite, and its directory is bind-mounted whole because a rewrite renames over the file.
+Under rootless Docker the host user is uid 0 inside the container, so `stack.sh` runs the service as 0 there and as `id -u` elsewhere.
 
 ## Using it
 
