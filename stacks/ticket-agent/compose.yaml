@@ -298,10 +298,11 @@ services:
   # into its own filesystem at start and commits it there, because hc_dispatch commits a snapshot into the folder it
   # points at and must never point at the repo. It also clones the repo's HEAD from a bundle (stack.sh writes it), which
   # is the checkout each run's first job builds the workspace from. The container holds no volume, so removing it removes the copies.
+  # stack.sh sets the target: dispatch-host-real swaps the fake claude for the runner's own (SFCT_DISPATCH_CLAUDE=real).
   dispatch-host:
     build:
       context: ../../python
-      target: dispatch-host
+      target: ${SFCT_DISPATCH_HOST_TARGET:-dispatch-host}
     profiles: [dispatch]
     restart: "no"
     networks:

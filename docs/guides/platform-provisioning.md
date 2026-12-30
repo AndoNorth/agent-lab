@@ -102,9 +102,11 @@ The mock stack can stand in for the dispatch host, so the whole `hc_dispatch` pa
 | The key | You give the private key file. The runner mounts it at `/run/hc/id` and the host accepts the `.pub` beside it. `launch.sh` makes one in the evidence directory |
 | The settings | `stack.sh` exports `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`, `SFCT_HC_MACHINE=dispatch-stand-in`, `SFCT_HC_SSH_TARGET=lab@dispatch-host` and `SFCT_HC_WORKSPACE=/home/lab/workspace`. They are shell variables, so they outrank `mock.env` |
 | The token | Any value. A run that has one passes Preflight first, then plan and implement each redeem the handle and stage it on the host. The fake `claude` only checks that one is set |
+| A real session | `SFCT_DISPATCH_CLAUDE=real` builds the host from the `dispatch-host-real` target instead, with the runner image's own `claude` in place of the fake. A run on it is a real Claude Code session, which needs a person's own token and reaches Anthropic over the container's network. Switching recreates the host, whose new host keys the runner then rejects until it is recreated too, which `launch.sh` does |
 
 What it proves: pairing over ssh, Preflight on a real checkout of the template, the copy in and back, the cleanup of the sandbox and session, and that the token is nowhere afterwards.
-What it does not: a real model, a real lab host's users, nix, bash permissions or a firewall.
+With the real `claude`, it also proves a real session plans and edits through the dispatch path, and that a real token is nowhere afterwards.
+What it does not: a real lab host's users, nix, bash permissions or a firewall, and with the fake `claude` a real model.
 Run `verify-sfct-dispatch` to check it, and `verify-sfct-shared`'s doctor to see its state.
 
 ## Bringing up a new platform

@@ -69,7 +69,7 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 |--------|--------|
 | `verify-sfct-ports` | tracker and code host operations against the port contract |
 | `verify-sfct-workflow` | a run end to end, on the mock and the local backends |
-| `verify-sfct-dispatch` | a run through the `hc_dispatch` harness on a stand-in dispatch host, with no account and no Claude token |
+| `verify-sfct-dispatch` | a run through the `hc_dispatch` harness on a stand-in dispatch host, with no account and no Claude token, or with `--real-claude` one real session on your own token |
 | `verify-sfct-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |

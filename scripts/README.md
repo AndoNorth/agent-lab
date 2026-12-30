@@ -8,7 +8,7 @@ Each script's header comment says what it needs and what it prints.
 
 | Script | Does |
 | ------ | ---- |
-| [stack.sh](stack.sh) | Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n workflows. `SFCT_MOCK_DISPATCH_KEY` adds the mock stack's stand-in dispatch host |
+| [stack.sh](stack.sh) | Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n workflows. `SFCT_MOCK_DISPATCH_KEY` adds the mock stack's stand-in dispatch host, and `SFCT_DISPATCH_CLAUDE=real` gives it the runner's own `claude` |
 | [bootstrap-n8n-owner.sh](bootstrap-n8n-owner.sh) | Turns a fresh n8n with no owner into one the deploy and check scripts can drive, with instance-level MCP on |
 | [ollama-private.sh](ollama-private.sh) | Runs a private Ollama for the live profile with the context length the harness needs |
 
@@ -38,7 +38,7 @@ These need the stacks up on the mock profile unless noted.
 | [check-targets.sh](check-targets.sh) | Run targets: the targets route and what a run start accepts |
 | [check-guardrails.sh](check-guardrails.sh) | Budget, rate limits, retries, pause and the offline worker, end to end |
 | [check-ci-watch.sh](check-ci-watch.sh) | The CI watch step on a mock merge request whose CI fails |
-| [check-token-leak.sh](check-token-leak.sh) | Fails if a per-run token appears where it must not |
+| [check-token-leak.sh](check-token-leak.sh) | Fails if a per-run token appears where it must not: a fake token on a run it starts, or with `--run <id> [--finish]` the real token of a run at its merge request gate |
 | [test-check-token-leak.sh](test-check-token-leak.sh) | Tests the logic of the leak check with shims, no stack needed |
 | [smoke-test-n8n.sh](smoke-test-n8n.sh) | Creates a throwaway webhook workflow in n8n, calls it and removes it |
 

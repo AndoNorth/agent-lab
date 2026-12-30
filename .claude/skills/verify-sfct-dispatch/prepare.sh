@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
 # Brings the isolated mock stack up with the stand-in dispatch host and the web app's dev server, then runs the doctor.
 # Switching a copy between this and the plain mock stack recreates the agent-runner, wrapper and worker (they all read
-# SFCT_HARNESS) and creates or removes the dispatch host.
+# SFCT_HARNESS) and creates or removes the dispatch host. --real-claude gives the stand-in the runner image's claude, and
+# a launch without it puts the fake back; --run belongs to verify.sh, which run.sh hands the same arguments.
 set -euo pipefail
 S="$(dirname "${BASH_SOURCE[0]}")/../verify-sfct-shared/scripts"
-[ $# -eq 0 ] || { echo "prepare: the dispatch domain takes no flags" >&2; exit 2; }
-"$S/launch.sh" --dispatch --web
+flags=()
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--real-claude) flags+=(--real-claude) ;;
+		--run) shift ;;
+		*) echo "prepare: unknown argument $1 (the dispatch domain takes --real-claude [--run ID])" >&2; exit 2 ;;
+	esac
+	shift
+done
+"$S/launch.sh" --dispatch "${flags[@]}" --web
 "$S/doctor.sh" --web

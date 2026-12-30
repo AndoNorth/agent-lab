@@ -3,7 +3,8 @@
 #
 # Tests the logic of check-token-leak.sh with docker and curl replaced by PATH shims: no stack needed.
 # Cases: clean (exit 0), a leak in one place (exit 1 naming it, the token never printed), a failing command or a missing
-# tool (exit 2).
+# tool (exit 2), each for a run the check starts with a fake token and for a run it is pointed at with --run, whose token
+# the check reads by redeeming the run's handle (RUN_MODE=1 makes the shims answer as a run already at its MR gate).
 #
 # Usage: ./scripts/test-check-token-leak.sh
 
@@ -17,6 +18,7 @@ mkdir "$T/bin"
 cat >"$T/bin/curl" <<'SH'
 #!/usr/bin/env bash
 echo "$*" >>"$STUB/../argv-all"
+all=" $* "
 case " $* " in *" -K "*) cat >/dev/null ;; esac
 url="" body=""
 while [ $# -gt 0 ]; do
@@ -27,18 +29,31 @@ while [ $# -gt 0 ]; do
   shift
 done
 case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
-leak() { [ "${LEAK_IN:-}" = "$1" ] && cat "$STUB/token" || true; }
+leak() { { [ "${LEAK_IN:-}" = "$1" ] || { [ -e "$STUB/merged" ] && [ "${LEAK_IN:-}" = "$1-after" ]; }; } && cat "$STUB/token" || true; }
 case "$url" in
   */webhook/profile) echo '{}' ;;
-  */secrets/*) if [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'; else echo '{"uses_left":18,"expires_in_s":3000}'; fi ;;
+  */redeem) printf '%s' "$RUN_TOKEN" >"$STUB/token"; printf '{"value":"%s"}\n' "$RUN_TOKEN" ;;
+  */secrets/*)
+    if [ -e "$STUB/merged" ] && [ -z "${HANDLE_LIVE:-}" ]; then printf '404'; exit 22
+    elif [[ "$all" == *" -w "* ]]; then printf '200'
+    elif [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'
+    elif [ -n "${NO_USES:-}" ]; then echo '{"uses_left":0,"expires_in_s":3000}'
+    else echo '{"uses_left":18,"expires_in_s":3000}'; fi ;;
   */secrets) jq -r .value "$body" >"$STUB/token"; echo '{"handle":"h1"}' ;;
   */runs/active) echo '[]' ;;
   */actions/approve_plan) : >"$STUB/approved"; echo '{}' ;;
+  */actions/approve_mr) : >"$STUB/merged"; echo '{}' ;;
+  */actions/cancel) : >"$STUB/cancelled"; echo '{}' ;;
   */actions/*) echo '{}' ;;
   */runs) echo '{"run_id":"run-2-aaaaaaaa"}' ;;
-  */trace*) if [ -n "${EMPTY_TRACE:-}" ]; then echo '{"entries":[]}'; else echo "{\"entries\":[{\"t\":1,\"note\":\"$(leak trace)\"}]}"; fi ;;
+  */trace*)
+    if [ -n "${EMPTY_TRACE:-}" ]; then echo '{"entries":[]}'; else echo "{\"entries\":[{\"t\":1,\"note\":\"$(leak trace)\"}]}"; fi
+    [[ "$url" != *step=plan* ]] || leak plantrace ;;
   */runs/*)
     if [ -n "${RUN_FAILS:-}" ]; then echo '{"run_id":"run-2-aaaaaaaa","state":"FAILED","steps":[]}'
+    elif [ -n "${RUN_MODE:-}" ]; then
+      state="${RUN_STATE:-AWAITING_MR_REVIEW}"; [ ! -e "$STUB/merged" ] || state=COMPLETED
+      echo "{\"run_id\":\"run-2-aaaaaaaa\",\"state\":\"$state\",\"ticket\":{\"id\":\"2\"},\"mr\":{\"branch\":\"agent/2-aaaaaaaa\"},\"steps\":[{\"step\":\"plan\",\"iteration\":1},{\"step\":\"implement\",\"iteration\":1}],\"note\":\"$(leak runview)\"}"
     elif [ -e "$STUB/approved" ]; then
       steps='[{"step":"implement"}]'; [ -n "${NO_IMPLEMENT:-}" ] && steps='[]'
       echo "{\"run_id\":\"run-2-aaaaaaaa\",\"state\":\"AWAITING_MR_REVIEW\",\"steps\":$steps,\"note\":\"$(leak runview)\"}"
@@ -48,6 +63,7 @@ case "$url" in
     elif [ -n "${PAGED:-}" ]; then echo '{"data":[{"id":"2"}]}'; leak executions2
     elif [ -n "${NO_EXECUTIONS:-}" ]; then echo '{"data":[]}'
     else echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa","branch":"agent/2-aaaaaaaa"}]}'; leak executions; fi ;;
+  */issues/2/comments*) echo '[]'; leak comments ;;
   *pulls*|*merge_requests*)
     if [[ "$url" == *"page=1" && -z "${NO_MR:-}" ]]; then echo '[{"head":{"ref":"agent/2-aaaaaaaa"},"source_branch":"agent/2-aaaaaaaa"}]'; leak pulls; else echo '[]'; fi ;;
   *) echo "unexpected curl $url" >&2; exit 99 ;;
@@ -66,7 +82,9 @@ case "$1" in
   exec) case "$2" in
           temporal-temporal-1)
             [ "${FAIL_IN:-}" = temporal ] && { echo boom >&2; exit 1; }
-            echo '{"workflowId":"run-2-aaaaaaaa"}'; [ "${LEAK_IN:-}" = temporal ] && cat "$STUB/token"
+            input='{"ticket_id":"2","secret_handle":"h1"}'; [ -z "${NO_HANDLE:-}" ] || input='{"ticket_id":"2"}'
+            echo "{\"workflowId\":\"run-2-aaaaaaaa\",\"events\":[{\"workflowExecutionStartedEventAttributes\":{\"input\":{\"payloads\":[{\"data\":\"$(printf '%s' "$input" | base64 -w0)\"}]}}}]}"
+            [ "${LEAK_IN:-}" = temporal ] && cat "$STUB/token"
             case "${LEAK_IN:-}" in temporal64:*)
               k="${LEAK_IN#temporal64:}"; pre="$(head -c "$k" <<<"abcdef")"
               printf '{"payload":"%s"}\n' "$(printf '%s%s%s' "$pre" "$(cat "$STUB/token")" "tail-bytes-$k" | base64 -w0)" ;; esac ;;
@@ -82,16 +100,26 @@ chmod +x "$T/bin/curl" "$T/bin/docker"
 
 FAILS=0
 : >"$T/argv-all"
-# run_case NAME EXPECTED_EXIT [PATTERN_IN_OUTPUT] [VAR=value ...]
+# The token the shimmed wrapper redeems a --run handle to. A fake-token run's token comes from the check itself.
+RUN_TOKEN="sk-ant-oat01-LEAKCHECKrunmode$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16 || true)"
+# run_case NAME EXPECTED_EXIT [PATTERN_IN_OUTPUT] [VAR=value ...] [ARGS="<arguments of the check>"] [NO_CANCEL=1]
 run_case() {
-  local name="$1" want="$2" pat="$3" rc=0 out
+  local name="$1" want="$2" pat="$3" rc=0 out a no_cancel=false envs=() args=()
   shift 3
+  for a in "$@"; do
+    case "$a" in
+      ARGS=*) read -r -a args <<<"${a#ARGS=}" ;;
+      NO_CANCEL=1) no_cancel=true ;;
+      *) envs+=("$a") ;;
+    esac
+  done
   mkdir -p "$T/stub"
-  rm -f "$T/stub/approved" "$T/stub/token"
-  out="$(env STUB="$T/stub" PATH="$T/bin:$PATH" N8N_API_KEY=k SFCT_INTEGRATION_KEY=i SFCT_N8N_ENV_FILE=/nonexistent "$@" "$HERE/check-token-leak.sh" 2>&1)" || rc=$?
+  rm -f "$T/stub/approved" "$T/stub/merged" "$T/stub/cancelled" "$T/stub/token"
+  out="$(env STUB="$T/stub" PATH="$T/bin:$PATH" N8N_API_KEY=k SFCT_INTEGRATION_KEY=i SFCT_N8N_ENV_FILE=/nonexistent RUN_TOKEN="$RUN_TOKEN" "${envs[@]}" "$HERE/check-token-leak.sh" "${args[@]}" 2>&1)" || rc=$?
   if [ "$rc" != "$want" ]; then echo "FAIL $name: exit $rc, wanted $want"; echo "$out"; FAILS=$((FAILS + 1)); return; fi
   if [ -n "$pat" ] && ! grep -q -- "$pat" <<<"$out"; then echo "FAIL $name: output lacks '$pat'"; echo "$out"; FAILS=$((FAILS + 1)); return; fi
   if grep -q 'LEAKCHECK' <<<"$out"; then echo "FAIL $name: the token was printed"; FAILS=$((FAILS + 1)); return; fi
+  if $no_cancel && [ -e "$T/stub/cancelled" ]; then echo "FAIL $name: the check cancelled a run it did not start"; FAILS=$((FAILS + 1)); return; fi
   echo "PASS $name"
 }
 
@@ -126,6 +154,26 @@ run_case "no MR for the run exits 2" 2 "NOT CHECKED: merge request body" NO_MR=1
 run_case "a run without an implement step exits 2" 2 "no implement step" NO_IMPLEMENT=1
 run_case "a run that fails exits 2 at once" 2 "ended in FAILED" RUN_FAILS=1
 run_case "no stack containers exits 2" 2 "no stack containers" SFCT_STACK_SUFFIX=-none
+run_case "leak in the ticket comments exits 1" 1 "LEAK: ticket comments (mock github issue 2)" LEAK_IN=comments
+run_case "a tracker with no mock comments exits 2" 2 "NOT CHECKED: ticket comments (tracker backend jira" SFCT_TRACKER_BACKEND=jira
+run_case "an unknown argument exits 2" 2 "unknown argument --nope" ARGS=--nope
+run_case "--finish without --run exits 2" 2 "--finish needs --run" ARGS=--finish
+
+# --run: a run already at its MR gate, whose token only the run's own handle gives. The check starts no run and never
+# cancels the run it was pointed at.
+run_case "--run on a clean run at its MR gate exits 0 and leaves the run alone" 0 "^OK: run run-2-aaaaaaaa's token is absent" RUN_MODE=1 NO_CANCEL=1 ARGS="--run run-2-aaaaaaaa"
+run_case "--run redeems one use of the run's handle" 0 "redeemed one use of its handle (17 left)" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa"
+run_case "--run: a leak only in the plan session's trace exits 1" 1 "LEAK: at the MR gate: wrapper run trace" RUN_MODE=1 LEAK_IN=plantrace ARGS="--run run-2-aaaaaaaa"
+run_case "--run: a leak in the dispatch host's files exits 1 naming the phase, and leaves the run alone" 1 "LEAK: at the MR gate: dispatch host files: 1" RUN_MODE=1 DISPATCH=1 LEAK_IN=dispatch NO_CANCEL=1 ARGS="--run run-2-aaaaaaaa"
+run_case "--run: a leak in the run trace exits 1" 1 "LEAK: at the MR gate: wrapper run trace" RUN_MODE=1 LEAK_IN=trace ARGS="--run run-2-aaaaaaaa"
+run_case "--run on a run past its MR gate exits 2" 2 "is COMPLETED, not at its MR gate" RUN_MODE=1 RUN_STATE=COMPLETED ARGS="--run run-2-aaaaaaaa"
+run_case "--run on a run still at its plan gate exits 2" 2 "is AWAITING_PLAN_APPROVAL, not at its MR gate" RUN_MODE=1 RUN_STATE=AWAITING_PLAN_APPROVAL ARGS="--run run-2-aaaaaaaa"
+run_case "--run on a run started without a handle exits 2" 2 "started without a secret handle" RUN_MODE=1 NO_HANDLE=1 ARGS="--run run-2-aaaaaaaa"
+run_case "--run on a handle with no use left exits 2" 2 "has no use left to redeem" RUN_MODE=1 NO_USES=1 ARGS="--run run-2-aaaaaaaa"
+run_case "--run --finish on a clean run searches again after it completes, exit 0" 0 "checked: after the run completed: merge request body" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
+run_case "--run --finish checks the handle is revoked" 0 "the handle is revoked now the run has completed" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
+run_case "--run --finish: a leak only after completion exits 1 naming the phase" 1 "LEAK: after the run completed: ticket comments (mock github issue 2): 1" RUN_MODE=1 LEAK_IN=comments-after ARGS="--run run-2-aaaaaaaa --finish"
+run_case "--run --finish: a handle that still answers after completion exits 1" 1 "LEAK: the run's handle still answers (200)" RUN_MODE=1 HANDLE_LIVE=1 ARGS="--run run-2-aaaaaaaa --finish"
 
 # Base64 patterns match whatever bytes surround the token, at every alignment.
 source "$HERE/lib/leak-patterns.sh"

@@ -3,7 +3,7 @@
 # it is usable. It never touches a stack it did not start: a compose project or a port that is in use without this
 # skill's record of starting it makes the script stop and say so.
 #
-# Usage: launch.sh [--backends local] [--tracker <backend>] [--codehost <backend>] [--web]
+# Usage: launch.sh [--backends local] [--tracker <backend>] [--codehost <backend>] [--web] [--dispatch [--real-claude]]
 #   --backends local   the file tracker and the local code host (no account), the same as --tracker file --codehost local
 #   --tracker/--codehost  any backend stack.sh takes, github by default, which the mock profile serves with fakes
 #   --web              also start the web app's dev server on its own port, proxied to this copy's n8n
@@ -11,11 +11,14 @@
 #                      git copy of workspace-template/) and run the agent through hc_dispatch against it. It needs no account
 #                      and no Claude token. The key the runner uses is made in the evidence directory, never outside it.
 #                      Without the flag the copy runs the fake harness again, and a dispatch host left from before is removed
+#   --real-claude      with --dispatch: the stand-in runs the runner image's own claude instead of the fake, so a run needs a
+#                      person's own Claude token and spends it. Without the flag a dispatch launch puts the fake back. Either
+#                      switch recreates the stand-in and the runner
 # Switching the backends of a running copy recreates its Temporal volume, and stack.sh refuses while a run is open.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-tracker=github codehost=github web=0 dispatch=0
+tracker=github codehost=github web=0 dispatch=0 claude=fake
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--backends) [ "${2:-}" = local ] || { echo "launch: --backends takes 'local'" >&2; exit 2; }; tracker=file codehost=local; shift ;;
@@ -23,12 +26,14 @@ while [ $# -gt 0 ]; do
 		--codehost) codehost="${2:?--codehost needs a backend}"; shift ;;
 		--web) web=1 ;;
 		--dispatch) dispatch=1 ;;
+		--real-claude) claude=real ;;
 		*) echo "launch: unknown flag $1" >&2; exit 2 ;;
 	esac
 	shift
 done
 
 die() { echo "launch: $*" >&2; exit 1; }
+[ "$claude" = fake ] || [ "$dispatch" = 1 ] || die "--real-claude names the claude of the stand-in dispatch host, so it needs --dispatch"
 docker info >/dev/null 2>&1 || die "the docker daemon does not answer"
 command -v jq >/dev/null || die "jq is required"
 mkdir -p "$SFCT_VERIFY_STACK_DIR"
@@ -76,7 +81,7 @@ if [ "$dispatch" = 1 ]; then
 	mkdir -p "$SFCT_VERIFY_STACK_DIR/dispatch"
 	[ -f "$SFCT_VERIFY_DISPATCH_KEY" ] || ssh-keygen -q -t ed25519 -N '' -C "sfct-verify-dispatch$SFCT_STACK_SUFFIX" -f "$SFCT_VERIFY_DISPATCH_KEY"
 	chmod 600 "$SFCT_VERIFY_DISPATCH_KEY"
-	export SFCT_MOCK_DISPATCH_KEY="$SFCT_VERIFY_DISPATCH_KEY"
+	export SFCT_MOCK_DISPATCH_KEY="$SFCT_VERIFY_DISPATCH_KEY" SFCT_DISPATCH_CLAUDE="$claude"
 fi
 # A dispatch host of an earlier launch is removed when this one runs without --dispatch: its profile is off, so
 # stack.sh would leave it running beside a runner that no longer uses it. Only this suffix's own project is searched.
@@ -89,7 +94,14 @@ fi
 # starts that same container again, which keeps the host keys the runner has already trusted.
 dispatch_ok() { [ "$dispatch" = 0 ] || [ "$(docker inspect -f '{{.State.Health.Status}}' "$(verify_dispatch_container)" 2>/dev/null)" = healthy ]; }
 
-if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && [ "$(verify_stack_dispatch)" = "$dispatch" ] && dispatch_ok && healthy; then
+# A switch between the fake and the real claude rebuilds the stand-in, and the new container has new host keys. The runner
+# keeps the old ones in its own filesystem and would refuse the host, so both go and stack.sh creates them again.
+if [ "$dispatch" = 1 ] && verify_stack_is_ours && [ -n "$(verify_dispatch_container)" ] && [ "$(verify_stack_claude)" != "$claude" ]; then
+	docker rm -f "$(verify_dispatch_container)" $(verify_runner_container) >/dev/null
+	echo "launch: removed the dispatch host and the runner, to switch the stand-in's claude from $(verify_stack_claude) to $claude"
+fi
+
+if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && [ "$(verify_stack_dispatch)" = "$dispatch" ] && [ "$(verify_stack_claude)" = "$claude" ] && dispatch_ok && healthy; then
 	echo "launch: reusing the stack this skill already started (tracker $tracker, code host $codehost)"
 else
 	# A key file with no n8n volume belongs to a database that is gone (volumes removed by hand, or by an older
@@ -99,9 +111,9 @@ else
 		echo "launch: removed the stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $SFCT_STACK_SUFFIX, so stack.sh makes a new owner and key"
 	fi
 	# Recorded before the start, so a start that fails half way is still ours to stop.
-	printf 'id=%s\nrepo=%s\nprofile=mock\ntracker=%s\ncodehost=%s\nports=%s\nstarted=%s\ndispatch=%s\n' "$SFCT_VERIFY_ID" "$SFCT_VERIFY_REPO_ROOT" \
-		"$tracker" "$codehost" "$SFCT_VERIFY_PORT_BASE" "$(date +%s)" "$dispatch" >"$SFCT_VERIFY_OWNED_FILE"
-	echo "launch: stack.sh mock up (suffix $SFCT_STACK_SUFFIX, n8n on $SFCT_N8N_URL, tracker $tracker, code host $codehost$([ "$dispatch" = 1 ] && echo ", dispatch host"))"
+	printf 'id=%s\nrepo=%s\nprofile=mock\ntracker=%s\ncodehost=%s\nports=%s\nstarted=%s\ndispatch=%s\nclaude=%s\n' "$SFCT_VERIFY_ID" "$SFCT_VERIFY_REPO_ROOT" \
+		"$tracker" "$codehost" "$SFCT_VERIFY_PORT_BASE" "$(date +%s)" "$dispatch" "$claude" >"$SFCT_VERIFY_OWNED_FILE"
+	echo "launch: stack.sh mock up (suffix $SFCT_STACK_SUFFIX, n8n on $SFCT_N8N_URL, tracker $tracker, code host $codehost$([ "$dispatch" = 1 ] && echo ", dispatch host with the $claude claude"))"
 	SFCT_TRACKER_BACKEND="$tracker" SFCT_CODEHOST_BACKEND="$codehost" \
 		"$SFCT_VERIFY_REPO_ROOT/scripts/stack.sh" mock up 2>&1 | "$SFCT_VERIFY_SKILL_DIR/scripts/secrets.sh" | tee "$SFCT_VERIFY_STACK_DIR/launch.log"
 	[ "${PIPESTATUS[0]}" = 0 ] || die "stack.sh mock up failed, see $SFCT_VERIFY_STACK_DIR/launch.log"
@@ -133,4 +145,4 @@ if [ "$web" = 1 ]; then
 	[ "$(curl -fs -m 10 "$SFCT_VERIFY_WEB_URL/webhook/profile" | jq -r .profile)" = "$SFCT_VERIFY_PROFILE" ] \
 		|| die "the web app's /webhook proxy does not reach this copy's n8n"
 fi
-echo "launch: ready, n8n $SFCT_N8N_URL$([ "$web" = 1 ] && echo ", web $SFCT_VERIFY_WEB_URL")$([ "$dispatch" = 1 ] && echo ", dispatch host")"
+echo "launch: ready, n8n $SFCT_N8N_URL$([ "$web" = 1 ] && echo ", web $SFCT_VERIFY_WEB_URL")$([ "$dispatch" = 1 ] && echo ", dispatch host with the $claude claude")"

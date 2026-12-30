@@ -100,6 +100,12 @@ ENV XDG_RUNTIME_DIR=/run/user/1000 SFCT_DISPATCH_WORKSPACE=/home/lab/workspace S
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/dispatch-entrypoint"]
 
+# The same stand-in with the runner's own Claude Code in place of the fake (SFCT_DISPATCH_CLAUDE=real in scripts/stack.sh):
+# the binary comes from the claude-code stage the runner copies, so both run one pinned version. A session on it is a real
+# Claude Code session, which needs a person's own token and reaches Anthropic over the stand-in's ordinary outbound network.
+FROM dispatch-host AS dispatch-host-real
+COPY --from=claude-code /usr/local/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe /usr/local/bin/claude
+
 FROM base AS app
 # Only the wrapper and worker report the version. It sits here, not in base, so a new commit's version does not
 # rebuild the runner stage's layers. An image has no .git: scripts/stack.sh passes it as a build argument.

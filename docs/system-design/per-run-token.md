@@ -109,23 +109,31 @@ The field is a password input and is cleared after the post.
 - the runner job state and traces
 - the files of the stand-in dispatch host, when the stack has one (`launch.sh --dispatch`)
 - the merge request body on the mock code host
+- the ticket's comments on the mock tracker
 
 Exit 0 means absent everywhere, exit 1 names each place with a count, and exit 2 is a setup error or an unchecked place.
 `scripts/test-check-token-leak.sh` proves it can fail.
-It runs on the mock profile, with the fake harness or, through `verify-sfct-dispatch`, with `hc_dispatch` against the stand-in host, because a fake token cannot authenticate a real Claude session.
+It runs on the mock profile, with the fake harness or, through `verify-sfct-dispatch`, with `hc_dispatch` against the stand-in host.
+
+A fake token cannot authenticate a real Claude session, so a real token is checked on a run that already has one.
+`check-token-leak.sh --run <id>` takes a run at its merge request gate, reads its handle from the run's Temporal history, redeems one use into a file only its own user can read, and searches the same places for that token.
+It removes the file at once and never prints the token.
+`--finish` then approves the merge request, waits for the run to complete, checks that the handle no longer answers, and searches every place again.
+The handle is revoked when the run ends, so a completed run cannot be checked.
+`verify-sfct-dispatch --real-claude` runs this on a real session against the stand-in host.
 
 ## Validation
 
 - Unit tests for the secret store (use counts, ttl, ranges), the `hc_dispatch` harness with an injected `HcRunner`, and the redactor.
 - A workflow test for `api-secrets` that checks execution saving is off.
 - The leak check on an isolated mock copy (`SFCT_STACK_SUFFIX=-leak`), run in both directions.
+- The leak check's `--run` mode on a real session through `verify-sfct-dispatch --real-claude`.
 - A live smoke test: `E2E / Manual QA` below.
 
 ## Open Questions
 
 - Do Anthropic's terms allow a subscription token to drive an automated runner on a shared server?
   This needs a decision before the lab is opened to others.
-- Can the real `hc` path get a leak check, for example with a staged real token on a throwaway account?
 
 ## Out of Scope
 
