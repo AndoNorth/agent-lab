@@ -6,8 +6,9 @@ environment as it starts, and the changed files are copied back over the job wor
 and the `hc` session are removed on success, failure, timeout and cancel.
 
 Limits: files the agent deletes in the sandbox are not deleted in the job workspace, and the agent runs as the lab
-user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refused only /proc and the credential stores
-in DENIED_READS, so the rest of that user's home, other runs' sandboxes included, stays readable.
+user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refused only /proc, the runtime folder where
+the tokens are staged and the credential stores in DENIED_READS, so the rest of that user's home, other runs' sandboxes
+included, stays readable.
 """
 
 import asyncio
@@ -32,14 +33,18 @@ from agent_runner.workspace import chown_tree
 log = logging.getLogger("agent_runner.hc_dispatch")
 
 TOOLS = "Read,Glob,Grep,Edit,Write"
-# Where a session could read a credential from: every process environment under /proc (its own holds the run token) and
-# the credential stores in the lab user's home. The sandbox is under that home too, and Claude Code puts a deny rule
-# above any allow rule, so denying the whole home folder would refuse the session its own files. Claude Code applies
-# Read rules to Glob and Grep as well.
+# Where a session could read a credential from: every process environment under /proc (its own holds the run token), the
+# lab user's runtime folder and the credential stores in the lab user's home. The sandbox is under that home too, and
+# Claude Code puts a deny rule above any allow rule, so denying the whole home folder would refuse the session its own
+# files. Claude Code applies Read rules to Glob and Grep as well.
 DENIED_READS = ",".join(
     f"Read({path})"
     for path in (
         "//proc/**",
+        # Every job's token and prompt wait in this folder until that job's session starts, so a session running
+        # beside another job could read that job's token here. The session's shell fills in the folder's path, whose
+        # own leading `/` makes the `//` that starts an absolute rule.
+        "/$XDG_RUNTIME_DIR/**",
         "~/.ssh/**",
         "~/.gnupg/**",
         "~/.claude/**",

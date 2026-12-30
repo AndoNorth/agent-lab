@@ -4,7 +4,6 @@ import io
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import tarfile
@@ -868,24 +867,59 @@ LAB_HOME = "/home/lab"
 
 
 class LabHost(FakeHc):
-    """Answers the sandbox root step by running its script in a real shell whose HOME is the lab user's."""
+    """Runs the sandbox root step, the staging steps and the session script in a real shell whose HOME is the lab
+    user's, with a runtime folder of its own. The session's `claude` is a stand-in that keeps the arguments it got."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__()
+        self.runtime = root / "run" / "user" / "1000"
+        self.runtime.mkdir(parents=True, mode=0o700)
+        self.session_dir = root / "session"
+        self.session_dir.mkdir()
+        self.bin = root / "bin"
+        self.bin.mkdir()
+        for name, body in (
+            ("claude", "printf '%s\\0' \"$@\" > argv"),
+            ("timeout", 'shift; exec "$@"'),
+        ):
+            (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
+            (self.bin / name).chmod(0o755)
+        self.staged: list[Path] = []
+        self.claude_args: list[str] = []
+
+    def _shell(self, script: str, stdin: bytes | None = None, cwd: Path | None = None) -> bytes:
+        env = {
+            "HOME": LAB_HOME,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "XDG_RUNTIME_DIR": str(self.runtime),
+        }
+        run = subprocess.run(
+            ["sh", "-c", script], input=stdin, env=env, cwd=cwd, capture_output=True, check=True
+        )
+        return run.stdout
 
     async def _exec(self, args, stdin=None):
-        if args[0] == "exec" and "echo $HOME" in args[-1]:
+        script = args[-1]
+        if args[0] == "exec" and ("echo $HOME" in script or 'cat > "$XDG_RUNTIME_DIR/' in script):
             self.calls.append((list(args), stdin))
-            env = {"HOME": LAB_HOME, "PATH": os.environ["PATH"]}
-            run = subprocess.run(["sh", "-c", args[-1]], env=env, capture_output=True, check=True)
-            return 0, run.stdout
+            return 0, self._shell(script, stdin)
+        if args[0] == "run":
+            self.calls.append((list(args), stdin))
+            self.staged = sorted(self.runtime.iterdir())
+            self._shell(script, cwd=self.session_dir)
+            self.claude_args = (self.session_dir / "argv").read_text().split("\0")[:-1]
+            return 0, b""
         return await super()._exec(args, stdin)
 
 
-async def sandbox_and_denied_reads(tmp_path) -> tuple[str, list[str]]:
-    """The folder the session starts in and the Read rules it is started with."""
-    fake = LabHost()
-    await harness(fake).run(adapter_input(tmp_path))
-    run_args = next(a for a, _ in fake.calls if a[0] == "run")
-    words = shlex.split(run_args[-1])
-    rules = words[words.index("--disallowedTools") + 1].split(",")
+async def sandbox_and_denied_reads(tmp_path, host: LabHost | None = None) -> tuple[str, list[str]]:
+    """The folder the session starts in and the Read rules `claude` gets once the session's shell has expanded them."""
+    host = host or LabHost(tmp_path / "lab")
+    work = tmp_path / "work"
+    work.mkdir()
+    await harness(host).run(adapter_input(work))
+    run_args = next(a for a, _ in host.calls if a[0] == "run")
+    rules = host.claude_args[host.claude_args.index("--disallowedTools") + 1].split(",")
     return run_args[run_args.index("--cwd") + 1], rules
 
 
@@ -949,6 +983,17 @@ async def test_a_session_may_not_read_proc_or_the_lab_users_credential_stores(tm
         f"{LAB_HOME}/.bash_history",
     ):
         assert any(refuses(r, path) for r in rules), path
+
+
+async def test_a_session_may_not_read_the_tokens_and_prompts_staged_for_any_job(tmp_path):
+    # Every job's token and prompt wait in the lab user's runtime folder until that job's session starts, so a session
+    # running beside another job could read that job's token there.
+    host = LabHost(tmp_path / "lab")
+    _, rules = await sandbox_and_denied_reads(tmp_path, host)
+
+    assert [p.suffix for p in host.staged] == [".prompt", ".tok"]
+    for path in (*host.staged, host.runtime / "j0123456789ab.tok", host.runtime):
+        assert any(refuses(r, str(path)) for r in rules), path
 
 
 def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
