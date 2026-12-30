@@ -49,9 +49,9 @@ The **self-improvement side** shows the AI workspace the engine dispatches into,
 Metrics make the factory measurable.
 Each run will be tagged at dispatch with its run id on the agent session, the process scope, the worktree folder and the model usage, so the factory's share of the machine and of the model allowance can be read apart from other work on the same computer.
 
-The AI workspace is [workspace-template/](workspace-template/) today, and the direction adds a project layer to it.
-The template is generic, and the project layer will hold one project's repo cards, domains, pipelines, tools and checks.
-The first project layer will be this repo's own, which lets the factory run its own work.
+The AI workspace is [workspace-template/](workspace-template/) plus a project layer.
+The template is generic, and a project layer holds one project's repo cards, domains, pipelines, tools and checks.
+The first project layer is this repo's own, [workspaces/software-factory/](workspaces/software-factory/README.md), which lets the factory run its own work, and `scripts/build-workspace.sh` builds a deployed copy from the two.
 
 The engine will be versioned, with release notes made from pull request titles and a release that a person starts.
 The parts become epics, which [docs/system-design/direction.md](docs/system-design/direction.md) lists.
