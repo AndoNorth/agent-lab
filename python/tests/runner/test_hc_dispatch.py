@@ -4,11 +4,12 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tarfile
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -863,14 +864,91 @@ def test_the_preflight_env_export_is_harmless_without_settings(tmp_path):
     assert run.stdout.strip() == "ok" and run.returncode == 0
 
 
-async def test_a_session_may_not_read_proc_or_the_lab_users_home(tmp_path):
-    fake = FakeHc()
-    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"))
-    h.poll_s = 0
-    await h.run(adapter_input(tmp_path))
+LAB_HOME = "/home/lab"
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
-    assert '--disallowedTools "Read(//proc/**),Read(~/**)"' in script
+
+class LabHost(FakeHc):
+    """Answers the sandbox root step by running its script in a real shell whose HOME is the lab user's."""
+
+    async def _exec(self, args, stdin=None):
+        if args[0] == "exec" and "echo $HOME" in args[-1]:
+            self.calls.append((list(args), stdin))
+            env = {"HOME": LAB_HOME, "PATH": os.environ["PATH"]}
+            run = subprocess.run(["sh", "-c", args[-1]], env=env, capture_output=True, check=True)
+            return 0, run.stdout
+        return await super()._exec(args, stdin)
+
+
+async def sandbox_and_denied_reads(tmp_path) -> tuple[str, list[str]]:
+    """The folder the session starts in and the Read rules it is started with."""
+    fake = LabHost()
+    await harness(fake).run(adapter_input(tmp_path))
+    run_args = next(a for a, _ in fake.calls if a[0] == "run")
+    words = shlex.split(run_args[-1])
+    rules = words[words.index("--disallowedTools") + 1].split(",")
+    return run_args[run_args.index("--cwd") + 1], rules
+
+
+def refuses(rule: str, path: str) -> bool:
+    """Whether a Read rule refuses `path`, by the gitignore rules Claude Code documents: `//` starts an absolute path,
+    `~/` the home folder, `**` crosses folders, `*` and `?` stay within one folder, and a rule matching a folder refuses
+    everything under it. claude 2.1.301 also refuses the folder `dir` itself for a `dir/**` rule."""
+    pattern = re.fullmatch(r"Read\((.+)\)", rule).group(1)
+    if pattern.startswith("//"):
+        pattern = pattern[1:]
+    elif pattern.startswith("~/"):
+        pattern = LAB_HOME + pattern[1:]
+    else:
+        raise AssertionError(
+            f"{rule} is relative, so what it refuses depends on the session's folder"
+        )
+    parts = re.split(r"(\*\*|\*|\?)", pattern)
+    wild = {"**": ".*", "*": "[^/]*", "?": "[^/]"}
+    regex = re.compile("".join(wild.get(p, re.escape(p)) for p in parts))
+    target = PurePosixPath(path)
+    return any(regex.fullmatch(str(p)) for p in (target, *target.parents)) or (
+        pattern.endswith("/**") and path == pattern.removesuffix("/**")
+    )
+
+
+async def test_a_session_may_read_its_own_sandbox(tmp_path):
+    # A real claude session was refused every read of its sandbox, which is under the lab user's home, while the
+    # rules held Read(~/**).
+    sandbox, rules = await sandbox_and_denied_reads(tmp_path)
+
+    assert sandbox.startswith(f"{LAB_HOME}/.lab/worktrees/j")
+    for path in (
+        sandbox,
+        f"{sandbox}/work/project",
+        f"{sandbox}/work/project/README.md",
+        f"{sandbox}/work/project/src/acme/webhooks.py",
+    ):
+        assert [r for r in rules if refuses(r, path)] == [], path
+
+
+async def test_a_session_may_not_read_proc_or_the_lab_users_credential_stores(tmp_path):
+    _, rules = await sandbox_and_denied_reads(tmp_path)
+
+    for path in (
+        "/proc/self/environ",
+        "/proc/1/environ",
+        f"{LAB_HOME}/.ssh/id_ed25519",
+        f"{LAB_HOME}/.gnupg/private-keys-v1.d/k.key",
+        f"{LAB_HOME}/.claude/.credentials.json",
+        f"{LAB_HOME}/.claude.json",
+        f"{LAB_HOME}/.config/gh/hosts.yml",
+        f"{LAB_HOME}/.local/share/keyrings/login.keyring",
+        f"{LAB_HOME}/.netrc",
+        f"{LAB_HOME}/.git-credentials",
+        f"{LAB_HOME}/.aws/credentials",
+        f"{LAB_HOME}/.azure/accessTokens.json",
+        f"{LAB_HOME}/.kube/config",
+        f"{LAB_HOME}/.docker/config.json",
+        f"{LAB_HOME}/.npmrc",
+        f"{LAB_HOME}/.pypirc",
+        f"{LAB_HOME}/.bash_history",
+    ):
+        assert any(refuses(r, path) for r in rules), path
 
 
 def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):

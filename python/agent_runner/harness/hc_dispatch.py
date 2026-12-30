@@ -6,7 +6,8 @@ environment as it starts, and the changed files are copied back over the job wor
 and the `hc` session are removed on success, failure, timeout and cancel.
 
 Limits: files the agent deletes in the sandbox are not deleted in the job workspace, and the agent runs as the lab
-user, so it can read that user's environment and files (the sandbox is a directory, not a jail).
+user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refused only /proc and the credential stores
+in DENIED_READS, so the rest of that user's home, other runs' sandboxes included, stays readable.
 """
 
 import asyncio
@@ -31,8 +32,31 @@ from agent_runner.workspace import chown_tree
 log = logging.getLogger("agent_runner.hc_dispatch")
 
 TOOLS = "Read,Glob,Grep,Edit,Write"
-# Where a session could read a credential from: the process environment under /proc and the lab user's home.
-DENIED_READS = "Read(//proc/**),Read(~/**)"
+# Where a session could read a credential from: every process environment under /proc (its own holds the run token) and
+# the credential stores in the lab user's home. The sandbox is under that home too, and Claude Code puts a deny rule
+# above any allow rule, so denying the whole home folder would refuse the session its own files. Claude Code applies
+# Read rules to Glob and Grep as well.
+DENIED_READS = ",".join(
+    f"Read({path})"
+    for path in (
+        "//proc/**",
+        "~/.ssh/**",
+        "~/.gnupg/**",
+        "~/.claude/**",
+        "~/.claude.json",
+        "~/.config/**",
+        "~/.local/**",
+        "~/.netrc",
+        "~/.git-credentials",
+        "~/.aws/**",
+        "~/.azure/**",
+        "~/.kube/**",
+        "~/.docker/**",
+        "~/.npmrc",
+        "~/.pypirc",
+        "~/.*_history",
+    )
+)
 # Bash is made available to the session but never pre-approved: which commands may run comes only from the
 # workspace's own `.claude/settings.json` allow list, and an unlisted command is refused in a headless session.
 BASH_TOOL = "Bash"
