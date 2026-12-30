@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# One run through hc_dispatch against the stand-in dispatch host, then the token leak check on a second one:
-#   - the run is started with a dummy Claude token through the secret handle path, passes Preflight, stops at the plan
+# Two runs through hc_dispatch against the stand-in dispatch host, then the token leak check:
+#   - the host holds a clone of this checkout's HEAD, and each run's first job builds the workspace from it
+#   - the first run is started with a dummy Claude token through the secret handle path, passes Preflight, stops at the plan
 #     gate with the fake claude's plan, and after approval stops at the MR gate with the fake claude's edit on the branch
-#   - hc on the runner is paired with the stand-in, and after the run the host holds no sandbox, branch, session or staged file
+#   - the first run's workspace build is pinned at the clone's HEAD it started from
+#   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and
+#     its build stay as they were
+#   - hc on the runner is paired with the stand-in, and after the runs the host holds no sandbox, branch, session or staged file
 #   - the repo's workspace-template/ is byte for byte what git holds, because the host works on its own copy
 #   - scripts/check-token-leak.sh passes with the hc harness
 # Usage: verify.sh
@@ -23,6 +27,8 @@ host="$(verify_dispatch_container)"
 # The host's own commands run as its lab user, the one hc dispatches as.
 on_host() { docker exec -u lab "$host" "$@"; }
 WORKSPACE=/home/lab/workspace
+SOURCE=/home/lab/agent-lab
+PINS="$WORKSPACE/.git/sfct-runs"
 view() { curl -fsS -m 30 "$SFCT_N8N_URL/webhook/run?id=$RUN_ID"; }
 wait_state() { # <state> [tries]
 	local i state
@@ -36,26 +42,38 @@ wait_state() { # <state> [tries]
 	return 1
 }
 act() { curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "$(jq -nc --arg id "$RUN_ID" --arg a "$1" '{run_id: $id, action: $a, payload: null}')" >/dev/null; }
+# The full commit of the clone's HEAD, the run's pin (a commit of the workspace copy) and the subject of a commit there.
+host_head() { on_host git -C "$SOURCE" rev-parse HEAD; }
+pin_of() { on_host cat "$PINS/$1" 2>/dev/null || true; }
+subject_of() { on_host git -C "$WORKSPACE" log -1 --format=%s "$1"; }
+build_of() { echo "build: workspace-template and agent-lab layer at ${1:0:12}"; }
+start_run() { # starts a run on the ticket, with a new secret handle for the dummy token, and sets RUN_ID
+	local handle
+	handle="$(jq -n --arg v "$DUMMY" '{value: $v, uses: 20, ttl_s: 3600}' | curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')"
+	[ -n "$handle" ] || { echo "verify: POST /webhook/secrets returned no handle" >&2; exit 1; }
+	RUN_ID="$(jq -n --arg t "$TICKET_ID" --arg h "$handle" '{ticket_id: $t, budget_preset: "100k", secret_handle: $h, claude_model: "claude-haiku-5-5", claude_effort: "low"}' \
+		| curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | jq -r '.run_id // empty')"
+	[ -n "$RUN_ID" ] || { echo "verify: POST /webhook/runs returned no run id" >&2; exit 1; }
+	echo "run $RUN_ID on ticket $TICKET_ID"
+}
 
 curl -fsS -m 30 -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
 for id in $(curl -fsS "$SFCT_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED") | not) | .run_id'); do
 	curl -fsS -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
 done
 before="$(git -C "$SFCT_VERIFY_REPO_ROOT" status --porcelain -- workspace-template)"
+DUMMY="sk-ant-oat01-DUMMY$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)"
+TICKET_ID="$(curl -fsS "$SFCT_N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("HOOK-102")) | .id')"
+HEAD_A="$(git -C "$SFCT_VERIFY_REPO_ROOT" rev-parse HEAD)"
 
 echo "== the stand-in host before the run"
 check "the stand-in's workspace is a git copy with its own commit" "$(on_host git -C "$WORKSPACE" log --format=%s -1)" "workspace template copy"
 check "the stand-in holds no sandbox yet" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
+check "the stand-in's clone is at this checkout's HEAD" "$(host_head)" "$HEAD_A"
 
 echo "== a run through hc_dispatch with a dummy token"
-TICKET_ID="$(curl -fsS "$SFCT_N8N_URL/webhook/tickets" | jq -r '.[] | select(.title | startswith("HOOK-102")) | .id')"
-DUMMY="sk-ant-oat01-DUMMY$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24 || true)"
-HANDLE="$(jq -n --arg v "$DUMMY" '{value: $v, uses: 20, ttl_s: 3600}' | curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')"
-[ -n "$HANDLE" ] || { echo "verify: POST /webhook/secrets returned no handle" >&2; exit 1; }
-RUN_ID="$(jq -n --arg t "$TICKET_ID" --arg h "$HANDLE" '{ticket_id: $t, budget_preset: "100k", secret_handle: $h, claude_model: "claude-haiku-5-5", claude_effort: "low"}' \
-	| curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | jq -r '.run_id // empty')"
-[ -n "$RUN_ID" ] || { echo "verify: POST /webhook/runs returned no run id" >&2; exit 1; }
-echo "run $RUN_ID on ticket $TICKET_ID"
+start_run
+RUN_A="$RUN_ID"
 trap 'act cancel 2>/dev/null || true' EXIT
 
 wait_state AWAITING_PLAN_APPROVAL || { fail "the run reaches the plan gate"; echo "verify: $fails check(s) failed"; exit 1; }
@@ -63,6 +81,8 @@ pass "the run reaches the plan gate"
 check "Preflight ran and passed on the stand-in" "$(view | jq -r '[.steps[] | select(.step == "preflight")] | .[0].status')" "done"
 check "the plan on the gate is the fake claude's" "$(view | jq -r '.gate.plan_md | contains("Add a line saying the change was made")')" "true"
 check "the plan step names the model the run asked for" "$(view | jq -r '[.steps[] | select(.step == "plan")] | .[0].detail.model')" "claude-haiku-5-5"
+PIN_A="$(pin_of "$RUN_A")"
+check "the first run's build is pinned at the clone's HEAD it started from" "$(subject_of "$PIN_A")" "$(build_of "$HEAD_A")"
 act approve_plan
 wait_state AWAITING_MR_REVIEW || { fail "the run reaches the MR gate"; echo "verify: $fails check(s) failed"; exit 1; }
 pass "the run reaches the MR gate"
@@ -79,13 +99,42 @@ wait_state COMPLETED 60 || fail "the run completes after the MR is approved"
 check "the run completed" "$(view | jq -r .state)" "COMPLETED"
 trap - EXIT
 
-echo "== the stand-in host after the run"
+echo "== the stand-in host after the first run"
 check "no sandbox directory is left" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
 check "no worktree is left on the host's repo" "$(on_host git -C "$WORKSPACE" worktree list | wc -l)" "1"
 check "no run branch is left on the host's repo" "$(on_host git -C "$WORKSPACE" branch --list 'run/*' | wc -l)" "0"
 check "no staged token or prompt file is left" "$(on_host sh -c 'ls "$XDG_RUNTIME_DIR" | grep -c -E "\.(tok|prompt)$" || true')" "0"
 check "no hc session is left" "$(on_host hc ls --all | jq -r '.terminals // . | length')" "0"
-check "the host's copy is still at the commit it started from, and clean" "$(on_host git -C "$WORKSPACE" status --porcelain | wc -l) $(on_host git -C "$WORKSPACE" rev-parse --short HEAD)" "0 $(docker exec "$host" cat /run/dispatch/ready)"
+
+echo "== a second run after the clone moves on"
+# A file the agent-lab layer lays into the copy, so the new HEAD builds a different workspace. An empty commit would
+# build the same files, and the build would make no new commit.
+on_host sh -c "cd $SOURCE && printf '%s\n' 'the second run builds this file' > workspaces/agent-lab/verify-marker.txt && git add workspaces/agent-lab/verify-marker.txt && git -c user.name=lab -c user.email=lab@localhost commit -q -m 'verify: a second commit for the run-start build'"
+HEAD_B="$(host_head)"
+check "the clone moved on to a new HEAD" "$([ "$HEAD_B" != "$HEAD_A" ] && echo true || echo false)" "true"
+start_run
+RUN_B="$RUN_ID"
+trap 'act cancel 2>/dev/null || true' EXIT
+
+wait_state AWAITING_PLAN_APPROVAL || { fail "the second run reaches the plan gate"; echo "verify: $fails check(s) failed"; exit 1; }
+PIN_B="$(pin_of "$RUN_B")"
+check "the second run's build is pinned at the clone's new HEAD" "$(subject_of "$PIN_B")" "$(build_of "$HEAD_B")"
+check "the two runs have different pins" "$([ "$PIN_A" != "$PIN_B" ] && echo true || echo false)" "true"
+check "the second run's workspace holds the file from the clone's new HEAD" "$(on_host git -C "$WORKSPACE" show "$PIN_B:verify-marker.txt" 2>/dev/null)" "the second run builds this file"
+check "the first run's workspace does not hold that file" "$(on_host git -C "$WORKSPACE" show "$PIN_A:verify-marker.txt" 2>/dev/null || echo absent)" "absent"
+check "the first run's pin is unchanged by the second run" "$(pin_of "$RUN_A")" "$PIN_A"
+check "the first run's build is still the one it started from" "$(subject_of "$PIN_A")" "$(build_of "$HEAD_A")"
+act cancel
+for _ in $(seq 1 60); do [ "$(view | jq -r .state)" = CANCELLED ] && break; sleep 1; done
+check "the second run is cancelled at its plan gate" "$(view | jq -r .state)" "CANCELLED"
+trap - EXIT
+
+echo "== the stand-in host after both runs"
+check "no sandbox directory is left" "$(on_host sh -c "ls ~/.lab/worktrees 2>/dev/null | wc -l")" "0"
+check "no worktree is left on the host's repo" "$(on_host git -C "$WORKSPACE" worktree list | wc -l)" "1"
+check "no run branch is left on the host's repo" "$(on_host git -C "$WORKSPACE" branch --list 'run/*' | wc -l)" "0"
+check "no hc session is left" "$(on_host hc ls --all | jq -r '.terminals // . | length')" "0"
+check "the host's copy is clean, at the build of the clone's latest HEAD" "$(on_host git -C "$WORKSPACE" status --porcelain | wc -l) $(subject_of HEAD)" "0 $(build_of "$HEAD_B")"
 check "the DUMMY token was never written anywhere on the host" "$(docker exec "$host" sh -c 'grep -rIl -F -- "$1" /home /run /tmp /var 2>/dev/null | wc -l' _ "$DUMMY")" "0"
 check "workspace-template/ in this checkout is unchanged" "$(git -C "$SFCT_VERIFY_REPO_ROOT" status --porcelain -- workspace-template)" "$before"
 

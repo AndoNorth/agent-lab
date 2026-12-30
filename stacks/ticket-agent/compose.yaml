@@ -296,7 +296,8 @@ services:
   # ── profile dispatch (mock only, started by SFCT_MOCK_DISPATCH_KEY) ───────────────
   # A stand-in for the lab host hc_dispatch dispatches to: sshd, git, hc and a fake claude. It copies workspace-template/
   # into its own filesystem at start and commits it there, because hc_dispatch commits a snapshot into the folder it
-  # points at and must never point at the repo. The container holds no volume, so removing it removes the copy.
+  # points at and must never point at the repo. It also clones the repo's HEAD from a bundle (stack.sh writes it), which
+  # is the checkout each run's first job builds the workspace from. The container holds no volume, so removing it removes the copies.
   dispatch-host:
     build:
       context: ../../python
@@ -310,6 +311,7 @@ services:
     volumes:
       - ../../workspace-template:/workspace-template:ro
       - ${SFCT_DISPATCH_AUTHORIZED_KEYS:-/dev/null}:/run/dispatch/authorized_keys:ro
+      - ${SFCT_DISPATCH_BUNDLE:-/dev/null}:/run/dispatch/source.bundle:ro
     healthcheck:
       test: ["CMD-SHELL", "test -s /run/dispatch/ready"]
       interval: 2s

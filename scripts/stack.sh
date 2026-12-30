@@ -39,8 +39,9 @@
 #   SFCT_MODEL_PLAN, SFCT_MODEL_IMPLEMENT
 #                                       override the models of the profile; both stacks get the same values
 #   SFCT_MOCK_DISPATCH_KEY=path        mock only: also start the stand-in dispatch host (the `dispatch` compose profile: sshd,
-#                                       git, hc and a fake claude, holding a throwaway git copy of workspace-template/) and
-#                                       run the agent with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
+#                                       git, hc and a fake claude, holding a throwaway git copy of workspace-template/ and a
+#                                       clone of this repo's HEAD, which each run builds its workspace from) and run the agent
+#                                       with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
 #                                       The path is a private key (its .pub is the one the host accepts), which the runner
 #                                       mounts. Needs no account and no Claude token. Unset, the mock profile is unchanged
 #   SFCT_STACK_SUFFIX=-x               runs a second, isolated copy: project names, networks and the
@@ -216,6 +217,11 @@ if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
   export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
   export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
   export SFCT_HC_SSH_KEY="$SFCT_MOCK_DISPATCH_KEY" SFCT_DISPATCH_AUTHORIZED_KEYS="$SFCT_MOCK_DISPATCH_KEY.pub"
+  # The stand-in's checkout of this repo, which each run's first job builds the workspace from. A bundle of HEAD, not a
+  # mount: a worktree's .git points into another repository, which the container cannot read. Only committed work is in it.
+  export SFCT_DISPATCH_BUNDLE="$SFCT_MOCK_DISPATCH_KEY.bundle"
+  git -C "$ROOT" bundle create -q "$SFCT_DISPATCH_BUNDLE" HEAD || { echo "refusing: could not bundle HEAD of $ROOT for the stand-in" >&2; exit 1; }
+  export SFCT_HC_WORKSPACE_SOURCE=/home/lab/agent-lab
 fi
 
 # One setting of the profile: the shell, then the profile's env file, then the agent .env.
