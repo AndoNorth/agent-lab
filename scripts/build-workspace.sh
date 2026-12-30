@@ -63,7 +63,7 @@ fi
 printf '%s\n' "$sha" >"$dest/.deployed-from"
 
 # Commit only the managed paths, so a run's staged or modified files are never swept into the build commit.
-{ cat "$stage/new-list"; [ -f "$managed" ] && cat "$managed"; } | LC_ALL=C sort -u >"$stage/touched"
+LC_ALL=C sort -u "$stage/new-list" $([ -f "$managed" ] && echo "$managed") >"$stage/touched"
 cp "$stage/new-list" "$managed"
 git -C "$dest" add -A --pathspec-from-file="$stage/touched"
 ident=()
