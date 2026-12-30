@@ -68,7 +68,11 @@ cp "$stage/new-list" "$managed"
 git -C "$dest" add -A --pathspec-from-file="$stage/touched"
 ident=()
 [ -n "$(git -C "$dest" config user.name || true)" ] || ident=(-c user.name=sfct-build -c user.email=sfct-build@localhost)
-if ! xargs -d '\n' -a "$stage/touched" git -C "$dest" diff --cached --quiet --; then
-	git -C "$dest" "${ident[@]}" commit -q -m "build: workspace-template and $layer layer at ${sha:0:12}" --only --pathspec-from-file="$stage/touched"
+msg="build: workspace-template and $layer layer at ${sha:0:12}"
+if ! git -C "$dest" rev-parse --verify -q HEAD >/dev/null; then
+	# git refuses a partial commit before the first one, and a folder with no history holds no run state to spare.
+	git -C "$dest" "${ident[@]}" commit -q -m "$msg"
+elif ! xargs -d '\n' -a "$stage/touched" git -C "$dest" diff --cached --quiet --; then
+	git -C "$dest" "${ident[@]}" commit -q -m "$msg" --only --pathspec-from-file="$stage/touched"
 fi
 echo "built $dest from ${sha:0:12} (template + $layer)"
