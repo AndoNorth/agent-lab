@@ -1,15 +1,25 @@
 # Software Factory
 
-Pick a ticket. An agent plans it, asks you what it needs, and opens the merge request.
+A shared software factory that people use together, that improves its own AI workspace, and that will build itself.
 
 <p align="center">
   <a href="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
 The software factory runs coding agents as durable, reviewable runs.
-A ticket from Jira or GitHub goes through a pipeline of steps on Temporal, with n8n as the tracker and code host layer.
-A person answers the agent's questions and approves the plan and the merge request.
+It began as a proof of concept that took one ticket to one merge request.
+It is becoming a multiplayer engine: several people share one deployment, see the same board of work and the same runs, and answer the agent's questions and approve at gates together.
+A ticket from GitHub, Jira or a file goes through a pipeline of steps on Temporal, with n8n as the tracker and code host layer, and GitHub issues and GitHub are the default.
+
+The direction has four parts, described in [docs/system-design/direction.md](docs/system-design/direction.md):
+
+- **Operations.** The web app shows a board of work, the runs, the resources they use and the flow between steps.
+- **Self-improvement.** The same web app shows the AI workspace's tools, pipelines and state. Lessons and suggestions from runs come back as pull requests on the workspace.
+- **Metrics.** Each run is tagged when it is dispatched, so the factory's share of the machine and of the model allowance can be told apart from everything else on it.
+- **Releases.** The engine has a version, release notes made from pull request titles, and a release a person starts.
+
 The factory and the AI workspace it dispatches agents into are deployed together to one machine.
+The workspace is [workspace-template/](workspace-template/) plus a project layer, so this repo can dogfood itself before it builds itself.
 
 ![System context](docs/diagrams/01-system-context.drawio.svg)
 

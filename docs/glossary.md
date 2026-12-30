@@ -8,10 +8,19 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 
 | Term | Meaning |
 | ---- | ------- |
-| Software factory | The whole system: it runs coding agents as durable, reviewable runs. "The factory" for short. The first pipeline takes a ticket to a merge request, and that is a pipeline, not the name of the system. |
+| Software factory | The whole system: a shared engine that people use together to run coding agents as durable, reviewable runs, that improves its own AI workspace and is meant to build itself. "The factory" for short. The first pipeline takes a ticket to a merge request, and that is a pipeline, not the name of the system. |
 | Engine | The part of this repo that runs the factory: `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`. It owns the step types, schemas, gates, the run record and the UI. |
 | AI workspace | The repo a dispatched agent session starts in: `AGENTS.md`, agents, pipelines, `domains.yaml`, `locks.yaml`, skills, repo cards. Started from `workspace-template/`, one per deployment. "Workspace" alone means this. |
 | Workspace template | `workspace-template/`, the generic example AI workspace in this repo. It names no host, account or product. |
+| Project layer | What one project adds on top of the workspace template: its repo cards, domains, pipelines, tools and checks. The AI workspace is the template plus a project layer. This repo's own layer is the first. |
+| Direction | The plan that turns the proof of concept into a shared factory that improves its workspace and then builds itself, in `docs/system-design/direction.md`. It is carried by epics. |
+| Epic | A GitHub issue with a `theme:` label and its pieces as a list. The direction has three to file now (Direction, Factory UX, Releases) and five later ones. |
+| Operations side | The part of the web app people use to run work together: the board, the runs, the resources and the flow. |
+| Self-improvement side | The part of the web app that shows the AI workspace's tools, pipelines and state, and the lessons and suggestions that runs produce. A suggestion arrives as a pull request on the workspace. |
+| Suggestion | A change to the AI workspace that the factory proposes from the lessons of runs, as a pull request that a person reviews. |
+| Dispatch tag | The run id put on an agent session, its process scope, its worktree folder and its model usage when a run is dispatched, so the factory's share of a machine and of the allowance can be measured. |
+| Release | A versioned engine, with release notes made from pull request titles, that a person starts. "Version" alone means the engine's. |
+| Cutover | The step where the factory takes over building this repo from the supervising agent. A later epic. |
 | Operator repo | The deployment's own repo: runbooks, the inventory of hosts and accounts, and the scripts that stage and start the stack. It is the operator's repo. |
 | Operator | The one standing role of the factory: the person or people who run a platform, start runs, answer decisions, approve at gates and merge. Several people can hold the role. It is a role and not a program, and an agent never holds it. |
 | Task-scoped agent | An agent in any role (worker, scout, manager, reviewer) lives only for one task or run. It starts with its inputs, ends with its outputs and keeps nothing between runs. What must last goes in the run record, a ticket or a file. A schedule the operator owns, or another factory, may start one on the operator's behalf, and no agent decides by itself to start a run. The wrapper, the Temporal worker and the runner are services and not agents. |
@@ -34,7 +43,8 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Worktree | The per-run git worktree, cut from the provisioned checkout, that a session works in. It is a directory, not a jail. |
 | Run's own Docker stack | The Compose stack an agent brings up for its own testing. Not the factory's stacks. |
 | Resource lock | A claim on something a few runs can share: a Docker stack slot, the shared dev stack, a port range. |
-| Takeover, handback | A developer stepping into a running session and giving it back. Designed, not built. |
+| Takeover, handback | A developer stepping into a running session and giving it back. Designed, not built, and the direction replaces it with a live handoff. |
+| Live handoff | Continuing a run in a new interactive Claude session started through `hc` from a handoff packet, not by taking over the headless session. A later epic, not built. |
 
 ## Runs
 
@@ -79,7 +89,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Temporal worker | The service that executes the Temporal workflow and its activities. Not an agent, and not a worker VM. |
 | Worker agent | The `worker` agent definition in the AI workspace, the one that implements a change. |
 | Worker VM | In the long-term goal, a machine that runs sandboxes for a central control plane. |
-| Lab | The first deployment: a shared VM. Appears in operator docs, never in the generic engine. |
+| Lab | The first deployment: a shared VM. Appears in operator docs, never in the generic engine. The chosen project name, `agent-lab`, comes from it, and after the rename a deployment is called a lab. |
 
 ## Names that predate these terms
 
