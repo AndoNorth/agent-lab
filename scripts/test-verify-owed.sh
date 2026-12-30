@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Journeys for scripts/verify-owed.sh and scripts/install-hooks.sh: each runs a real `git commit` or `git push`
-# in a scratch clone with a bare remote and the hooks registered, so a gate that silently passes fails here.
+# Journeys for scripts/verify-owed.sh, scripts/install-hooks.sh and scripts/export-diagrams.sh: each runs a real
+# `git commit` or `git push` in a scratch clone with a bare remote and the hooks registered, so a gate that silently
+# passes fails here. The diagram export runs with a stand-in docker in place of draw.io.
 # Also checks that every area= and verify= value in .gitattributes names something that exists.
 set -uo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,7 +41,7 @@ mkclone() {
 # Stand-in skills: web ships a Playwright spec and dispatch a drive script, as the real ones do.
 addscript() {
 	mkdir -p scripts .claude/skills/verify-sfct-web .claude/skills/verify-sfct-dispatch
-	cp "$repo/scripts/verify-owed.sh" "$repo/scripts/install-hooks.sh" scripts/
+	cp "$repo/scripts/verify-owed.sh" "$repo/scripts/install-hooks.sh" "$repo/scripts/export-diagrams.sh" scripts/
 	touch .claude/skills/verify-sfct-web/verify.spec.ts
 	printf '#!/bin/sh\n' >.claude/skills/verify-sfct-dispatch/drive.sh && chmod +x .claude/skills/verify-sfct-dispatch/drive.sh
 	# The workspace domain runs inline through run.sh: the stand-in fails when FAKE_WORKSPACE_FAIL is set.
@@ -171,7 +172,55 @@ git checkout -q -b feat/agent; echo b >>workspace-template/t.md; gc agent
 push feat/agent
 expect "20 a workspace markdown change owes the inline workspace run" pass "owes: workspace" "ran it here: PASS"
 
-# Tag values: every area is a domains.yaml id and every verify value a verify-sfct skill.
+# 21-26. diagrams: a changed source owes an export drawn from it, and embeds that name real exports, at push.
+# The stand-in docker draws a fixed SVG where draw.io's -o names, so export-diagrams.sh stamps it as it would a real one.
+mkdir -p "$work/bin"
+cat >"$work/bin/docker" <<'SH'
+#!/bin/sh
+[ "$1" = run ] || exit 0
+while [ $# -gt 0 ]; do
+	case "$1" in -v) host="${2%%:*}" ;; -o) out="$2" ;; esac
+	shift
+done
+printf '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>' >"$host/${out#/data/}"
+SH
+chmod +x "$work/bin/docker"
+export_diagrams() { run env PATH="$work/bin:$PATH" scripts/export-diagrams.sh; }
+mkclone j21; addscript
+mkdir -p docs/diagrams
+cp "$repo/docs/diagrams/01-system-context.drawio" "$repo/docs/diagrams/04-pipeline-run.drawio" docs/diagrams/
+echo '![Pipeline run](diagrams/04-pipeline-run.drawio.svg)' >>docs/guide.md
+export_diagrams; gc diagrams; git push -q origin main >/dev/null 2>&1 && git fetch -q origin
+git checkout -q -b docs/diagram
+sed 's/Pipeline file/Pipeline files/' docs/diagrams/04-pipeline-run.drawio >"$work/edit" && mv "$work/edit" docs/diagrams/04-pipeline-run.drawio
+gc "edit a label"
+push docs/diagram
+expect "21 a diagram source edited without a new export stops the push" stop "owes: diagrams" "stale: docs/diagrams/04-pipeline-run.drawio.svg" "run: scripts/export-diagrams.sh"
+export_diagrams
+expect "22a the export redraws the stale diagram" pass "exported docs/diagrams/04-pipeline-run.drawio.svg"
+grep -q 01-system-context <<<"$out" && bad "22b the export redrew a current diagram" || ok "22b the export leaves a current diagram alone"
+push docs/diagram
+expect "23 a new export left uncommitted still stops, as the pushed commit is judged" stop "stale at"
+gc export; push docs/diagram
+expect "24 the committed export pushes" pass "owes: diagrams" "current at"
+run scripts/verify-owed.sh --markdown
+expect "24b --markdown lists the diagram check" pass '- [x] `scripts/export-diagrams.sh --check`: current at'
+# A rename: the old export still draws, so its embed would keep showing the old diagram.
+git checkout -q -b docs/rename main
+git mv docs/diagrams/04-pipeline-run.drawio docs/diagrams/04-run-steps.drawio; export_diagrams; gc rename
+push docs/rename
+expect "25a a renamed diagram's old export stops the push" stop "no source: docs/diagrams/04-pipeline-run.drawio.svg"
+git rm -q docs/diagrams/04-pipeline-run.drawio.svg; gc "drop the old export"
+push docs/rename
+expect "25b an embed of the removed export stops the push" stop "broken embed: docs/guide.md embeds diagrams/04-pipeline-run.drawio.svg"
+printf 'a\n![Run steps](diagrams/04-run-steps.drawio.svg)\n' >docs/guide.md; gc "embed the new name"
+push docs/rename
+expect "25c re-embedded at the new name, the rename pushes" pass "current at"
+touch -t 203001010000 docs/diagrams/04-run-steps.drawio
+run scripts/export-diagrams.sh --check
+expect "26 a current export passes whatever the file times say" pass
+
+# Tag values: every area is a domains.yaml id and every verify value a verify-sfct skill or diagrams.
 cd "$repo" || exit 1
 check_tags() { # <attributes file> <domains.yaml> <skills dir>
 	local line v bad=0
@@ -180,13 +229,13 @@ check_tags() { # <attributes file> <domains.yaml> <skills dir>
 			grep -qE "^\s*- id: $v\s*$" "$2" || { echo "area=$v is not an id in $2"; bad=1; }
 		done
 		for v in $(grep -oE '(^| )verify=[^ ]+' <<<"$line" | cut -d= -f2 | tr , ' '); do
-			[ -f "$3/verify-sfct-$v/SKILL.md" ] || { echo "verify=$v has no skill verify-sfct-$v"; bad=1; }
+			[ -f "$3/verify-sfct-$v/SKILL.md" ] || [ "$v" = diagrams ] || { echo "verify=$v has no skill verify-sfct-$v"; bad=1; }
 		done
 	done <"$1"
 	return "$bad"
 }
 out="$(check_tags .gitattributes workspaces/agent-lab/domains.yaml .claude/skills)"
-[ -z "$out" ] && ok "15 every area and verify tag names a real id and skill" || { rc=1; bad "15 tags name unknown values"; }
+[ -z "$out" ] && ok "15 every area and verify tag names a real id, skill or diagrams" || { rc=1; bad "15 tags name unknown values"; }
 printf 'x/** area=nowhere verify=web,nosuch\n' >"$work/bad-attrs"
 out="$(check_tags "$work/bad-attrs" workspaces/agent-lab/domains.yaml .claude/skills)"
 grep -q 'area=nowhere' <<<"$out" && grep -q 'verify=nosuch' <<<"$out" && ! grep -q 'verify=web ' <<<"$out" && ok "16 the tag check catches an unknown area and an unknown skill" || { out="$out"; bad "16 the tag check missed a bad value"; }

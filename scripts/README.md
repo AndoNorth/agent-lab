@@ -22,7 +22,7 @@ Each script's header comment says what it needs and what it prints.
 | [check-workspace-template.sh](check-workspace-template.sh) | Checks the AI workspace template in `workspace-template/` |
 | [build-workspace.sh](build-workspace.sh) | Builds a deployed AI workspace from `workspace-template/` plus a layer from `workspaces/` at a commit, leaving the copy's run state alone |
 | [test-build-workspace.sh](test-build-workspace.sh) | Tests that build keeps a copy's run records, artifacts, worktrees and uncommitted work |
-| [export-diagrams.sh](export-diagrams.sh) | Regenerates the `.drawio.svg` exports, or with `--check` tells you one is stale |
+| [export-diagrams.sh](export-diagrams.sh) | Regenerates the stale `.drawio.svg` exports, or with `--check` tells you one is stale or an embed names a missing export |
 
 ## Check the running system
 
@@ -60,9 +60,9 @@ These need the stacks up on the mock profile unless noted.
 | [export-workflows.sh](export-workflows.sh) | Exports all n8n workflows as JSON files into `workflows/` |
 | [import-workflows.sh](import-workflows.sh) | Imports the workflow JSON files from `workflows/` into n8n |
 | [migrate-env-names.sh](migrate-env-names.sh) | Renames old variable prefixes in an env file to `SFCT_` |
-| [verify-owed.sh](verify-owed.sh) | Says which `verify-sfct-*` domains a branch owes, from the path tags in `.gitattributes`, and whether a passing run still covers it; the pre-push hook runs it |
+| [verify-owed.sh](verify-owed.sh) | Says which `verify-sfct-*` domains a branch owes, from the path tags in `.gitattributes`, and whether a passing run still covers it, and checks the diagram exports when the branch changed a diagram; the pre-push hook runs it |
 | [install-hooks.sh](install-hooks.sh) | Registers the verify-owed git hooks (commit note, push check) in the clone's shared git config |
-| [test-verify-owed.sh](test-verify-owed.sh) | Scratch-repo journeys for the two scripts above, and a check that the `.gitattributes` tags name real ids and skills |
+| [test-verify-owed.sh](test-verify-owed.sh) | Scratch-repo journeys for the two scripts above and `export-diagrams.sh`, and a check that the `.gitattributes` tags name real ids and skills |
 | [install-skills.sh](install-skills.sh) | Restores the skills listed in `skills-lock.json` into `.claude/skills/` |
 
 The setup guides say when to run which: [repo-setup.md](../docs/guides/repo-setup.md) and [dev-env-setup.md](../docs/guides/dev-env-setup.md).

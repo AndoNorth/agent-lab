@@ -80,6 +80,7 @@ Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.
 
 Paths are tagged in `.gitattributes`: `area=` is an id of `workspaces/agent-lab/domains.yaml` and `verify=` the domains a change owes.
 `scripts/verify-owed.sh` reads them for the branch against `origin/main` and says what is owed and whether a passing run still covers it; web and dispatch also need a screenshot.
+`verify=diagrams` on `docs/diagrams/` owes SVG exports drawn from the current `.drawio` sources and embeds that name real exports: the script checks that itself, and `scripts/export-diagrams.sh` regenerates them ([docs/diagrams/README.md](docs/diagrams/README.md)).
 Run `scripts/install-hooks.sh` once per clone (the nix shell does it) so a commit prints the note and a push stops until each owed run passes.
 `SKIP=verify-owed git push` pushes unproven on purpose, and `tmp/*` branches are never stopped.
 `scripts/verify-owed.sh --markdown` prints the Test plan lines for the PR.

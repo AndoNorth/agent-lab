@@ -21,18 +21,23 @@ scripts/export-diagrams.sh
 ```
 
 This needs Docker.
-It runs the headless draw.io export for every diagram in `docs/diagrams/`.
+It runs the headless draw.io export for each diagram in `docs/diagrams/` whose SVG is stale or missing, and `--all` exports every one.
 `--theme light` pins the authored palette, so GitHub dark mode does not flip the colours.
 The diagrams draw their own dark background for the same reason.
 
-To check that no SVG is missing or older than its source (no Docker needed):
+Each export carries a line naming the git blob id of the source it was drawn from, so the check reads content, not file times.
+It works in a fresh clone and at any commit, and needs no Docker:
 
 ```sh
-scripts/export-diagrams.sh --check
+scripts/export-diagrams.sh --check        # the working tree
+scripts/export-diagrams.sh --check HEAD   # a commit
 ```
 
-The check compares file modification times, so run it in the checkout where you edited.
-A fresh clone has arbitrary times: regenerate rather than trust `--check` there.
+It fails when an SVG is stale or missing, when an SVG has no source left, or when a markdown file embeds a `.drawio.svg` that does not exist.
+The last two catch a renamed or deleted diagram whose embeds still point at the old name: delete the old SVG and update each embed it names.
+The export runs the same check when it finishes.
+
+`.gitattributes` tags `docs/diagrams/` and the export script `verify=diagrams`, so a branch that changes them has the check run on its commit by the push hook (`scripts/verify-owed.sh`), which stops the push until the exports are committed.
 
 ## Embedding
 
