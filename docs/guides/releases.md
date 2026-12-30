@@ -47,7 +47,7 @@ It needs only git and Python, and `--start` is exclusive, like `git log start..e
 ## One engine version
 
 The whole repo has one version, a SemVer `vX.Y.Z` tag, and no file holds it: a release commits nothing.
-`python/engine_version.py` reads it from `git describe` at build time, so the wrapper, the web build and the stack images all report the same string:
+`python/engine_version.py` reads it from `git describe` at build time, so the wrapper and worker images, the web build and every run record report the same string:
 
 | Where | Reads it |
 | ----- | -------- |
