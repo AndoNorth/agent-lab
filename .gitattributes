@@ -103,6 +103,9 @@ python/tests/mock_apis/**                   area=n8n-workflows
 
 # Markdown anywhere is documentation and owes no stack run
 *.md                                        area=docs -verify
+# ...except the workspace's own markdown: agent and skill definitions are what the 2 s workspace check reads
+workspace-template/**/*.md                  area=workspace-template verify=workspace
+workspaces/**/*.md                          area=workspace-template verify=workspace
 
 # The shared harness: ports is the quickest run through launch, doctor, evidence and cleanup; web runs its Playwright lib
 .claude/skills/verify-sfct-shared/scripts/launch.sh   verify=ports

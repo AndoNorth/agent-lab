@@ -165,6 +165,12 @@ git checkout -q -b feat/web; echo b >>web/app.ts; gc web; git tag v9.9.9
 push v9.9.9
 expect "19 a tag push is not gated" pass
 
+# 20. workspace markdown (agent and skill definitions) owes the inline workspace run, unlike other markdown
+mkclone j20; addscript
+git checkout -q -b feat/agent; echo b >>workspace-template/t.md; gc agent
+push feat/agent
+expect "20 a workspace markdown change owes the inline workspace run" pass "owes: workspace" "ran it here: PASS"
+
 # Tag values: every area is a domains.yaml id and every verify value a verify-sfct skill.
 cd "$repo" || exit 1
 check_tags() { # <attributes file> <domains.yaml> <skills dir>
