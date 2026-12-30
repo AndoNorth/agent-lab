@@ -22,6 +22,8 @@ verify_secret_values() {
 		done
 	done
 	[ ! -s "$key_file" ] || printf 'N8N_API_KEY\t%s\n' "$(cat "$key_file")"
+	key_file="$SFCT_VERIFY_REPO_ROOT/stacks/.n8n-mcp-token$SFCT_STACK_SUFFIX"
+	[ ! -s "$key_file" ] || printf 'N8N_MCP_TOKEN\t%s\n' "$(cat "$key_file")"
 }
 
 case "${1:-}" in

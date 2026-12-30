@@ -27,6 +27,11 @@
 # which export_git_tool_token (scripts/lib/env-names.sh) fills from SFCT_GIT_TOKEN, because the token differs per
 # profile and a switch must not leave a stale one behind. Each is written only when its backend is selected.
 #
+# SFCT_N8N_MCP_EXPOSE=1 also sets availableInMCP on every deployed workflow, so the instance MCP server's
+# search_workflows finds them and execute_workflow can run them. stack.sh sets it for an isolated mock copy only (a live copy holds a real token):
+# execute_workflow runs a workflow with its real side effects, which a throwaway mock stack can take and a
+# developer's own stack should opt into per workflow in the editor.
+#
 # Usage:
 #   ./scripts/deploy-workflows.sh
 #   SFCT_TRACKER_BACKEND=jira SFCT_CODEHOST_BACKEND=github ./scripts/deploy-workflows.sh
@@ -83,7 +88,8 @@ resolve_placeholders() {
 deploy_one() {
   local file="$1" name body id res
   name="$(jq -r '.name' "$file")"
-  body="$(resolve_placeholders "$file" | jq -c '{name, nodes, connections, settings}')"
+  body="$(resolve_placeholders "$file" | jq -c --arg mcp "${SFCT_N8N_MCP_EXPOSE:-}" \
+    '{name, nodes, connections, settings} | if $mcp == "1" then .settings.availableInMCP = true else . end')"
   id="$(workflow_id_by_name "$name")"
   if [ -n "$id" ]; then
     api -X POST "$SFCT_N8N_URL/api/v1/workflows/$id/deactivate" >/dev/null

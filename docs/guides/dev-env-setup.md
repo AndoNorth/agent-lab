@@ -430,7 +430,7 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 
 | Server          | What it is                                                                   | Secret          |
 |-----------------|------------------------------------------------------------------------------|-----------------|
-| `n8n-mcp`       | n8n's built-in instance MCP server (primary)                                 | `N8N_MCP_TOKEN` |
+| `n8n-mcp`       | n8n's built-in instance MCP server (find, read, run workflows)               | `N8N_MCP_TOKEN` |
 | `n8n-community` | [czlonkowski/n8n-mcp](https://github.com/czlonkowski/n8n-mcp) via `npx`       | `N8N_API_KEY`   |
 
 1. In n8n, **Settings → Instance-level MCP**: enable MCP access and copy the token.
@@ -450,7 +450,7 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 4. Restart Claude Code.
 
 The skills in `.claude/skills/` use the `n8n-community` tool names (`n8n_*`).
-Use `n8n-mcp` to build and run workflows, `n8n-community` for node docs and autofix.
+Use `n8n-mcp` to find, read and run workflows (it cannot build them), `n8n-community` to build and change them, for node docs and for autofix.
 
 Step-by-step agent setup, a smoke test script and troubleshooting are in [agent-setup.md](agent-setup.md).
 

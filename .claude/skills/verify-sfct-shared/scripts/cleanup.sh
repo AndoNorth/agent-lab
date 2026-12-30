@@ -55,7 +55,7 @@ elif verify_stack_is_ours; then
 			done
 			echo "cleanup: removed the volumes of $(verify_projects | tr ' ' ',')"
 			# The key belongs to the n8n volume just removed, and only this suffix's file goes.
-			rm -f "$(verify_n8n_key_file)" && echo "cleanup: removed the n8n API key file of $SFCT_STACK_SUFFIX"
+			rm -f "$(verify_n8n_key_file)" "$(verify_n8n_mcp_token_file)" && echo "cleanup: removed the n8n API key file of $SFCT_STACK_SUFFIX"
 		fi
 	fi
 elif verify_projects_exist; then

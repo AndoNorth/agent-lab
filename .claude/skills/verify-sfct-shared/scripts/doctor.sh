@@ -27,6 +27,9 @@ info() { echo "info  $*"; }
 if [ -e "$(verify_n8n_key_file)" ] && docker info >/dev/null 2>&1 && ! verify_n8n_volume_exists; then
 	bad "stale n8n API key file $(verify_n8n_key_file): no n8n volume exists for $SFCT_STACK_SUFFIX. Delete it, or run launch.sh, which does"
 fi
+if [ -s "$(verify_n8n_key_file)" ] && [ ! -s "$(verify_n8n_mcp_token_file)" ]; then
+	bad "no instance MCP token for this copy ($(verify_n8n_mcp_token_file)): it was launched before MCP support. Run cleanup.sh --volumes, then launch.sh"
+fi
 for tool in docker jq curl git openssl; do
 	command -v "$tool" >/dev/null && ok "$tool on PATH" || bad "$tool is not on PATH"
 done
@@ -98,6 +101,16 @@ if [ "$check_stack" = 1 ]; then
 			[ "${count:-0}" -ge 10 ] && ok "n8n has $count active workflows" || bad "n8n has ${count:-0} active workflows, run launch.sh again to deploy them"
 		else
 			bad "no n8n API key file for this copy ($key_file)"
+		fi
+		if ! command -v uv >/dev/null; then
+			bad "uv is not on PATH, so mcp.sh cannot reach the MCP servers"
+		else
+			out="$("$SFCT_VERIFY_SKILL_DIR/scripts/mcp.sh" instance list 2>&1)" && ok "instance MCP server: $(head -1 <<<"$out")" || bad "instance MCP server: $(tail -1 <<<"$out")"
+			if ! command -v npx >/dev/null; then
+				info "npx is not on PATH, so the n8n-community MCP server was not checked"
+			else
+				out="$("$SFCT_VERIFY_SKILL_DIR/scripts/mcp.sh" community list 2>&1)" && ok "n8n-community MCP server: $(head -1 <<<"$out")" || info "n8n-community MCP server is not usable (it needs npx and network, no domain depends on it): $(tail -1 <<<"$out")"
+			fi
 		fi
 		open="$(curl -fs -m 10 "$SFCT_N8N_URL/webhook/runs" 2>/dev/null | jq -r '[.[]? | select(.state | IN("COMPLETED","CANCELLED") | not)] | length' 2>/dev/null)"
 		info "runs not finished on this copy: ${open:-unknown}"

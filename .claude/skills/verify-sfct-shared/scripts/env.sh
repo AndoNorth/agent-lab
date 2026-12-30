@@ -94,6 +94,9 @@ verify_projects() { echo "temporal$SFCT_STACK_SUFFIX n8n-compose$SFCT_STACK_SUFF
 # The n8n API key file stack.sh keeps for this suffix. It is only valid for the n8n volume it was made against.
 verify_n8n_key_file() { echo "$SFCT_VERIFY_REPO_ROOT/stacks/.n8n-api-key$SFCT_STACK_SUFFIX"; }
 
+# The instance-level MCP token bootstrap-n8n-owner.sh saved beside it.
+verify_n8n_mcp_token_file() { echo "$SFCT_VERIFY_REPO_ROOT/stacks/.n8n-mcp-token$SFCT_STACK_SUFFIX"; }
+
 # True when the n8n compose project of this suffix has a volume (its database holds the API key's owner).
 verify_n8n_volume_exists() {
 	[ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=n8n-compose$SFCT_STACK_SUFFIX" 2>/dev/null)" ]

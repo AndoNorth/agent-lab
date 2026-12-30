@@ -44,10 +44,10 @@ The JIRA tracker (#14) is read-only through `acli`.
 
 ## Developing n8n workflows
 
-1. **Design**: describe the workflow to Claude. Use `search_nodes` and `get_workflow_best_practices` to find appropriate nodes and patterns.
-2. **Build**: use `create_workflow_from_code` to push the workflow to n8n.
-3. **Validate**: always run `validate_workflow` before activating.
-4. **Test**: trigger manually from the n8n UI, and check executions with `search_workflow_executions`.
+1. **Design**: describe the workflow to Claude. Use `search_nodes` on `n8n-community` to find appropriate nodes and patterns.
+2. **Build**: use `n8n_create_workflow` on `n8n-community` (or the REST API) to push the workflow to n8n; `n8n-mcp` cannot create workflows.
+3. **Validate**: always run `n8n_validate_workflow` before activating.
+4. **Test**: trigger manually from the n8n UI, and check executions with `n8n_executions`.
 5. **Export**: run `./scripts/export-workflows.sh` to save JSON to `workflows/`.
    This is not for the ticket-agent workflows: copy the change into `workflows/*.json` by hand and deploy with `./scripts/deploy-workflows.sh`.
 6. **Commit**: `git add workflows/ && git commit -m "feat: <workflow name>"`.

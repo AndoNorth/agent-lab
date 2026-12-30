@@ -4,6 +4,7 @@
 
 - The isolated mock stack: n8n, Postgres, Temporal, the wrapper, the mock service, the inference gateway and the worker, started by `scripts/stack.sh mock up` with a per-checkout suffix and port block.
 - Backend choice: GitHub tracker and code host served by the mock service (default), or the file tracker and local code host (`--backends local`, no account).
+- The copy's n8n owner, API key and instance MCP token, kept in `stacks/.n8n-api-key<suffix>` and `stacks/.n8n-mcp-token<suffix>`; `mcp.sh` uses them.
 - The web app's dev server on its own port, proxied to this copy's n8n (`--web`).
 - The ownership record `stack/owned.env` that every later command checks.
 - Fresh env files: `stack/n8n.env` and `stack/agent.env` made from the `.env.example` files with random keys, mode 600.

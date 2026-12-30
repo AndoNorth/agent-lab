@@ -88,18 +88,18 @@ Two servers are configured in `.mcp.json`, with secrets read from the gitignored
 `.claude/settings.local.json` `env` block. Setup steps live in
 [docs/guides/dev-env-setup.md - MCP Setup](docs/guides/dev-env-setup.md#mcp-setup).
 
-- `n8n-mcp` (primary): n8n's built-in instance MCP server at `http://localhost/mcp-server/http`.
-  Build workflows from SDK code (`create_workflow_from_code`, `update_workflow`), then
-  `validate_workflow`, `test_workflow`, `publish_workflow`. Also `search_nodes`,
-  `search_workflow_executions`, first-class Agents (`create_agent`, `call_agent`), data tables.
-  Call `get_workflow_sdk_reference` before building.
+- `n8n-mcp`: n8n's built-in instance MCP server at `http://localhost/mcp-server/http`. On n8n 2.4.4 it serves
+  only `search_workflows`, `get_workflow_details` and `execute_workflow`, and a workflow needs `availableInMCP`
+  to appear. It cannot create, edit, validate or publish workflows
+  ([docs/guides/agent-setup.md](docs/guides/agent-setup.md) has the detail).
 - `n8n-community`: `czlonkowski/n8n-mcp` via `npx`. Tools are `n8n_*` (`n8n_create_workflow`,
   `n8n_update_partial_workflow`, `n8n_autofix_workflow`) plus `search_nodes`, `get_node`,
   `search_templates`, `validate_node`. The skills in `.claude/skills/` are written against these names.
+  It needs `WEBHOOK_SECURITY_MODE=moderate` to reach localhost, which `.mcp.json` sets.
 
-Prefer `n8n-mcp` for building and running workflows here. Use `n8n-community` for node
-documentation, templates, and autofix. If a skill names a tool that does not exist on
-`n8n-mcp`, look for the `n8n-community` equivalent.
+Build and change workflows with `n8n-community` or the REST API; use `n8n-mcp` to find, read and run them.
+An agent session that does not load `.mcp.json` can use `.claude/skills/verify-sfct-shared/scripts/mcp.sh` against the
+isolated copy (see that skill's MCP section).
 Both need the n8n stack running. Always validate a workflow before publishing it.
 
 ### n8n Skills

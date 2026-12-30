@@ -13,8 +13,9 @@
 | n8n REST API (`/api/v1`) | everything the editor can do | Fallback for building workflows when `n8n-community` is not connected |
 
 `n8n-mcp` can inspect and run workflows. It cannot create, edit, validate or publish them.
-Older notes in `.claude/CLAUDE.md` and `docs/guides/n8n.md` say it can. They are out of date.
 Building a workflow needs `n8n-community` or the REST API.
+`n8n-community` needs `WEBHOOK_SECURITY_MODE=moderate` in its env block (`.mcp.json` sets it): version 2.109.0 refuses localhost in its default strict SSRF mode.
+The isolated copy of `.claude/skills/verify-sfct-shared` needs none of this by hand: `scripts/bootstrap-n8n-owner.sh` turns on instance-level MCP and saves the token, and the skill's `mcp.sh` talks to both servers (see its MCP section).
 
 ## 1. Two different tokens
 
@@ -106,7 +107,8 @@ When you are done, remove the workflow:
 ```
 
 If step 1 returns no workflows, the workflow is not exposed to the MCP.
-The script sets `availableInMCP` for you.
+The script sets `availableInMCP` for you, and an isolated copy deploys every workflow with it set (`SFCT_N8N_MCP_EXPOSE=1`, which `stack.sh` sets only for an isolated mock copy (`SFCT_STACK_SUFFIX` set, mock profile)).
+On your own stack `execute_workflow` runs a workflow with its real effects, so `deploy-workflows.sh` leaves the setting off unless you export that variable.
 For your own workflows, enable MCP access in the workflow settings in the n8n editor.
 
 ## 5. Check Temporal

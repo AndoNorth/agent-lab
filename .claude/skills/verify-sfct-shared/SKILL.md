@@ -28,7 +28,7 @@ A change that crosses domains runs each of them.
 
 ## Prerequisites
 
-- Docker, `jq`, `curl`, `openssl`, `git`, and `uv` for the guardrails domain.
+- Docker, `jq`, `curl`, `openssl`, `git`, `uv` (the guardrails domain, and `mcp.sh`, which the doctor runs), and `npx` for the n8n-community check, which needs network on its first run.
 - Nothing from the owner's checkout: the mock stack runs on env files this skill makes with fresh random keys, and holds no real token.
 - Web domain only, once: `cd web && npm ci`, then `$S/setup.sh` (the pinned Playwright into `.claude/skills/node_modules`).
   The browser is the Chromium Playwright already keeps under `~/.cache/ms-playwright`.
@@ -76,6 +76,23 @@ Read-only.
 It answers "is this copy worth driving?": the tools exist, the env names are set (names only), the stack was started by this skill, every port of the block is published by a container of that stack, the product answers with the mock profile and the backends the record names, n8n has its workflows deployed and active, and with `--web` the web app runs from this checkout and its `/webhook` proxy reaches this copy's n8n.
 The last line is the verdict: `doctor: worth driving`, or `doctor: NOT worth driving, fix the FAIL lines first`, and each `FAIL` line says what to fix.
 Run it first, and again whenever a result looks strange.
+
+## MCP servers of the copy
+
+An agent session that does not load the repository's `.mcp.json` can use `scripts/mcp.sh` to reach the copy's two n8n MCP servers from a shell:
+
+```bash
+$S/mcp.sh instance list                                  # n8n's built-in server: 3 tools
+$S/mcp.sh instance call search_workflows '{}'            # the copy's deployed workflows
+$S/mcp.sh community list                                 # n8n-mcp through npx: the n8n_* tools
+$S/mcp.sh community call n8n_list_workflows '{"limit":3}'
+```
+
+The owner's setup is automatic: `scripts/bootstrap-n8n-owner.sh` turns on instance-level MCP while it holds the owner's session and saves the token to `stacks/.n8n-mcp-token<suffix>` (mode 600) beside the API key.
+`mcp.sh` reads both files and never prints them.
+The copy deploys its workflows with `availableInMCP`, so `search_workflows` finds them; `execute_workflow` runs them with their real (mock) effects.
+`community` runs `npx -y n8n-mcp` with `WEBHOOK_SECURITY_MODE=moderate`, without which it refuses localhost, and needs network for the first fetch.
+The doctor reports the tool count of each server; a failure of n8n-community is an info line there, because it needs npx and network that the mock stack otherwise does not.
 
 ## Evidence
 
