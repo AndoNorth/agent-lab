@@ -6,13 +6,19 @@
 
 The check names a pipeline step can wait for are `Python tests`, `Web tests, lint and build`, `Workspace template and agent-lab layer` and `Mock stack checks`.
 They are reported on the PR as ordinary check runs (`gh-axi pr checks`, `gh-axi run list`).
-Making them required in branch protection is a separate decision for the repo owner.
 
 ## Title checks
 
 `.github/workflows/titles.yml` is a second workflow with two jobs, `PR title` and `Main subjects`.
 `PR title` runs on every PR, and again when its title is edited, and fails naming what is wrong; `Main subjects` lists subjects not in the form after a push to main and never fails.
 Both run `python3 python/title_check.py`, see [releases.md](releases.md#titles-are-checked).
+
+## Required checks
+
+The repository ruleset `main: PR title and CI` requires the four CI checks above and `PR title` on every PR into `main`, so a PR merges only once all five pass.
+`Main subjects` runs only on a push to `main`, so it is not required.
+The ruleset matches a check by its job name, so renaming one of these jobs blocks every PR: the old name never reports again.
+When a PR renames one, the repo owner renames the required check in the ruleset (Settings, Rules, Rulesets) as that PR merges, and open PRs report the new name once they are brought up to date with `main`.
 
 ## Run each job locally
 

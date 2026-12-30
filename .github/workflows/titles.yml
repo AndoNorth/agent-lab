@@ -13,6 +13,7 @@ permissions:
   contents: read
 
 jobs:
+  # "PR title" is a required check in the main ruleset, matched by name (docs/guides/ci.md, Required checks).
   pr-title:
     name: PR title
     if: github.event_name == 'pull_request'
