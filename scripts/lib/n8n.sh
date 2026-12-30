@@ -102,3 +102,18 @@ cancel_open_runs() {
   echo "runs are still open after cancelling: $open" >&2
   return 1
 }
+
+# Cancels one run and waits until it has ended, for a script that must leave open no run it started but must not touch
+# runs it did not start, such as those on a person's own stack. Like cancel_open_runs it needs the worker, keeps sending
+# the cancel until the run reads CANCELLED or COMPLETED, and warns and returns 1 when it is still open.
+cancel_run() {
+  local id="$1" state _
+  for _ in $(seq 1 60); do
+    state="$(curl -s -m 20 "$SFCT_N8N_URL/webhook/run?id=$id" | jq -r '.state // empty' 2>/dev/null || true)"
+    case "$state" in COMPLETED | CANCELLED) return 0 ;; esac
+    curl -s -m 20 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null || true
+    sleep 1
+  done
+  echo "run $id is still open after cancelling it: ${state:-unreadable}" >&2
+  return 1
+}

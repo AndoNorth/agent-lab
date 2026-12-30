@@ -6,7 +6,8 @@
 #   2. a run through both gates ends COMPLETED with the status changed in the file, a comment in it, and an
 #      MR record whose branch holds the commit (and the base branch untouched)
 # The file is put back as it was found, so the check gives the same answer on a second run. The branch and
-# the MR record it leaves are harmless: the next run uses a new branch.
+# the MR record it leaves are harmless: the next run uses a new branch. A run that did not complete is cancelled
+# when the check ends, so a failed check leaves no open run to hold the ticket or stop the next backend switch.
 #
 # Needs the stack up with both local backends (the mock profile needs no GPU, network or token):
 #   SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
@@ -60,7 +61,16 @@ PROFILE="$(api "$SFCT_N8N_URL/webhook/profile")"
 echo "local backends check: $FILE, ticket $TICKET_ID"
 BACKUP="$(mktemp)"
 cp -p "$FILE" "$BACKUP"
-trap 'cat "$BACKUP" >"$FILE"; rm -f "$BACKUP"' EXIT
+# A run that stops short of COMPLETED is still open (a failed run waits for a restart): it holds the ticket, and stack.sh
+# refuses the next backend switch while it is open. So the run this check started is cancelled on any exit, and only
+# that run, since the stack may be a person's own. The cancel writes the ticket back to ready, so it goes before the file
+# is put back.
+cleanup() {
+  [ -z "${RUN_ID:-}" ] || cancel_run "$RUN_ID" || true
+  cat "$BACKUP" >"$FILE"
+  rm -f "$BACKUP"
+}
+trap cleanup EXIT
 
 echo "the Start page"
 api "$SFCT_N8N_URL/webhook/tickets" | jq -e --arg id "$TICKET_ID" 'any(.[]; .id == $id)' >/dev/null \
