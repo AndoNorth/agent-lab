@@ -31,7 +31,16 @@ done
 case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
 leak() { { [ "${LEAK_IN:-}" = "$1" ] || { [ -e "$STUB/merged" ] && [ "${LEAK_IN:-}" = "$1-after" ]; }; } && cat "$STUB/token" || true; }
 case "$url" in
-  */webhook/profile) echo '{}' ;;
+  */webhook/profile) if [ -n "${LIVE_PROFILE:-}" ]; then echo '{"profile":"live"}'; else echo '{}'; fi ;;
+  # The real GitHub, read through scripts/lib/sandbox.sh, which asks for the status after the body (-w) and pages to an empty list.
+  *api.github.com/repos/*/pulls*|*api.github.com/repos/*/issues/2/comments*)
+    if [[ "$url" == *"page=1" ]]; then
+      case "$url" in
+        *pulls*) printf '[{"head":{"ref":"agent/2-aaaaaaaa"},"body":"%s"}]' "$(leak ghpulls)" ;;
+        *) printf '[{"body":"%s"}]' "$(leak ghcomments)" ;;
+      esac
+    else printf '[]'; fi
+    printf '\n200' ;;
   */redeem) printf '%s' "$RUN_TOKEN" >"$STUB/token"; printf '{"value":"%s"}\n' "$RUN_TOKEN" ;;
   */secrets/*)
     if [ -e "$STUB/merged" ] && [ -z "${HANDLE_LIVE:-}" ]; then printf '404'; exit 22
@@ -174,6 +183,14 @@ run_case "--run --finish on a clean run searches again after it completes, exit 
 run_case "--run --finish checks the handle is revoked" 0 "the handle is revoked now the run has completed" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish: a leak only after completion exits 1 naming the phase" 1 "LEAK: after the run completed: ticket comments (mock github issue 2): 1" RUN_MODE=1 LEAK_IN=comments-after ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish: a handle that still answers after completion exits 1" 1 "LEAK: the run's handle still answers (200)" RUN_MODE=1 HANDLE_LIVE=1 ARGS="--run run-2-aaaaaaaa --finish"
+
+# The live profile reads the real repo's pull requests and ticket comments, with the sandbox token, instead of the mock's.
+run_case "live: a clean run reads GitHub's pull requests and ticket comments, exit 0" 0 "checked: at the MR gate: ticket comments (GitHub issue 2)" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken RUN_MODE=1 ARGS="--run run-2-aaaaaaaa"
+run_case "live: the pull request bodies are read from GitHub, not the mock" 0 "checked: at the MR gate: pull request bodies (GitHub)" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken RUN_MODE=1 ARGS="--run run-2-aaaaaaaa"
+run_case "live: a leak in a pull request body exits 1 naming GitHub" 1 "LEAK: at the MR gate: pull request bodies (GitHub): 1" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken RUN_MODE=1 LEAK_IN=ghpulls ARGS="--run run-2-aaaaaaaa"
+run_case "live: a leak in the ticket's comments exits 1 naming GitHub" 1 "LEAK: at the MR gate: ticket comments (GitHub issue 2): 1" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken RUN_MODE=1 LEAK_IN=ghcomments ARGS="--run run-2-aaaaaaaa"
+run_case "live: a code host that is not GitHub is NOT CHECKED, exit 2" 2 "NOT CHECKED: merge request body (live code host backend gitlab is not read)" LIVE_PROFILE=1 SFCT_GIT_TOKEN=ghp_notarealtoken SFCT_CODEHOST_BACKEND=gitlab RUN_MODE=1 ARGS="--run run-2-aaaaaaaa"
+run_case "live: a fake token run is refused, exit 2" 2 "on the live profile only --run" LIVE_PROFILE=1
 
 # Base64 patterns match whatever bytes surround the token, at every alignment.
 source "$HERE/lib/leak-patterns.sh"
