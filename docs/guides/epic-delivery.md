@@ -2,6 +2,7 @@
 
 How a body of work larger than one pull request is scoped, aligned, built and closed.
 It is adapted from the delivery method of AndoNorth/disyard, and it applies to the epics of the direction in [direction.md](../system-design/direction.md).
+It is the working style for developing the factory itself, for now, and it is not part of `workspace-template/` or the AI workspace the factory dispatches.
 
 ## Artifacts, one source of truth each
 
