@@ -71,7 +71,7 @@
 # secret names in this shell, so no real token reaches its containers or its n8n credentials.
 #
 # `up` creates the network the stacks share (SFCT_NETWORK) when it is missing, and `down` removes that network again once
-# no container, running or stopped, is on it. A network made by hand with `docker network create` is left in place.
+# no container, running or stopped, is on it. An `ai-atm` made by hand with `docker network create` is left in place.
 #
 # Switching profile or either backend recreates the Temporal volume, so the run list never mixes histories
 # whose ticket ids and branches belong to different systems. It refuses while a run is still going,
@@ -393,7 +393,10 @@ case "$ACTION" in
     compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
     compose n8n "$N8N_PROJECT" down --remove-orphans
     compose temporal "$TEMPORAL_PROJECT" down --remove-orphans
-    stack_network_remove_if_unused "$SFCT_NETWORK"
+    # An isolated copy's network is its own only under the name `up` gives it, not under an SFCT_NETWORK the caller chose.
+    isolated=no
+    [ -z "$SUFFIX" ] || [ "$SFCT_NETWORK" != "ai-atm$SUFFIX" ] || isolated=yes
+    stack_network_remove_if_unused "$SFCT_NETWORK" "$isolated"
     ;;
 
   up)
