@@ -350,7 +350,7 @@ services:
   # Serves the two ports that need no outside account. It answers the same operations as the n8n workflows
   # of a backend, so the worker and n8n reach it through SFCT_TRACKER_BASE_URL and SFCT_CODEHOST_BASE_URL, and
   # SFCT_TRACKER_BACKEND and SFCT_CODEHOST_BACKEND decide which group of routes it exposes. It runs as the host user
-  # (SFCT_LOCAL_UID), so the ticket file a person edits on the host stays theirs after a rewrite. It never joins
+  # (SFCT_LOCAL_UID, 0 under rootless Docker), so the ticket file a person edits on the host stays theirs after a rewrite. It never joins
   # agent-net, so the harness cannot reach it, and the runner does not mount `mrs`.
   local-backend:
     <<: *python

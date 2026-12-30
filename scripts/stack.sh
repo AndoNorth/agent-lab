@@ -226,6 +226,19 @@ profile_setting() {
   printf '%s' "$value"
 }
 
+# Sets SFCT_LOCAL_UID and SFCT_LOCAL_GID to the container user that is this host user, for the services that write or
+# read this user's files through a bind mount. Rootless Docker maps container uid 0 to this user and every other uid to
+# a subordinate id, so there `id -u` names a stranger who cannot create the ticket file's temporary file or read a
+# private acli login.
+use_host_user() {
+  export SFCT_LOCAL_UID SFCT_LOCAL_GID
+  if docker info --format '{{json .SecurityOptions}}' 2>/dev/null | grep -q 'name=rootless'; then
+    SFCT_LOCAL_UID=0 SFCT_LOCAL_GID=0
+  else
+    SFCT_LOCAL_UID="$(id -u)" SFCT_LOCAL_GID="$(id -g)"
+  fi
+}
+
 # The JIRA tracker is served by jira-tracker on the ai-atm network, from acli, and only reads.
 JIRA_TRACKER_URL="http://jira-tracker:8300"
 SFCT_JIRA_TRACKER_PORT="${SFCT_JIRA_TRACKER_PORT:-8310}"
@@ -277,8 +290,8 @@ use_jira_tracker() {
     export "$name=$(profile_setting "$name")"
   done
   # The service runs as this user, because the login files are this user's and private to it.
-  export SFCT_TRACKER_BASE_URL="$JIRA_TRACKER_URL" SFCT_ACLI_CONFIG_DIR="$dir" SFCT_JIRA_TRACKER_PORT SFCT_LOCAL_UID SFCT_LOCAL_GID
-  SFCT_LOCAL_UID="$(id -u)" SFCT_LOCAL_GID="$(id -g)"
+  export SFCT_TRACKER_BASE_URL="$JIRA_TRACKER_URL" SFCT_ACLI_CONFIG_DIR="$dir" SFCT_JIRA_TRACKER_PORT
+  use_host_user
 }
 
 use_local_backends() {
@@ -301,8 +314,8 @@ use_local_backends() {
     # The runner clones and pushes to the repo by path, with no token, and mounts that repo alone.
     export SFCT_CODEHOST_BASE_URL="$LOCAL_BACKEND_URL" SFCT_GIT_CLONE_URL=/git/repo.git SFCT_RUNNER_GIT_MOUNT=local_repo:/git/repo.git SFCT_RUNNER_GIT_TOKEN=
   fi
-  export SFCT_LOCAL_UID SFCT_LOCAL_GID SFCT_LOCAL_BACKEND_PORT
-  SFCT_LOCAL_UID="$(id -u)" SFCT_LOCAL_GID="$(id -g)"
+  export SFCT_LOCAL_BACKEND_PORT
+  use_host_user
 }
 
 agent_services() {
