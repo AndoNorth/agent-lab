@@ -50,7 +50,7 @@ The result is one line, `run: <domain> PASS|FAIL - evidence in <dir>`.
 To start the stack by hand, and to look at it:
 
 ```bash
-$S/launch.sh [--backends local] [--tracker <backend> --codehost <backend>] [--web] [--dispatch]
+$S/launch.sh [--backends local] [--tracker <backend> --codehost <backend>] [--web] [--dispatch [--real-claude]]
 $S/doctor.sh [--no-stack] [--web] [--browser]
 $S/cleanup.sh [--keep-stack] [--volumes]
 ```
@@ -91,11 +91,14 @@ It needs no account, no Claude token, no administrator step and no file outside 
 - The container has no volume: removing it removes the copies.
 - A launch without `--dispatch` removes the host and runs the fake harness again.
   The other domains need that, because their journeys read canned patches.
-- The run token is a dummy value that goes through the Start page's secret handle path like a real one.
-- The settings it makes (`SFCT_MOCK_DISPATCH_KEY` for `stack.sh`, then the `SFCT_HC_*` names) are in [docs/guides/platform-provisioning.md](../../../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host).
+- The run token is a dummy value that goes through the Start page's secret handle path like a real one, unless the host runs the real `claude` (below).
+- The settings it makes (`SFCT_MOCK_DISPATCH_KEY` and `SFCT_DISPATCH_CLAUDE` for `stack.sh`, then the `SFCT_HC_*` names) are in [docs/guides/platform-provisioning.md](../../../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host).
 
-`doctor.sh` names the stand-in's state when the copy has one: container health, the commit its workspace copy started at, the sandboxes and snapshot commits it holds, the harness the product runs, and whether `hc` on the runner is paired.
-It is not a proof that a real lab host works: the fake `claude` has no model, no network and no sandboxing of its own.
+`launch.sh --dispatch --real-claude` builds the host with the runner image's own `claude` in place of the fake, so a run on it is a real Claude Code session that needs a person's own token.
+A switch between the two recreates the host and the runner, and `verify-sfct-dispatch` says how to run a real session.
+
+`doctor.sh` names the stand-in's state when the copy has one: container health, which `claude` it runs, the commit its workspace copy started at, the sandboxes and snapshot commits it holds, the harness the product runs, and whether `hc` on the runner is paired.
+It is not a proof that a real lab host works: the fake `claude` has no model, and even the real one runs with no lab users, nix, bash permissions or firewall.
 
 ## Doctor
 

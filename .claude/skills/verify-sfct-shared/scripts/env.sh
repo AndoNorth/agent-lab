@@ -164,6 +164,12 @@ verify_stack_dispatch() {
 	[ "$(_verify_env_value "$SFCT_VERIFY_OWNED_FILE" dispatch)" = 1 ] && echo 1 || echo 0
 }
 
+# real when the recorded stack's stand-in runs the runner image's claude (launch.sh --dispatch --real-claude), else fake.
+# A record from before the flag existed has no claude line, and its stand-in ran the fake.
+verify_stack_claude() {
+	[ "$(_verify_env_value "$SFCT_VERIFY_OWNED_FILE" claude)" = real ] && verify_stack_is_ours && echo real || echo fake
+}
+
 # The name of this copy's dispatch host container, running or not, or nothing.
 verify_dispatch_container() {
 	docker ps -a --filter "label=com.docker.compose.project=ticket-agent$SFCT_STACK_SUFFIX" --filter "label=com.docker.compose.service=dispatch-host" --format '{{.Names}}' 2>/dev/null | head -1

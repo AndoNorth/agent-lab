@@ -40,7 +40,7 @@ The stacks share one Docker network, `ai-atm`, so create it once with `docker ne
 | `file-tracker` | Tickets in a json or yaml file (`SFCT_TRACKER_BACKEND=file`), served by `local-backend` |
 | `local-git` | A bare repo and an MR record per branch (`SFCT_CODEHOST_BACKEND=local`), served by `local-backend` |
 | `jira-tracker` | Tickets from JIRA through `acli`, read-only (`SFCT_TRACKER_BACKEND=jira`), served by `jira-tracker` |
-| `dispatch` | Mock only, opt-in with `SFCT_MOCK_DISPATCH_KEY`: a stand-in dispatch host (sshd, git, `hc`, a fake `claude`) the `hc_dispatch` harness runs against, see [platform-provisioning.md](../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host) |
+| `dispatch` | Mock only, opt-in with `SFCT_MOCK_DISPATCH_KEY`: a stand-in dispatch host (sshd, git, `hc`, a fake `claude`, or the runner's own with `SFCT_DISPATCH_CLAUDE=real`) the `hc_dispatch` harness runs against, see [platform-provisioning.md](../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host) |
 
 `stack.sh` adds `file-tracker`, `local-git` and `jira-tracker` for you from the backend settings.
 The backends are described in [workflows/backends/README.md](../workflows/backends/README.md).

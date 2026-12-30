@@ -121,6 +121,15 @@ if [ "$check_stack" = 1 ]; then
 			else
 				ok "the stand-in dispatch host is up and healthy ($host), its workspace copy started at commit $(docker exec "$host" cat /run/dispatch/ready 2>/dev/null)"
 				info "the stand-in holds $(docker exec -u lab "$host" sh -c 'ls ~/.lab/worktrees 2>/dev/null | wc -l') sandbox(es) and $(docker exec -u lab "$host" git -C /home/lab/workspace log --format=%s 2>/dev/null | grep -c 'dispatch snapshot') dispatch snapshot commit(s)"
+				# The fake answers only headless calls, so --version tells the two apart.
+				host_claude="$(docker exec "$host" claude --version 2>/dev/null || true)"
+				runner_claude="$( [ -n "$runner" ] && docker exec "$runner" claude --version 2>/dev/null || true)"
+				if [ "$(verify_stack_claude)" = real ]; then
+					[ -n "$host_claude" ] && [ "$host_claude" = "$runner_claude" ] && ok "the stand-in runs the runner image's claude ($host_claude), so a run needs your own Claude token" \
+						|| bad "the stand-in should run the runner image's claude ($runner_claude) but answers '$host_claude': run launch.sh --dispatch --real-claude"
+				else
+					[ -z "$host_claude" ] && ok "the stand-in runs the fake claude" || bad "the stand-in should run the fake claude but answers '$host_claude': run launch.sh --dispatch"
+				fi
 				[ -s "$SFCT_VERIFY_DISPATCH_KEY" ] && ok "the runner's key for the stand-in is in the evidence directory" || bad "no key at $SFCT_VERIFY_DISPATCH_KEY: run launch.sh --dispatch"
 				case "$(jq -r .harness <<<"$profile" 2>/dev/null)" in *hc_dispatch*) ok "the product runs the hc_dispatch harness" ;; *) bad "the product runs harness $(jq -r .harness <<<"$profile" 2>/dev/null), not hc_dispatch" ;; esac
 				if [ -n "$runner" ] && docker exec "$runner" hc machine ls 2>/dev/null | jq -e '[.machines[].name] | index("dispatch-stand-in")' >/dev/null 2>&1; then

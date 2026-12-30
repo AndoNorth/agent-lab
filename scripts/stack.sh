@@ -44,6 +44,10 @@
 #                                       with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
 #                                       The path is a private key (its .pub is the one the host accepts), which the runner
 #                                       mounts. Needs no account and no Claude token. Unset, the mock profile is unchanged
+#   SFCT_DISPATCH_CLAUDE=real          with SFCT_MOCK_DISPATCH_KEY: the stand-in runs the runner image's own claude (the same
+#                                       pinned Claude Code) instead of the fake, so its runs need a person's own Claude token
+#                                       and reach Anthropic. fake, the default, needs no token. Switching it rebuilds and
+#                                       recreates the stand-in, whose new host keys the runner does not trust until it is recreated too
 #   SFCT_STACK_SUFFIX=-x               runs a second, isolated copy: project names, networks and the
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
 #                                       SFCT_N8N_HOST_PORT), and the ports must be set too (SFCT_N8N_HOST_PORT,
@@ -222,6 +226,14 @@ if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
   export SFCT_DISPATCH_BUNDLE="$SFCT_MOCK_DISPATCH_KEY.bundle"
   git -C "$ROOT" bundle create -q "$SFCT_DISPATCH_BUNDLE" HEAD || { echo "refusing: could not bundle HEAD of $ROOT for the stand-in" >&2; exit 1; }
   export SFCT_HC_WORKSPACE_SOURCE=/home/lab/agent-lab
+  case "${SFCT_DISPATCH_CLAUDE:-fake}" in
+    fake) export SFCT_DISPATCH_HOST_TARGET=dispatch-host ;;
+    real) export SFCT_DISPATCH_HOST_TARGET=dispatch-host-real ;;
+    *) echo "refusing: SFCT_DISPATCH_CLAUDE=$SFCT_DISPATCH_CLAUDE, it takes fake or real" >&2; exit 1 ;;
+  esac
+elif [ "${SFCT_DISPATCH_CLAUDE:-fake}" != fake ]; then
+  echo "refusing: SFCT_DISPATCH_CLAUDE=$SFCT_DISPATCH_CLAUDE names the claude of the stand-in dispatch host, which only SFCT_MOCK_DISPATCH_KEY starts" >&2
+  exit 1
 fi
 
 # One setting of the profile: the shell, then the profile's env file, then the agent .env.
