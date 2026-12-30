@@ -78,6 +78,23 @@ The harness fails naming whichever one is unset.
 Point `SFCT_ARTIFACTS_VOLUME` at a host directory on any platform that wants its run records to outlive the containers.
 Create it before the stack starts, and keep it outside the workspace, because a workspace deploy deletes files that are not in its source.
 
+## Trying the dispatch path with no lab host
+
+The mock stack can stand in for the dispatch host, so the whole `hc_dispatch` path runs with no account, no Claude token and no administrator step.
+`SFCT_MOCK_DISPATCH_KEY=<private key file> ./scripts/stack.sh mock up` adds the `dispatch` profile, and the verify skills do it for you with `launch.sh --dispatch` (see `verify-sfct-shared`).
+
+| What | How the stand-in does it |
+| ---- | ------------------------ |
+| The host | A `dispatch-host` container on the runner's network: sshd, git, `hc`, and a fake `claude` that prints a stream-json result and edits `README.md`. Its source is `python/dispatch_host/` and the `dispatch-host` target of `python/Dockerfile` |
+| The workspace | Built at start from `workspace-template/`, mounted read-only, into the container's own filesystem and committed there. `hc_dispatch` commits a snapshot into the folder `SFCT_HC_WORKSPACE` names, so that folder is the copy and never the repo. The container has no volume, so removing it removes the copy |
+| The key | You give the private key file. The runner mounts it at `/run/hc/id` and the host accepts the `.pub` beside it. `launch.sh` makes one in the evidence directory |
+| The settings | `stack.sh` exports `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`, `SFCT_HC_MACHINE=dispatch-stand-in`, `SFCT_HC_SSH_TARGET=lab@dispatch-host` and `SFCT_HC_WORKSPACE=/home/lab/workspace`. They are shell variables, so they outrank `mock.env` |
+| The token | Any value. A run that has one passes Preflight first, then plan and implement each redeem the handle and stage it on the host. The fake `claude` only checks that one is set |
+
+What it proves: pairing over ssh, Preflight on a real checkout of the template, the copy in and back, the cleanup of the sandbox and session, and that the token is nowhere afterwards.
+What it does not: a real model, a real lab host's users, nix, bash permissions or a firewall.
+Run `verify-sfct-dispatch` to check it, and `verify-sfct-shared`'s doctor to see its state.
+
 ## Bringing up a new platform
 
 1. Copy `workspace-template/` into a new workspace repo, fill in `repos/`, set the permissions, and add `.claude/platform-preflight.sh` for the platform's own checks.

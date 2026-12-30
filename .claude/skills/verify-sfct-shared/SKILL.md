@@ -20,6 +20,7 @@ Set `S=.claude/skills/verify-sfct-shared/scripts` to keep the commands short.
 | a tracker or code host operation, a backend under `workflows/backends/`, the port contract | `$S/run.sh ports` | seconds |
 | the run workflow, the Temporal activities, the wrapper, an `api-*` or `int-llm-plan` workflow, the local backends | `$S/run.sh workflow` | about 3 minutes |
 | anything under `web/` | `$S/run.sh web both` | about 3 minutes |
+| `python/agent_runner/harness/hc_dispatch.py`, `python/dispatch_host/`, the `dispatch` profile, the run token path | `$S/run.sh dispatch` | about 3 minutes cold, 1 minute warm |
 | the budget, the retries, the inference gateway, the run-start cap, the runner's environment, any env name | `$S/run.sh guardrails` | about 5 minutes |
 | the live profile, the sandbox scripts, the GitHub backend against a real repo | `$S/run.sh sandbox` (not on a machine without a GPU, see the sandbox skill) | several minutes per ticket |
 
@@ -47,7 +48,7 @@ The result is one line, `run: <domain> PASS|FAIL - evidence in <dir>`.
 To start the stack by hand, and to look at it:
 
 ```bash
-$S/launch.sh [--backends local] [--tracker <backend> --codehost <backend>] [--web]
+$S/launch.sh [--backends local] [--tracker <backend> --codehost <backend>] [--web] [--dispatch]
 $S/doctor.sh [--no-stack] [--web] [--browser]
 $S/cleanup.sh [--keep-stack] [--volumes]
 ```
@@ -69,6 +70,25 @@ Rules that hold for every script here:
 - The default ports (80, 5678, 7233, 8100, 8000, 8400) are a developer's own stack and are never used.
 
 To drive a script of the repository by hand against the copy, `source $S/env.sh` first: it exports the suffix, the ports, `SFCT_N8N_URL`, `SFCT_MOCK_ADMIN_DIRECT_URL`, `SFCT_GATEWAY_DIRECT_URL` and the env file paths the scripts read.
+
+## The stand-in dispatch host
+
+`launch.sh --dispatch` adds a container, `dispatch-host`, to the copy and runs the agent through `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory` against it, the way a lab platform does.
+It needs no account, no Claude token, no administrator step and no file outside the repo and the evidence directory.
+
+- The container runs sshd, git, `hc` and a fake `claude` (`python/dispatch_host/`).
+  The fake prints a stream-json result, answers the plan step with a plan, and edits `README.md` in an implement step.
+- `launch.sh` makes an ed25519 key in `$SFCT_VERIFY_EVIDENCE_DIR/stack/dispatch/`. The runner mounts the private half, and the host accepts the public half. `hc` pairs on the first run.
+- At start the host copies `workspace-template/` (mounted read-only) into its own filesystem and commits it there.
+  `hc_dispatch` commits a snapshot into the folder it points at, so `SFCT_HC_WORKSPACE` is that copy, never the repo.
+  The container has no volume: removing it removes the copy.
+- A launch without `--dispatch` removes the host and runs the fake harness again.
+  The other domains need that, because their journeys read canned patches.
+- The run token is a dummy value that goes through the Start page's secret handle path like a real one.
+- The settings it makes (`SFCT_MOCK_DISPATCH_KEY` for `stack.sh`, then the `SFCT_HC_*` names) are in [docs/guides/platform-provisioning.md](../../../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host).
+
+`doctor.sh` names the stand-in's state when the copy has one: container health, the commit its workspace copy started at, the sandboxes and snapshot commits it holds, the harness the product runs, and whether `hc` on the runner is paired.
+It is not a proof that a real lab host works: the fake `claude` has no model, no network and no sandboxing of its own.
 
 ## Doctor
 

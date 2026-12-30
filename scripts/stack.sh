@@ -37,6 +37,11 @@
 #   SFCT_OLLAMA_HOST_PORT              SFCT_OLLAMA=host only: the port of the host's Ollama, default 11434
 #   SFCT_MODEL_PLAN, SFCT_MODEL_IMPLEMENT
 #                                       override the models of the profile; both stacks get the same values
+#   SFCT_MOCK_DISPATCH_KEY=path        mock only: also start the stand-in dispatch host (the `dispatch` compose profile: sshd,
+#                                       git, hc and a fake claude, holding a throwaway git copy of workspace-template/) and
+#                                       run the agent with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
+#                                       The path is a private key (its .pub is the one the host accepts), which the runner
+#                                       mounts. Needs no account and no Claude token. Unset, the mock profile is unchanged
 #   SFCT_STACK_SUFFIX=-x               runs a second, isolated copy: project names, networks and the
 #                                       stack-state file get the suffix, Traefik is left out (n8n is on
 #                                       SFCT_N8N_HOST_PORT), and the ports must be set too (SFCT_N8N_HOST_PORT,
@@ -195,6 +200,19 @@ SFCT_LOCAL_BACKEND_PORT="${SFCT_LOCAL_BACKEND_PORT:-8300}"
 PROFILES="$PROFILE_NAME"
 [ "$SFCT_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
+
+# The stand-in dispatch host (mock only). It sets the harness and the hc settings, which outrank mock.env because they
+# are shell variables, so the runner dispatches to the container instead of using canned patches.
+if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
+  [ "$PROFILE_NAME" = mock ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY is for the mock profile; a live platform names its own dispatch host with SFCT_HC_SSH_TARGET" >&2; exit 1; }
+  [ -f "$SFCT_MOCK_DISPATCH_KEY" ] && [ -f "$SFCT_MOCK_DISPATCH_KEY.pub" ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY=$SFCT_MOCK_DISPATCH_KEY needs the private key and its .pub beside it" >&2; exit 1; }
+  # compose resolves a relative bind source against stacks/ticket-agent/, so the path is made absolute here.
+  case "$SFCT_MOCK_DISPATCH_KEY" in /*) ;; *) SFCT_MOCK_DISPATCH_KEY="$PWD/$SFCT_MOCK_DISPATCH_KEY" ;; esac
+  PROFILES="$PROFILES,dispatch"
+  export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
+  export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
+  export SFCT_HC_SSH_KEY="$SFCT_MOCK_DISPATCH_KEY" SFCT_DISPATCH_AUTHORIZED_KEYS="$SFCT_MOCK_DISPATCH_KEY.pub"
+fi
 
 # One setting of the profile: the shell, then the profile's env file, then the agent .env.
 profile_setting() {

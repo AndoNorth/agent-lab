@@ -112,6 +112,24 @@ if [ "$check_stack" = 1 ]; then
 				out="$("$SFCT_VERIFY_SKILL_DIR/scripts/mcp.sh" community list 2>&1)" && ok "n8n-community MCP server: $(head -1 <<<"$out")" || info "n8n-community MCP server is not usable (it needs npx and network, no domain depends on it): $(tail -1 <<<"$out")"
 			fi
 		fi
+		# The stand-in dispatch host (launch.sh --dispatch): named so a failed dispatch run starts from what the host looked like.
+		if [ "$(verify_stack_dispatch)" = 1 ]; then
+			host="$(verify_dispatch_container)"
+			runner="$(verify_runner_container)"
+			if [ -z "$host" ] || [ "$(docker inspect -f '{{.State.Health.Status}}' "$host" 2>/dev/null)" != healthy ]; then
+				bad "the stand-in dispatch host is $([ -n "$host" ] && echo "$host is $(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' "$host" 2>/dev/null), not running healthy" || echo missing): run launch.sh --dispatch"
+			else
+				ok "the stand-in dispatch host is up and healthy ($host), its workspace copy started at commit $(docker exec "$host" cat /run/dispatch/ready 2>/dev/null)"
+				info "the stand-in holds $(docker exec -u lab "$host" sh -c 'ls ~/.lab/worktrees 2>/dev/null | wc -l') sandbox(es) and $(docker exec -u lab "$host" git -C /home/lab/workspace log --format=%s 2>/dev/null | grep -c 'dispatch snapshot') dispatch snapshot commit(s)"
+				[ -s "$SFCT_VERIFY_DISPATCH_KEY" ] && ok "the runner's key for the stand-in is in the evidence directory" || bad "no key at $SFCT_VERIFY_DISPATCH_KEY: run launch.sh --dispatch"
+				case "$(jq -r .harness <<<"$profile" 2>/dev/null)" in *hc_dispatch*) ok "the product runs the hc_dispatch harness" ;; *) bad "the product runs harness $(jq -r .harness <<<"$profile" 2>/dev/null), not hc_dispatch" ;; esac
+				if [ -n "$runner" ] && docker exec "$runner" hc machine ls 2>/dev/null | jq -e '[.machines[].name] | index("dispatch-stand-in")' >/dev/null 2>&1; then
+					ok "hc on the runner is paired with the stand-in (dispatch-stand-in)"
+				else
+					info "hc on the runner is not paired with the stand-in yet: the first run pairs it"
+				fi
+			fi
+		fi
 		open="$(curl -fs -m 10 "$SFCT_N8N_URL/webhook/runs" 2>/dev/null | jq -r '[.[]? | select(.state | IN("COMPLETED","CANCELLED") | not)] | length' 2>/dev/null)"
 		info "runs not finished on this copy: ${open:-unknown}"
 	fi

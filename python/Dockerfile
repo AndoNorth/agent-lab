@@ -68,4 +68,25 @@ FROM base AS jira
 COPY --from=acli /acli /usr/local/bin/acli
 CMD ["uvicorn", "jira_tracker.app:from_env", "--factory", "--host", "0.0.0.0", "--port", "8300"]
 
+# The mock stack's stand-in for a lab dispatch host (the `dispatch` compose profile): sshd, git, hc and a fake
+# `claude`, so SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory can run a whole job with no account and no token.
+# It is not a runner and holds no factory code. entrypoint.sh builds the workspace copy at start.
+FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS dispatch-host
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssh-server git jq procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 1000 --create-home --shell /bin/bash lab \
+    && usermod -p '*' lab \
+    && printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
+        'AllowUsers lab' 'PermitUserEnvironment no' 'SetEnv XDG_RUNTIME_DIR=/run/user/1000' > /etc/ssh/sshd_config_dispatch
+RUN --mount=from=hc,source=/hc.tar.gz,target=/tmp/hc.tar.gz \
+    tar -xzf /tmp/hc.tar.gz -C /usr/local/bin herdr-core \
+    && ln -s herdr-core /usr/local/bin/hc \
+    && hc --version
+COPY dispatch_host/fake-claude /usr/local/bin/claude
+COPY dispatch_host/entrypoint.sh /usr/local/bin/dispatch-entrypoint
+ENV XDG_RUNTIME_DIR=/run/user/1000 SFCT_DISPATCH_WORKSPACE=/home/lab/workspace
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/dispatch-entrypoint"]
+
 FROM base AS app
