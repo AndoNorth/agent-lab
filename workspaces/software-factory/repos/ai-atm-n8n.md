@@ -25,11 +25,12 @@ The default branch is `main`, and this card is for runs that change the engine i
 
 ## Check before handing back
 
-These are the CI commands. `targets.yaml` lists them as the target's `verify` list.
+These are the CI commands, with `vp install` first on the web side because a run's clone has no web dependencies.
+`targets.yaml` lists them as the target's `verify` list.
 
 ```bash
 cd python && uv run --frozen ruff format --check && uv run --frozen ruff check && uv run --frozen pytest
-cd web && npm run fmt:check && npm test && npm run lint && npm run build
+cd web && vp install && npm run fmt:check && npm test && npm run lint && npm run build
 ```
 
 The slow stack checks (`scripts/check-ticket-agent.sh` and the others) need the mock stack and are run through the `verify-sfct-*` skills.
