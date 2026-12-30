@@ -9,6 +9,7 @@
 - The result carries the pull request link and no comment id.
 - A ticket without the label cannot be run: the run fails at Fetch ticket with the label rule in the message.
 - The mock JIRA holds the same tickets, byte for byte, after the runs: nothing was written.
+- The runs the check started are cancelled when it ends, so a failed check leaves no open run behind.
 
 ## How to get to it (user POV)
 
@@ -23,5 +24,5 @@ The web side of the same run is in the web skill: [../../verify-sfct-web/feature
 
 ## Gotchas
 
-- Switching backends recreates the Temporal volume, and `stack.sh` refuses while a run is open: the check cancels the run for the unlabelled ticket, and none other.
+- Switching backends recreates the Temporal volume, and `stack.sh` refuses while a run is open: the check cancels its two runs when it ends, whatever the result, and no other run.
 - Never point this at a real JIRA: the live run is the owner's step and needs the owner's `acli` login (a snapshot replay, `source: cache`, shows a real board with no login).
