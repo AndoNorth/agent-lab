@@ -1,3 +1,5 @@
+import re
+
 from ticket_agent.models import Budget, PhaseBudget
 
 # preset -> (plan allowance, implement allowance), in tokens. With a Claude token the plan, an investigation and a
@@ -24,13 +26,55 @@ PRESETS_BEFORE_PLAN_SESSIONS: dict[str, tuple[int, int]] = {
 # counts in full.
 CACHE_READS_PER_TOKEN = 10
 
-# USD per million tokens: input, output, cache read, cache write. List prices, to be checked against Anthropic's
-# pricing page.
+# USD per million tokens: input, output, cache read, cache write. Anthropic's list prices from
+# https://platform.claude.com/docs/en/about-claude/pricing, read on 2026-12-30. A cache write is priced as a 5-minute
+# write, because a step's usage does not say how long each write was kept for.
 _PRICES: dict[str, tuple[float, float, float, float]] = {
-    "haiku": (1.0, 5.0, 0.10, 1.25),
-    "sonnet": (3.0, 15.0, 0.30, 3.75),
-    "opus": (5.0, 25.0, 0.50, 6.25),
+    "claude-fable-5-2": (8.0, 40.0, 0.20, 10.0),
+    "claude-mythos-5-2": (8.0, 40.0, 0.20, 10.0),
+    "claude-fable-5-1": (10.0, 50.0, 0.25, 12.5),
+    "claude-mythos-5-1": (10.0, 50.0, 0.25, 12.5),
+    "claude-fable-5": (10.0, 50.0, 1.0, 12.5),
+    "claude-mythos-5": (10.0, 50.0, 1.0, 12.5),
+    "claude-opus-5-6": (4.0, 20.0, 0.20, 5.0),
+    "claude-opus-5-5": (4.0, 20.0, 0.20, 5.0),
+    "claude-opus-5": (5.0, 25.0, 0.50, 6.25),
+    "claude-opus-4-8": (5.0, 25.0, 0.50, 6.25),
+    "claude-opus-4-7": (5.0, 25.0, 0.50, 6.25),
+    "claude-opus-4-6": (5.0, 25.0, 0.50, 6.25),
+    "claude-opus-4-5": (5.0, 25.0, 0.50, 6.25),
+    "claude-opus-4-1": (15.0, 75.0, 1.50, 18.75),
+    "claude-opus-4": (15.0, 75.0, 1.50, 18.75),
+    "claude-sonnet-5-6": (2.0, 10.0, 0.10, 2.50),
+    "claude-sonnet-5-5": (2.0, 10.0, 0.10, 2.50),
+    "claude-sonnet-5": (2.0, 10.0, 0.20, 2.50),
+    "claude-sonnet-4-6": (3.0, 15.0, 0.30, 3.75),
+    "claude-sonnet-4-5": (3.0, 15.0, 0.30, 3.75),
+    "claude-sonnet-4": (3.0, 15.0, 0.30, 3.75),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+    "claude-haiku-4-5": (1.0, 5.0, 0.10, 1.25),
 }
+
+# Haiku 5.5 bills a request whose prompt (input, cache reads and cache writes together) is over 100,000 tokens at
+# these prices instead.
+_LONG_PROMPT_PRICES: dict[str, tuple[float, float, float, float]] = {
+    "claude-haiku-5-5": (0.50, 2.50, 0.05, 0.625),
+}
+LONG_PROMPT_TOKENS = 100_000
+
+# A family name with no version, such as Claude Code's alias `haiku`, is priced as the model the alias names on the
+# Claude Code version the runner pins (2.1.337). So is an id of the family that the table does not name yet.
+_FAMILIES: dict[str, str] = {
+    "haiku": "claude-haiku-5-5",
+    "sonnet": "claude-sonnet-5-5",
+    "opus": "claude-opus-5-5",
+    "fable": "claude-fable-5-2",
+    "mythos": "claude-mythos-5-2",
+}
+
+# A snapshot date (`-20251001`, or Vertex's `@20251001`) and Claude Code's context-window tag (`[1m]`) do not change
+# the price.
+_ID_SUFFIX = re.compile(r"(\[[a-z0-9]+\])?([-@]\d{8})?(\[[a-z0-9]+\])?$")
 
 
 def new_budget(preset: str, *, before_plan_sessions: bool = False) -> Budget:
@@ -61,21 +105,38 @@ def cost_usd(
     model: str | None = None,
     cache_read_tokens: int = 0,
     cache_creation_tokens: int = 0,
+    requests: int = 0,
 ) -> float:
-    """Display only. A Claude model is priced by family (alias or full id, with or without `anthropic/`).
+    """Display only. A Claude model (alias or full id, with or without `anthropic/`) is priced at its own list rates.
 
-    A local or unknown model costs nothing. No model at all is priced as sonnet.
+    A local or unknown model costs nothing. No model at all is priced as the `sonnet` alias. `requests` is how many
+    model requests the usage covers, and with none given Haiku 5.5's long-prompt prices never apply.
     """
-    if model is None:
-        family = "sonnet"
-    else:
-        name = model.lower()
-        family = next((f for f in _PRICES if f in name), None)
-        if family is None or ("/" in name and not name.startswith("anthropic/")):
-            return 0.0
-    rates = _PRICES[family]
+    key = _FAMILIES["sonnet"] if model is None else _price_key(model)
+    if key is None:
+        return 0.0
+    # Anthropic prices each request by its own prompt, but a step's usage is the sum of its requests, so each is taken
+    # to have the step's average prompt.
+    prompt = input_tokens + cache_read_tokens + cache_creation_tokens
+    long_prompts = (
+        key in _LONG_PROMPT_PRICES and 0 < requests and prompt > LONG_PROMPT_TOKENS * requests
+    )
+    rates = (_LONG_PROMPT_PRICES if long_prompts else _PRICES)[key]
     counts = (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens)
     return round(sum(n * r for n, r in zip(counts, rates, strict=True)) / 1e6, 6)
+
+
+def _price_key(model: str) -> str | None:
+    """The `_PRICES` key a model name is priced by, or None for a local or unknown model."""
+    name = model.lower()
+    if "/" in name:
+        if not name.startswith("anthropic/"):
+            return None
+        name = name.removeprefix("anthropic/")
+    name = _ID_SUFFIX.sub("", name)
+    if name in _PRICES:
+        return name
+    return next((key for family, key in _FAMILIES.items() if family in name), None)
 
 
 def default_extend_tokens(preset: str, phase: str, *, before_plan_sessions: bool = False) -> int:

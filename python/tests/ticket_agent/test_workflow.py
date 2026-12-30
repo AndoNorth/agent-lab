@@ -241,7 +241,35 @@ async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
         handle = await start(skip_env)
         view = await approve_through(handle)
 
-    assert view.budget.cost_usd == pytest.approx(0.0045)
+    # Sonnet 5.5's list rates: 1,000 x 2.00 + 100 x 10.00 per million. The implement job's local model costs nothing.
+    assert view.budget.cost_usd == pytest.approx(0.003)
+
+
+async def test_a_step_is_priced_by_its_request_count_where_haiku_5_5_has_two_rate_cards(
+    skip_env, n8n_results, job_result
+):
+    # Anthropic's pricing page bills Haiku 5.5 prompts over 100,000 tokens at 0.50/2.50/0.05/0.625. The real implement
+    # session's counts, with the cache reads of a larger repo, over three requests of about 129,000 prompt tokens each.
+    def long_session(job: dict) -> dict:
+        usage = {
+            "input_tokens": 6,
+            "output_tokens": 1_566,
+            "cache_read_tokens": 380_000,
+            "cache_creation_tokens": 7_233,
+            "requests": 3,
+            "model": "claude-haiku-5-5",
+        }
+        return {**job_result(job), "usage": usage}
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(long_session)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+
+    row = next(r for r in view.steps if r.step == "implement")
+    # 6 x 0.50 + 1,566 x 2.50 + 380,000 x 0.05 + 7,233 x 0.625 per million.
+    assert row.cost_usd == pytest.approx(0.027438625, abs=1e-6)
 
 
 async def test_rejecting_the_plan_replans_with_the_feedback_and_reuses_the_digest(
