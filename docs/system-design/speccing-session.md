@@ -135,7 +135,7 @@ Each decision counts by its score, so the calls that matter weigh most, and it c
 - a `fact` with a citation counts 1;
 - an `ask` decision a person answered counts 1, and one the agent answered in auto mode counts 1 only when its reason cites evidence, as an agent call does;
 - an `agent` call counts 1 when its reason cites evidence, and 0 when it gives only an opinion;
-- an open or reopened decision counts 0.
+- an open or reopened decision with no answer counts 0. An `ask` decision the agent answered in auto mode counts by its evidence as above, whether it is `open` or `held`.
 
 In auto mode no person answers, so the agent's review answers each `ask` decision with its recommendation and reason, recorded as the agent's answer (`answered_by: "agent"` in `answers.vN.json`). The must-ask decisions stay open until the spec is accepted, and close together with its acceptance once the confidence is at or above `auto_threshold`.
 
@@ -390,7 +390,7 @@ The `verify-sfct-*` commands are run through `.claude/skills/verify-sfct-shared/
 | 8 | **Prove the session on both templates** (`theme: factory`). | `run.sh workflow` and `run.sh web both` pass for each template on the fake harness, and one real Sonnet 5.5 medium shape session per template on the mock stack keeps its `run.json` counts. |
 | 9 | **Spec-only runs** (`theme: factory`). | A spec-only run ends at the approved spec and saves it on the ticket, and `run.sh workflow` shows a later run from that ticket skip `shape`. |
 
-Pieces 1 and 2 merge before 3. A piece that changes a shared file, `python/agent_runner/artifacts.py` or `web/src/features/run/DecisionsPanel.tsx`, says so in its issue.
+Pieces 1 and 2 merge before 3, and piece 4's auto mode choice merges after piece 3, which builds auto mode. A piece that changes a shared file, `python/agent_runner/artifacts.py` or `web/src/features/run/DecisionsPanel.tsx`, says so in its issue.
 
 ## Risks
 
