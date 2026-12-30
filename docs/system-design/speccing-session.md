@@ -300,7 +300,7 @@ The `drawio` skill goes into the workspace template once piece 7 checks its sour
 Two facts found while writing this page matter to piece 7:
 
 - Conversion of a Mermaid file to a `.drawio` file works in the headless image (`-x -f xml` on a `.mmd` file wrote a `.drawio` file).
-- `scripts/export-diagrams.sh` runs the image with `-u "$(id -u):$(id -g)"`. On a rootless Docker the mounted folder is not writable under that user, and every export fails with `Error writing to file`. Piece 7 makes the script work there before a session depends on it.
+- `scripts/export-diagrams.sh` ran the image with `-u "$(id -u):$(id -g)"`. On a rootless Docker the mounted folder is not writable under that user, and every export failed with `Error writing to file`. The script now runs it as container uid 0 there, which rootless Docker maps to the host user, so the engine-side export can do the same.
 
 The six figures on this page were authored as draw.io XML in the repo's dark palette and exported with the same command as the script, without `-u`.
 
@@ -386,7 +386,7 @@ The `verify-sfct-*` commands are run through `.claude/skills/verify-sfct-shared/
 | 4 | **Two spec templates and the choice at Start** (`theme: factory`): `workspace-template/spec-templates/`, the adapted skill, `spec_template` in pipelines, a template select and an auto mode choice on the Start page. | `run.sh workspace` passes, and `run.sh web` starts the mock stack's HOOK-102 with each template and once in auto mode. |
 | 5 | **Decision cards view with the full list** (`theme: ui`), with the version compare. | `run.sh web` shows the asked cards with tradeoff tables and the list filtered by tier, and Reopen moves a decision into the next round, which the run API shows. The compare view shows two versions' difference. |
 | 6 | **Superpowers spec view** (`theme: ui`). | `run.sh web` shows the spec sections and the person's calls for a superpowers run, and no plan. |
-| 7 | **draw.io diagrams in a spec** (`theme: ui`): the skill in the workspace template, the engine-side export, a figure size rule against the store's 256 KiB limit, the viewer, a note on a selected figure, and a working export script on rootless Docker. | `run.sh workspace` passes with the skill, `scripts/export-diagrams.sh --check` is clean, `run.sh web` opens a figure fitted then at actual size, a note on a selected figure comes back as a redrawn pair, and the pair downloads and opens in draw.io. |
+| 7 | **draw.io diagrams in a spec** (`theme: ui`): the skill in the workspace template, the engine-side export, a figure size rule against the store's 256 KiB limit, the viewer, and a note on a selected figure. | `run.sh workspace` passes with the skill, `scripts/export-diagrams.sh --check` is clean, `run.sh web` opens a figure fitted then at actual size, a note on a selected figure comes back as a redrawn pair, and the pair downloads and opens in draw.io. |
 | 8 | **Prove the session on both templates** (`theme: factory`). | `run.sh workflow` and `run.sh web both` pass for each template on the fake harness, and one real Sonnet 5.5 medium shape session per template on the mock stack keeps its `run.json` counts. |
 | 9 | **Spec-only runs** (`theme: factory`). | A spec-only run ends at the approved spec and saves it on the ticket, and `run.sh workflow` shows a later run from that ticket skip `shape`. |
 
