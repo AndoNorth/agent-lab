@@ -81,7 +81,12 @@ It needs no account, no Claude token, no administrator step and no file outside 
 - `launch.sh` makes an ed25519 key in `$SFCT_VERIFY_EVIDENCE_DIR/stack/dispatch/`. The runner mounts the private half, and the host accepts the public half. `hc` pairs on the first run.
 - At start the host copies `workspace-template/` (mounted read-only) into its own filesystem and commits it there.
   `hc_dispatch` commits a snapshot into the folder it points at, so `SFCT_HC_WORKSPACE` is that copy, never the repo.
-  The container has no volume: removing it removes the copy.
+- `stack.sh` also writes a git bundle of this checkout's HEAD beside the key, and the host clones it to `/home/lab/agent-lab`.
+  It sets `SFCT_HC_WORKSPACE_SOURCE` to that clone, so each run's first job builds the workspace from it at its HEAD.
+  The clone is as of launch: a commit made after `launch.sh` needs `cleanup.sh` and a new launch before a run sees it.
+- The layer's preflight checks uv, node, vp and the docker CLI, so the host image has those at pinned versions too.
+  The docker CLI has no daemon behind it on the host, so the mock stack checks cannot run there.
+- The container has no volume: removing it removes the copies.
 - A launch without `--dispatch` removes the host and runs the fake harness again.
   The other domains need that, because their journeys read canned patches.
 - The run token is a dummy value that goes through the Start page's secret handle path like a real one.

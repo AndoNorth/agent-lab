@@ -98,7 +98,7 @@ The mock stack can stand in for the dispatch host, so the whole `hc_dispatch` pa
 | What | How the stand-in does it |
 | ---- | ------------------------ |
 | The host | A `dispatch-host` container on the runner's network: sshd, git, `hc`, and a fake `claude` that prints a stream-json result and edits `README.md`. Its source is `python/dispatch_host/` and the `dispatch-host` target of `python/Dockerfile` |
-| The workspace | Built at start from `workspace-template/`, mounted read-only, into the container's own filesystem and committed there. `hc_dispatch` commits a snapshot into the folder `SFCT_HC_WORKSPACE` names, so that folder is the copy and never the repo. The container has no volume, so removing it removes the copy |
+| The workspace | Built at start from a clone of this repo's HEAD, which `stack.sh` bundles and the host clones, when `SFCT_HC_WORKSPACE_SOURCE` names it, laid over the template copy the container makes at start. `hc_dispatch` commits a snapshot into the folder `SFCT_HC_WORKSPACE` names, so that folder is a copy and never the repo. The container has no volume, so removing it removes the copies |
 | The key | You give the private key file. The runner mounts it at `/run/hc/id` and the host accepts the `.pub` beside it. `launch.sh` makes one in the evidence directory |
 | The settings | `stack.sh` exports `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`, `SFCT_HC_MACHINE=dispatch-stand-in`, `SFCT_HC_SSH_TARGET=lab@dispatch-host` and `SFCT_HC_WORKSPACE=/home/lab/workspace`. They are shell variables, so they outrank `mock.env` |
 | The token | Any value. A run that has one passes Preflight first, then plan and implement each redeem the handle and stage it on the host. The fake `claude` only checks that one is set |

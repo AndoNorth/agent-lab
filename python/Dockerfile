@@ -70,7 +70,8 @@ CMD ["uvicorn", "jira_tracker.app:from_env", "--factory", "--host", "0.0.0.0", "
 
 # The mock stack's stand-in for a lab dispatch host (the `dispatch` compose profile): sshd, git, hc and a fake
 # `claude`, so SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory can run a whole job with no account and no token.
-# It is not a runner and holds no factory code. entrypoint.sh builds the workspace copy at start.
+# It is not a runner and holds no factory code: it has the factory's toolchain for the layer's preflight, and a clone of the
+# repo's HEAD, from which each run's first job builds the workspace (SFCT_HC_WORKSPACE_SOURCE).
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS dispatch-host
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-server git jq procps \
@@ -83,9 +84,19 @@ RUN --mount=from=hc,source=/hc.tar.gz,target=/tmp/hc.tar.gz \
     tar -xzf /tmp/hc.tar.gz -C /usr/local/bin herdr-core \
     && ln -s herdr-core /usr/local/bin/hc \
     && hc --version
+# The agent-lab layer's platform preflight checks the factory's toolchain, which a lab host has as well: uv, node with vp, and
+# the docker CLI. Each comes from the same pinned image the other stages use, or at a pinned version, so the stand-in passes it.
+COPY --from=ghcr.io/astral-sh/uv:0.11@sha256:77280f2f771df71f90786c314fe1bbc1e023feac652969bbf139c280babf2eb7 /uv /usr/local/bin/uv
+COPY --from=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392 /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && npm install -g vite-plus@1.2.0 \
+    && npm cache clean --force
+COPY --from=docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c /usr/local/bin/docker /usr/local/bin/docker
 COPY dispatch_host/fake-claude /usr/local/bin/claude
 COPY dispatch_host/entrypoint.sh /usr/local/bin/dispatch-entrypoint
-ENV XDG_RUNTIME_DIR=/run/user/1000 SFCT_DISPATCH_WORKSPACE=/home/lab/workspace
+ENV XDG_RUNTIME_DIR=/run/user/1000 SFCT_DISPATCH_WORKSPACE=/home/lab/workspace SFCT_DISPATCH_SOURCE=/home/lab/agent-lab
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/dispatch-entrypoint"]
 
