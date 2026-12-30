@@ -248,8 +248,8 @@ async def test_a_hosted_model_is_priced(skip_env, n8n_results, job_result):
 async def test_a_step_is_priced_by_its_request_count_where_haiku_5_5_has_two_rate_cards(
     skip_env, n8n_results, job_result
 ):
-    # SWF-78: Haiku 5.5 bills prompts over 100,000 tokens at 0.50/2.50/0.05/0.625. The real implement session's
-    # counts, with the cache reads of a larger repo, over three requests of about 129,000 prompt tokens each.
+    # Anthropic's pricing page bills Haiku 5.5 prompts over 100,000 tokens at 0.50/2.50/0.05/0.625. The real implement
+    # session's counts, with the cache reads of a larger repo, over three requests of about 129,000 prompt tokens each.
     def long_session(job: dict) -> dict:
         usage = {
             "input_tokens": 6,

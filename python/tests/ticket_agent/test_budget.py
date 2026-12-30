@@ -54,9 +54,9 @@ def test_all_presets_are_listed():
     assert set(PRESETS) == {"100k", "200k", "400k"}
 
 
-# Each Claude model is priced at its own list rate (SWF-78): USD per million input, output, cache-read and 5-minute
-# cache-write tokens, typed from https://platform.claude.com/docs/en/about-claude/pricing as read on 2026-12-30.
-# An alias is priced as the model Claude Code 2.1.337 resolves it to.
+# Each Claude model is priced at its own list rate: USD per million input, output, cache-read and 5-minute cache-write
+# tokens, typed from https://platform.claude.com/docs/en/about-claude/pricing as read on 2026-12-30. An alias is priced
+# as the model Claude Code 2.1.337 resolves it to.
 @pytest.mark.parametrize(
     ("model", "rates"),
     [
@@ -99,8 +99,8 @@ def test_a_real_haiku_5_5_plan_session_costs_a_tenth_of_what_haiku_4_5_rates_sai
     )
 
 
-# Haiku 5.5 bills a request whose prompt is over 100,000 tokens at 0.50/2.50/0.05/0.625 instead (SWF-78). A step's usage
-# is the sum of its requests, so the step's average prompt decides.
+# The same pricing page: Haiku 5.5 bills a request whose prompt is over 100,000 tokens at 0.50/2.50/0.05/0.625 instead.
+# A step's usage is the sum of its requests, so the step's average prompt decides.
 @pytest.mark.parametrize(
     ("requests", "expected"),
     [
