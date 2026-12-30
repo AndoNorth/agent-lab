@@ -58,8 +58,8 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Step | One entry in a pipeline today, such as `investigate` or `implement`. A step belongs to a phase. |
 | Workflow | In a pipeline, a unit of work inside a phase. Today a step is one workflow. Always qualify the other two senses: "Temporal workflow" (the durable run orchestration) and "n8n workflow" (a tracker or code host operation). |
 | Gate | A point where the run waits for a person to approve, answer or send back. |
-| Decision | A choice the agent puts to a person at the shape gate, with options, trade-offs and a recommendation. The agent never answers its own decisions. |
-| Spec | The approved intent a run executes against. Its `factory` block names the domains, profile and needs. |
+| Decision | A call the shaper finds while turning a ticket into a spec, rated for impact, undo cost and uncertainty. The engine sorts the decisions by score, and each sits in one tier: `ask` (a person answers it, with options, trade-offs and a recommendation), `agent` (the agent decides it and gives a reason) or `fact` (the ticket, the code, an ADR or an intent entry settles it, with a citation). The agent never decides a call that reverses an ADR or intent entry, touches credentials or security, or answers what the ticket asks. All are kept in the full list. See [speccing-session.md](system-design/speccing-session.md). |
+| Spec | The approved intent a run executes against, written as `spec.json` in one of two templates (decision cards or superpowers), with a version for each round. Its `factory` block names the domains, profile and needs. |
 | Artifact | A named, versioned output of a step with one writer. |
 | Artifact store | Where a run's artifacts live, on the runner. |
 | Task attributes | `tag`, `size` and `sensitivity`, set early and read by later phases. |

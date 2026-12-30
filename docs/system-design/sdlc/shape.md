@@ -1,7 +1,7 @@
 ---
 status: placeholder
 date: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-30
 issues: []
 scope: [workflow, runner, web, workspace]
 ---
@@ -14,12 +14,14 @@ What it reads and writes is in [artifacts.md](artifacts.md#what-a-phase-reads-an
 ## Intent
 
 Turn the investigation into an intent that execute can follow without asking.
-The decisions are made here with a person, in rounds, and the agent never answers them.
+The decisions are made here with a person, in rounds.
+The shaper rates every decision, the engine asks the person the ones that matter most, and the agent decides the smaller ones and keeps them, with a reason, for review.
+The agent never decides a call that reverses an ADR or intent entry, touches credentials or security, or answers what the ticket asks.
 For a task above `small` the output is an approved spec, and for a `large` one a plan.
 
 ## Gate
 
-A person answers the decisions and approves the spec. Mandatory when a spec is written.
+A person answers the asked decisions, may open the full list and reopen any call, and approves the spec. Approval binds the agent's calls. Mandatory when a spec is written.
 
 ## What a team fills
 
@@ -27,10 +29,10 @@ The domains and profiles a spec may name, the decisions a team always wants aske
 
 ## Design
 
-Placeholder. The design of this phase is to come.
+The interactive speccing session, its `spec.json` contract, decision tiers, templates, diagrams and versions are designed in [speccing-session.md](../speccing-session.md). It is a draft until its epic's pieces are built, and the shape code as built still asks every decision.
 The earlier detailed design is kept in [stage-1-shaping-design.md](../../archive/stage-1-shaping-design.md).
 
 ## Open Questions
 
 - Is `plan` its own workflow or a section of `spec.md`?
-- Does a `small` task skip the decisions rounds?
+- Does a `small` task skip the decisions rounds? With the engine's floor, a ticket with no decision above it asks nothing and goes to approval.
