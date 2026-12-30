@@ -62,8 +62,8 @@ Nothing is taken by a deadline: a decision stays open until a person answers it 
 
 | Tier | Who settles it | What it must carry | Shown to the person |
 | ---- | -------------- | ------------------ | ------------------- |
-| `ask` | The person | Options, tradeoffs, a recommendation | First, as cards |
-| `agent` | The agent | A one-line reason | In the full list |
+| `ask` | The person | Options, tradeoffs, a recommendation and a one-line reason | First, as cards |
+| `agent` | The agent | Options, tradeoffs, a recommendation and a one-line reason; its answer is its recommendation | In the full list |
 | `fact` | The ticket, the code, an ADR or an intent entry | A citation: the ticket, a `file:line`, an ADR or an intent entry | In the full list |
 
 The agent tier reverses the glossary rule that the agent never answers its own decisions.
@@ -109,8 +109,9 @@ The engine asks these whatever their score and takes their places before the sco
 3. A decision the ticket itself asks.
 4. The approaches decision of the superpowers template, which is always its first asked decision.
 
-The shaper may rate a decision low and the engine still asks it, because the rules read the decision's marks (`reverses`, `touches`, `ticket_asks`) and not its rating.
-The engine refuses an `agent` decision that carries any of the three marks.
+The shaper may rate a decision low and the engine still asks it, because the rules read the decision's marks (`reverses`, `touches`, `ticket_asks` and `approaches`) and not its rating.
+The engine places a decision marked `approaches` first among the must-ask decisions.
+The engine refuses an `agent` decision that carries any of the four marks.
 The marks are the shaper's own report, so an unmarked call can slip through; the Risks section names it.
 
 ## The spec.json contract
@@ -147,7 +148,8 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
         { "id": "per-run", "label": "Per run", "tradeoffs": "Simple; one noisy hook uses it all." },
         { "id": "per-hook", "label": "Per hook", "tradeoffs": "Fair; one more setting." }
       ],
-      "recommended": "per-hook"
+      "recommended": "per-hook",
+      "reason": "A shared budget lets one noisy hook starve the rest."
     },
     {
       "id": "d2",
@@ -186,7 +188,7 @@ The example is illustrative, with an invented ticket, and the schema in piece 1 
 Its rules, which the engine's check enforces:
 
 - `tier` is one of `ask`, `agent` and `fact`. An `agent` decision needs a `reason`, and a `fact` needs a `citation`.
-- A decision may carry the marks `reverses`, `touches` and `ticket_asks`, which the must-ask rules read.
+- A decision may carry the marks `reverses`, `touches`, `ticket_asks` and `approaches`, which the must-ask rules read.
 - A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, and enforces the cap and the cut. The shaper's ratings and marks still decide what qualifies to be asked.
 - At most `ask_cap` decisions are `ask` and open, and never more than 10.
 - An `ask` decision that is closed has an answer from a person, recorded in `answers.vN.json`.
