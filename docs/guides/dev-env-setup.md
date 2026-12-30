@@ -247,6 +247,10 @@ If `docker0` has another address, set `SFCT_OLLAMA_RELAY_BIND` to it.
 It needs a GPU and the sandbox token, and spends only local inference.
 A run takes a few minutes on an RTX 5060 Ti with `gemma4:latest`.
 
+A machine with no GPU runs the live profile through the stand-in dispatch host instead (see [Live runs with no GPU](#live-runs-with-no-gpu-the-stand-in-dispatch-host-and-your-claude-token)).
+There `check-live.sh` accepts the `hc_dispatch` harness with a Claude model, and `--run ID` attaches to a run a person started with their own token: it makes every comparison against GitHub, approves the plan if the run waits for it and stops at the merge request gate.
+`check-token-leak.sh --run ID --finish` approves that gate, and `check-live.sh --run ID` again checks what follows the approval.
+
 The run page shows the model of each step and, for the implement step, a folded list of the agent's tool calls, each expandable to its arguments and its truncated output.
 The runner keeps the full trace with the job for 24 hours after it finishes.
 A run can be cancelled from the page at any time, and a cancelled run puts its ticket back to `ready`.
@@ -335,6 +339,25 @@ Each writes only to the repo named by `SFCT_GITHUB_REPO`, reads the token from t
   `./scripts/ollama-private.sh start|stop|status` runs a second Ollama on `127.0.0.1:11500` with `OLLAMA_CONTEXT_LENGTH=32768` on the same model files, and `live-pass.sh` uses it as `SFCT_OLLAMA=host SFCT_OLLAMA_HOST_PORT=11500`.
   It never touches port 11434, and `stop` ends only the process `start` made.
   With `--host-ollama` the pass uses the host's Ollama as it is.
+
+### Live runs with no GPU: the stand-in dispatch host and your Claude token
+
+The live profile also runs on a machine with no GPU, with the real `claude` of the runner image on the stand-in dispatch host (the same host as `SFCT_MOCK_DISPATCH_KEY` starts on the mock profile) and a Claude model.
+It spends the Claude token of the person who starts the run, pasted on the Start page, and never an API key or a subscription token in an env file.
+
+```bash
+./scripts/live-pass.sh --stand-in --ticket BUG-403 --down     # SFCT_MODEL_PLAN and SFCT_MODEL_IMPLEMENT default to anthropic/claude-haiku-5-5
+```
+
+- `stack.sh live up` accepts `SFCT_MOCK_DISPATCH_KEY` on the live profile only with `SFCT_DISPATCH_CLAUDE=real`, so the fake claude never writes to a real repo.
+  When neither model is an `ollama/` one it starts the stacks without the compose `ollama` and `ollama-pull` services, and without the GPU file.
+- The pass resets the sandbox, brings the stacks up, shows #N as GitHub holds it, then waits (`SFCT_HUMAN_WAIT_S`, default 900 s) for a run on that ticket that carries a token of its own.
+  The person opens the Start page, pastes the token, picks the ticket, Haiku 5.5, low effort and the 200k preset, and starts the run.
+  Through `run.sh sandbox script -- --stand-in` the Start page is the web app the skill starts on its own port.
+- It then runs `check-live.sh --run ID`, `check-token-leak.sh --run ID --finish` and `check-live.sh --run ID` again.
+  On the live profile the leak check also searches the real repo's pull requests and the ticket's comments, with the sandbox token.
+  `--run ID` of `live-pass.sh` names a run that is already started.
+- The ambient OAuth refusal stays: a `CLAUDE_CODE_OAUTH_TOKEN` in the shell or an env file stops `stack.sh up`, and the sandbox doctor fails on it.
 
 An isolated copy (below) works with these scripts as given, after exporting the variables of that section.
 Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `SFCT_STACK_SUFFIX` is set.

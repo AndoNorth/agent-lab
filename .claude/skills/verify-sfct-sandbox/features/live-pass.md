@@ -8,6 +8,7 @@
 - The independent view: `verify-sandbox.sh` reads the ticket's state, labels, agent comments and pull requests straight from the GitHub API before and after.
 - A clean end: a reset again, unless `--keep` is passed to the script.
 - The cancel path with `--cancel`.
+- The stand-in route with `--stand-in` (no GPU, no Ollama): the stand-in dispatch host runs the real claude on Claude models, a person pastes their own token on the Start page and starts the run, and the pass runs `check-live.sh --run`, `check-token-leak.sh --run --finish` (which also searches the real pull requests and ticket comments) and `check-live.sh --run` again.
 
 ## How to get to it (user POV)
 
@@ -18,6 +19,11 @@ The owner runs `./scripts/live-pass.sh --ticket BUG-403`, or uses the web app ag
 ```bash
 export SFCT_VERIFY_PROFILE=live
 $S/run.sh sandbox script -- --ticket BUG-403 [--ticket BUG-404 --answer] [--cancel]
+```
+
+```bash
+$S/run.sh sandbox script -- --stand-in --ticket BUG-403 [--run RUN_ID]   # the Start page of the copy is printed; the token is pasted there
+.claude/skills/verify-sfct-sandbox/doctor.sh --stand-in                  # the doctor for this route
 ```
 
 `prepare.sh` runs the doctor and records ownership.

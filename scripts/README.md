@@ -46,8 +46,8 @@ These need the stacks up on the mock profile unless noted.
 
 | Script | Does |
 | ------ | ---- |
-| [check-live.sh](check-live.sh) | End-to-end check of the live profile with a real local model |
-| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox |
+| [check-live.sh](check-live.sh) | End-to-end check of the live profile with a real local model, or with `--run ID` a run a person started on the stand-in dispatch host with their own token |
+| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with a local model or with `--stand-in` the real claude on the stand-in dispatch host |
 | [seed-sandbox.sh](seed-sandbox.sh) | Seeds the sandbox repo the live profile works on |
 | [reset-sandbox.sh](reset-sandbox.sh) | Puts the sandbox repo back to the state the seed made |
 | [verify-sandbox.sh](verify-sandbox.sh) | Prints a sandbox ticket as GitHub holds it, independent of the app |

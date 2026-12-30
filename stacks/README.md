@@ -35,12 +35,12 @@ The stacks share one Docker network, `ai-atm`, so create it once with `docker ne
 
 | Profile | Adds |
 | ------- | ---- |
-| `live` | A local Ollama and the GitHub sandbox repo (`--profile host-ollama` reaches an Ollama on the host instead) |
+| `live` | A local Ollama and the GitHub sandbox repo (`--profile host-ollama` reaches an Ollama on the host instead). With `SFCT_MOCK_DISPATCH_KEY`, `SFCT_DISPATCH_CLAUDE=real` and Claude models the stand-in dispatch host runs the real `claude` on a person's own token, and the compose Ollama is left out |
 | `mock` | GitHub-shaped fakes (`mock-apis`) and a bare git remote, so nothing needs a network or a GPU |
 | `file-tracker` | Tickets in a json or yaml file (`SFCT_TRACKER_BACKEND=file`), served by `local-backend` |
 | `local-git` | A bare repo and an MR record per branch (`SFCT_CODEHOST_BACKEND=local`), served by `local-backend` |
 | `jira-tracker` | Tickets from JIRA through `acli`, read-only (`SFCT_TRACKER_BACKEND=jira`), served by `jira-tracker` |
-| `dispatch` | Mock only, opt-in with `SFCT_MOCK_DISPATCH_KEY`: a stand-in dispatch host (sshd, git, `hc`, a fake `claude`, or the runner's own with `SFCT_DISPATCH_CLAUDE=real`) the `hc_dispatch` harness runs against, see [platform-provisioning.md](../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host) |
+| `dispatch` | Opt-in with `SFCT_MOCK_DISPATCH_KEY` (on live only with `SFCT_DISPATCH_CLAUDE=real`): a stand-in dispatch host (sshd, git, `hc`, a fake `claude`, or the runner's own with `SFCT_DISPATCH_CLAUDE=real`) the `hc_dispatch` harness runs against, see [platform-provisioning.md](../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host) |
 
 `stack.sh` adds `file-tracker`, `local-git` and `jira-tracker` for you from the backend settings.
 The backends are described in [workflows/backends/README.md](../workflows/backends/README.md).
