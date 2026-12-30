@@ -116,7 +116,7 @@ def test_a_clean_runner_is_ready(client):
     assert client.get("/healthz").json() == {"status": "ok"}
 
 
-# Intent (captain's choice on the SWF-79 review card): the runner skips its provider-key check whenever a gateway is
+# Intent: the runner skips its provider-key check whenever a gateway is
 # configured, because the gateway holds the keys; so the live stand-in route (Claude models, no key) and claude_code on an
 # anthropic/ model both start, and a runner with no gateway still refuses a Claude model it holds no key for.
 def _start(monkeypatch, tmp_path, gateway: bool):
