@@ -47,14 +47,15 @@ The **operations side** is a board of work, the runs, the resources they use and
 The **self-improvement side** shows the AI workspace the engine dispatches into, its tools, pipelines and state, and turns the lessons of runs into suggestions that arrive as pull requests on the workspace, so a person reviews each change to it.
 
 Metrics make the factory measurable.
-Each run is tagged at dispatch with its run id on the agent session, the process scope, the worktree folder and the model usage, so the factory's share of the machine and of the model allowance can be read apart from other work on the same computer.
+Each run will be tagged at dispatch with its run id on the agent session, the process scope, the worktree folder and the model usage, so the factory's share of the machine and of the model allowance can be read apart from other work on the same computer.
 
-The AI workspace is [workspace-template/](workspace-template/) plus a project layer.
-The template is generic, and the project layer holds one project's repo cards, domains, pipelines, tools and checks.
-The first project layer is this repo's own, which lets the factory run its own work.
+The AI workspace is [workspace-template/](workspace-template/) today, and the direction adds a project layer to it.
+The template is generic, and the project layer will hold one project's repo cards, domains, pipelines, tools and checks.
+The first project layer will be this repo's own, which lets the factory run its own work.
 
-The engine is versioned, with release notes made from pull request titles and a release that a person starts.
-The parts become epics: Direction, Factory UX and Releases now, and later the delivery pipeline, live handoff, the toolset and workspaces, shared use then sign-in, and the cutover where the factory builds this repo.
+The engine will be versioned, with release notes made from pull request titles and a release that a person starts.
+The parts become epics, which [docs/system-design/direction.md](docs/system-design/direction.md) lists.
+None of the parts above is built yet unless this page says so.
 The standing-role rule below holds throughout.
 
 ### Two planes
@@ -93,7 +94,8 @@ Another factory, a script or an agent session on a person's machine may act for 
 The VM is reprovisioned for this system and shared with developers.
 It is described by its CPU and RAM, and that size caps how many agents can be active at once.
 It holds one factory and one AI workspace, and the workspace references repositories checked out on the VM.
-Several people reach the same factory and see the same board and runs, and until sign-in is built the deployment trusts whoever can reach it.
+Several people reach the same factory and see the same runs, and until sign-in is built the deployment trusts whoever can reach it.
+The board comes with the operations side.
 The first project the AI workspace serves is this repo, so the factory can dogfood itself.
 Those checkouts are part of provisioning and follow `main`.
 The internal dev and test platforms are outside the VM.
@@ -101,7 +103,7 @@ The internal dev and test platforms are outside the VM.
 **Execution without a sandbox.**
 The runner dispatches over a channel to an agent session manager on the same VM.
 The session manager runs an agent in a per-run git worktree cut from the provisioned checkouts, and the agent runs against its own Docker stack.
-The agent runs as the dispatching person's own user, so the worktree is a directory and not a jail.
+The agent runs as the one host user that the dispatch channel is configured for, so every person's runs share that user until own-user runs are built, and the worktree is a directory and not a jail.
 This is a resource decision: a sandbox per run needs memory and disk for each run's tooling and stack, and the VM cannot carry that for several runs.
 It is the main place we diverge from a typical cloud agent platform, and the cost is weaker isolation, a shared host for credentials, and one agent at a time.
 
@@ -126,7 +128,7 @@ That is a later epic.
 **Platform environment.**
 The shared dev environment (Tilt in the first platform) follows `main`, or `main` moved to the branch under test, and a platform operator keeps it stable for testing a feature, in person or through a script or agent session started for that task.
 It sits outside any run.
-GitLab, the internal dev platform and the test platforms are outside the VM.
+The code host (GitHub by default, GitLab as an option), the internal dev platform and the test platforms are outside the VM.
 
 **Shared agent state.**
 The control plane owns what people need to see, and the execution plane owns what only the running agent needs.
@@ -170,7 +172,7 @@ The factory stays one engine whose project layers can live in repositories of th
 The control plane stays central and stateless apart from its durable state.
 A scheduler with a worker registry places each run on a worker VM that has free capacity.
 Each worker VM runs a worker daemon that reports its capacity, starts and stops sandboxes, and enforces limits on CPU, RAM, disk, time, network and ports.
-A sandbox holds the agent, its tools, a fresh clone and its own dev stack, and is destroyed or snapshotted when the run ends, or kept when a developer takes it over.
+A sandbox holds the agent, its tools, a fresh clone and its own dev stack, and is destroyed or snapshotted when the run ends, or kept for a live handoff when a developer continues the run.
 Shared services serve every sandbox: a model gateway, an egress proxy, a credential broker, an artifact and snapshot store, and a repository mirror cache.
 Git and the rollout environments stay outside the worker VMs.
 
@@ -197,7 +199,7 @@ Another agent session manager (another wrapper or runtime) is another harness be
 - `docs/guides/platform-provisioning.md`: the three repos and the settings that wire a platform.
 - `docs/system-design/per-run-token.md`: the run token handle and the dispatch harness.
 - `docs/system-design/pipeline-driven-workflow.md`: how the workflow runs the pipeline's step list, and how artifacts pass between steps.
-- `docs/system-design/run-takeover.md`: takeover and handback, designed and not built.
+- `docs/system-design/run-takeover.md`: takeover and handback, designed and not built, and replaced as the direction by the live handoff in `direction.md`.
 - `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
 - `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
 - `docs/system-design/post-factory-validation.md`: validation outside the factory, intent only.

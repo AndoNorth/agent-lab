@@ -98,7 +98,7 @@ Each is filed when the captain asks for it.
 1. **Delivery pipeline.** Baseline of the base commit, scored validation, a roster and handoff packets between steps, and iteration until exit checks hold.
 2. **Live handoff.** Continuing a run in a new interactive Claude session through `hc` with a handoff packet, instead of taking over the headless session. It replaces the takeover design in `run-takeover.md`.
 3. **Toolset and workspaces.** Agent clients beyond Claude, a toolset in the workspace that grows per project, and project layers in repositories of their own.
-4. **Shared use, then sign-in.** Several people's runs at once with slots, locks and caps, then sign-in, credit for who acted, and a limit on who may approve.
+4. **Shared use, then sign-in.** Several people's runs at once with slots, locks and caps, then sign-in, runs dispatched as each person's own host user, credit for who acted, and a limit on who may approve.
 5. **Cutover.** The factory builds this repo, rehearsed first on the sandbox repo, and run from a release.
 
 ## The alignment report in PR #180
