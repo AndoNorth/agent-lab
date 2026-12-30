@@ -8,6 +8,8 @@ scope: [runner, workflow, web]
 
 # Take a run over and hand it back
 
+The direction replaces this design with a live handoff, a new interactive session started from a handoff packet: see [direction.md](direction.md). This page stays as the record of the takeover design.
+
 Issue: #101.
 Related: #64 (hc dispatch hardening), #62 (token handle lifecycle), `docs/archive/stage-1-shaping-design.md` (live session state).
 

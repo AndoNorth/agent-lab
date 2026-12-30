@@ -1,14 +1,18 @@
 ---
 status: draft
 date: 2026-11-28
-updated: 2026-11-28
+updated: 2026-12-30
 issues: []
-scope: [architecture, deployment, runner, workflow]
+scope: [architecture, deployment, runner, workflow, direction]
 ---
 
-# System architecture: planes, deployment and the path to many VMs
+# System architecture: a shared factory, its planes, deployment and the path to many VMs
 
 ## Problem
+
+The factory began as a proof of concept that took one ticket to one merge request.
+The direction now is a shared, multiplayer software factory: people use one engine together, the factory improves its own AI workspace, and then it builds itself.
+This page is the concept that direction rests on, and [docs/system-design/direction.md](docs/system-design/direction.md) names its parts and epics.
 
 The factory has a system context diagram, and many design docs for single parts, but no one page says how the whole system is meant to be deployed and why.
 Three assumptions are held by the people building it and are written nowhere:
@@ -18,8 +22,9 @@ Typical cloud agent platforms make different choices, and we need to say where w
 
 ## Goals
 
-- State the short-term target: one VM that holds one factory, the AI workspace dispatched into it and the provisioned repo checkouts, with agents running in per-run worktrees and no sandbox.
-- State the long-term goal: one central control plane that dispatches runs to a pool of worker VMs, each running ephemeral sandboxes.
+- State the concept: a shared engine with an operations side and a self-improvement side in one web app, metrics that tell the factory's share of a machine from the rest, an AI workspace that is the template plus a project layer, and versioned releases.
+- State the short-term target: one VM that holds one factory shared by several people, the AI workspace dispatched into it and the provisioned repo checkouts, with agents running in per-run worktrees and no sandbox, and the factory dogfooding on its own repo.
+- State the long-term goal: a factory that builds itself, on one central control plane that dispatches runs to a pool of worker VMs, each running ephemeral sandboxes.
 - Name the seam between the two, so the long-term goal is a change of harness and not a rewrite of the workflow.
 - Say, for each place we differ from a typical cloud agent platform, what we give up and why we accept it.
 - Say who is standing and who is not: the human operator is the one standing role, and every agent lives for one task or run.
@@ -33,6 +38,25 @@ Typical cloud agent platforms make different choices, and we need to say where w
 - Security hardening beyond naming what the short-term target gives up.
 
 ## Architecture / Design
+
+### The concept: a shared factory that improves itself
+
+The factory is one engine that a team deploys once and shares.
+Its web app has two sides.
+The **operations side** is a board of work, the runs, the resources they use and the flow between steps, where people start runs, answer and approve together.
+The **self-improvement side** shows the AI workspace the engine dispatches into, its tools, pipelines and state, and turns the lessons of runs into suggestions that arrive as pull requests on the workspace, so a person reviews each change to it.
+
+Metrics make the factory measurable.
+Each run will be tagged at dispatch with its run id on the agent session, the process scope, the worktree folder and the model usage, so the factory's share of the machine and of the model allowance can be read apart from other work on the same computer.
+
+The AI workspace is [workspace-template/](workspace-template/) today, and the direction adds a project layer to it.
+The template is generic, and the project layer will hold one project's repo cards, domains, pipelines, tools and checks.
+The first project layer will be this repo's own, which lets the factory run its own work.
+
+The engine will be versioned, with release notes made from pull request titles and a release that a person starts.
+The parts become epics, which [docs/system-design/direction.md](docs/system-design/direction.md) lists.
+None of the parts above is built yet unless this page says so.
+The standing-role rule below holds throughout.
 
 ### Two planes
 
@@ -62,7 +86,7 @@ A recurring job is a trigger that the operator owns and that starts task-scoped 
 The wrapper, the Temporal worker, the runner, n8n, the model gateway and a future scheduler or worker daemon are infrastructure and not agents, and they may run for years.
 Another factory, a script or an agent session on a person's machine may act for the operator, only for the task it was started for and with a credential that the operator holds or granted for that task.
 
-### Short-term target: one VM, no sandbox
+### Short-term target: one VM, no sandbox, shared by a team
 
 ![Short-term target](docs/diagrams/02-short-term-target.drawio.svg)
 
@@ -70,13 +94,16 @@ Another factory, a script or an agent session on a person's machine may act for 
 The VM is reprovisioned for this system and shared with developers.
 It is described by its CPU and RAM, and that size caps how many agents can be active at once.
 It holds one factory and one AI workspace, and the workspace references repositories checked out on the VM.
+Several people reach the same factory and see the same runs, and until sign-in is built the deployment trusts whoever can reach it.
+The board comes with the operations side.
+The first project the AI workspace serves is this repo, so the factory can dogfood itself.
 Those checkouts are part of provisioning and follow `main`.
 The internal dev and test platforms are outside the VM.
 
 **Execution without a sandbox.**
 The runner dispatches over a channel to an agent session manager on the same VM.
 The session manager runs an agent in a per-run git worktree cut from the provisioned checkouts, and the agent runs against its own Docker stack.
-The agent runs as the dispatching person's own user, so the worktree is a directory and not a jail.
+The agent runs as the one host user that the dispatch channel is configured for, so every person's runs share that user until own-user runs are built, and the worktree is a directory and not a jail.
 This is a resource decision: a sandbox per run needs memory and disk for each run's tooling and stack, and the VM cannot carry that for several runs.
 It is the main place we diverge from a typical cloud agent platform, and the cost is weaker isolation, a shared host for credentials, and one agent at a time.
 
@@ -95,11 +122,13 @@ Cleanup is a recurring job of the platform and is not part of a run.
 A developer can take a running session over and hand it back, so they can apply their own skills and tools on the remote agent.
 The headless agent stops, the worktree and session are kept under a lease, the developer attaches as themselves and not with the run's token, and on handback the workflow continues from the branch as it now stands.
 `run-takeover.md` holds the design, and none of it is built.
+The direction replaces it with a live handoff: a new interactive Claude session started through `hc` from a handoff packet, instead of taking over the headless one.
+That is a later epic.
 
 **Platform environment.**
 The shared dev environment (Tilt in the first platform) follows `main`, or `main` moved to the branch under test, and a platform operator keeps it stable for testing a feature, in person or through a script or agent session started for that task.
 It sits outside any run.
-GitLab, the internal dev platform and the test platforms are outside the VM.
+The code host (GitHub by default, GitLab as an option), the internal dev platform and the test platforms are outside the VM.
 
 **Shared agent state.**
 The control plane owns what people need to see, and the execution plane owns what only the running agent needs.
@@ -133,14 +162,17 @@ Two variants are common: the agent loop runs inside the sandbox, or it runs in t
 | Artifact and snapshot store | Run artifacts on a host volume, no snapshots | Partial |
 | Git provider and rollout | A code host adapter, a shared dev environment, rollout platforms outside the VM | Equivalent |
 
-### Long-term goal: a central control plane and many worker VMs
+### Long-term goal: a factory that builds itself, on a central control plane and many worker VMs
 
 ![Long-term target](docs/diagrams/03-long-term-target.drawio.svg)
+
+The goal is that the factory builds itself: the cutover epic moves this repo's own work from a person's supervising agent to the factory, from a released version of the engine, once the engine is stable.
+The factory stays one engine whose project layers can live in repositories of their own.
 
 The control plane stays central and stateless apart from its durable state.
 A scheduler with a worker registry places each run on a worker VM that has free capacity.
 Each worker VM runs a worker daemon that reports its capacity, starts and stops sandboxes, and enforces limits on CPU, RAM, disk, time, network and ports.
-A sandbox holds the agent, its tools, a fresh clone and its own dev stack, and is destroyed or snapshotted when the run ends, or kept when a developer takes it over.
+A sandbox holds the agent, its tools, a fresh clone and its own dev stack, and is destroyed or snapshotted when the run ends, or kept for a live handoff when a developer continues the run.
 Shared services serve every sandbox: a model gateway, an egress proxy, a credential broker, an artifact and snapshot store, and a repository mirror cache.
 Git and the rollout environments stay outside the worker VMs.
 
@@ -162,11 +194,12 @@ Another agent session manager (another wrapper or runtime) is another harness be
 
 ## References
 
+- [docs/system-design/direction.md](docs/system-design/direction.md): the parts and epics of the direction, and which parts of the alignment report (PR #180) it carries.
 - `docs/diagrams/01-system-context.drawio.svg`, `02-short-term-target.drawio.svg`, `03-long-term-target.drawio.svg`
 - `docs/guides/platform-provisioning.md`: the three repos and the settings that wire a platform.
 - `docs/system-design/per-run-token.md`: the run token handle and the dispatch harness.
 - `docs/system-design/pipeline-driven-workflow.md`: how the workflow runs the pipeline's step list, and how artifacts pass between steps.
-- `docs/system-design/run-takeover.md`: takeover and handback, designed and not built.
+- `docs/system-design/run-takeover.md`: takeover and handback, designed and not built, and replaced as the direction by the live handoff in `direction.md`.
 - `docs/system-design/shared-domain-locks.md`: lock types, leases and cached domain state.
 - `docs/system-design/shared-agent-state.md`: which agent state is shared, intent only.
 - `docs/system-design/post-factory-validation.md`: validation outside the factory, intent only.
