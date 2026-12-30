@@ -16,7 +16,15 @@ own_net="sfct-test-net$suffix"
 image="sfct-test-empty$suffix"
 holder="sfct-test-holder$suffix"
 work="$(mktemp -d)"
-trap 'docker rm -f "$holder" >/dev/null 2>&1; docker network rm "$copy_net" "$own_net" >/dev/null 2>&1; docker rmi "$image" >/dev/null 2>&1; rm -rf "$work"' EXIT
+# set -e holds inside the trap too, so each removal of something a passing run already removed must not fail it.
+cleanup() {
+  docker rm -f "$holder" >/dev/null 2>&1 || true
+  docker network rm "$copy_net" >/dev/null 2>&1 || true
+  docker network rm "$own_net" >/dev/null 2>&1 || true
+  docker rmi "$image" >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 fails=0
 ok() { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
