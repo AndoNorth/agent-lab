@@ -1,7 +1,7 @@
 
 ### This repo: the agent-lab engine
 
-This workspace works on the factory's own repo, `ai-atm-n8n`, with GitHub issues as the tracker and GitHub as the code host.
+This workspace works on the factory's own repo, `agent-lab`, with GitHub issues as the tracker and GitHub as the code host.
 
 - Read the repo's own `AGENTS.md` first, then `docs/guides/development.md` before touching the engine or the workspace template.
 - Branches, worktrees and commit messages follow `.claude/rules/git-conventions.md` in that repo.

@@ -63,7 +63,7 @@ def test_render_without_a_url_has_no_links():
 @pytest.mark.parametrize(
     ("remote", "expected"),
     [
-        ("git@github.com:AndoNorth/ai-atm-n8n.git", "https://github.com/AndoNorth/ai-atm-n8n"),
+        ("git@github.com:AndoNorth/agent-lab.git", "https://github.com/AndoNorth/agent-lab"),
         ("https://github.com/o/r.git", "https://github.com/o/r"),
         ("/some/local/path.git", ""),
     ],

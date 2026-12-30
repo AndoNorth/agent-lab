@@ -6,7 +6,7 @@ This folder holds only what is this project's, and `scripts/build-workspace.sh` 
 
 | File here | In the built copy |
 | --------- | ----------------- |
-| `repos/INDEX.md`, `repos/ai-atm-n8n.md` | replace the template's index; the card for this repo |
+| `repos/INDEX.md`, `repos/agent-lab.md` | replace the template's index; the card for this repo |
 | `domains.yaml` | replaces the template's domains with the engine's areas |
 | `targets.yaml` | new: the run target for this repo, with its `verify` commands (`SFCT_TARGETS_FILE`) |
 | `.claude/hooks/local-patterns.txt` | new: extra denied commands |

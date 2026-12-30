@@ -124,7 +124,7 @@ This direction takes the report's ideas and no kit code, as the report decides.
 
 The captain chose `agent-lab`, from the first deployment's name, as the project's name.
 The rename is done ahead of making the repo public, as a piece of the Releases epic (#183), so that v0.1.0 ships as `agent-lab`.
-The GitHub repository keeps its name, `ai-atm-n8n`, until the captain renames it; the packages keep theirs, and the `SFCT_` settings and `verify-sfct-*` skills keep their prefix.
+The GitHub repository is now `AndoNorth/agent-lab`, renamed from `ai-atm-n8n`; the packages keep their names, and the `SFCT_` settings and `verify-sfct-*` skills keep their prefix.
 After the rename a deployment is called a lab.
 
 ## References

@@ -1,12 +1,12 @@
 # The run target for this repo, in the format of python/targets.yaml. Point SFCT_TARGETS_FILE at it in a deployment.
 # `verify` lists what a run should execute before it hands back: the CI commands, in CI's order, each from the repo root.
 # The engine records it and does not run it yet.
-default: ai-atm-n8n
+default: agent-lab
 targets:
-  - id: ai-atm-n8n
+  - id: agent-lab
     name: agent-lab engine
     kind: real
-    project: AndoNorth/ai-atm-n8n
+    project: AndoNorth/agent-lab
     base: main
     workdirs: [".", "python", "web", "workflows", "scripts", "stacks", "docs", "workspace-template", "workspaces"]
     context: ["AGENTS.md", "README.md", "ARCHITECTURE.md"]
