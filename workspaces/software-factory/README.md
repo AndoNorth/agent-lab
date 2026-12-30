@@ -11,7 +11,7 @@ This folder holds only what is this project's, and `scripts/build-workspace.sh` 
 | `targets.yaml` | new: the run target for this repo, with its `verify` commands (`SFCT_TARGETS_FILE`) |
 | `.claude/hooks/local-patterns.txt` | new: extra denied commands |
 | `.claude/hooks/local-cases.sh` | new: guard test cases, run by the template's `test-guard.sh` |
-| `.claude/platform-preflight.sh` | new: checks uv, node and docker |
+| `.claude/platform-preflight.sh` | new: checks uv, node, vp and docker |
 | `settings.add.json` | merged into `.claude/settings.json`: its `permissions.allow` and `permissions.deny` entries join the template's as a sorted union |
 | `AGENTS.append.md` | appended to `AGENTS.md` |
 

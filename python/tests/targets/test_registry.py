@@ -101,12 +101,13 @@ def test_resolve_workdir_refuses_a_symlink_out_of_the_checkout(tmp_path):
 def _ci_commands(ci: Path) -> tuple[str, ...]:
     """The run steps of CI's python and web jobs, each prefixed with the directory the job works in."""
     jobs = YAML(typ="safe").load(ci.read_text())["jobs"]
-    return tuple(
-        f"cd {job} && {step['run']}"
+    commands = {
+        job: [f"cd {job} && {step['run']}" for step in jobs[job]["steps"] if "run" in step]
         for job in ("python", "web")
-        for step in jobs[job]["steps"]
-        if "run" in step
-    )
+    }
+    # CI installs web dependencies in its setup-vp action, which is not a run step. A run's clone has none, so the
+    # verify list installs them first.
+    return (*commands["python"], "cd web && vp install", *commands["web"])
 
 
 def test_software_factory_layer_target_verifies_with_the_commands_ci_runs():

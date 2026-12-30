@@ -4,6 +4,7 @@
       "Bash(uv run --frozen ruff format --check:*)",
       "Bash(uv run --frozen ruff check:*)",
       "Bash(uv run --frozen pytest:*)",
+      "Bash(vp install)",
       "Bash(npm run fmt:check:*)",
       "Bash(npm test:*)",
       "Bash(npm run lint:*)",

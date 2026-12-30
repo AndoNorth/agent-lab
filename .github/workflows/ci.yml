@@ -62,6 +62,10 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: python/uv.lock
+      # The layer's preflight checks that vp exists, as a run needs it to install the web dependencies.
+      - uses: voidzero-dev/setup-vp@3754dd7dbdb32bd8f6d28b6043de13ad3a75f21f # v1.21.1
+        with:
+          working-directory: web
       - name: Template
         run: |
           ./scripts/check-workspace-template.sh

@@ -15,6 +15,7 @@ targets:
       - cd python && uv run --frozen ruff format --check
       - cd python && uv run --frozen ruff check
       - cd python && uv run --frozen pytest
+      - cd web && vp install
       - cd web && npm run fmt:check
       - cd web && npm test
       - cd web && npm run lint
