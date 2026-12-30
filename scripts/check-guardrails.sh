@@ -197,6 +197,10 @@ check "an outage that outlasts every attempt ends FAILED with the step and the m
   '.state == "FAILED" and .error.step == "fetch_ticket" and (.error.message | length) > 0 and .steps[0].attempts == 5'
 dev failures '{"clear":true}'
 check "the failure rules are cleared" 200 '.failures | length == 0'
+# A FAILED run waits for a restart and still holds its ticket, and Dev reset does not end runs, so without this cancel
+# the dev reset and worker offline sections cannot start their own run on the ticket.
+act cancel
+wait_run "$RUN_ID" '.state == "CANCELLED"' || true
 
 echo "shared inference limit"
 # The mock plan call is a few hundred tokens, so a window of 300 is full after one call. Three runs are started with the
@@ -259,6 +263,8 @@ if [ "$SKIP_OFFLINE" = true ]; then
 else
   echo "worker offline"
   start "$SMALL" 100k
+  check "the worker-offline section starts its own run, not one an earlier section left holding the ticket" 202 \
+    ".run_id | startswith(\"run-$SMALL-\")"
   wait_run "$RUN_ID" '.state == "AWAITING_PLAN_APPROVAL"' || true
   OFFLINE_RUN="$RUN_ID"
   req GET /webhook/runs

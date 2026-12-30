@@ -24,3 +24,5 @@ The worker section waits up to two minutes for its last poll to age out, and is 
 - The offline section stops only the worker container of the copy, and the check starts it again on exit however it ends.
   If the process is killed outright the worker can stay stopped: `docker ps -a` shows it as exited, and `docker start <its container>` brings it back.
 - A run left in the middle of a retry by an interrupted check is cancelled by the next one, which cancels every open run first.
+- A FAILED run waits for a restart and holds its ticket, and Dev reset does not end it.
+  The retries section cancels the run its outage failed, so the dev reset and worker offline sections can start their own runs on that ticket.
