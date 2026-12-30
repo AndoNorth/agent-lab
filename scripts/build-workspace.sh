@@ -8,7 +8,7 @@
 # A build owns only the files it laid down last time, listed in DEST/.git/sfct-managed. It replaces those, deletes the ones
 # the commit dropped, and commits just those paths in DEST. Everything else in DEST (artifacts, run records, worktrees,
 # a run's uncommitted edits) is never read or written. Run it at run start: the hc harness commits snapshots into DEST, so
-# a build in the middle of a run would change files under it.
+# a build in the middle of a run would change files under it. It holds the dispatch lock while it writes.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,7 +45,7 @@ git -C "$root" archive "$sha" "workspaces/$layer" | tar -x -C "$stage/layer" --s
 
 cp -a "$stage/core"/. "$stage/out"/
 # AGENTS.append.md and settings.add.json are merged into the template's files instead of replacing them.
-(cd "$stage/layer" && find . -type f ! -name AGENTS.append.md ! -name settings.add.json ! -name README.md -print0 | xargs -0 -I{} cp --parents -p {} "$stage/out")
+(cd "$stage/layer" && find . -type f ! -path ./AGENTS.append.md ! -path ./settings.add.json ! -path ./README.md -print0 | xargs -0 -I{} cp --parents -p {} "$stage/out")
 if [ -f "$stage/layer/AGENTS.append.md" ]; then cat "$stage/layer/AGENTS.append.md" >>"$stage/out/AGENTS.md"; fi
 if [ -f "$stage/layer/settings.add.json" ]; then
 	jq -s '.[0] as $a | .[1] as $b | $a | .permissions.allow = (($a.permissions.allow // []) + ($b.permissions.allow // []) | unique)
@@ -55,15 +55,19 @@ if [ -f "$stage/layer/settings.add.json" ]; then
 fi
 (cd "$stage/out" && find . -type f -o -type l | sed 's|^\./||' | LC_ALL=C sort) >"$stage/new-list"
 
+# hc dispatch takes this lock (hc_dispatch.py) around its snapshot and worktree add in the same folder, so a build
+# must too: otherwise it can fail on index.lock or let a step snapshot a half-built copy.
+exec 9>"$gitdir/sfct-dispatch.lock"
+flock -w "${SFCT_BUILD_LOCK_WAIT_S:-120}" 9 || { echo "the dispatch lock on $dest is busy" >&2; exit 1; }
+
 # Delete what an earlier build laid down and this commit dropped.
 if [ -f "$managed" ]; then
 	LC_ALL=C comm -23 <(LC_ALL=C sort "$managed") "$stage/new-list" | while IFS= read -r f; do rm -f -- "$dest/$f"; done
 fi
 (cd "$stage/out" && tar -c --files-from="$stage/new-list") | tar -x -C "$dest"
-printf '%s\n' "$sha" >"$dest/.deployed-from"
 
 # Commit only the managed paths, so a run's staged or modified files are never swept into the build commit.
-LC_ALL=C sort -u "$stage/new-list" $([ -f "$managed" ] && echo "$managed") >"$stage/touched"
+if [ -f "$managed" ]; then LC_ALL=C sort -u "$stage/new-list" "$managed" >"$stage/touched"; else cp "$stage/new-list" "$stage/touched"; fi
 cp "$stage/new-list" "$managed"
 git -C "$dest" add -A --pathspec-from-file="$stage/touched"
 ident=()
@@ -75,4 +79,6 @@ if ! git -C "$dest" rev-parse --verify -q HEAD >/dev/null; then
 elif ! xargs -d '\n' -a "$stage/touched" git -C "$dest" diff --cached --quiet --; then
 	git -C "$dest" "${ident[@]}" commit -q -m "$msg" --only --pathspec-from-file="$stage/touched"
 fi
+printf '%s\n' "$sha" >"$dest/.deployed-from"
+flock -u 9
 echo "built $dest from ${sha:0:12} (template + $layer)"

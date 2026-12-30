@@ -1,5 +1,6 @@
 # The run target for this repo, in the format of python/targets.yaml. Point SFCT_TARGETS_FILE at it in a deployment.
-# `verify` is what a run executes before it hands back: the CI commands, in CI's order. Each runs from the repo root.
+# `verify` lists what a run should execute before it hands back: the CI commands, in CI's order, each from the repo root.
+# The engine records it and does not run it yet.
 default: ai-atm-n8n
 targets:
   - id: ai-atm-n8n

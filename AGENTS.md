@@ -72,7 +72,7 @@ Start with `.claude/skills/verify-sfct-shared/SKILL.md`: it starts an isolated c
 | `verify-sfct-web` | the web app in a real browser, with Playwright and chrome-devtools-axi |
 | `verify-sfct-guardrails` | env names, credentials, budget, retries, limits, worker offline |
 | `verify-sfct-sandbox` | the live profile against the GitHub sandbox repo (owner's machine only) |
-| `verify-sfct-workspace` | the AI workspace template in `workspace-template/`, with no stack |
+| `verify-sfct-workspace` | the AI workspace template in `workspace-template/` and the layer in `workspaces/`, with no stack |
 | `verify-sfct-lab` | a running lab UI in a real browser, read-only (needs `SFCT_VERIFY_WEB_URL`) |
 
 Run one with `.claude/skills/verify-sfct-shared/scripts/run.sh <domain>`.

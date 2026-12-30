@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from ruamel.yaml import YAML
 
 import targets
 from targets import TargetError
@@ -97,20 +98,29 @@ def test_resolve_workdir_refuses_a_symlink_out_of_the_checkout(tmp_path):
         targets.resolve_workdir(repo, "link")
 
 
-def test_software_factory_layer_target_carries_the_ci_commands_as_its_verify_list():
-    # The layer's targets file (workspaces/software-factory/targets.yaml) must stay loadable by the engine, and its
-    # verify list must be the commands .github/workflows/ci.yml runs for python and web.
-    layer = Path(__file__).resolve().parents[3] / "workspaces" / "software-factory" / "targets.yaml"
+def _ci_commands(ci: Path) -> tuple[str, ...]:
+    """The run steps of CI's python and web jobs, each prefixed with the directory the job works in."""
+    jobs = YAML(typ="safe").load(ci.read_text())["jobs"]
+    return tuple(
+        f"cd {job} && {step['run']}"
+        for job in ("python", "web")
+        for step in jobs[job]["steps"]
+        if "run" in step
+    )
 
-    reg = targets.load(layer)
+
+def test_software_factory_layer_target_verifies_with_the_commands_ci_runs():
+    # The layer's targets file must load in the engine, and its verify list must stay the python and web commands of
+    # .github/workflows/ci.yml, so a change to either one is noticed.
+    repo = Path(__file__).resolve().parents[3]
+
+    reg = targets.load(repo / "workspaces" / "software-factory" / "targets.yaml")
 
     assert reg.get(None).id == "ai-atm-n8n"
-    assert reg.get("ai-atm-n8n").verify == (
-        "cd python && uv run --frozen ruff format --check",
-        "cd python && uv run --frozen ruff check",
-        "cd python && uv run --frozen pytest",
-        "cd web && npm run fmt:check",
-        "cd web && npm test",
-        "cd web && npm run lint",
-        "cd web && npm run build",
-    )
+    assert reg.get("ai-atm-n8n").verify == _ci_commands(repo / ".github" / "workflows" / "ci.yml")
+
+
+def test_verify_list_is_read_in_order_from_a_registry():
+    reg = targets.parse("targets:\n  - {id: a, name: A, verify: [first, second]}\n")
+
+    assert reg.get("a").verify == ("first", "second")

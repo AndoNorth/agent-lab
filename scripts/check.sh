@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local quality gate: env names, and for the Python and web code format check, lint, type check and unit tests.
-# Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv and the web deps (`cd web && vp install`).
+# Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv, docker (the built workspace copy's preflight checks for it) and the web deps (`cd web && vp install`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,7 +13,7 @@ echo "== workspace template"
 deployed="$(mktemp -d)"
 trap 'rm -rf "$deployed"' EXIT
 ./scripts/build-workspace.sh "$deployed/copy" >/dev/null
-./scripts/check-workspace-template.sh "$deployed/copy" >/dev/null
+./scripts/check-workspace-template.sh "$deployed/copy" | grep -E "^FAIL|workspace template" 
 "$deployed/copy/.claude/hooks/test-guard.sh" | tail -1
 ./scripts/test-build-workspace.sh >/dev/null
 

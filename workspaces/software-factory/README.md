@@ -12,7 +12,7 @@ This folder holds only what is this project's, and `scripts/build-workspace.sh` 
 | `.claude/hooks/local-patterns.txt` | new: extra denied commands |
 | `.claude/hooks/local-cases.sh` | new: guard test cases, run by the template's `test-guard.sh` |
 | `.claude/platform-preflight.sh` | new: checks uv, node and docker |
-| `settings.add.json` | merged into `.claude/settings.json`: its `permissions.allow` entries are appended |
+| `settings.add.json` | merged into `.claude/settings.json`: its `permissions.allow` and `permissions.deny` entries join the template's as a sorted union |
 | `AGENTS.append.md` | appended to `AGENTS.md` |
 
 A file here with the same path as a template file replaces it.
@@ -27,4 +27,5 @@ scripts/build-workspace.sh ~/factory-workspace            # at HEAD
 scripts/build-workspace.sh ~/factory-workspace <commit>   # at a pinned commit
 ```
 
+To use a built copy, point `SFCT_HC_WORKSPACE` (the hc harness) and `SFCT_WORKSPACE_DIR` (the pipelines and worker mount) at it.
 Build at run start, not by symlink: the `hc` harness commits snapshots into the folder it points at, so a link into the repo would let a run see edits to the repo mid-run.

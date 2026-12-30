@@ -18,6 +18,9 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t
 src="$work/src" dest="$work/deployed"
 mkdir "$src"
 git -C "$root" archive HEAD workspace-template workspaces | tar -x -C "$src"
+# A layer file named like a top-level layer file, deeper down, replaces the template's file and is not mistaken for the layer README.
+mkdir -p "$src/workspaces/software-factory/adr"
+echo 'the layer adr index' >"$src/workspaces/software-factory/adr/README.md"
 git -C "$src" init -q && git -C "$src" add -A && git -C "$src" commit -q -m first
 c1="$(git -C "$src" rev-parse HEAD)"
 B() { "$root/scripts/build-workspace.sh" "$dest" "$@" --repo "$src" >/dev/null; }
@@ -25,10 +28,12 @@ B() { "$root/scripts/build-workspace.sh" "$dest" "$@" --repo "$src" >/dev/null; 
 B "$c1"
 same "first build records its commit" "$c1" "$(cat "$dest/.deployed-from")"
 [ -f "$dest/repos/ai-atm-n8n.md" ] && grep -q 'software factory engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
-[ "$(jq -r '.permissions.deny[0]' "$dest/.claude/settings.json")" = "Bash(git push:*)" ] \
+jq -e '.permissions.deny | index("Bash(git push:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& jq -e '.permissions.allow | index("Bash(npm run build:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& ok "settings keep the template's push denial and gain the layer's allowances" || fail "settings were not merged"
-grep -q 'AI workspace template' "$dest/README.md" && ok "the layer's README does not replace the template's" || fail "layer README replaced the template's"
+cmp -s "$src/workspace-template/README.md" "$dest/README.md" && ok "the layer's README does not replace the template's" || fail "layer README replaced the template's"
+
+same "a layer file named README.md below the top level replaces the template's" "the layer adr index" "$(cat "$dest/adr/README.md")"
 
 # Run state, as a run and the hc harness leave it: committed snapshots, a worktree, and uncommitted edits.
 mkdir -p "$dest/runs/r1" "$dest/artifacts/r1" "$dest/worktrees/ai-atm-n8n"
@@ -65,6 +70,22 @@ B "$c1"
 grep -q 'A new core rule' "$dest/.claude/agents/worker.md" && fail "an older build kept a newer core change" || ok "building an older commit restores its core files"
 [ -f "$dest/intent/README.md" ] && ok "a file dropped later is back at the older commit" || fail "older build lacks a file"
 [ -f "$dest/runs/r1/scratch.txt" ] && ok "state survives a rebuild at an older commit" || fail "state lost at older commit"
+
+# A build takes the lock hc dispatch holds in the same folder, and waits or refuses without touching the copy.
+head_before="$(git -C "$dest" rev-parse HEAD)"
+( flock 9; sleep 5 ) 9>"$dest/.git/sfct-dispatch.lock" &
+holder=$!
+sleep 1
+if SFCT_BUILD_LOCK_WAIT_S=1 "$root/scripts/build-workspace.sh" "$dest" "$c2" --repo "$src" >/dev/null 2>&1; then fail "a build ran while the dispatch lock was held"; else ok "a build refuses while the dispatch lock is held"; fi
+same "a refused build leaves the copy's commit and files" "$head_before" "$(git -C "$dest" rev-parse HEAD)"
+wait "$holder"
+B "$c2"
+same "the build runs once the lock is free" "$c2" "$(cat "$dest/.deployed-from")"
+
+# A destination path with a space still rebuilds: the second build reads the manifest the first one wrote.
+spaced="$work/a copy"
+"$root/scripts/build-workspace.sh" "$spaced" "$c1" --repo "$src" >/dev/null && "$root/scripts/build-workspace.sh" "$spaced" "$c2" --repo "$src" >/dev/null \
+	&& same "a destination with a space rebuilds" "$c2" "$(cat "$spaced/.deployed-from")" || fail "a destination with a space failed to rebuild"
 
 # The copy must not be inside the source repository.
 if "$root/scripts/build-workspace.sh" "$src/inside" "$c1" --repo "$src" >/dev/null 2>&1; then fail "a build into the source repository was allowed"; else ok "a build into the source repository is refused"; fi
