@@ -40,7 +40,8 @@ export function UsagePanel({ view }: { view: RunView }) {
     byModel.set(key, entry)
   }
   const models = [...byModel].sort((a, b) => b[1].tokens - a[1].tokens)
-  const { spent_tokens, total_tokens, cost_usd } = view.budget
+  const { spent_tokens, total_tokens, cost_usd, cache_reads_per_token = 1 } = view.budget
+  const cacheReads = sum((r) => r.detail?.cache_read_tokens)
 
   return (
     <Card>
@@ -100,6 +101,11 @@ export function UsagePanel({ view }: { view: RunView }) {
             </tfoot>
           </table>
         </div>
+        {cache_reads_per_token > 1 && cacheReads > 0 ? (
+          <p className="text-[11px] text-muted-foreground">
+            Cache reads count 1 token in {cache_reads_per_token} against the budget.
+          </p>
+        ) : null}
         <ul aria-label="Usage by model" className="flex flex-col gap-1">
           {models.map(([model, m]) => (
             <li key={model}>

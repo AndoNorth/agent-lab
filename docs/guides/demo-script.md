@@ -171,7 +171,7 @@ Every story starts from the Start page: pick the ticket, pick a budget, `Start r
 
 1. Start `#3 HOOK-103` with `100k tokens`, and approve the plan.
    **You see:** within a few seconds the badge turns to `Budget exceeded`.
-   The panel reads `The implement step used 90,000 of its 90,000 tokens and stopped before it was done`, with `Tokens to add` pre-filled with `90000` and an `Extend` button.
+   The panel reads `The implement step used 70,000 of its 70,000 tokens and stopped before it was done`, with `Tokens to add` pre-filled with `70000` and an `Extend` button.
    In the rail the `Implement` step shows a coin icon and `Stopped: budget exhausted` in purple, because it ran out of allowance and did not fail.
 2. Click `Extend`.
    **You see:** `Running`, then the merge request gate with `2 commits`.

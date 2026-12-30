@@ -99,6 +99,8 @@ export interface Budget {
   spent_tokens: number
   cost_usd: number
   phases: { plan: PhaseBudget; implement: PhaseBudget }
+  /** How many cache-read tokens count as one against the allowances. Absent on a run that counted them in full. */
+  cache_reads_per_token?: number
 }
 
 export interface FileChange {
@@ -362,11 +364,12 @@ export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number]
 
 export type Preset = '100k' | '200k' | '400k'
 
-// The agent resends the whole conversation on every model call, so a small edit costs tens of thousands of tokens.
+// The wrapper's presets (python/ticket_agent/budget.py), shown on the Start page. A plan with a Claude token is a Claude
+// Code session like implement, so the plan gets 30 percent.
 export const PRESETS: Record<Preset, { plan: number; implement: number; total: number }> = {
-  '100k': { plan: 10_000, implement: 90_000, total: 100_000 },
-  '200k': { plan: 20_000, implement: 180_000, total: 200_000 },
-  '400k': { plan: 40_000, implement: 360_000, total: 400_000 },
+  '100k': { plan: 30_000, implement: 70_000, total: 100_000 },
+  '200k': { plan: 60_000, implement: 140_000, total: 200_000 },
+  '400k': { plan: 120_000, implement: 280_000, total: 400_000 },
 }
 
 export type TraceKind = 'tool_call' | 'tool_result' | 'text'

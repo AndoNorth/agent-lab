@@ -8,12 +8,17 @@ from temporalio.exceptions import ApplicationError
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeGateway, FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
+from ticket_agent.budget import PRESETS, new_budget
 from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
 
+from .conftest import REAL_IMPLEMENT_SESSION_USAGE, REAL_PLAN_SESSION_USAGE
+
 QUEUE = "guardrail-queue"
 RUN_ID = "run-HOOK-102-aaaaaaaa"
+PLAN_100K = PRESETS["100k"][0]
+IMPLEMENT_200K = PRESETS["200k"][1]
 
 
 def worker(env, n8n, runner, gateway=None):
@@ -122,26 +127,26 @@ async def test_a_job_that_spends_its_allowance_stops_at_budget_exceeded_and_exte
         assert view.gate == {
             "kind": "budget",
             "phase": "implement",
-            "spent": 180_000,
-            "allowance": 180_000,
-            "default_extend_tokens": 180_000,
+            "spent": IMPLEMENT_200K,
+            "allowance": IMPLEMENT_200K,
+            "default_extend_tokens": IMPLEMENT_200K,
         }
         assert [(r.step, r.status) for r in view.steps][-1] == (Step.implement, StepStatus.failed)
         assert view.steps[-1].last_error == "Stopped: budget exhausted"
-        assert view.steps[-1].tokens == 180_000
+        assert view.steps[-1].tokens == IMPLEMENT_200K
 
         assert await act(handle, "extend_budget") == {"state": "RUNNING"}
         view = await at_state(handle, RunState.AWAITING_MR_REVIEW)
 
-    assert view.budget.phases["implement"].allowance == 360_000
-    assert view.budget.total_tokens == 380_000
+    assert view.budget.phases["implement"].allowance == 2 * IMPLEMENT_200K
+    assert view.budget.total_tokens == 200_000 + IMPLEMENT_200K
     assert [r.iteration for r in view.steps if r.step == Step.implement] == [1, 2]
     # Nothing finished is redone: one plan call, and the second job is a new job on the same branch.
     assert len([c for c, _ in n8n.calls if c == "llm-plan"]) == 1
     first, second = runner.started
     assert (first["job_id"], second["job_id"]) == (f"{RUN_ID}-implement-1", f"{RUN_ID}-implement-2")
     assert second["repo"] == first["repo"]
-    assert second["limits"]["max_tokens"] == 180_000
+    assert second["limits"]["max_tokens"] == IMPLEMENT_200K
 
 
 async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(
@@ -161,12 +166,12 @@ async def test_extend_takes_the_given_tokens_and_a_too_small_one_stops_again(
         assert (await rejected(handle, "extend_budget", {"tokens": True})).type == "invalid_payload"
         await act(handle, "extend_budget", {"tokens": 100})
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
-        assert view.budget.phases["implement"].allowance == 180_100
-        assert view.gate["spent"] == 180_000
+        assert view.budget.phases["implement"].allowance == IMPLEMENT_200K + 100
+        assert view.gate["spent"] == IMPLEMENT_200K
         await act(handle, "extend_budget", {"tokens": 5_000})
         view = await at_state(handle, RunState.AWAITING_MR_REVIEW)
 
-    assert view.budget.phases["implement"].allowance == 185_100
+    assert view.budget.phases["implement"].allowance == IMPLEMENT_200K + 5_100
 
 
 async def test_cancel_at_budget_exceeded_ends_the_run_and_releases_the_ticket(
@@ -192,11 +197,11 @@ async def test_a_plan_below_the_minimum_stops_before_any_model_call(
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
     async with worker(skip_env, n8n, FakeRunner(job_result)):
-        handle = await start(skip_env, "100k", min_llm_tokens=10_001)
+        handle = await start(skip_env, "100k", min_llm_tokens=PLAN_100K + 1)
 
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
         assert view.gate["phase"] == "plan"
-        assert view.gate["default_extend_tokens"] == 10_000
+        assert view.gate["default_extend_tokens"] == PLAN_100K
         assert [c for c, _ in n8n.calls if c == "llm-plan"] == []
 
         await act(handle, "extend_budget")
@@ -214,7 +219,7 @@ async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(
     def plan(payload):
         error = next(answers)
         if error:
-            gateway.spend(payload["job_id"], 9_000, 1_000)
+            gateway.spend(payload["job_id"], PLAN_100K - 1_000, 1_000)
             raise error
         return original(payload)
 
@@ -223,8 +228,8 @@ async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(
         handle = await start(skip_env, "100k")
         view = await at_state(handle, RunState.BUDGET_EXCEEDED)
         assert view.gate["phase"] == "plan"
-        assert view.budget.phases["plan"].spent == 10_000
-        assert gateway.allowances == {f"{RUN_ID}-plan-1": 10_000}
+        assert view.budget.phases["plan"].spent == PLAN_100K
+        assert gateway.allowances == {f"{RUN_ID}-plan-1": PLAN_100K}
 
         await act(handle, "extend_budget")
         view = await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
@@ -233,7 +238,72 @@ async def test_a_plan_the_gateway_refuses_for_budget_becomes_the_budget_gate(
         StepStatus.failed,
         StepStatus.done,
     ]
-    assert gateway.allowances[f"{RUN_ID}-plan-2"] == 10_000
+    assert gateway.allowances[f"{RUN_ID}-plan-2"] == PLAN_100K
+
+
+def real_sessions(job_result):
+    """A runner whose plan and implement sessions report what a real run's sessions did."""
+
+    def make(job):
+        if job.get("kind") == "plan":
+            return {
+                "outcome": "done",
+                "branch": job["repo"]["branch"],
+                "commit_count": 0,
+                "files_changed": [],
+                "usage": REAL_PLAN_SESSION_USAGE,
+                "plan": {"outcome": "plan", "plan_md": "## Plan", "confidence": "high"},
+            }
+        return {**job_result(job), "usage": REAL_IMPLEMENT_SESSION_USAGE}
+
+    return make
+
+
+async def test_a_claude_code_run_on_the_smallest_preset_plans_twice_without_a_budget_stop(
+    skip_env, n8n_results, job_result
+):
+    """The ask: on 100k a Claude Code run can plan, be sent back once and plan again without stopping at the budget
+    gate. One real plan session used to spend more than the plan's whole share, so the re-plan stopped at once."""
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(real_sessions(job_result))):
+        handle = await start(skip_env, "100k", secret_handle="h-1", claude_model="haiku")
+        await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
+        await act(handle, "reject_plan", {"feedback": "Keep the change to the signing helper."})
+        await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
+        await act(handle, "approve_plan")
+        view = await at_state(handle, RunState.AWAITING_MR_REVIEW)
+        await handle.cancel()
+
+    assert [r.status for r in view.steps if r.step == Step.plan] == [StepStatus.done] * 2
+    # No Extend was needed, and both phases still fit their share rather than slipping past the gate.
+    for phase, allowance in zip(("plan", "implement"), PRESETS["100k"], strict=True):
+        assert view.budget.phases[phase].allowance == allowance
+        assert view.budget.phases[phase].spent <= allowance
+
+
+async def test_a_run_started_before_plan_sessions_keeps_its_old_budget(
+    skip_env, n8n_results, job_result, monkeypatch
+):
+    """Runs in flight must replay to the same budget gates. `workflow.patched` is False on their histories, here it is
+    forced False for a fresh run."""
+    from temporalio import workflow
+
+    monkeypatch.setattr(workflow, "patched", lambda patch_id: patch_id != "plan-session-budget")
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(skip_env, n8n, FakeRunner(real_sessions(job_result))):
+        handle = await start(skip_env, "100k", secret_handle="h-1", claude_model="haiku")
+        await at_state(handle, RunState.AWAITING_PLAN_APPROVAL)
+        await act(handle, "reject_plan", {"feedback": "Keep the change to the signing helper."})
+        view = await at_state(handle, RunState.BUDGET_EXCEEDED)
+        await handle.cancel()
+
+    old = new_budget("100k", before_plan_sessions=True)
+    assert view.budget.phases["plan"].allowance == old.phases["plan"].allowance
+    assert view.gate["default_extend_tokens"] == old.phases["plan"].allowance
+    assert view.budget.phases["plan"].spent == sum(
+        REAL_PLAN_SESSION_USAGE[k]
+        for k in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens")
+    )
 
 
 async def test_the_gateway_ledger_replaces_the_reported_usage(skip_env, n8n_results, job_result):

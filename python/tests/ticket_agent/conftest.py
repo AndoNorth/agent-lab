@@ -3,6 +3,23 @@ import asyncio
 import pytest
 from temporalio.testing import WorkflowEnvironment
 
+# What the two sessions of one real run reported: Claude Code on Haiku 5.5 at low effort, on a small ticket, through
+# the dispatch host. The plan session alone spent more than the 100k preset's old plan share.
+REAL_PLAN_SESSION_USAGE = {
+    "input_tokens": 4,
+    "output_tokens": 2_195,
+    "cache_read_tokens": 11_080,
+    "cache_creation_tokens": 5_094,
+    "model": "haiku",
+}
+REAL_IMPLEMENT_SESSION_USAGE = {
+    "input_tokens": 6,
+    "output_tokens": 1_566,
+    "cache_read_tokens": 22_727,
+    "cache_creation_tokens": 7_233,
+    "model": "haiku",
+}
+
 
 @pytest.fixture
 async def skip_env():

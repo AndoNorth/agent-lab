@@ -10,7 +10,7 @@ from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
     from ticket_agent import mr as mr_text
-    from ticket_agent.budget import cost_usd, default_extend_tokens, new_budget
+    from ticket_agent.budget import cost_usd, counted_tokens, default_extend_tokens, new_budget
     from ticket_agent.models import RunInput, RunState, RunView, Step, StepRow, StepStatus
 
 # What `act` accepts in each waiting state. Any other action or state is `invalid_state`.
@@ -106,10 +106,13 @@ _CI_SUMMARY_CHARS = 1500
 class TicketToMrWorkflow:
     @workflow.init
     def __init__(self, inp: RunInput) -> None:
+        # A run that started before the budget was sized for plan sessions keeps the old split and counts cache reads
+        # in full, so its history replays to the same budget gates.
+        self._before_plan_sessions = not workflow.patched("plan-session-budget")
         self._view = RunView(
             run_id=workflow.info().workflow_id,
             state=RunState.RUNNING,
-            budget=new_budget(inp.preset),
+            budget=new_budget(inp.preset, before_plan_sessions=self._before_plan_sessions),
             own_claude_token=bool(inp.secret_handle),
             owner=inp.owner,
             pipeline=inp.pipeline,
@@ -1044,13 +1047,18 @@ class TicketToMrWorkflow:
             "phase": phase,
             "spent": budget.spent,
             "allowance": budget.allowance,
-            "default_extend_tokens": default_extend_tokens(view.budget.preset, phase),
+            "default_extend_tokens": self._default_extend_tokens(phase),
         }
         await workflow.wait_condition(lambda: self._decision is not None)
         _, payload = self._decision
-        tokens = payload.get("tokens") or default_extend_tokens(view.budget.preset, phase)
+        tokens = payload.get("tokens") or self._default_extend_tokens(phase)
         budget.allowance += tokens
         view.budget.total_tokens += tokens
+
+    def _default_extend_tokens(self, phase: str) -> int:
+        return default_extend_tokens(
+            self._view.budget.preset, phase, before_plan_sessions=self._before_plan_sessions
+        )
 
     def _spend(self, phase: str, result: dict, row: StepRow) -> None:
         usage = result["usage"]
@@ -1059,10 +1067,9 @@ class TicketToMrWorkflow:
             usage.get("cache_read_tokens", 0),
             usage.get("cache_creation_tokens", 0),
         )
-        # Cached prompt tokens are work the model did, so the budget counts them and the price covers them too.
-        tokens = input_tokens + output_tokens + cache_read + cache_creation
-        cost = cost_usd(input_tokens, output_tokens, usage.get("model"), cache_read, cache_creation)
         budget = self._view.budget
+        tokens = counted_tokens(budget, usage)
+        cost = cost_usd(input_tokens, output_tokens, usage.get("model"), cache_read, cache_creation)
         budget.phases[phase].spent += tokens
         budget.spent_tokens += tokens
         budget.cost_usd = round(budget.cost_usd + cost, 6)

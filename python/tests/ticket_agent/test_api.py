@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ticket_agent.api import create_app
-from ticket_agent.budget import new_budget
+from ticket_agent.budget import PRESETS, new_budget
 from ticket_agent.config import Settings
 from ticket_agent.models import ACTIONS, RunState, RunSummary, RunView
 from ticket_agent.service import (
@@ -256,7 +256,7 @@ def test_get_run_returns_the_view(client, service):
     body = response.json()
     assert response.status_code == 200
     assert body["state"] == "RUNNING"
-    assert body["budget"]["phases"]["plan"]["allowance"] == 20_000
+    assert body["budget"]["phases"]["plan"]["allowance"] == PRESETS["200k"][0]
     assert body["steps"] == []
 
 

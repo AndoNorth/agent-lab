@@ -69,7 +69,7 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		await page.getByRole("radio", { name: TICKET_TITLE }).check();
 		ev.check("Start enabled with a ticket only", await start.isEnabled(), false);
 		await page.getByRole("radio", { name: "100k tokens" }).check();
-		ev.check("budget split shown", (await page.locator("p").filter({ hasText: "Total 100,000" }).textContent())?.replace(/\s+/g, " ").trim(), "Total 100,000 · Plan 10,000 · Implement 90,000");
+		ev.check("budget split shown", (await page.locator("p").filter({ hasText: "Total 100,000" }).textContent())?.replace(/\s+/g, " ").trim(), "Total 100,000 · Plan 30,000 · Implement 70,000");
 		ev.check("Start enabled with both", await start.isEnabled(), true);
 		await ev.shot(page, "start-ready");
 	});

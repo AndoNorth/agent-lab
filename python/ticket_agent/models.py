@@ -134,6 +134,9 @@ class Budget:
     phases: dict[str, PhaseBudget]
     spent_tokens: int = 0
     cost_usd: float = 0.0
+    # How many cache-read tokens count as one against the allowances. A view without it is from a run that counted them
+    # in full.
+    cache_reads_per_token: int = 1
 
 
 @dataclass

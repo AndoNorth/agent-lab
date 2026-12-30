@@ -705,17 +705,24 @@ The run waits in `AWAITING_ANSWER` and the UI shows a prompt box.
 
 ### Budget
 
-- Presets with a fixed phase split baked in, sized from the spike and the first live runs (decision O5, "Observed results (slice 5)"):
+- Presets with a fixed phase split baked in, sized from the spike and the first live runs (decision O5, "Observed results (slice 5)"), then from a Claude Code plan session:
 
 | Preset | Plan allowance | Implement allowance |
 |---|---|---|
-| 100k | 10k | 90k |
-| 200k | 20k | 180k |
-| 400k | 40k | 360k |
+| 100k | 30k | 70k |
+| 200k | 60k | 140k |
+| 400k | 120k | 280k |
 
+- The first split gave the plan 10 percent, which held a one-call plan of about 3k tokens.
+  A plan with a run token is a Claude Code session, and one Haiku plan session on a small ticket counted 8.4k under the counting rule below, so the plan gets 30 percent and two plans fit in the smallest preset.
+  A run started before the change keeps the 10 percent split, through `workflow.patched("plan-session-budget")`.
 - Plan covers `plan`, question rounds and re-plans.
   Implement covers `implement` and rework.
   The total is the sum, tracked alongside the phases.
+- A step counts its input, output and cache write tokens in full, and one token for every 10 cache read tokens, rounded up.
+  A cache read costs about a tenth of an input token, and a Claude Code session rereads its own context on every turn, so counted in full the reads made up most of a session's count.
+  A run started before the change counts cache reads in full.
+  The step row keeps the raw counts, and cost uses all four at their own rates.
 - Counts come from real usage: Ollama reports `prompt_eval_count` and `eval_count` natively, and on its Anthropic-compatible endpoint as `usage.input_tokens` and `usage.output_tokens`, which its docs call approximations from the model tokenizer.
   The gateway records them per call (guardrails slice).
   Before then the activity result `usage` is the count.
