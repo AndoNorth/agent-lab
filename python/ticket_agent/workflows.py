@@ -1069,7 +1069,14 @@ class TicketToMrWorkflow:
         )
         budget = self._view.budget
         tokens = counted_tokens(budget, usage)
-        cost = cost_usd(input_tokens, output_tokens, usage.get("model"), cache_read, cache_creation)
+        cost = cost_usd(
+            input_tokens,
+            output_tokens,
+            usage.get("model"),
+            cache_read,
+            cache_creation,
+            usage.get("requests") or 0,
+        )
         budget.phases[phase].spent += tokens
         budget.spent_tokens += tokens
         budget.cost_usd = round(budget.cost_usd + cost, 6)
