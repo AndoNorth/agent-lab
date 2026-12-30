@@ -32,7 +32,7 @@ The captain answered all six on the round 2 card; recommendations and answers ar
 
 Two findings of the review needed a call, and the captain made both.
 
-1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run (`python/ticket_agent/service.py`), so it cannot give a wait. Decided: the engine adds the current step row's `started_at` to the run list's summary, and a card counts its time in column from it. A gate step starts when its wait begins, so for a Waiting on you card it is the wait so far. This is a small engine change inside story 1.
+1. **A card's time in column.** `updated_at` in the run list is the run's start time for every open run (`python/ticket_agent/service.py`), so it cannot give a wait. Decided: the engine adds the current step row's `started_at` to the run list's summary, and a card counts its time in column from it. A gate step starts when its wait begins, so for the five gate states it is the wait so far. For a paused, failed or budget-stopped run the last row is the step that stopped, or the last finished step, so the number also counts that step's own run, and a Running card's number restarts at each step. This is a small engine change inside story 1.
 2. **The run page panel.** The run page already shows waiting against working in its header and each step's time in its timeline and Usage table. Decided: a new panel with time, token and cost bars, as designed in "The run page: where time and tokens went". It adds the share of each step and the largest one, which the page does not show.
 
 ## Problem
@@ -113,7 +113,7 @@ A paused run needs a person too, because every pause, the inference limit's incl
 
 - The issue key and title, the state badge the app already draws, and the current step.
 - Cost so far and tokens against the budget, from the run summary.
-- How long the card has been in its column. Counted from the current step's `started_at`, which story 1 adds to the run summary, because `updated_at` is the start time of every open run today.
+- How long the card has been in its column. Counted from the current step's `started_at`, which story 1 adds to the run summary, because `updated_at` is the start time of every open run today. It is the wait so far only for the five gate states; for a paused, failed or budget-stopped run it also counts the step that stopped, and for a Running card it is the time in the current step.
 - The action buttons of the next section. The card opens the run page when pressed anywhere else.
 
 A Waiting on you card is drawn with the warning colour of the badge, so the column reads at a glance.
@@ -208,7 +208,7 @@ The mock stack seeds issues, not finished runs, so the proofs that show a popula
    Start with the budget preset, the approval peeks, Answer links to the run page, Pause, Resume, Cancel, Extend budget and Restart, all through `web/src/lib/actions.ts` and the existing API calls.
    Proof: `verify-sfct-web`: approve the plan from the board and see the same run state the API reports. A stale card is refused with the 409 message. Cancel from the board shows the run as Cancelled in Done.
 3. **Run page: where time and tokens went.**
-   The panel of the section above, from the step rows. Gate waits and the resource peak are added when the metrics API serves `GET /runs/{run_id}/metrics`.
+   The panel of the section above, from the step rows. The gate waits of an ended run whose workflow is gone, and the resource peak, are added when the metrics API serves `GET /runs/{run_id}/metrics`.
    Proof: a finished mock run's panel names its largest step, and the time bar's waiting part equals the run page's existing working and waiting split. Waits on none to start, on metrics story 2 for an ended run whose workflow is gone, and on metrics stories 3 and 4 for the resource peak.
 4. **Flow strip and waits at gates.**
    The flow tiles on the board and the waits-at-gates bars on `/resources`.
