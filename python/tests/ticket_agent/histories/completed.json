@@ -25,7 +25,7 @@
         "workflowRunTimeout": "315360000s",
         "workflowTaskTimeout": "10s",
         "originalExecutionRunId": "39e17eb6-cefa-4eaf-a4ad-eede9b834ed5",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "firstExecutionRunId": "39e17eb6-cefa-4eaf-a4ad-eede9b834ed5",
         "attempt": 1,
         "firstWorkflowTaskBackoff": "0s",
@@ -50,7 +50,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "2",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "304"
       }
     },
@@ -60,7 +60,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "2",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {
           "coreUsedFlags": [
@@ -130,7 +130,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "6",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "635"
       }
     },
@@ -140,7 +140,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "6",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -152,7 +152,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "5",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -173,7 +173,7 @@
         },
         "scheduledEventId": "5",
         "startedEventId": "8",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -194,7 +194,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "11",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "1142"
       }
     },
@@ -204,7 +204,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "11",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -260,7 +260,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "14",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -281,7 +281,7 @@
         },
         "scheduledEventId": "14",
         "startedEventId": "15",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -302,7 +302,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "17",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "1638"
       }
     },
@@ -312,7 +312,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "17",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -362,7 +362,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "20",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -383,7 +383,7 @@
         },
         "scheduledEventId": "20",
         "startedEventId": "21",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -404,7 +404,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "23",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "2348"
       }
     },
@@ -414,7 +414,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "23",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -498,7 +498,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "26",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -519,7 +519,7 @@
         },
         "scheduledEventId": "26",
         "startedEventId": "27",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -540,7 +540,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "29",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "3393"
       }
     },
@@ -550,7 +550,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "29",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -606,7 +606,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "32",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -627,7 +627,7 @@
         },
         "scheduledEventId": "32",
         "startedEventId": "33",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -648,7 +648,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "35",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "3897"
       }
     },
@@ -658,7 +658,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "35",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -682,7 +682,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "38",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "4063"
       }
     },
@@ -692,7 +692,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "38",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -709,7 +709,7 @@
         "acceptedRequest": {
           "meta": {
             "updateId": "af510f4e-bba9-4434-a65d-7f6e67acce0d",
-            "identity": "1485483@DESKTOP-J3BG49E"
+            "identity": "1485483@worker-host"
           },
           "input": {
             "name": "act",
@@ -739,7 +739,7 @@
       "workflowExecutionUpdateCompletedEventAttributes": {
         "meta": {
           "updateId": "af510f4e-bba9-4434-a65d-7f6e67acce0d",
-          "identity": "1485483@DESKTOP-J3BG49E"
+          "identity": "1485483@worker-host"
         },
         "outcome": {
           "success": {
@@ -805,7 +805,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "43",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -826,7 +826,7 @@
         },
         "scheduledEventId": "43",
         "startedEventId": "44",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -847,7 +847,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "46",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "4950"
       }
     },
@@ -857,7 +857,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "46",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -959,7 +959,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "49",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -980,7 +980,7 @@
         },
         "scheduledEventId": "49",
         "startedEventId": "50",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -1001,7 +1001,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "52",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "6216"
       }
     },
@@ -1011,7 +1011,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "52",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -1079,7 +1079,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "55",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -1100,7 +1100,7 @@
         },
         "scheduledEventId": "55",
         "startedEventId": "56",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -1121,7 +1121,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "58",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "7179"
       }
     },
@@ -1131,7 +1131,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "58",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -1187,7 +1187,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "61",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -1208,7 +1208,7 @@
         },
         "scheduledEventId": "61",
         "startedEventId": "62",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -1229,7 +1229,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "64",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "7679"
       }
     },
@@ -1239,7 +1239,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "64",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -1263,7 +1263,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "67",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "7845"
       }
     },
@@ -1273,7 +1273,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "67",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -1290,7 +1290,7 @@
         "acceptedRequest": {
           "meta": {
             "updateId": "eb729a1d-752d-4e6d-9625-abcb5df72443",
-            "identity": "1485483@DESKTOP-J3BG49E"
+            "identity": "1485483@worker-host"
           },
           "input": {
             "name": "act",
@@ -1320,7 +1320,7 @@
       "workflowExecutionUpdateCompletedEventAttributes": {
         "meta": {
           "updateId": "eb729a1d-752d-4e6d-9625-abcb5df72443",
-          "identity": "1485483@DESKTOP-J3BG49E"
+          "identity": "1485483@worker-host"
         },
         "outcome": {
           "success": {
@@ -1392,7 +1392,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "72",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -1413,7 +1413,7 @@
         },
         "scheduledEventId": "72",
         "startedEventId": "73",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -1434,7 +1434,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "75",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "8912"
       }
     },
@@ -1444,7 +1444,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "75",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}
@@ -1500,7 +1500,7 @@
       "eventType": "EVENT_TYPE_ACTIVITY_TASK_STARTED",
       "activityTaskStartedEventAttributes": {
         "scheduledEventId": "78",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "attempt": 1
       }
     },
@@ -1521,7 +1521,7 @@
         },
         "scheduledEventId": "78",
         "startedEventId": "79",
-        "identity": "1485483@DESKTOP-J3BG49E"
+        "identity": "1485483@worker-host"
       }
     },
     {
@@ -1542,7 +1542,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_STARTED",
       "workflowTaskStartedEventAttributes": {
         "scheduledEventId": "81",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "historySizeBytes": "9403"
       }
     },
@@ -1552,7 +1552,7 @@
       "eventType": "EVENT_TYPE_WORKFLOW_TASK_COMPLETED",
       "workflowTaskCompletedEventAttributes": {
         "scheduledEventId": "81",
-        "identity": "1485483@DESKTOP-J3BG49E",
+        "identity": "1485483@worker-host",
         "binaryChecksum": "9991fa134b1c36299ad0397a1be19d5b",
         "sdkMetadata": {},
         "meteringMetadata": {}

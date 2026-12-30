@@ -158,4 +158,4 @@ Bugs found by the live run and fixed: the runner could not resolve the lab host 
 - `python/agent_runner/jobs.py`, `python/agent_runner/harness/hc_dispatch.py`
 - `workflows/api-secrets.json`, `web/src/features/start/StartPage.tsx`, `web/src/lib/api.ts`
 - `scripts/check-token-leak.sh`, `scripts/test-check-token-leak.sh`
-- Operator docs of the ozzy2 lab (its operator repo, `cs-agent-lab-support`): `docs/factory-spike.md`, `rollout.md`, `runbook.md`
+- Operator docs of the first lab (its operator repo): `docs/factory-spike.md`, `rollout.md`, `runbook.md`
