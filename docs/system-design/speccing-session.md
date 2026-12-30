@@ -187,7 +187,7 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
 The example is illustrative, with an invented ticket, and the schema in piece 1 is the contract.
 Its rules, which the engine's check enforces:
 
-- `tier` is one of `ask`, `agent` and `fact`. An `agent` decision needs a `reason`, and a `fact` needs a `citation`.
+- `tier` is one of `ask`, `agent` and `fact`. Every decision that is not a fact needs options, a recommendation and a `reason`, and a `fact` needs a `citation`.
 - A decision may carry the marks `reverses`, `touches`, `ticket_asks` and `approaches`, which the must-ask rules read.
 - A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, and enforces the cap and the cut. The shaper's ratings and marks still decide what qualifies to be asked.
 - At most `ask_cap` decisions are `ask` and open, and never more than 10.
@@ -347,7 +347,7 @@ The `verify-sfct-*` commands are run through `.claude/skills/verify-sfct-shared/
 
 | Piece | Story | Acceptance |
 | ----- | ----- | ---------- |
-| 1 | **Spec contract** (`theme: factory`): the schema for `spec.json`, the tier, rating, rank, reason and citation fields, versions with `parent`, the engine's floor-and-cap cut, `spec.md` rendered from it, and `implement` reading it. | `cd python && uv run --frozen pytest -q tests/runner/test_artifacts.py` refuses an agent call with no reason, a fact with no citation and an agent call that carries a must-ask mark, and the cut asks exactly the decisions above the floor, at most 10. `run.sh workflow` passes. |
+| 1 | **Spec contract** (`theme: factory`): the schema for `spec.json`, the tier, rating, rank, reason and citation fields, versions with `parent`, the engine's floor-and-cap cut, `spec.md` rendered from it, and `implement` reading it. | `cd python && uv run --frozen pytest -q tests/runner/test_artifacts.py` refuses an ask or agent decision with no options, recommendation or reason, a fact with no citation and an agent call that carries a must-ask mark, and the cut asks exactly the decisions above the floor, at most 10. `run.sh workflow` passes. |
 | 2 | **Shape and Investigate write files** (`theme: factory`), adopting #151. | A canned reply with text before the first marker no longer fails, and a repair turn names only the bad file. `run.sh workflow` passes. |
 | 3 | **Decision triage in the shaper** (`theme: factory`): ratings, must-ask marks, re-ranking each round, counts in `run.json`. | On the fake harness a 24-decision round asks only the decisions above the floor and lists the rest, and a decision that reverses an ADR is always asked. `run.sh workflow` passes. |
 | 4 | **Two spec templates and the choice at Start** (`theme: factory`): `workspace-template/spec-templates/`, the adapted skill, `spec_template` in pipelines, a template select on the Start page. | `run.sh workspace` passes, and `run.sh web` starts the mock stack's HOOK-102 with each template. |
