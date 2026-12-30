@@ -2,7 +2,7 @@
 status: draft
 date: 2026-12-30
 updated: 2026-12-30
-issues: [181, 182, 183]
+issues: [181, 182, 183, 231]
 scope: [direction, vision, web, workspace, metrics, releases]
 ---
 
@@ -19,7 +19,7 @@ Without that written down, each design page assumes a different future, and the 
 
 - Say what the factory is for, in one place that the README and ARCHITECTURE.md link to.
 - Name the parts of the direction, so a design page can say which part it serves.
-- Name the epics that carry the direction, the three to start now and the five that wait.
+- Name the epics that carry the direction, the four to start now and the five that wait.
 - Say which parts of the open alignment report (PR #180) this direction carries and which it leaves.
 
 ## Non-Goals
@@ -91,6 +91,10 @@ Each epic is a GitHub issue from the [epic template](../../.github/ISSUE_TEMPLAT
    - Rename: the project becomes `agent-lab` before the repo is made public and before v0.1.0, so the first release ships under that name.
    - Release titles: a check that holds pull request titles to the convention, squash merges that take the pull request title, and the choice of making the repo public so the check can block a merge, after a scan of its history for secrets and private names.
    - Release workflow: one engine version from tags, the next version from the commit types, a Release button, and the version shown in the web app and in run records.
+
+4. **Interactive speccing** (#231, `theme: factory`).
+   - Speccing session design ([speccing-session.md](speccing-session.md)): a spec of diagrams and decisions with tiers, ratings and versions, one `spec.json` contract, and two templates chosen at Start, decision cards and the superpowers spec.
+   - Build pieces: the spec contract, files instead of inline replies, decision triage, the two templates, the decisions and spec views, draw.io diagrams, proof on both templates, and spec-only runs.
 
 ## Later epics
 
