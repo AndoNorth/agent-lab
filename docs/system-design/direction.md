@@ -26,7 +26,7 @@ Without that written down, each design page assumes a different future, and the 
 
 - Designing any part. Each part gets its own design page, filed as one piece of an epic.
 - The initial software delivery pipeline for a project. How a ticket becomes a merged change stays as built, and refining it is a later epic.
-- Renaming the project. The name is settled below as a later step and is not done by this page.
+- Renaming the project. The name is settled below, and a piece of the Releases epic does the rename, not this page.
 
 ## Direction
 
