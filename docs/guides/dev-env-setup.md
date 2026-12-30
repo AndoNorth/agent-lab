@@ -352,6 +352,9 @@ export SFCT_N8N_URL=http://localhost:15678 SFCT_MOCK_ADMIN_DIRECT_URL=http://loc
 ./scripts/stack.sh mock up
 ```
 
+`./scripts/stack.sh mock down` with the same variables stops the copy and removes its network, which `up` created.
+Each network holds a subnet of Docker's address pools, so copies left up or stopped without `down` keep theirs, and enough of them stop a new copy from starting.
+
 ### Known limits of this slice
 
 - The GitHub backend does not use ETags, because the polling (one run-sync per open run page, every 20s) is far under the rate limit.

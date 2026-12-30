@@ -27,7 +27,9 @@ http://localhost:8400     inference gateway: every model call, token ledger, lim
 | Temporal | `stacks/temporal/` | The Temporal dev server (SQLite), for durable workflows |
 | Ticket agent | `stacks/ticket-agent/` | The wrapper API, the Temporal worker, the agent runner and the inference gateway, plus services chosen by profile |
 
-The stacks share one Docker network, `ai-atm`, so create it once with `docker network create ai-atm`.
+The stacks share one Docker network, `ai-atm`.
+`scripts/stack.sh up` creates it when it is missing, and `down` removes that network again once no container is on it.
+To run the compose files by hand, create it once with `docker network create ai-atm`; `stack.sh down` leaves a network made that way.
 
 ## Profiles
 

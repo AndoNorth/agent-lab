@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Local quality gate: env names, and for the Python and web code format check, lint, type check and unit tests.
-# Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv, docker (the built workspace copy's preflight checks for it) and the web deps (`cd web && vp install`).
+# Not the slow stack checks (check-ticket-agent.sh and friends). Needs uv, a running Docker (the built workspace copy's preflight checks for the CLI, and the
+# stack network test uses the daemon) and the web deps (`cd web && vp install`).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # As a pre-push hook in a linked worktree git exports GIT_DIR, which would point the scratch repos below at the real one.
@@ -21,6 +22,9 @@ trap 'rm -rf "$deployed"' EXIT
 
 echo "== verify-owed"
 ./scripts/test-verify-owed.sh | tail -1
+
+echo "== stack network"
+./scripts/test-stack-network.sh | grep -E "^FAIL|^stack network"
 
 echo "== python: format, lint, tests"
 (

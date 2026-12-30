@@ -63,6 +63,7 @@ python/tests/test_*.py                      area=stacks-scripts
 stacks/**                                   area=stacks-scripts verify=workflow
 scripts/**                                  area=stacks-scripts
 scripts/stack.sh                            verify=workflow
+scripts/lib/stack-network.sh                verify=workflow
 scripts/check-ports.sh                      verify=ports
 scripts/check-ticket-agent.sh               verify=workflow
 scripts/check-local-backends.sh             verify=workflow

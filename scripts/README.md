@@ -8,7 +8,7 @@ Each script's header comment says what it needs and what it prints.
 
 | Script | Does |
 | ------ | ---- |
-| [stack.sh](stack.sh) | Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n workflows. `SFCT_MOCK_DISPATCH_KEY` adds the mock stack's stand-in dispatch host, and `SFCT_DISPATCH_CLAUDE=real` gives it the runner's own `claude` |
+| [stack.sh](stack.sh) | Starts or stops the three stacks (Temporal, n8n, ticket-agent) in one profile, then deploys the n8n workflows. `down` also removes the shared network `up` created, once no container is on it. `SFCT_MOCK_DISPATCH_KEY` adds the mock stack's stand-in dispatch host, and `SFCT_DISPATCH_CLAUDE=real` gives it the runner's own `claude` |
 | [bootstrap-n8n-owner.sh](bootstrap-n8n-owner.sh) | Turns a fresh n8n with no owner into one the deploy and check scripts can drive, with instance-level MCP on |
 | [ollama-private.sh](ollama-private.sh) | Runs a private Ollama for the live profile with the context length the harness needs |
 
@@ -22,6 +22,7 @@ Each script's header comment says what it needs and what it prints.
 | [check-workspace-template.sh](check-workspace-template.sh) | Checks the AI workspace template in `workspace-template/` |
 | [build-workspace.sh](build-workspace.sh) | Builds a deployed AI workspace from `workspace-template/` plus a layer from `workspaces/` at a commit, leaving the copy's run state alone |
 | [test-build-workspace.sh](test-build-workspace.sh) | Tests that build keeps a copy's run records, artifacts, worktrees and uncommitted work |
+| [test-stack-network.sh](test-stack-network.sh) | Tests that `stack.sh down` removes the network `up` created only once no container, running or stopped, is on it, on the real Docker daemon with a stack suffix of its own |
 | [export-diagrams.sh](export-diagrams.sh) | Regenerates the stale `.drawio.svg` exports, or with `--check` tells you one is stale or an embed names a missing export |
 
 ## Check the running system
