@@ -9,6 +9,7 @@
 #      request is open
 #   3. a ticket without the label cannot be run: the run fails reading it
 #   4. the mock JIRA holds the same tickets, byte for byte, after the runs: nothing was written
+# The runs it started are cancelled when the check ends, so a failed check leaves no open run to stop the next backend switch.
 #
 # Needs the stack up with the JIRA tracker (the mock profile needs no GPU, network, token or JIRA login):
 #   SFCT_TRACKER_BACKEND=jira ./scripts/stack.sh mock up
@@ -52,7 +53,15 @@ PROFILE="$(api "$SFCT_N8N_URL/webhook/profile")"
   || { echo "the stack is not running the JIRA tracker: $PROFILE" >&2; exit 2; }
 echo "jira tracker check: ticket $TICKET_ID"
 BEFORE="$(mktemp)"
-trap 'rm -f "$BEFORE"' EXIT
+# A run that stops short of COMPLETED is still open (a failed run waits for a restart), and stack.sh refuses the next
+# backend switch while it is. So the two runs this check starts are cancelled on any exit, and only those, since the stack
+# may be a person's own.
+cleanup() {
+  local id
+  for id in ${RUN_ID:-} ${BAD:-}; do cancel_run "$id" || true; done
+  rm -f "$BEFORE"
+}
+trap cleanup EXIT
 jira_state >"$BEFORE"
 
 echo "the Start page"
