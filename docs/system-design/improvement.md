@@ -114,7 +114,7 @@ A merged suggestion that the metric does not support (see "Did it help") can be 
 
 This is the rule the rest of the design keeps.
 
-- A suggestion changes no file by itself. It opens a pull request, and only the code host's merge changes the workspace.
+- A suggestion changes no file by itself. It opens a pull request, on its own for the mechanical kinds, and only the code host's merge changes the workspace.
 - A suggestion cannot merge its own pull request, mark it ready, approve it or change a branch rule. The only write it makes to the code host is a branch, a commit on it and a pull request.
 - The deployed copy changes only when a person builds it (`build-workspace.sh` at a run start), as today. A merged suggestion therefore reaches runs after the next build, and the Workspace page shows "behind by 1" until then.
 - A suggestion cannot loosen the guard on its own. It may add an allow entry for a command a person reviews, and it never removes a denied pattern.
@@ -162,13 +162,13 @@ The side reads them from two new endpoints behind the same webhook pattern as th
 
 ## Round 2 questions
 
-Each has a recommendation and a default that applies if no one answers.
+The captain answered all five.
 
-1. **Who opens the pull request?** Recommended and default: a person presses Open pull request on a suggestion. The alternative lets the factory open it as soon as the trigger holds, for the three mechanical kinds. That saves a click and fills the repo with pull requests nobody asked for while the thresholds are untested. Either way a person merges.
-2. **How far may a guard suggestion go?** Recommended and default: it may propose an allow entry for a command, or a note in the repo card, and may never propose removing a denied pattern. The alternative lets it propose pattern removals as a pull request too, which saves a manual edit and puts the one file that stops destructive commands in the suggestion list.
-3. **Are the thresholds right?** Recommended and default: 3 runs in 30 days, across 2 tickets for the check kind; 30 percent send-back rate over 5 runs for the rework kind. Lower numbers produce suggestions sooner and more of them wrong. The settings change them without a rebuild.
-4. **Is the verdict rule enough?** Recommended and default: 10 runs per side, at least 5, and a 30 percent move. Wider sides take longer to say anything. A single repo with a few runs a week reaches a verdict in weeks, not days, and the side shows that wait.
-5. **May a model group the repeated questions and the feedback?** Recommended and default: no, exact and word-overlap matching only, so a lesson has no model cost and is explainable. The alternative uses a Haiku-class call to group near-matches, which finds more lessons and costs tokens each hour.
+1. **Who opens the pull request?** Answered: the factory opens it on its own for the three mechanical kinds, and a person merges. The rework kind still waits for a person to press Open pull request. Two limits are mine, not the captain's: at most 3 suggestion pull requests are open at once, and a lesson whose pull request a person closed unmerged is dismissed until another full window of new runs repeats it. That keeps untested thresholds from filling the repo. `SFCT_IMPROVE_AUTO_OPEN` (default on) and `SFCT_IMPROVE_MAX_OPEN` (default 3) set them.
+2. **How far may a guard suggestion go?** Answered, as recommended: it may propose an allow entry or a card note and never a pattern removal.
+3. **Are the thresholds right?** Answered, as recommended: 3 runs in 30 days (2 tickets for checks); 30 percent send-back over 5 runs.
+4. **Is the verdict rule enough?** Answered, as recommended: 10 runs a side, at least 5, a 30 percent move.
+5. **May a model group the repeated questions and the feedback?** Answered: yes. The captain's words also describe how a model should present many decisions: make the small ones itself, keep them all for review, and show the top 5 or 10 first. That describes the interactive speccing session, a different part of the factory, and is carried to its own epic proposal. Here a Haiku-class call groups near-matching questions and feedback once an hour (`SFCT_IMPROVE_GROUP_WITH_MODEL`, default on), and each lesson shows the texts it grouped so a person can see the grouping.
 
 ## Build stories
 
@@ -178,7 +178,7 @@ Each is one pull request and works alone, in this order. Stories 1 and 2 need th
 2. **Workspace state endpoints.** The runner's `GET /workspace` and `POST /workspace/preflight`, the code host port's changed-paths read, and the wrapper's `GET /workspace` with the webhook. Proof: the endpoint answers on the mock stack for a built copy, shows "behind by 1" after a commit to `workspace-template/`, and `verify-sfct-ports` covers the port read.
 3. **Workspace page.** The `/workspace` route: state row, tools, pipelines. Needs story 2 and the metrics workspace group (metrics story 6). Proof: `verify-sfct-web` screenshots on the mock stack.
 4. **Lessons.** The hourly job and `workspace.db` for the three mechanical kinds, with `GET /suggestions`. Needs story 1, and metrics story 6 for the guard kind. Proof: unit tests with seeded run records that trip each trigger and each near miss.
-5. **Suggestions page and Open pull request.** The `/suggestions` route and `POST /suggestions/{id}/open`, which creates the branch, the commit and the pull request on a sandbox repo and refuses a second open. Proof: the mock code host holds the branch and the pull request with the marker, and a second call returns the same one.
+5. **Suggestions page and pull requests.** The `/suggestions` route, the automatic open for the mechanical kinds with its cap of open pull requests, and `POST /suggestions/{id}/open` for the rest, which creates the branch, the commit and the pull request on a sandbox repo and refuses a second open. Proof: the mock code host holds the branch and the pull request with the marker, and a second call returns the same one.
 6. **Before and after.** Merge detection, the build that carried it, the verdict and its display. Proof: a unit test of the windows and the verdict bounds, and a mock-stack run through merge, build and ten runs.
 7. **The rework kind.** The `improve-prompt` pipeline (preflight, plan with its validation steps, implement, validate, open the pull request) and its lesson. Needs the pipeline's agent name to be read by steps and a validation step type (delivery pipeline pieces, not filed here); until then the kind stays off and the side says so. Proof: a seeded send-back history yields one pull request whose diff touches only the named agent file.
 
