@@ -182,7 +182,8 @@ CI runs these same checks on every PR, see [ci.md](ci.md).
 ./scripts/check-ticket-agent.sh     # mock profile: a run through both gates, rejection and change request, questions, a flaky merge request, the trace, cancel
 ./scripts/check-live.sh [--cancel]  # live profile: a real model makes a real pull request (see Live runs below)
 ./scripts/check-local-backends.sh   # file tracker + local code host: see Local backends above
-./scripts/check-token-leak.sh        # mock profile: a run with a fake per-run Claude token, then a search of Temporal, n8n, logs, docker inspect, runner jobs and the MR body for it
+./scripts/check-token-leak.sh        # mock profile: a run with a fake per-run Claude token, then a search of Temporal, n8n, logs, docker inspect, runner jobs, the MR body and ticket comments for it
+./scripts/check-token-leak.sh --run <id> --finish   # the same search for the real token of a run at its MR gate, then again after it completes
 ```
 
 `check-ports.sh` speaks only the neutral operations, so the same command is the bar for every backend (see [agents/adding-a-provider.md](adding-a-provider.md)).
