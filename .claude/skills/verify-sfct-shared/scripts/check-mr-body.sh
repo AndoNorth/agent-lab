@@ -11,7 +11,7 @@
 #   - something that looks like a secret
 #   - a body over 65,000 characters (GitHub's limit), with a warning from 60,000
 # It cannot see a missing snippet or a paraphrased error, so still read the draft against the table in the playbook.
-# With --title, instead lints a PR title: it needs the [#PR,#issue] bracket (or [no-issue]) from pr-format.
+# With --title, instead lints a PR title with python/title_check.py, the one owner of the title pattern.
 # Usage: check-mr-body.sh <body-file>
 #        check-mr-body.sh --title "<pr title>"
 #        check-mr-body.sh --self-test
@@ -61,8 +61,7 @@ check() { # <file>
 }
 
 title_check() { # <title>
-	printf '%s\n' "$1" | grep -qE '\[(#[0-9]+,#[0-9]+|no-issue)\]' && { echo "check-mr-body: title has its bracket"; return 0; }
-	echo "title: no [#PR,#issue] bracket (or [no-issue]), see pr-format"; return 1
+	python3 "$(dirname "${BASH_SOURCE[0]}")/../../../../python/title_check.py" title "$1"
 }
 
 self_test() {
@@ -79,7 +78,7 @@ self_test() {
 \`\`\`
 ![shot](https://github.com/o/r/blob/$sha/fm/x/a.png?raw=true)
 [code](https://github.com/o/r/blob/$sha/apps/web/a.ts#L1-L3)"
-	expect "home path" fail "see /home/ando/run.log"
+	expect "home path" fail "see /home/user/run.log"
 	expect "tmp path" fail "log in \`/tmp/x.log\`"
 	expect "tilde path" fail "see ~/work/log.txt"
 	expect "verify-evidence dir" fail "evidence in .verify-evidence/auth"
@@ -97,10 +96,10 @@ self_test() {
 	expect "table embeds the proof" pass "| Scenario | Result | Evidence |
 | --- | --- | --- |
 | Cancel | pass | ![cancel](https://github.com/user-attachments/assets/b89f8d8a) observed \"1 open\" |"
-	for t in "feat(web): [#44,#42] fix" "docs(skills): [#46,#45] x" "fix(infra): [no-issue] y"; do
+	for t in "feat(web): [#44] fix" "docs(skills): [#46,#45] x" "fix(infra): [no-issue] y"; do
 		title_check "$t" >/dev/null && echo "ok   title $t" || { echo "FAIL title $t: expected pass"; ok=1; }
 	done
-	for t in "fix(web): show a run's new state" "feat(web): [#12] only the issue"; do
+	for t in "fix(web): show a run's new state" "feat(web): [#12] ends with a PR number (#13)"; do
 		title_check "$t" >/dev/null && { echo "FAIL title $t: expected fail"; ok=1; } || echo "ok   title $t flagged"
 	done
 	return "$ok"

@@ -24,6 +24,14 @@ The title of a PR is therefore the release note, so write it for a reader who ha
 | `[#N]` | A link to issue `N`. `[no-issue]` adds nothing. |
 | `(#PR)` | A link to the PR. A commit with no PR number links to the commit. |
 
+## Titles are checked
+
+A PR title becomes a release note only if it is in the form, so CI holds it there.
+The `PR title` job runs `python/title_check.py title` on every PR, again whenever the title is edited, and lists what is wrong: a type outside the sections above, a missing or unlisted context, a missing `[#N]` or `[no-issue]`, or a PR number the title should not carry, since GitHub appends `(#PR)` when it writes the squash subject; a merge that sends its own commit title must end it with ` (#N)`, or the notes link the commit instead of the PR.
+The contexts are the lines of [`.github/title-contexts.txt`](../../.github/title-contexts.txt).
+After a push to main the `Main subjects` job lists subjects not in the form; it only reports.
+Both run from `python/title_check.py`, which reads the pattern from `python/changelog.py`, so the generator and the check cannot disagree.
+
 ## Generate the notes
 
 ```sh

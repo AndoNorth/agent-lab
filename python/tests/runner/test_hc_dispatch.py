@@ -553,21 +553,21 @@ async def test_an_unpaired_machine_without_a_ssh_target_is_a_clear_error(monkeyp
 
 
 LS_PAIRED = json.dumps(
-    {"machines": [{"host": "ozzy2", "id": "m1", "name": "ozzy2", "state": "connecting"}]}
+    {"machines": [{"host": "lab-host", "id": "m1", "name": "lab-host", "state": "connecting"}]}
 ).encode()
 NAME_TAKEN = json.dumps(
     {
         "error": {
             "hint": "pick another with --name",
             "kind": "name_taken",
-            "message": '"ozzy2" is already a machine here',
+            "message": '"lab-host" is already a machine here',
         }
     }
 ).encode()
 
 
 def scripted_hc(monkeypatch, ls, add_result=(0, b"")):
-    hc = SubprocessHc("ozzy2", ssh_target="lab@host")
+    hc = SubprocessHc("lab-host", ssh_target="lab@host")
     calls = []
 
     async def run(args, stdin=None):
@@ -595,11 +595,11 @@ async def test_an_unlisted_machine_is_added(monkeypatch):
 
     await hc._ensure_machine()
 
-    assert len(added(calls)) == 1 and added(calls)[0][-2:] == ["--name", "ozzy2"]
+    assert len(added(calls)) == 1 and added(calls)[0][-2:] == ["--name", "lab-host"]
 
 
 async def test_non_json_ls_output_falls_back_to_adding(monkeypatch):
-    hc, calls = scripted_hc(monkeypatch, (0, b"ozzy2\n"))
+    hc, calls = scripted_hc(monkeypatch, (0, b"lab-host\n"))
 
     await hc._ensure_machine()
 

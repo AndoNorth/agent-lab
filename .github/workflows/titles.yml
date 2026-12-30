@@ -1,0 +1,47 @@
+# Holds PR titles to the commit convention the release notes are built from (.claude/rules/git-conventions.md).
+# A separate workflow from ci.yml: a title edit reruns only this, and ci.yml cancels superseded runs per ref.
+# The checking is python/title_check.py, which reads its pattern from python/changelog.py; it needs only Python.
+name: Titles
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The title reaches the script through the environment, never interpolated into the shell: it is untrusted text.
+      - name: Check the PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 python/title_check.py title "$TITLE"
+
+  main-subjects:
+    name: Main subjects
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Report only: a subject already on main cannot be fixed, so this never fails the push.
+      # A first push or a force push may have no usable "before"; then the newest commit is read alone.
+      - name: List subjects not in the form
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
+          python3 python/title_check.py range --start "$BEFORE" --end HEAD | tee listing.txt
+          # The summary renders Markdown, which would run the plain listing into one paragraph.
+          { echo '```text'; cat listing.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

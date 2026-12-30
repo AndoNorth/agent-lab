@@ -79,7 +79,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Temporal worker | The service that executes the Temporal workflow and its activities. Not an agent, and not a worker VM. |
 | Worker agent | The `worker` agent definition in the AI workspace, the one that implements a change. |
 | Worker VM | In the long-term goal, a machine that runs sandboxes for a central control plane. |
-| Lab, ozzy2 | The first deployment: a shared VM. Appears in operator docs, never in the generic engine. |
+| Lab | The first deployment: a shared VM. Appears in operator docs, never in the generic engine. |
 
 ## Names that predate these terms
 

@@ -36,7 +36,7 @@ Read the delivery path first, because it decides who writes what, and when.
 | Body | The worker writes it to `pr-format` and may edit it at any time | The pipeline writes it and rewrites it on every PR step; the worker adds one `## Validation` section after checks pass |
 | Evidence | In `## Test plan` | In `## Validation`, the authoritative record |
 | Screenshots | The worker publishes them with `publish-evidence.sh` | The pipeline uploads its own; the worker reuses those links and publishes only a screenshot the generated body lacks |
-| Title bracket `[#PR,#issue]` | The worker sets it once the PR number exists | The worker sets it once the PR number exists |
+| Title | The worker, in the `pr-format` form, with no PR number | The worker, in the `pr-format` form, with no PR number |
 
 Evidence goes in the body and never in a comment.
 A squash merge takes its message from the PR title and body, so a comment is lost from history, and a comment and a body can disagree about which run is the newest.
@@ -55,8 +55,8 @@ On the pipeline path the body has a different owner at each point:
 | After any later push (a follow-up commit, a conflict re-push by the CI monitor, `rerun`) | The pipeline again: assume `## Validation` is gone, and repeat the pass |
 
 - Never edit or reflow a generated section (Intent, What Changed, Risk Assessment, Testing, Pipeline, Issues), and never touch the attestation comment.
-- The title is always the worker's job: the pipeline does not add the bracket.
-  Set it with `gh-axi pr edit <n> --title` as soon as the PR number exists.
+- The title is always the worker's job: the pipeline does not write it.
+  Set it in the `pr-format` form when the PR is created; it carries no PR number.
 - Do not push after the finalization edit.
   If a push is needed, make it, wait for `checks-passed` again, and run the pass again from the start.
 - Before you report done, and again before the merge step, read the live body and confirm it still holds `## Validation`.
@@ -204,9 +204,9 @@ $S/check-mr-body.sh <body-file>
 $S/check-mr-body.sh --title "<pr title>"
 ```
 
-`--title` fails (exit 1) when the title lacks the `[#PR,#issue]` bracket (or `[no-issue]`).
+`--title` runs `python/title_check.py` and fails (exit 1) naming each way the title is outside the commit convention.
 The body check also fails when a table row names a local file such as `pw-run.log` or `03-plan-gate.png` outside a link or image.
-On a plain PR, run both after the PR number exists.
+On a plain PR, run both before you create the PR.
 On the pipeline path, run the body check on `validation.md` and the title check on the title.
 It fails (exit 1, one `file:line: reason` per hit) when the draft contains a local absolute path, any reference to `.verify-evidence`, a pipeline attestation marker, a GitHub `blob`, `tree` or `blame` link that uses a branch name instead of a 40-character commit SHA, an image that is not an `https` link, a table row that names a file as its evidence, a URL with a query string (other than `?raw=true`), something that looks like a secret, or a body over 65,000 characters.
 `check-mr-body.sh --self-test` proves the checker still catches each of those.

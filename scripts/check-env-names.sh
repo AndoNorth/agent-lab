@@ -23,7 +23,7 @@ EXTERNAL='^(ANTHROPIC_|CLAUDE_|OLLAMA_|POSTGRES_(USER|PASSWORD|DB)$|N8N_(API_KEY
 # Names that keep their old spelling because a tool reads them in a few documented places.
 DUAL_USE='OLLAMA OLLAMA_HOST OLLAMA_CONTEXT_LENGTH PROFILE'
 # Not tracked content, or content about other projects.
-EXCLUDE=(':!scripts/lib/env-names.sh' ':!scripts/check-env-names.sh' ':!scripts/migrate-env-names.sh' ':!docs/archive/agent-servers' ':!.mcp.json' ':!*lock*')
+EXCLUDE=(':!scripts/lib/env-names.sh' ':!scripts/check-env-names.sh' ':!scripts/migrate-env-names.sh' ':!.mcp.json' ':!*lock*')
 
 failed=0
 

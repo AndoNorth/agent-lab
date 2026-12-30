@@ -25,7 +25,7 @@ Two delivery paths produce a PR, and each has one owner for the body and the scr
 | Body | The worker, to the shape below | The pipeline rewrites it (Intent, What Changed, Risk Assessment, Testing, Pipeline), then the worker adds one `## Validation` section after checks pass |
 | Evidence | `## Test plan` | `## Validation`, the authoritative record |
 | Screenshots | The worker, with `publish-evidence.sh` | The pipeline uploads its own; the worker reuses those links |
-| Title bracket `[#PR,#issue]` | The worker, once the PR number exists | The worker, once the PR number exists |
+| Title | The worker, in the form below | The worker, in the form below |
 
 - On the pipeline path, do not hand-edit the generated sections while a run is active, and never reflow them afterwards.
   A Summary and Test plan stacked on the generated body leaves two bodies in one PR: the evidence goes in `## Validation`.
@@ -36,28 +36,22 @@ Two delivery paths produce a PR, and each has one owner for the body and the scr
 - Evidence goes in the body, never in a comment: a squash merge takes the PR title and body, so a comment is lost from history and can disagree with the body.
 - The generated body still follows the one rule of `reporting-evidence.md`: nothing in the PR is a local file or path.
   If a generated table names a local file, leave the generated text alone and paste the content in `## Validation`.
-- The title is always the worker's job: the pipeline does not add the bracket.
-  Run `gh-axi pr edit <N> --title "..."` as soon as the PR number is known, on both paths.
+- The title is always the worker's job: the pipeline does not write it. Set it with the form above when the PR is created.
 
 ## Title
 
 ```
-<type>(<context>): [#<PR-number>,#<issue-number>] <message>
+<type>(<context>)[!]: [#<issue-number>] <message>
 ```
 
-- `<type>(<context>): ...` follows `.claude/rules/git-conventions.md`
-  (same types/scopes as commit messages).
-- The bracket carries **both** numbers, PR first: `[#18,#10]` for PR #18
-  closing issue #10. This differs from the commit-message convention,
-  which carries only the issue number.
-- If the PR has no linked issue, fall back to the commit convention's
-  `[no-issue]` marker instead of a bracket pair.
-- The PR number isn't known until after `gh pr create` runs once - create
-  first with a placeholder-free best-guess title (issue number only is
-  fine), then `gh pr edit` to add the PR number once assigned. Or check
-  the next PR number in advance with `gh pr list --state all --limit 1`
-  (highest number + 1) if you want it right the first time.
-- Check a title with `.claude/skills/verify-sfct-shared/scripts/check-mr-body.sh --title "<title>"`.
+The title is the release note: the repo squash merges, takes the PR title as the commit subject and the PR body as its message.
+`.claude/rules/git-conventions.md` defines the form, the types (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `chore`) and the contexts, which are the lines of `.github/title-contexts.txt`.
+
+- The bracket carries the issue number, or `[no-issue]`. It never carries the PR number: GitHub adds `(#PR)` when it writes the squash subject, and a merge that sends its own commit title must end it with ` (#N)`.
+- The title is therefore known when you create the PR, with no second edit once the number exists.
+- The `PR title` check in CI runs `python/title_check.py` on every PR, again when the title is edited, and names what is wrong.
+  Run it before creating the PR: `python3 python/title_check.py title "<title>"`.
+  `.claude/skills/verify-sfct-shared/scripts/check-mr-body.sh --title "<title>"` runs the same title check.
 - Self-assign the PR (`gh pr create --assignee @me` or
   `gh pr edit <N> --add-assignee @me` after creation).
 
@@ -104,13 +98,13 @@ Proof is embedded or pasted, never a local file or path: see
 ## Creating vs. editing
 
 ```bash
-# Create (issue number known, PR number not yet)
+# Create (the title is complete now: it carries no PR number)
 gh pr create --title "..." --body "$(cat <<'EOF'
 ...
 EOF
 )"
 
-# Reformat after creation (PR number now known)
+# Reformat the title or body after creation
 gh pr edit <N> --title "..." --body "$(cat <<'EOF'
 ...
 EOF

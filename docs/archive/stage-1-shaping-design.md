@@ -244,7 +244,7 @@ Scanning for the run token before commit (#103) applies to the execution stage, 
 
 - The shaped pipeline is opt in by name, and runs without a pipeline, or on `default`, are unchanged.
 - New `RunInput` fields are appended with defaults, and each new step is behind `workflow.patched`, so runs in flight at deploy keep their old path.
-- The lab host needs the artifacts volume and `/opt/agent-lab/workspace-state/` created and mounted, a step added to the deployment's operator repo (`runbooks/provision-environment.md` in `cs-agent-lab-support` for the ozzy2 lab).
+- The lab host needs the artifacts volume and `/opt/agent-lab/workspace-state/` created and mounted, a step added to the deployment's operator repo (`runbooks/provision-environment.md` in the first lab's operator repo).
 - The workspace is redeployed with the new agents, skills, `domains.yaml` and `shaped.yaml`.
 - Back out by starting runs on `default`: the new steps are never reached.
 
@@ -263,6 +263,6 @@ Delivery slices, each its own issue and PR:
 
 ## Cross-Repo Impact
 
-- The deployment's AI workspace repo (`cs-agent-lab` for the ozzy2 lab) gains the files in slice 7, and its preflight and settings are unchanged.
-- The operator repo's docs (`cs-agent-lab-support` for the ozzy2 lab): `runbooks/provision-environment.md` gains the state directory and the artifacts volume, and `docs/architecture.md` gains the stage 1 flow.
+- The deployment's AI workspace repo (the first lab's workspace repo, for example) gains the files in slice 7, and its preflight and settings are unchanged.
+- The operator repo's docs (the first lab's operator repo, for example): `runbooks/provision-environment.md` gains the state directory and the artifacts volume, and `docs/architecture.md` gains the stage 1 flow.
 - The mirror sync and the kubeconfig script are not affected.

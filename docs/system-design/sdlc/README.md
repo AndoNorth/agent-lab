@@ -46,7 +46,7 @@ Without that contract, every team's pipeline is a one-off that the run page, tak
 | Repo | Holds | Changed by |
 | ---- | ----- | ---------- |
 | This repo (the factory) | The engine, the contract and its schemas, the workspace validator, the evals harness and its base cases, and `workspace-template/`, an example workspace that works out of the box | The platform team |
-| A team's AI workspace repo, one per deployment (`cs-agent-lab` for the ozzy2 factory) | Pipelines, agent definitions, skills, domains, locks, repo map, prompts, team checks and team eval cases | Any team that works in it |
+| A team's AI workspace repo, one per deployment (the first lab's workspace repo, for example) | Pipelines, agent definitions, skills, domains, locks, repo map, prompts, team checks and team eval cases | Any team that works in it |
 | The deployment's operator repo | Where the stack runs, its settings and credentials | The operator |
 
 The template in this repo is the reference.
@@ -236,5 +236,5 @@ Until sandboxes exist, the validator, the mandatory gates, code review of the wo
 2. Write the schemas for the required artifacts and the validator, starting with phase order and mandatory gates, and run it on `workspace-template/`.
 3. Add the contract version to the workspace and have the engine check it at load.
 4. Add the contract checks to CI, then the evals design.
-5. Move `cs-agent-lab` onto named phases with its single default pipeline, and let a team add a second pipeline there once the first is validated.
+5. Move the first lab's workspace repo onto named phases with its single default pipeline, and let a team add a second pipeline there once the first is validated.
 6. Add `preflight.json`, `execution.md` and `summary.md` as their workflows are built.

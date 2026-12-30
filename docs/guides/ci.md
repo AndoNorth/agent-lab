@@ -8,6 +8,12 @@ The check names a pipeline step can wait for are `Python tests`, `Web tests, lin
 They are reported on the PR as ordinary check runs (`gh-axi pr checks`, `gh-axi run list`).
 Making them required in branch protection is a separate decision for the repo owner.
 
+## Title checks
+
+`.github/workflows/titles.yml` is a second workflow with two jobs, `PR title` and `Main subjects`.
+`PR title` runs on every PR, and again when its title is edited, and fails naming what is wrong; `Main subjects` lists subjects not in the form after a push to main and never fails.
+Both run `python3 python/title_check.py`, see [releases.md](releases.md#titles-are-checked).
+
 ## Run each job locally
 
 Needs the tools from [repo-setup.md](repo-setup.md#prerequisites).
