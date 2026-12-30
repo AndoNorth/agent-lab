@@ -3,7 +3,7 @@
 agent-lab is a shared engine that people use together, that improves its own AI workspace, and that will build itself.
 
 <p align="center">
-  <a href="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/AndoNorth/agent-lab/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/AndoNorth/agent-lab/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
 agent-lab runs coding agents as durable, reviewable runs.

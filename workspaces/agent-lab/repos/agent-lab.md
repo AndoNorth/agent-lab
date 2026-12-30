@@ -1,4 +1,4 @@
-# ai-atm-n8n (the agent-lab engine)
+# agent-lab
 
 The engine that runs tickets through a pipeline of steps on Temporal, with n8n as the tracker and code host layer.
 Tracker is GitHub issues and the code host is GitHub.

@@ -126,8 +126,8 @@ def test_agent_lab_layer_target_verifies_with_the_commands_ci_runs():
 
     reg = targets.load(repo / "workspaces" / "agent-lab" / "targets.yaml")
 
-    assert reg.get(None).id == "ai-atm-n8n"
-    assert reg.get("ai-atm-n8n").verify == _ci_commands(repo / ".github" / "workflows" / "ci.yml")
+    assert reg.get(None).id == "agent-lab"
+    assert reg.get("agent-lab").verify == _ci_commands(repo / ".github" / "workflows" / "ci.yml")
 
 
 def test_verify_list_is_read_in_order_from_a_registry():

@@ -1,7 +1,7 @@
 # Dev shell for the Python (python/) and TypeScript (web/) code only. Infra (docker, n8n, temporal)
 # does not need nix. Optional: CI and scripts/check.sh work without it.
 {
-  description = "ai-atm-n8n Python and web dev shell with git hooks";
+  description = "agent-lab Python and web dev shell with git hooks";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixpkgs-unstable";

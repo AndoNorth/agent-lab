@@ -27,7 +27,7 @@ B() { "$root/scripts/build-workspace.sh" "$dest" "$@" --repo "$src" >/dev/null; 
 
 B "$c1"
 same "first build records its commit" "$c1" "$(cat "$dest/.deployed-from")"
-[ -f "$dest/repos/ai-atm-n8n.md" ] && grep -q 'agent-lab engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
+[ -f "$dest/repos/agent-lab.md" ] && grep -q 'agent-lab engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
 jq -e '.permissions.deny | index("Bash(git push:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& jq -e '.permissions.allow | index("Bash(npm run build:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& ok "settings keep the template's push denial and gain the layer's allowances" || fail "settings were not merged"
@@ -36,10 +36,10 @@ cmp -s "$src/workspace-template/README.md" "$dest/README.md" && ok "the layer's 
 same "a layer file named README.md below the top level replaces the template's" "the layer adr index" "$(cat "$dest/adr/README.md")"
 
 # Run state, as a run and the hc harness leave it: committed snapshots, a worktree, and uncommitted edits.
-mkdir -p "$dest/runs/r1" "$dest/artifacts/r1" "$dest/worktrees/ai-atm-n8n"
+mkdir -p "$dest/runs/r1" "$dest/artifacts/r1" "$dest/worktrees/agent-lab"
 echo '{"id":"r1","state":"implementing"}' >"$dest/runs/r1/run.json"
 echo 'the plan' >"$dest/artifacts/r1/plan.md"
-echo 'half-done work' >"$dest/worktrees/ai-atm-n8n/notes.txt"
+echo 'half-done work' >"$dest/worktrees/agent-lab/notes.txt"
 git -C "$dest" add runs artifacts && git -C "$dest" commit -q -m "hc snapshot"
 echo '{"id":"r1","state":"waiting for review"}' >"$dest/runs/r1/run.json"
 echo 'unsaved' >"$dest/runs/r1/scratch.txt"
