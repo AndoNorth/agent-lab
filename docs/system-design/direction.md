@@ -78,7 +78,7 @@ See [ARCHITECTURE.md](../../ARCHITECTURE.md#standing-roles-and-task-scoped-agent
 
 ## Epics to file now
 
-Each epic is a GitHub issue with a `theme:` label and its pieces as a list.
+Each epic is a GitHub issue from the [epic template](../../.github/ISSUE_TEMPLATE/epic.md), with the `epic` label, a `theme:` label and its pieces as a list, and it is delivered as [epic-delivery.md](../guides/epic-delivery.md) describes.
 
 1. **Direction** (`theme: factory`).
    - Vision: this page, the README purpose, ARCHITECTURE.md, the glossary and the target diagrams.
@@ -130,4 +130,5 @@ After the rename a deployment is called a lab.
 - [ARCHITECTURE.md](../../ARCHITECTURE.md): the concept, the short-term target and the long-term goal.
 - [glossary.md](../glossary.md): the terms used above.
 - [releases.md](../guides/releases.md): how release notes are made today.
+- [epic-delivery.md](../guides/epic-delivery.md): how an epic is aligned, built and closed.
 - [run-takeover.md](run-takeover.md): the takeover design that the live handoff epic replaces.
