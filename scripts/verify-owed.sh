@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Says which verify-sfct-* domains a branch owes, from the path tags in .gitattributes, and whether this
-# worktree's evidence already proves each one at a commit that still covers the branch.
+# worktree's evidence already proves each one at a commit that still covers the branch. A branch that owes
+# diagrams has HEAD's diagram exports and their embeds checked here instead, with no evidence.
 # Usage: verify-owed.sh [--note | --check | --pre-push | --markdown] [<base>]   (base defaults to origin/main)
 #   --note       pre-commit: one line naming what the staged files add, never fails
 #   --check      exit 1 when an owed domain has no passing run that still covers the branch
@@ -108,9 +109,29 @@ prove() {
 	fi
 	state="PASS at ${at:0:8}"
 }
+# diagrams needs no stack or Docker and takes under a second, so it is checked here, on the commit being pushed.
+# Sets $state and $why.
+why=""
+check_diagrams() {
+	local head
+	head="$(git rev-parse --short=8 HEAD)"
+	if why="$(cd "$root" && unset $(git rev-parse --local-env-vars) && scripts/export-diagrams.sh --check HEAD 2>&1)"; then
+		state="current at $head"
+	else
+		state="stale at $head"
+	fi
+}
 
 if [ "$mode" = markdown ]; then
 	for d in $owed; do
+		if [ "$d" = diagrams ]; then
+			check_diagrams
+			case "$state" in
+			current*) printf -- '- [x] `scripts/export-diagrams.sh --check`: %s\n' "$state" ;;
+			*) printf -- '- [ ] `scripts/export-diagrams.sh --check`: %s\n' "$state" ;;
+			esac
+			continue
+		fi
 		prove "$d"
 		case "$state" in
 		PASS*) printf -- '- [x] `run.sh %s`: %s' "$d" "$state"; shots "$d" && printf ', %s screenshots' "$png" ;;
@@ -131,6 +152,15 @@ missing=0
 for d in $owed; do
 	need="$d"
 	shots "$d" && need="$d with screenshots"
+	if [ "$d" = diagrams ]; then
+		check_diagrams
+		printf 'owes: %-32s %s\n' "$need" "$state"
+		case "$state" in current*) continue ;; esac
+		sed 's/^/      /' <<<"$why"
+		echo "      run: scripts/export-diagrams.sh, commit the exports it rewrote, and fix each embed it names"
+		missing=1
+		continue
+	fi
 	prove "$d"
 	printf 'owes: %-32s %s\n' "$need" "$state"
 	case "$state" in PASS*) continue ;; esac
