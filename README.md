@@ -1,12 +1,12 @@
-# Software Factory
+# agent-lab
 
-A shared software factory that people use together, that improves its own AI workspace, and that will build itself.
+agent-lab is a shared engine that people use together, that improves its own AI workspace, and that will build itself.
 
 <p align="center">
   <a href="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/AndoNorth/ai-atm-n8n/actions/workflows/ci.yml/badge.svg?branch=main"></a>
 </p>
 
-The software factory runs coding agents as durable, reviewable runs.
+agent-lab runs coding agents as durable, reviewable runs.
 It began as a proof of concept that took one ticket to one merge request.
 It is becoming a multiplayer engine: several people share one deployment, see the same runs and a board of work, and answer the agent's questions and approve at gates together.
 Until sign-in is built, anyone who can reach the web app can start, approve and cancel runs, so run it only where you trust everyone who can reach it.
@@ -21,7 +21,7 @@ The direction has four parts, described in [docs/system-design/direction.md](doc
 
 The factory and the AI workspace it dispatches agents into are deployed together to one machine.
 The workspace is [workspace-template/](workspace-template/), which you copy and fill in, as the steps below say, plus an optional project layer.
-This repo's own layer is [workspaces/software-factory/](workspaces/software-factory/README.md), and `scripts/build-workspace.sh` builds a deployed copy from the template and a layer, so this repo can dogfood itself before it builds itself.
+This repo's own layer is [workspaces/agent-lab/](workspaces/agent-lab/README.md), and `scripts/build-workspace.sh` builds a deployed copy from the template and a layer, so this repo can dogfood itself before it builds itself.
 
 ![System context](docs/diagrams/01-system-context.drawio.svg)
 

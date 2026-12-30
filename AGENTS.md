@@ -1,8 +1,8 @@
-# Software factory - agent context
+# agent-lab - agent context
 
 ## Purpose
 
-The software factory runs coding agents as durable, reviewable runs.
+agent-lab runs coding agents as durable, reviewable runs.
 A ticket goes through a pipeline of steps on Temporal, with n8n as the tracker and code host layer, and a person answers questions and approves at gates.
 Ticket to merge request is the first pipeline, not the name of the system.
 n8n workflows are version-controlled as JSON in `workflows/`, and Temporal with the Python SDK (`python/`) drives them for durable agent automation.
@@ -48,7 +48,7 @@ Each directory with a README is described there, and the rest are described here
 - [workflows/](workflows/): n8n workflows, with the per-backend ones described in [workflows/backends/](workflows/backends/README.md).
 - [stacks/](stacks/README.md) and [scripts/](scripts/README.md): the stack definitions and the tooling that runs them (`scripts/stack.sh`).
 - [workspace-template/](workspace-template/README.md): the AI workspace the factory dispatches agents into (agents, pipelines, preflight), copied and filled in per environment.
-- [workspaces/software-factory/](workspaces/software-factory/README.md): this repo's own layer on the template, built into a deployed copy by `scripts/build-workspace.sh`.
+- [workspaces/agent-lab/](workspaces/agent-lab/README.md): this repo's own layer on the template, built into a deployed copy by `scripts/build-workspace.sh`.
 - `seeds/`: data the mock and local stacks start from.
 - [evals/harness-bench/](evals/harness-bench/README.md): a benchmark that is meant to be rerun against other harnesses and models.
 - [docs/](docs/README.md): `system-design/` for feature designs, `guides/` for how-tos, `diagrams/` for the draw.io diagrams, `archive/` for material kept for reference only.

@@ -53,7 +53,7 @@ jobs:
       - run: npm run build
 
   workspace:
-    name: Workspace template and software-factory layer
+    name: Workspace template and agent-lab layer
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -71,7 +71,7 @@ jobs:
         run: |
           ./scripts/check-workspace-template.sh
           ./workspace-template/.claude/hooks/test-guard.sh
-      - name: Built copy (template plus the software-factory layer)
+      - name: Built copy (template plus the agent-lab layer)
         run: |
           ./scripts/build-workspace.sh "$RUNNER_TEMP/deployed"
           ./scripts/check-workspace-template.sh "$RUNNER_TEMP/deployed"

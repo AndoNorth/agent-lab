@@ -1,4 +1,4 @@
-# The software factory's workspace layer
+# agent-lab's workspace layer
 
 The factory's own files on top of [workspace-template/](../../workspace-template/README.md), so the factory can work on its own repo.
 The template stays the shared core (agents, skills, the command guard, pipelines, `preflight.sh`).

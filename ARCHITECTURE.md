@@ -11,7 +11,7 @@ scope: [architecture, deployment, runner, workflow, direction]
 ## Problem
 
 The factory began as a proof of concept that took one ticket to one merge request.
-The direction now is a shared, multiplayer software factory: people use one engine together, the factory improves its own AI workspace, and then it builds itself.
+The direction now is agent-lab, a shared, multiplayer engine: people use one engine together, the factory improves its own AI workspace, and then it builds itself.
 This page is the concept that direction rests on, and [docs/system-design/direction.md](docs/system-design/direction.md) names its parts and epics.
 
 The factory has a system context diagram, and many design docs for single parts, but no one page says how the whole system is meant to be deployed and why.
@@ -51,7 +51,7 @@ Each run will be tagged at dispatch with its run id on the agent session, the pr
 
 The AI workspace is [workspace-template/](workspace-template/) plus a project layer.
 The template is generic, and a project layer holds one project's repo cards, domains, pipelines, tools and checks.
-The first project layer is this repo's own, [workspaces/software-factory/](workspaces/software-factory/README.md), which lets the factory run its own work, and `scripts/build-workspace.sh` builds a deployed copy from the two.
+The first project layer is this repo's own, [workspaces/agent-lab/](workspaces/agent-lab/README.md), which lets the factory run its own work, and `scripts/build-workspace.sh` builds a deployed copy from the two.
 
 The engine will be versioned, with release notes made from pull request titles and a release that a person starts.
 The parts become epics, which [docs/system-design/direction.md](docs/system-design/direction.md) lists.

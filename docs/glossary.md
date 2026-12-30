@@ -8,11 +8,11 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 
 | Term | Meaning |
 | ---- | ------- |
-| Software factory | The whole system: a shared engine that people use together to run coding agents as durable, reviewable runs, that improves its own AI workspace and is meant to build itself. "The factory" for short. The first pipeline takes a ticket to a merge request, and that is a pipeline, not the name of the system. |
+| agent-lab | The whole system: a shared engine that people use together to run coding agents as durable, reviewable runs, that improves its own AI workspace and is meant to build itself. "The factory" for short. The first pipeline takes a ticket to a merge request, and that is a pipeline, not the name of the system. |
 | Engine | The part of this repo that runs the factory: `python/` (wrapper, Temporal workflow, agent runner, gateway), `web/` and `workflows/`. It owns the step types, schemas, gates, the run record and the UI. |
 | AI workspace | The repo a dispatched agent session starts in: `AGENTS.md`, agents, pipelines, `domains.yaml`, `locks.yaml`, skills, repo cards. Started from `workspace-template/`, one per deployment. "Workspace" alone means this. |
 | Workspace template | `workspace-template/`, the generic example AI workspace in this repo. It names no host, account or product. |
-| Project layer | What one project adds on top of the workspace template: its repo cards, domains, pipelines, tools and checks. The AI workspace is the template plus a project layer. This repo's own layer, `workspaces/software-factory/`, is the first, and `scripts/build-workspace.sh` builds a deployed copy from the template plus a layer. |
+| Project layer | What one project adds on top of the workspace template: its repo cards, domains, pipelines, tools and checks. The AI workspace is the template plus a project layer. This repo's own layer, `workspaces/agent-lab/`, is the first, and `scripts/build-workspace.sh` builds a deployed copy from the template plus a layer. |
 | Direction | The plan that turns the proof of concept into a shared factory that improves its workspace and then builds itself, in `docs/system-design/direction.md`. It is carried by epics. |
 | Epic | A GitHub issue from the epic template (`.github/ISSUE_TEMPLATE/epic.md`), with the `epic` label, a `theme:` label and its pieces as a list. The direction's epics are listed in [direction.md](system-design/direction.md). |
 | Operations side | Planned, not built. The part of the web app people use to run work together: the board, the runs, the resources and the flow. |
@@ -89,7 +89,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Temporal worker | The service that executes the Temporal workflow and its activities. Not an agent, and not a worker VM. |
 | Worker agent | The `worker` agent definition in the AI workspace, the one that implements a change. |
 | Worker VM | In the long-term goal, a machine that runs sandboxes for a central control plane. |
-| Lab | The first deployment: a shared VM. Appears in operator docs. The chosen project name, `agent-lab`, comes from it, and after the rename (a piece of the Releases epic) a deployment is called a lab. |
+| Lab | The first deployment: a shared VM. Appears in operator docs. The project name, `agent-lab`, comes from it. A deployment is called a lab. |
 
 ## Names that predate these terms
 
