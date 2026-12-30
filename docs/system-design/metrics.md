@@ -87,7 +87,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | The factory's share | Sum of the CPU and memory of `sfct-*` scopes (or process-tree roots), divided by the host totals | H, new |
 | Share per run | The same sum for one run's scopes | H, new |
 | Claude usage | Tokens and cost per job and per run in the window, summed from the step rows. The ledger adds requests for gateway-routed jobs only. | S, R, L for gateway jobs |
-| Claude share | The factory's tokens in the window divided by all Claude Code tokens on the lab host in the window. The other tokens are read from the host's local Claude Code session logs, outside the `sfct-*` worktrees. Round 2 question 3 asks whether to build this or to show usage with no share. | S, H new |
+| Claude share | The factory's Claude tokens (step rows whose `detail.model` is a Claude model, so local models routed through the gateway are left out) divided by those tokens plus the other Claude Code tokens on the lab host in the window. The other tokens are read from the host's local Claude Code session logs, outside the `sfct-*` worktrees. Round 2 question 3 asks whether to build this or to show usage with no share. | S, H new |
 
 ### 2. Flow
 
@@ -119,7 +119,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Failure reasons by step | Count of failed step rows by step and by the error kind in `last_error` (`timeout`, `harness_error`, a validation error and so on) | S, R new |
 
 W events are guard denials only. They come from the runner, which already reads the session's event stream for the trace (`python/agent_runner/trace.py`).
-The runner keeps each job's trace for 24 hours only, so the wrapper builds one run-level `workspace-events.json` from the job traces before they expire and writes it as an engine artifact. Artifact names have one writer from a fixed table, so story 6 adds the name to `python/agent_runner/artifacts.py` and its row to [sdlc/artifacts.md](sdlc/artifacts.md).
+The runner keeps each job's trace for 24 hours only, so the workflow adds each harness job's denials with an activity right after that job, and the activity writes the run-level `workspace-events.json` as an engine artifact from the worker, which holds the artifact key as `record_run` does for `run.json`. Building it at run end would lose jobs older than 24 hours when a later gate waits with no timeout. Artifact names have one writer from a fixed table, so story 6 adds the name to `python/agent_runner/artifacts.py` and its row to [sdlc/artifacts.md](sdlc/artifacts.md).
 Denials are read from the trace's tool results and hook output, so a lab with no hooks reports zero, not an error.
 
 ## Where metrics are stored
@@ -166,7 +166,7 @@ Deleting `metrics.db` loses samples, rollups and the ledger totals of runs older
 
 The wrapper (`python/ticket_agent/api.py`) already serves `/runs`, `/runs/active` and `/rate` behind the engine key.
 This adds read-only endpoints beside them.
-The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, forwards `GET /webhook/api/metrics/*` and `GET /webhook/api/runs/{run_id}/metrics` to these paths, and the web app's `web/src/lib/api.ts` reads the webhook paths.
+The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, answers two fixed webhook paths with query parameters, as every `api-*` workflow does: `GET /webhook/metrics?group=<summary|resources|flow|cost|workspace>&window=&by=` for the five group endpoints and `GET /webhook/run-metrics?id=<run_id>` for one run. It forwards them to the paths below, and the web app's `web/src/lib/api.ts` reads the webhook paths.
 Both sides of the web app use the same ones, so a number cannot differ between them.
 
 | Endpoint | Returns | Read by |
@@ -195,11 +195,11 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 
 | Screen | Numbers it reads, in order of the round 2 question 1 recommendation |
 | ------ | ------------------------------------------------------------------- |
-| Operations: resources strip | Runs in flight, host CPU and memory with the factory's share, Claude tokens against the cap |
+| Operations: resources strip | Runs in flight, host CPU and memory with the factory's share, the Claude share (or Claude usage alone, by question 3) |
 | Operations: board and run list | Per run: state, current step, wait at gate, cost so far |
 | Operations: run page | The run's steps with time and cost, gate waits, resource peak |
 | Self-improvement: overview | First-pass success, rework loops, guard denials, preflight failures |
-| Self-improvement: workspace use | Agents, skills and pipelines by use, failure reasons by step, cost per merged PR |
+| Self-improvement: workspace use | Pipelines by use (agents and skills wait for a source), failure reasons by step, cost per merged PR |
 
 ## Round 2 questions
 
@@ -226,7 +226,7 @@ Each is one pull request and works alone, in this order.
 3. **Dispatch tags.** Session, scope, worktree and branch names from the job id and a per-attempt suffix, with a test that each name parses back to its run id and that two attempts of one job get different names. Proof: a mock-stack job's names, and a harness unit test.
 4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, and the webhook path for it. Proof: a sampled run's scope shows under its run id.
 5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the 90-day delete, the widened `step` column, the ledger check on gateway-routed jobs. Proof: a unit test of the delete and the endpoint on the mock stack.
-6. **Workspace events.** The wrapper builds `workspace-events.json` from the job traces, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
+6. **Workspace events.** The workflow adds each harness job's denials by an activity after the job, which writes `workspace-events.json` from the worker, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
 7. **Seed runs for the mock stack.** A script that starts a fixed set of runs on the mock stack so the screens have data. Proof: the run list on the mock stack shows them.
 8. **Pruning.** The daily prune of metrics rows and its log line. Proof: a unit test with rows past their window.
 
