@@ -12,6 +12,7 @@
 #   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
 #
 # Environment (shell variables rank above the env files, so these choose the providers):
+#   SFCT_ENGINE_VERSION                the engine version baked into the images, default read from the git tags
 #   SFCT_TRACKER_BACKEND, SFCT_CODEHOST_BACKEND
 #                                       which backend serves each port, default github. `gitlab` (the code host
 #                                       only) opens the merge request on the GitLab project named by GITLAB_PROJECT

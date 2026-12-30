@@ -105,13 +105,14 @@ def test_range_starts_after_the_latest_tag(tmp_path, monkeypatch):
     ]
 
 
-# Subjects copied from this repo's main, so the rule is read against the titles the check keeps in form.
-REAL_FEAT = "feat(workspace): [no-issue] add the software-factory workspace layer and its build script (#181)"
-REAL_FIX = "fix: count usage of failed sessions (#153)"
-REAL_PERF = "perf(web): [#71] load the run list once (#160)"
-REAL_DOCS = "docs(docs): [#182] record the metrics round 2 answers and their build stories (#184)"
-REAL_CHORE = "chore(stack): [no-issue] move the deployment's run targets out of the repo (#185)"
-REAL_REFACTOR = "refactor(factory): [#183] rename the project to agent-lab in its names, docs and workspace layer (#186)"
+# Subjects as they stand in this repo's history (git log --first-parent --format=%s), except REAL_PERF:
+# main has no perf commit yet, so it is written in the same form.
+REAL_FEAT = "feat(ci): [#183] check PR titles and squash merge by them (#184)"
+REAL_FIX = "fix(n8n): [#175] read acceptance criteria under an Acceptance heading and add issue templates (#179)"
+REAL_PERF = "perf(web): [no-issue] load the run list once (#190)"
+REAL_DOCS = "docs(docs): [#182] record the metrics round 2 answers and their build stories"
+REAL_CHORE = "chore(stack): [no-issue] move the deployment's run targets out of the repo"
+REAL_REFACTOR = "refactor(factory): [#183] rename the project to agent-lab in its names, docs and workspace layer"
 
 
 def bump(current, *subjects):

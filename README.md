@@ -17,7 +17,7 @@ The direction has four parts, described in [docs/system-design/direction.md](doc
 - **Operations.** The web app will show a board of work, the runs, the resources they use and the flow between steps.
 - **Self-improvement.** The same web app will show the AI workspace's tools, pipelines and state. Lessons and suggestions from runs will come back as pull requests on the workspace.
 - **Metrics.** Each run will be tagged when it is dispatched, so the factory's share of the machine and of the model allowance can be told apart from everything else on it.
-- **Releases.** The engine will have a version, release notes made from pull request titles, and a release a person starts.
+- **Releases.** Built: the engine has one version from its git tags, release notes made from pull request titles, and a Release workflow a person starts ([docs/guides/releases.md](docs/guides/releases.md)).
 
 The factory and the AI workspace it dispatches agents into are deployed together to one machine.
 The workspace is [workspace-template/](workspace-template/), which you copy and fill in, as the steps below say, plus an optional project layer.

@@ -19,7 +19,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Self-improvement side | Planned, not built. The part of the web app that shows the AI workspace's tools, pipelines and state, and the lessons and suggestions that runs produce. A suggestion arrives as a pull request on the workspace. |
 | Suggestion | Planned, not built. A change to the AI workspace that the factory proposes from the lessons of runs, as a pull request that a person reviews. |
 | Dispatch tag | Planned, not built. The run id put on an agent session, its process scope, its worktree folder and its model usage when a run is dispatched, so the factory's share of a machine and of the allowance can be measured. |
-| Release | Planned, not built. A versioned engine, with release notes made from pull request titles, that a person starts. "Version" alone means the engine's. |
+| Release | A versioned engine: a `vX.Y.Z` tag with release notes made from pull request titles, started by a person with the Release workflow ([docs/guides/releases.md](guides/releases.md)). "Version" alone means the engine's. |
 | Cutover | The step where the factory takes over building this repo from the supervising agent. A later epic. |
 | Operator repo | The deployment's own repo: runbooks, the inventory of hosts and accounts, and the scripts that stage and start the stack. It is the operator's repo. |
 | Operator | The one standing role of the factory: the person or people who run a platform, start runs, answer decisions, approve at gates and merge. Several people can hold the role. It is a role and not a program, and an agent never holds it. |

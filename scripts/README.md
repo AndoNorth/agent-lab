@@ -18,6 +18,7 @@ Each script's header comment says what it needs and what it prints.
 | ------ | ---- |
 | [check.sh](check.sh) | The quick local gate: env names, and format, lint, types and unit tests for the Python and web code, and the workspace checks |
 | [check-env-names.sh](check-env-names.sh) | Fails when a variable this repo introduced is not prefixed `SFCT_` |
+| [release.sh](release.sh) | Computes the next engine version from the subjects since the last tag and publishes a GitHub Release with the generated notes (`--dry-run` tags nothing); run by the Release workflow |
 | [check-workspace-template.sh](check-workspace-template.sh) | Checks the AI workspace template in `workspace-template/` |
 | [build-workspace.sh](build-workspace.sh) | Builds a deployed AI workspace from `workspace-template/` plus a layer from `workspaces/` at a commit, leaving the copy's run state alone |
 | [test-build-workspace.sh](test-build-workspace.sh) | Tests that build keeps a copy's run records, artifacts, worktrees and uncommitted work |

@@ -18,12 +18,12 @@ esac
 
 # Exit 3 from the generator means nothing release-worthy: a clean stop, not a failure of the workflow.
 rc=0
-version="$(python3 python/changelog.py --next-version 2>/dev/null)" || rc=$?
+version="$(python3 python/changelog.py --next-version)" || rc=$?
 if [ "$rc" -eq 3 ]; then
   echo "Nothing to release: no feat, fix, perf or breaking change since the last tag."
   exit 0
 fi
-[ "$rc" -eq 0 ] || { python3 python/changelog.py --next-version; exit "$rc"; }
+[ "$rc" -eq 0 ] || exit "$rc"
 
 if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
   echo "$version already exists." >&2
@@ -32,7 +32,7 @@ fi
 
 notes="$(mktemp)"
 trap 'rm -f "$notes"' EXIT
-python3 python/changelog.py --end HEAD --output "$notes" 2>/dev/null
+python3 python/changelog.py --end HEAD --output "$notes"
 
 echo "Version: $version (from $(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo 'no earlier tag'))"
 echo "Commit:  $(git rev-parse HEAD)"
