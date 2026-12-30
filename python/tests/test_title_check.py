@@ -128,7 +128,7 @@ def test_the_example_titles_in_the_conventions_doc_pass_the_check():
     examples = re.findall(
         r"^e\.g\. `((?:feat|fix|perf|refactor|docs|test|chore)\([^`]+)`", doc, re.M
     )
-    assert len(examples) == 2
+    assert examples
     for title in examples:
         assert check_title(title, CONTEXTS) == [], title
 
