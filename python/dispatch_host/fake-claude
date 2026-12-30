@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""Stands in for `claude -p` on the mock stack's dispatch host: no model, no network, no account.
+
+It takes the flags and the stdin prompt the hc dispatch harness gives the real binary, needs the same run token in its
+environment, and prints a stream-json result. A session with no Edit tool (the plan step) answers with a plan. Any
+other session edits README.md under ./work/project, so the harness has a change to copy back.
+"""
+
+import json
+import os
+import sys
+
+
+def emit(event: dict) -> None:
+    print(json.dumps(event), flush=True)
+
+
+def tool(args: list[str]) -> str:
+    return args[args.index("--tools") + 1] if "--tools" in args else ""
+
+
+def main(args: list[str]) -> int:
+    if "-p" not in args:
+        print("fake-claude only runs headless (-p)", file=sys.stderr)
+        return 2
+    # The real binary signs in with this token and nothing else, so a missing one must fail here too.
+    if not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        print("fake-claude: CLAUDE_CODE_OAUTH_TOKEN is not set", file=sys.stderr)
+        return 1
+    prompt = sys.stdin.read()
+    model = args[args.index("--model") + 1] if "--model" in args else "fake-claude"
+    usage = {"input_tokens": 120, "output_tokens": 40, "cache_read_input_tokens": 0}
+    emit({"type": "system", "subtype": "init", "model": model, "cwd": os.getcwd()})
+
+    if "Edit" not in tool(args).split(","):
+        plan = {
+            "outcome": "plan",
+            "plan_md": "## Plan\n1. Read README.md.\n2. Add a line saying the change was made.\n",
+            "confidence": "high",
+        }
+        emit(
+            {
+                "type": "assistant",
+                "message": {
+                    "id": "msg_plan",
+                    "content": [{"type": "text", "text": "Planning from the ticket."}],
+                    "usage": usage,
+                },
+            }
+        )
+        emit(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": json.dumps(plan),
+                "num_turns": 1,
+                "usage": usage,
+            }
+        )
+        return 0
+
+    path = os.path.join("work", "project", "README.md")
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("\nChanged by the stand-in claude on the mock dispatch host.\n")
+    emit(
+        {
+            "type": "assistant",
+            "message": {
+                "id": "msg_edit",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "id": "tu_edit",
+                        "name": "Edit",
+                        "input": {"file_path": path, "old_string": "", "new_string": "stand-in line"},
+                    }
+                ],
+                "usage": usage,
+            },
+        }
+    )
+    emit(
+        {
+            "type": "user",
+            "message": {
+                "content": [{"type": "tool_result", "tool_use_id": "tu_edit", "content": "Edited README.md"}]
+            },
+        }
+    )
+    emit(
+        {
+            "type": "result",
+            "subtype": "success",
+            "is_error": False,
+            "result": f"Edited README.md ({len(prompt)} prompt bytes read).",
+            "num_turns": 2,
+            "usage": usage,
+        }
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -4,7 +4,8 @@
 # Starts one mock-profile run with a fake per-run Claude token (sk-ant-oat01-LEAKCHECK<random>) through the wrapper's
 # secret store, lets it reach the MR gate, then looks for the token in every place it must never be: Temporal history of
 # the run, n8n executions, the logs and `docker inspect` of every stack container, the wrapper's run view and trace, the
-# runner's job state and traces on its volume, and the merge request body on the mock code host.
+# runner's job state and traces on its volume, the files of the stand-in dispatch host when the stack has one, and the
+# merge request body on the mock code host.
 #
 # Needs the stack up: ./scripts/stack.sh mock up. The mock profile only: the MR body check reads the mock GitHub or GitLab.
 # The run starts through the n8n webhooks when n8n answers. The leak search covers the token and its base64 forms,
@@ -168,6 +169,9 @@ BRANCH="agent/$TICKET_ID-${RUN_ID: -8}"
 
 # Temporal: the run's history. The run id is a plain workflowId in the output whatever the payload encoding.
 place "temporal history for run $RUN_ID" "$RUN_ID" docker exec "$TEMPORAL" temporal workflow show --workflow-id "$RUN_ID" --output json
+# api-runs-start keeps no execution data (its body carries the secret handle), so the run id is found in n8n only through
+# a call that does: reading the run through the web app's own route. That read is the positive control of this place.
+$VIA_N8N && curl -fsS -m 30 "$SFCT_N8N_URL/webhook/run?id=$RUN_ID" >/dev/null
 $VIA_N8N && place "n8n executions" "$RUN_ID" n8n_executions
 place "wrapper run view" "$RUN_ID" wcurl "$WRAPPER/runs/$RUN_ID"
 # A trace the implement step really wrote: entries must be non-empty.
@@ -184,6 +188,13 @@ while read -r c; do
   place "docker logs $c" "$want" bash -c 'docker logs "$1" 2>&1' _ "$c"
   place "docker inspect $c" "$c" docker inspect "$c"
 done <<<"$containers"
+
+# The stand-in dispatch host, when the stack has one: the token passes through it, so no file there may keep it. Its repo
+# reflog is the positive control, a plain text file the host always has.
+DISPATCH_HOST="$(grep -E -- '-dispatch-host-[0-9]+$' <<<"$containers" | head -n1 || true)"
+if [ -n "$DISPATCH_HOST" ]; then
+  place "dispatch host files" "workspace template copy" docker exec "$DISPATCH_HOST" sh -c 'find /home/lab /run /tmp -type f -exec cat {} + 2>/dev/null; true'
+fi
 
 # The merge request body on the mock code host: the run's own branch must be listed.
 case "$CODEHOST" in

@@ -39,6 +39,7 @@ This file is for someone changing the harness or adding a domain.
    If a domain needs a different stack, start it through `launch.sh` so the ownership record covers it.
 5. Print a failure message that names what was expected, what was observed and what to fix.
 6. Add the domain to the table in `SKILL.md` and to the list in `AGENTS.md`.
+   A domain that needs the stand-in dispatch host starts it with `launch.sh --dispatch`, see `SKILL.md`.
 
 ## Design rules
 

@@ -3,6 +3,7 @@ name: ticket-agent
 # Wrapper API, Temporal worker, agent runner and inference gateway for the factory, plus by profile:
 #   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
 #   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
+#   dispatch - mock only, opt-in with SFCT_MOCK_DISPATCH_KEY: a stand-in dispatch host for the hc_dispatch harness
 # Every model call goes through the inference gateway (the plan call from n8n, the coding harness from the runner),
 # which counts tokens, enforces each job's allowance and the shared limit, and holds the provider keys.
 # and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
@@ -212,6 +213,9 @@ services:
       local-git-init:
         condition: service_completed_successfully
         required: false
+      dispatch-host:
+        condition: service_healthy
+        required: false
 
   # ── profile live ──────────────────────────────────────────────────────────────
   # The server's default context is set here, because Ollama's own default of 4096 truncates a repo digest.
@@ -282,6 +286,29 @@ services:
       - SFCT_MOCK_LLM_MODE=${SFCT_MOCK_LLM_MODE:-fixed}
     ports:
       - "127.0.0.1:${SFCT_MOCK_APIS_PORT:-8000}:8000"   # direct access for debugging and failure injection
+
+  # ── profile dispatch (mock only, started by SFCT_MOCK_DISPATCH_KEY) ───────────────
+  # A stand-in for the lab host hc_dispatch dispatches to: sshd, git, hc and a fake claude. It copies workspace-template/
+  # into its own filesystem at start and commits it there, because hc_dispatch commits a snapshot into the folder it
+  # points at and must never point at the repo. The container holds no volume, so removing it removes the copy.
+  dispatch-host:
+    build:
+      context: ../../python
+      target: dispatch-host
+    profiles: [dispatch]
+    restart: "no"
+    networks:
+      - agent-net
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, SYS_CHROOT, DAC_OVERRIDE, FOWNER, KILL]
+    volumes:
+      - ../../workspace-template:/workspace-template:ro
+      - ${SFCT_DISPATCH_AUTHORIZED_KEYS:-/dev/null}:/run/dispatch/authorized_keys:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /run/dispatch/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   # Creates the bare repo the mock profile pushes to, from the same package the sandbox repo is seeded
   # with, so a mock run and a live run edit the same files. Runs once and exits.

@@ -85,6 +85,8 @@ else
 fi
 
 SFCT_VERIFY_OWNED_FILE="$SFCT_VERIFY_STACK_DIR/owned.env"
+# The runner's key for the stand-in dispatch host (launch.sh --dispatch).
+SFCT_VERIFY_DISPATCH_KEY="$SFCT_VERIFY_STACK_DIR/dispatch/id"
 SFCT_VERIFY_WEB_PIDFILE="$SFCT_VERIFY_STACK_DIR/web-$SFCT_VERIFY_WEB_PORT.pid"
 SFCT_VERIFY_WEB_LOG="$SFCT_VERIFY_STACK_DIR/web-$SFCT_VERIFY_WEB_PORT.log"
 
@@ -155,3 +157,19 @@ verify_uses_local_backend() {
 
 # True when the recorded stack reads tickets from JIRA through acli (the fake acli, in the mock profile).
 verify_uses_jira() { [ "$(verify_stack_backends | cut -d/ -f1)" = jira ]; }
+
+# 1 when the recorded stack runs with the stand-in dispatch host (launch.sh --dispatch), else 0.
+verify_stack_dispatch() {
+	verify_stack_is_ours || return 0
+	[ "$(_verify_env_value "$SFCT_VERIFY_OWNED_FILE" dispatch)" = 1 ] && echo 1 || echo 0
+}
+
+# The name of this copy's dispatch host container, running or not, or nothing.
+verify_dispatch_container() {
+	docker ps -a --filter "label=com.docker.compose.project=ticket-agent$SFCT_STACK_SUFFIX" --filter "label=com.docker.compose.service=dispatch-host" --format '{{.Names}}' 2>/dev/null | head -1
+}
+
+# The name of this copy's agent-runner container, or nothing.
+verify_runner_container() {
+	docker ps --filter "label=com.docker.compose.project=ticket-agent$SFCT_STACK_SUFFIX" --filter "label=com.docker.compose.service=agent-runner" --format '{{.Names}}' 2>/dev/null | head -1
+}

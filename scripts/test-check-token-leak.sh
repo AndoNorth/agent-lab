@@ -30,6 +30,7 @@ case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
 leak() { [ "${LEAK_IN:-}" = "$1" ] && cat "$STUB/token" || true; }
 case "$url" in
   */webhook/profile) echo '{}' ;;
+  */webhook/run\?id=*) echo '{}' ;;
   */secrets/*) if [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'; else echo '{"uses_left":18,"expires_in_s":3000}'; fi ;;
   */secrets) jq -r .value "$body" >"$STUB/token"; echo '{"handle":"h1"}' ;;
   */runs/active) echo '[]' ;;
