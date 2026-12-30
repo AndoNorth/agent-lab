@@ -354,6 +354,7 @@ It spends the Claude token of the person who starts the run, pasted on the Start
 - The pass resets the sandbox, brings the stacks up, shows #N as GitHub holds it, then waits (`SFCT_HUMAN_WAIT_S`, default 900 s) for a run on that ticket that carries a token of its own.
   The person opens the Start page, pastes the token, picks the ticket, Haiku 5.5, low effort and the 200k preset, and starts the run.
   Through `run.sh sandbox script -- --stand-in` the Start page is the web app the skill starts on its own port.
+  Run directly, `live-pass.sh` has no web app of its own: it prints the command that starts one against the stack (`cd web && SFCT_N8N_PROXY=<the stack's n8n> vp dev`), unless `SFCT_START_PAGE_URL` names one.
 - It then runs `check-live.sh --run ID`, `check-token-leak.sh --run ID --finish` and `check-live.sh --run ID` again.
   On the live profile the leak check also searches the real repo's pull requests and the ticket's comments, with the sandbox token.
   `--run ID` of `live-pass.sh` names a run that is already started.

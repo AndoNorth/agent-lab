@@ -3,7 +3,7 @@ name: ticket-agent
 # Wrapper API, Temporal worker, agent runner and inference gateway for the factory, plus by profile:
 #   live  - a local Ollama (add `--profile host-ollama` to reach one on the host instead)
 #   mock  - GitHub-shaped fakes and a bare git remote, so nothing needs a network or a GPU
-#   dispatch - mock only, opt-in with SFCT_MOCK_DISPATCH_KEY: a stand-in dispatch host for the hc_dispatch harness
+#   dispatch - opt-in with SFCT_MOCK_DISPATCH_KEY (on live only with SFCT_DISPATCH_CLAUDE=real): a stand-in dispatch host for the hc_dispatch harness
 # Every model call goes through the inference gateway (the plan call from n8n, the coding harness from the runner),
 # which counts tokens, enforces each job's allowance and the shared limit, and holds the provider keys.
 # and, whichever profile, when a port is not served by n8n (scripts/stack.sh adds them from the backend values):
@@ -293,7 +293,7 @@ services:
     ports:
       - "127.0.0.1:${SFCT_MOCK_APIS_PORT:-8000}:8000"   # direct access for debugging and failure injection
 
-  # ── profile dispatch (mock only, started by SFCT_MOCK_DISPATCH_KEY) ───────────────
+  # ── profile dispatch (started by SFCT_MOCK_DISPATCH_KEY; on live only with the real claude) ───────────────
   # A stand-in for the lab host hc_dispatch dispatches to: sshd, git, hc and a fake claude. It copies workspace-template/
   # into its own filesystem at start and commits it there, because hc_dispatch commits a snapshot into the folder it
   # points at and must never point at the repo. It also clones the repo's HEAD from a bundle (stack.sh writes it), which

@@ -108,9 +108,12 @@ PROFILE="$(j "$SFCT_N8N_URL/webhook/profile")"
 check "the profile is live, with the claude_code harness and a local model, or the hc_dispatch harness and a Claude model" "$(jq -r '.profile == "live" and ((.harness == "claude_code" and (.model_implement | startswith("ollama/"))) or ((.harness // "" | contains("hc_dispatch")) and (.model_implement | test("^(anthropic/)?claude-"))))' <<<"$PROFILE")" "$PROFILE"
 [ "$(jq -r '.profile' <<<"$PROFILE")" = live ] || { echo "not on the live profile, stopping"; exit 1; }
 MODEL="$(jq -r '.model_implement' <<<"$PROFILE")"
-# A run on the stand-in host names the Claude model it asked for, without the provider prefix of the profile's setting.
-DISPATCH=$(jq -r '(.harness // "") | contains("hc_dispatch")' <<<"$PROFILE")
-if [ "$DISPATCH" = true ]; then MODEL="${MODEL#anthropic/}"; fi
+# A run on the stand-in host spends the Claude token a person pastes on the Start page, which no script can supply. Starting one
+# here, or cancelling one (--cancel starts a second), would flip the labels of a real ticket and fail at the plan.
+if [ "$(jq -r '(.harness // "") | contains("hc_dispatch")' <<<"$PROFILE")" = true ] && [ -z "$RUN_ARG" ]; then
+  echo "refusing: this stack runs the stand-in dispatch host, whose runs need a Claude token of a person's own: start the run on the Start page, then use --run ID" >&2
+  exit 2
+fi
 
 if [ -n "$RUN_ARG" ]; then
   # The wrapper's run view, as n8n serves it, names the ticket the person started it on.
@@ -141,8 +144,9 @@ if ! $SKIP_RUN; then
   STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER AWAITING_MR_REVIEW COMPLETED)"
   PAST_PLAN=false
   case "$STATE" in AWAITING_MR_REVIEW | COMPLETED) PAST_PLAN=true ;; esac
-  # A run a person started names its own model, so only a Claude model is asked of it, where a run started here is held to the profile's.
-  MODEL_OK='def model_ok: if $own == "true" then (. // "" | test("^claude-")) else . == $m end;'
+  # A run a person started names the model it chose on the Start page, which sends the alias haiku, sonnet or opus (hc_dispatch records
+  # it as the step's model, or "claude" when none was chosen), so only a Claude model is asked of it, where a run started here is held to the profile's.
+  MODEL_OK='def model_ok: if $own == "true" then (. // "" | test("^(claude(-.+)?|haiku|sonnet|opus)$")) else . == $m end;'
   OWN=$([ -n "$RUN_ARG" ] && echo true || echo false)
   ANSWERED=false
   # Clarifying questions: a person answers on the run page, or --answer does it. At most 3 rounds, to end a model that never stops asking.

@@ -2,8 +2,8 @@
 # A live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with scripts/live-pass.sh: a private Ollama,
 # scripts/reset-sandbox.sh, the isolated live stacks, scripts/check-live.sh per ticket (which approves both gates and
 # compares every step with what GitHub holds, through scripts/verify-sandbox.sh), then a reset again.
-# It spends local inference and writes only to the repo named by SFCT_GITHUB_REPO. It needs a GPU and the sandbox token,
-# so it is for the machine that has them. Run doctor.sh first: it refuses a sandbox that holds someone else's leftovers.
+# It writes only to the repo named by SFCT_GITHUB_REPO and needs the sandbox token. It spends local inference and needs a GPU,
+# or with --stand-in spends the Claude token a person pastes on the Start page, so it is for the machine that has them. Run doctor.sh first: it refuses a sandbox that holds someone else's leftovers.
 # Usage: verify.sh [--ticket KEY|NUMBER]... [--answer] [--cancel] [--allow-reset] [--keep-stack]
 #        verify.sh --stand-in [--ticket KEY|NUMBER] [--run ID] [--allow-reset] [--keep-stack]
 #        verify.sh --rehearse

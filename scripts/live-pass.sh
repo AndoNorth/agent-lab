@@ -129,10 +129,17 @@ for want in "${TICKETS[@]}"; do
   if $STAND_IN; then
     run="$RUN_ARG"
     if [ -z "$run" ]; then
-      echo "Open the Start page (${SFCT_START_PAGE_URL:-$SFCT_N8N_URL}), paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
+      # Runs of earlier passes are still listed (stack.sh live down keeps the Temporal history), so only a run not in this list is the person's new one.
+      before="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[]?.run_id]' 2>/dev/null || echo '[]')"
+      if [ -n "${SFCT_START_PAGE_URL:-}" ]; then
+        echo "Open the Start page ($SFCT_START_PAGE_URL), paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
+      else
+        echo "n8n at $SFCT_N8N_URL serves no Start page. Start the web app against this stack: (cd web && SFCT_N8N_PROXY=$SFCT_N8N_URL vp dev), open its URL,"
+        echo "paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
+      fi
       echo "waiting up to ${SFCT_HUMAN_WAIT_S:-900}s for a run on #$id that carries a token of its own"
       for _ in $(seq 1 $((${SFCT_HUMAN_WAIT_S:-900} / 3))); do
-        run="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -r --arg t "$id" '[.[]? | select(((.ticket.id // .ticket_id // "") | tostring) == $t)][0].run_id // empty' 2>/dev/null || true)"
+        run="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -r --arg t "$id" --argjson b "$before" '[.[]? | select(((.ticket.id // .ticket_id // "") | tostring) == $t and (.run_id | IN($b[]) | not))][0].run_id // empty' 2>/dev/null || true)"
         [ -z "$run" ] || break
         sleep 3
       done
