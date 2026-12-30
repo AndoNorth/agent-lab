@@ -85,7 +85,7 @@ Each epic is a GitHub issue from the [epic template](../../.github/ISSUE_TEMPLAT
 2. **Factory UX** (#182, `theme: ui`).
    - Metrics design: dispatch tags and the metric groups, from the step rows, `run.json` and the usage ledger.
    - Operations design: the board, the runs, the resources and the flow in the web app.
-   - Self-improvement design: the workspace's tools, pipelines and state, lessons and suggestions as workspace pull requests.
+   - Self-improvement design ([improvement.md](improvement.md)): the workspace's tools, pipelines and state, lessons and suggestions as workspace pull requests. Deferred until the loop and tool metrics are built.
    - Dogfood workspace: this repo's project layer on the workspace template.
 3. **Releases** (#183, `theme: factory`).
    - Rename: the project becomes `agent-lab` before the repo is made public and before v0.1.0, so the first release ships under that name.

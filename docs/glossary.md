@@ -17,6 +17,7 @@ Where a word has more than one sense, the entry says which to use, and an ambigu
 | Epic | A GitHub issue from the epic template (`.github/ISSUE_TEMPLATE/epic.md`), with the `epic` label, a `theme:` label and its pieces as a list. The direction's epics are listed in [direction.md](system-design/direction.md). |
 | Operations side | Planned, not built. The part of the web app people use to run work together: the board, the runs, the resources and the flow. |
 | Self-improvement side | Planned, not built. The part of the web app that shows the AI workspace's tools, pipelines and state, and the lessons and suggestions that runs produce. A suggestion arrives as a pull request on the workspace. |
+| Lesson | Planned, not built. A fact the engine already records, repeated enough to count, such as the same CI check failing in three runs. A lesson points at one suggestion. See [improvement.md](system-design/improvement.md). |
 | Suggestion | Planned, not built. A change to the AI workspace that the factory proposes from the lessons of runs, as a pull request that a person reviews. |
 | Dispatch tag | Planned, not built. The run id put on an agent session, its process scope, its worktree folder and its model usage when a run is dispatched, so the factory's share of a machine and of the allowance can be measured. |
 | Release | A versioned engine: a `vX.Y.Z` tag with release notes made from pull request titles, started by a person with the Release workflow ([docs/guides/releases.md](guides/releases.md)). "Version" alone means the engine's. |
