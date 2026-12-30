@@ -28,7 +28,7 @@ A change that crosses domains runs each of them.
 
 ## Prerequisites
 
-- Docker, `jq`, `curl`, `openssl`, `git`, and `uv` for the guardrails domain.
+- Docker, `jq`, `curl`, `openssl`, `git`, `uv` (the guardrails domain, and `mcp.sh`, which the doctor runs), and `npx` for the n8n-community check, which needs network on its first run.
 - Nothing from the owner's checkout: the mock stack runs on env files this skill makes with fresh random keys, and holds no real token.
 - Web domain only, once: `cd web && npm ci`, then `$S/setup.sh` (the pinned Playwright into `.claude/skills/node_modules`).
   The browser is the Chromium Playwright already keeps under `~/.cache/ms-playwright`.
@@ -79,7 +79,7 @@ Run it first, and again whenever a result looks strange.
 
 ## MCP servers of the copy
 
-Crew sessions do not mount the repository's `.mcp.json`, so `scripts/mcp.sh` is the way to reach the copy's two n8n MCP servers from a shell:
+An agent session that does not load the repository's `.mcp.json` can use `scripts/mcp.sh` to reach the copy's two n8n MCP servers from a shell:
 
 ```bash
 $S/mcp.sh instance list                                  # n8n's built-in server: 3 tools
@@ -92,7 +92,7 @@ The owner's setup is automatic: `scripts/bootstrap-n8n-owner.sh` turns on instan
 `mcp.sh` reads both files and never prints them.
 The copy deploys its workflows with `availableInMCP`, so `search_workflows` finds them; `execute_workflow` runs them with their real (mock) effects.
 `community` runs `npx -y n8n-mcp` with `WEBHOOK_SECURITY_MODE=moderate`, without which it refuses localhost, and needs network for the first fetch.
-The doctor lists the tools of both servers.
+The doctor reports the tool count of each server; a failure of n8n-community is an info line there, because it needs npx and network that the mock stack otherwise does not.
 
 ## Evidence
 

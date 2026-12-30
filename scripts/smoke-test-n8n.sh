@@ -18,6 +18,7 @@
 #   SFCT_N8N_URL          default http://localhost
 #   N8N_API_KEY      env, or the "env" block of .claude/settings.local.json
 #   SFCT_INTEGRATION_KEY  env, or stacks/n8n/.env (optional: key checks are skipped without it)
+#   SFCT_WRAPPER_PORT     the wrapper port of an isolated copy, default 8100 (SFCT_WRAPPER_DIRECT_URL overrides)
 #
 # Requirements: curl, jq, and the n8n stack running.
 
@@ -131,8 +132,9 @@ elif [ -z "$SFCT_INTEGRATION_KEY" ]; then
   warn "SFCT_INTEGRATION_KEY not found: skipping the run-action checks"
 else
   llm_mode_fixed
-  # HOOK-102 is the seeded small ticket; the github mock serves it as issue 2.
-  case "${SFCT_TRACKER_BACKEND:-github}" in file) TICKET=HOOK-102 ;; *) TICKET=2 ;; esac
+  # HOOK-102 is the seeded small ticket; the github mock serves it as issue 2, the other trackers by its key.
+  tracker="$(curl -s "$SFCT_N8N_URL/webhook/profile" | jq -r '.tracker // empty')"
+  case "$tracker" in file|jira) TICKET=HOOK-102 ;; *) TICKET=2 ;; esac
   RUN_ID="$(curl -s -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' -d "{\"ticket_id\":\"$TICKET\",\"budget_preset\":\"100k\"}" | jq -r '.run_id // empty')"
   state_of() { curl -s "$SFCT_N8N_URL/webhook/run?id=$RUN_ID" | jq -r '.state // empty'; }
   wait_state() { for _ in $(seq 1 60); do [ "$(state_of)" = "$1" ] && return 0; sleep 1; done; return 1; }

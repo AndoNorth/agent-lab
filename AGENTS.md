@@ -97,7 +97,7 @@ Two servers are configured in `.mcp.json`, with secrets read from the gitignored
   It needs `WEBHOOK_SECURITY_MODE=moderate` to reach localhost, which `.mcp.json` sets.
 
 Build and change workflows with `n8n-community` or the REST API; use `n8n-mcp` to find, read and run them.
-Crew sessions do not mount `.mcp.json`: use `.claude/skills/verify-sfct-shared/scripts/mcp.sh` against the
+An agent session that does not load `.mcp.json` can use `.claude/skills/verify-sfct-shared/scripts/mcp.sh` against the
 isolated copy (see that skill's MCP section).
 Both need the n8n stack running. Always validate a workflow before publishing it.
 

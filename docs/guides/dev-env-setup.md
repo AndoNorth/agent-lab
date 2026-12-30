@@ -430,7 +430,7 @@ Secrets come from the `env` block of `.claude/settings.local.json` (gitignored).
 
 | Server          | What it is                                                                   | Secret          |
 |-----------------|------------------------------------------------------------------------------|-----------------|
-| `n8n-mcp`       | n8n's built-in instance MCP server (primary)                                 | `N8N_MCP_TOKEN` |
+| `n8n-mcp`       | n8n's built-in instance MCP server (find, read, run workflows)               | `N8N_MCP_TOKEN` |
 | `n8n-community` | [czlonkowski/n8n-mcp](https://github.com/czlonkowski/n8n-mcp) via `npx`       | `N8N_API_KEY`   |
 
 1. In n8n, **Settings → Instance-level MCP**: enable MCP access and copy the token.

@@ -10,9 +10,10 @@ usage: mcp.py <instance|community> list
 Environment, set by mcp.sh: SFCT_N8N_URL, SFCT_N8N_KEY_FILE, SFCT_N8N_MCP_TOKEN_FILE.
 It reads the keys from those files and replaces them with <redacted> in everything it prints.
 """
-import json, os, subprocess, sys, urllib.request, urllib.error
+import json, os, select, subprocess, sys, tempfile, time, urllib.request, urllib.error
 
 PROTOCOL = "2025-03-26"
+STDIO_TIMEOUT = 90
 secrets = []
 
 
@@ -23,7 +24,7 @@ def read_secret(var, what):
     except OSError:
         value = ""
     if not value:
-        sys.exit(f"mcp: no {what} at {path or '(unset)'}: launch the copy with launch.sh, which creates it")
+        sys.exit(f"mcp: no {what} at {path or '(unset)'}: a copy launched before MCP support keeps its owner, so run cleanup.sh --volumes and then launch.sh for a fresh one")
     secrets.append(value)
     return value
 
@@ -77,24 +78,40 @@ class Http:
 
 class Stdio:
     def __init__(self, env):
+        self.buf = b""
+        self.err = tempfile.TemporaryFile("w+")
         self.proc = subprocess.Popen(["npx", "-y", "n8n-mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, env={**os.environ, **env})
+                                     stderr=self.err, text=True, env={**os.environ, **env})
 
     def send(self, msg):
         self.proc.stdin.write(json.dumps(msg) + "\n")
         self.proc.stdin.flush()
         if "id" not in msg:
             return None
+        # The first npx run downloads n8n-mcp, so the deadline is generous; without one a dead registry hangs the caller.
+        # Raw reads, because select cannot see lines that a buffered reader already holds.
+        deadline = time.monotonic() + STDIO_TIMEOUT
         while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                sys.exit("mcp: n8n-mcp exited before it answered")
+            while b"\n" not in self.buf:
+                left = deadline - time.monotonic()
+                if left <= 0 or not select.select([self.proc.stdout], [], [], left)[0]:
+                    sys.exit(scrub(f"mcp: n8n-mcp did not answer within {STDIO_TIMEOUT}s{self.stderr_tail()}"))
+                chunk = os.read(self.proc.stdout.fileno(), 65536)
+                if not chunk:
+                    sys.exit(scrub(f"mcp: n8n-mcp exited before it answered{self.stderr_tail()}"))
+                self.buf += chunk
+            line, self.buf = self.buf.split(b"\n", 1)
             try:
                 answer = json.loads(line)
             except ValueError:
                 continue
             if answer.get("id") == msg["id"]:
                 return answer
+
+    def stderr_tail(self):
+        self.err.seek(0)
+        tail = " | ".join(self.err.read().strip().splitlines()[-3:])
+        return f": {tail}" if tail else ""
 
     def close(self):
         self.proc.terminate()
@@ -110,7 +127,7 @@ def main():
     else:
         key = read_secret("SFCT_N8N_KEY_FILE", "n8n API key")
         # n8n-mcp 2.109.0 refuses localhost in its default strict SSRF mode; moderate allows it.
-        client = Stdio({"MCP_MODE": "stdio", "LOG_LEVEL": "error", "WEBHOOK_SECURITY_MODE": "moderate",
+        client = Stdio({"MCP_MODE": "stdio", "LOG_LEVEL": "error", "WEBHOOK_SECURITY_MODE": "moderate", "N8N_MCP_TELEMETRY_DISABLED": "true",
                         "N8N_API_URL": f"{base}/api/v1", "N8N_API_KEY": key})
     try:
         init = client.send(rpc("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},

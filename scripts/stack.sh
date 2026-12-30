@@ -46,7 +46,7 @@
 #                                       An isolated copy has its own n8n: its owner and API key are created on the
 #                                       first `up` and kept in stacks/.n8n-api-key<suffix>, unless N8N_API_KEY is set;
 #                                       the instance MCP token goes beside it in stacks/.n8n-mcp-token<suffix>,
-#                                       and the workflows deploy with availableInMCP
+#                                       and a mock copy deploys its workflows with availableInMCP
 #   SFCT_N8N_ENV_FILE, SFCT_AGENT_ENV_FILE
 #                                       the gitignored env files, default stacks/n8n/.env and
 #                                       stacks/ticket-agent/.env
@@ -403,7 +403,7 @@ codehost=$SFCT_CODEHOST_BACKEND"
     else
       for _ in $(seq 1 90); do curl -fs -m 2 "$SFCT_N8N_URL/healthz" >/dev/null 2>&1 && break; sleep 1; done
     fi
-    SFCT_N8N_MCP_EXPOSE="${SFCT_N8N_MCP_EXPOSE:-$([ -n "$SUFFIX" ] && echo 1)}" "$ROOT/scripts/deploy-workflows.sh"
+    SFCT_N8N_MCP_EXPOSE="${SFCT_N8N_MCP_EXPOSE:-$([ -n "$SUFFIX" ] && [ "$PROFILE_NAME" = mock ] && echo 1)}" "$ROOT/scripts/deploy-workflows.sh"
     echo "$PROFILE_NAME stack is up (tracker: $SFCT_TRACKER_BACKEND, codehost: $SFCT_CODEHOST_BACKEND)"
     ;;
 esac

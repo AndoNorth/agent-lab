@@ -28,7 +28,7 @@
 # profile and a switch must not leave a stale one behind. Each is written only when its backend is selected.
 #
 # SFCT_N8N_MCP_EXPOSE=1 also sets availableInMCP on every deployed workflow, so the instance MCP server's
-# search_workflows finds them and execute_workflow can run them. stack.sh sets it for an isolated copy only:
+# search_workflows finds them and execute_workflow can run them. stack.sh sets it for an isolated mock copy only (a live copy holds a real token):
 # execute_workflow runs a workflow with its real side effects, which a throwaway mock stack can take and a
 # developer's own stack should opt into per workflow in the editor.
 #

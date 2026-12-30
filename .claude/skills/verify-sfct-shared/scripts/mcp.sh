@@ -4,7 +4,7 @@
 #        mcp.sh <instance|community> call <tool> ['<json arguments>']
 #   instance    n8n's built-in server on the copy's n8n: search_workflows, get_workflow_details, execute_workflow
 #   community   czlonkowski/n8n-mcp through npx, against the copy's REST API (needs network for the first npx fetch)
-# Keys are read from the copy's files under stacks/ and never printed. Crew sessions do not mount .mcp.json, so this
+# Keys are read from the copy's files under stacks/ and never printed. A session that does not load .mcp.json can reach the servers this
 # is how they reach the servers.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
