@@ -7,6 +7,7 @@
 - The status is changed in the file, and a comment is added to it.
 - The MR record names a branch that holds the commit, and the base branch is untouched.
 - The file is put back as it was found, so a second run gives the same answer.
+- A run that did not complete is cancelled when the check ends, so a failed check leaves no open run behind.
 
 ## How to get to it (user POV)
 
@@ -22,5 +23,5 @@ To cover the other format, set `SFCT_TRACKER_FILE` to a `.json` path in the envi
 ## Gotchas
 
 - Switching backends recreates the Temporal volume, so history from the mock backend run is gone.
-- `stack.sh` refuses to switch while a run is open: the check cancels none, so cancel first.
+- `stack.sh` refuses to switch while a run is open, so the check cancels the run it started when it ends short of COMPLETED, and no other run.
 - The branch and MR record a run leaves behind are harmless, and the next run uses a new branch.
