@@ -8,7 +8,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_TERMINAL_PROMPT=0
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-unset SKIP SFCT_VERIFY_EVIDENCE_DIR
+unset SKIP SFCT_VERIFY_EVIDENCE_DIR $(git rev-parse --local-env-vars)
 fails=0 n=0
 ok() { n=$((n + 1)); echo "ok   $*"; }
 bad() { n=$((n + 1)); fails=$((fails + 1)); echo "FAIL $*"; [ -z "${out:-}" ] || sed 's/^/     | /' <<<"$out"; }
@@ -44,7 +44,7 @@ addscript() {
 	touch .claude/skills/verify-sfct-web/verify.spec.ts
 	printf '#!/bin/sh\n' >.claude/skills/verify-sfct-dispatch/drive.sh && chmod +x .claude/skills/verify-sfct-dispatch/drive.sh
 	# The workspace domain runs inline through run.sh: the stand-in fails when FAKE_WORKSPACE_FAIL is set.
-	printf '#!/bin/sh\n[ -z "$FAKE_WORKSPACE_FAIL" ]\n' >.claude/skills/verify-sfct-shared/scripts/run.sh
+	printf '#!/bin/sh\n[ -z "$FAKE_WORKSPACE_FAIL" ] && [ -z "$GIT_DIR" ]\n' >.claude/skills/verify-sfct-shared/scripts/run.sh
 	chmod +x scripts/*.sh .claude/skills/verify-sfct-shared/scripts/run.sh
 	git add -A && gc "add scripts"
 	git push -q origin main && git fetch -q origin
@@ -143,6 +143,27 @@ git checkout -q -b feat/web; echo b >>web/app.ts; gc web
 proof web png
 run scripts/verify-owed.sh --markdown
 expect "14 --markdown lists the passing run and its screenshot count" pass '- [x] `run.sh web`: PASS at' "1 screenshots"
+
+# 17. a linked worktree: git exports GIT_DIR to the hook, which the inline workspace run must not see
+mkclone j17; addscript
+git worktree add -q -b feat/ws "$work/j17-second" main
+(
+	cd "$work/j17-second" && echo b >>workspace-template/t.sh && git add -A && git commit -qm ws >/dev/null 2>&1
+)
+cd "$work/j17-second" && push feat/ws
+expect "17 the inline workspace run in a linked worktree gets no GIT_DIR" pass "ran it here: PASS"
+
+# 18. a branch that is not checked out cannot be judged
+mkclone j18; addscript
+git checkout -q -b feat/web; echo b >>web/app.ts; gc web; git checkout -q main
+push feat/web
+expect "18 pushing a branch that is not checked out stops" stop "not the checked-out HEAD"
+
+# 19. tags are not gated: a release tag goes through from a branch that owes a run
+mkclone j19; addscript
+git checkout -q -b feat/web; echo b >>web/app.ts; gc web; git tag v9.9.9
+push v9.9.9
+expect "19 a tag push is not gated" pass
 
 # Tag values: every area is a domains.yaml id and every verify value a verify-sfct skill.
 cd "$repo" || exit 1

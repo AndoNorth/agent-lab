@@ -49,7 +49,7 @@ The map is in [features/README.md](features/README.md).
 
 Open the screenshots and look at them: a number printed in a transcript does not show a clipped button or a wrong colour.
 In a PR the proof is a few embedded screenshots, each captioned with the claim it shows, and the `CHECK` lines of the API state, see [reporting-evidence.md](../verify-sfct-shared/reporting-evidence.md).
-Web is the one domain where screenshots are expected.
+Web and dispatch are the domains where screenshots are expected.
 
 ## When it fails
 

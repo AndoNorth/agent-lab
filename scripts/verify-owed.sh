@@ -27,8 +27,17 @@ case ",${SKIP:-}," in *,verify-owed,*)
 esac
 if [ -n "${refs+x}" ]; then
 	# Only a branch push that is neither a delete nor a tmp/* check branch is gated.
-	gated=$(awk '$3 ~ /^refs\/heads\// && $3 !~ /^refs\/heads\/tmp\// && $2 !~ /^0+$/ {n++} END {print n+0}' <<<"$refs")
-	[ "$gated" -gt 0 ] || exit 0
+	gated=$(awk '$3 ~ /^refs\/heads\// && $3 !~ /^refs\/heads\/tmp\// && $2 !~ /^0+$/ {print $2}' <<<"$refs")
+	[ -n "$gated" ] || exit 0
+	# The check judges HEAD and the working tree, so it cannot vouch for a branch that is not checked out.
+	head_sha="$(git rev-parse HEAD)"
+	for sha in $gated; do
+		[ "$sha" = "$head_sha" ] || {
+			echo "verify-owed: pushing ${sha:0:8}, which is not the checked-out HEAD, so no run can be judged for it"
+			echo "push stopped: push it from a worktree that has it checked out, or SKIP=verify-owed git push to push unproven"
+			exit 1
+		}
+	done
 fi
 root="$(git rev-parse --show-toplevel)"
 base="${base:-origin/main}"
@@ -92,7 +101,8 @@ prove() {
 		return 0
 	fi
 	png="$(find "$evid/$d/latest/" -name '*.png' 2>/dev/null | wc -l)" # the trailing slash follows the latest link
-	if shots "$d" && [ "$png" = 0 ]; then
+	png=$((png)) # macOS wc pads the count with spaces
+	if shots "$d" && [ "$png" -eq 0 ]; then
 		state="no screenshots in the run at ${at:0:8}"
 		return 0
 	fi
@@ -125,7 +135,8 @@ for d in $owed; do
 	printf 'owes: %-32s %s\n' "$need" "$state"
 	case "$state" in PASS*) continue ;; esac
 	if [ "$d" = workspace ]; then # no stack and about 2 s: run it here
-		if "$skills/verify-sfct-shared/scripts/run.sh" workspace >/dev/null 2>&1; then
+		# A hook's GIT_DIR would make run.sh resolve the wrong root and its scratch git init hit this clone.
+		if (cd "$root" && unset $(git rev-parse --local-env-vars) && "$skills/verify-sfct-shared/scripts/run.sh" workspace >/dev/null 2>&1); then
 			echo "      ran it here: PASS"
 		else
 			echo "      ran it here: FAIL, see .verify-evidence/workspace/latest"
