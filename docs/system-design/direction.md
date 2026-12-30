@@ -88,6 +88,7 @@ Each epic is a GitHub issue from the [epic template](../../.github/ISSUE_TEMPLAT
    - Self-improvement design: the workspace's tools, pipelines and state, lessons and suggestions as workspace pull requests.
    - Dogfood workspace: this repo's project layer on the workspace template.
 3. **Releases** (#183, `theme: factory`).
+   - Rename: the project becomes `agent-lab` before the repo is made public and before v0.1.0, so the first release ships under that name.
    - Release titles: a check that holds pull request titles to the convention, squash merges that take the pull request title, and the choice of making the repo public so the check can block a merge, after a scan of its history for secrets and private names.
    - Release workflow: one engine version from tags, the next version from the commit types, a Release button, and the version shown in the web app and in run records.
 
@@ -122,7 +123,8 @@ This direction takes the report's ideas and no kit code, as the report decides.
 ## The name
 
 The captain chose `agent-lab`, from the first deployment's name, as the project's name.
-The rename is a later step, done when the engine is stable, and the repo, the packages and these pages keep their names until then.
+The captain wants the rename done as early as possible, before the repo is made public, and a rename piece in the Releases epic (#183) carries it so that v0.1.0 ships as `agent-lab`.
+Until that piece merges, the repo, the packages and these pages keep their current names.
 After the rename a deployment is called a lab.
 
 ## References
