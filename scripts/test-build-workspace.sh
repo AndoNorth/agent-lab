@@ -73,11 +73,14 @@ grep -q 'A new core rule' "$dest/.claude/agents/worker.md" && fail "an older bui
 
 # A build takes the lock hc dispatch holds in the same folder, and waits or refuses without touching the copy.
 head_before="$(git -C "$dest" rev-parse HEAD)"
-( flock 9; sleep 5 ) 9>"$dest/.git/sfct-dispatch.lock" &
+( flock 9; touch "$work/lock-held"; for _ in $(seq 300); do [ -e "$work/release" ] && break; sleep 0.1; done ) 9>"$dest/.git/sfct-dispatch.lock" &
 holder=$!
-sleep 1
+for _ in $(seq 100); do [ -e "$work/lock-held" ] && break; sleep 0.1; done
 if SFCT_BUILD_LOCK_WAIT_S=1 "$root/scripts/build-workspace.sh" "$dest" "$c2" --repo "$src" >/dev/null 2>&1; then fail "a build ran while the dispatch lock was held"; else ok "a build refuses while the dispatch lock is held"; fi
-same "a refused build leaves the copy's commit and files" "$head_before" "$(git -C "$dest" rev-parse HEAD)"
+same "a refused build leaves the copy's commit" "$head_before" "$(git -C "$dest" rev-parse HEAD)"
+same "a refused build leaves the copy's files at the older build" "$c1" "$(cat "$dest/.deployed-from")"
+grep -q 'A new core rule' "$dest/.claude/agents/worker.md" && fail "a refused build changed core files" || ok "a refused build leaves core files untouched"
+touch "$work/release"
 wait "$holder"
 B "$c2"
 same "the build runs once the lock is free" "$c2" "$(cat "$dest/.deployed-from")"
