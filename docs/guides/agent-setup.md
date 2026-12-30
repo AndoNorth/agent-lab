@@ -13,7 +13,6 @@
 | n8n REST API (`/api/v1`) | everything the editor can do | Fallback for building workflows when `n8n-community` is not connected |
 
 `n8n-mcp` can inspect and run workflows. It cannot create, edit, validate or publish them.
-Older notes (`docs/guides/n8n.md`, `docs/guides/development.md`) said it can; they now say otherwise.
 Building a workflow needs `n8n-community` or the REST API.
 `n8n-community` needs `WEBHOOK_SECURITY_MODE=moderate` in its env block (`.mcp.json` sets it): version 2.109.0 refuses localhost in its default strict SSRF mode.
 The isolated copy of `.claude/skills/verify-sfct-shared` needs none of this by hand: `scripts/bootstrap-n8n-owner.sh` turns on instance-level MCP and saves the token, and the skill's `mcp.sh` talks to both servers (see its MCP section).

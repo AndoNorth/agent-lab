@@ -68,7 +68,7 @@ are human-readable and diff-friendly — you can review changes with `git diff`.
 
 With the MCP servers connected (see [MCP setup](dev-env-setup.md#mcp-setup)) and n8n-skills installed, Claude can:
 
-- Search for nodes by capability and validate configs (`search_nodes`, `validate_node_config`)
+- Search for nodes by capability and validate configs (`search_nodes`, `validate_node`)
 - Build, update, validate, test and autofix workflows (`n8n_create_workflow`, `n8n_update_partial_workflow`, `n8n_validate_workflow`, `n8n_test_workflow`, `n8n_autofix_workflow`) on `n8n-community`
 - Check execution history (`n8n_executions`) on `n8n-community`
 - Find templates and node docs (`search_templates`, `get_node`) on `n8n-community`
@@ -77,7 +77,7 @@ With the MCP servers connected (see [MCP setup](dev-env-setup.md#mcp-setup)) and
 **Workflow development loop:**
 1. Describe the workflow to Claude
 2. Claude searches for relevant nodes and templates
-3. Claude builds and pushes the workflow via the n8n MCP server
+3. Claude builds and pushes the workflow via `n8n-community` (or the REST API)
 4. Validate and test in the n8n UI
 5. Export with `./scripts/export-workflows.sh` and commit
 
