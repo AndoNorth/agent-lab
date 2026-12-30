@@ -116,11 +116,11 @@ proof workflow
 push feat/wrapper
 expect "10b push goes through with a passing workflow run" pass "PASS at"
 
-# 21. sandbox owed is reported and never stops a push
-mkclone j21; addscript
+# 27. sandbox owed is reported and never stops a push
+mkclone j27; addscript
 git checkout -q -b feat/live; echo a >scripts/live-pass.sh; gc live
 push feat/live
-expect "21 sandbox owed is reported only and pushes" pass "owes: sandbox" "reported only, never stops a push"
+expect "27 sandbox owed is reported only and pushes" pass "owes: sandbox" "reported only, never stops a push"
 
 # 11. a second worktree of the clone, never set up, runs the shared hooks
 mkclone j11; addscript
