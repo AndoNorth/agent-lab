@@ -15,6 +15,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Each job's name is a required check in the main ruleset, matched by name: renaming a job blocks every PR until the
+# ruleset is renamed to match (docs/guides/ci.md, Required checks).
 jobs:
   python:
     name: Python tests
