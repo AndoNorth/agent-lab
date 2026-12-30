@@ -114,3 +114,15 @@ def test_a_runner_with_a_subscription_token_is_not_ready_and_refuses_every_job(s
 
 def test_a_clean_runner_is_ready(client):
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+# Intent: the live route on the stand-in dispatch host has Claude models and no provider key (the run's own pasted token
+# is what the host spends), so the runner must start without ANTHROPIC_API_KEY there, and only there.
+def test_the_dispatch_harness_needs_no_provider_key_for_a_claude_model():
+    from agent_runner.api import model_keys_to_check
+    from providers.model import ModelConfigError, require_model_keys
+
+    claude = "anthropic/claude-haiku-5-5"
+    require_model_keys(model_keys_to_check("agent_runner.harness.hc_dispatch:factory", claude), {})
+    with pytest.raises(ModelConfigError, match="needs ANTHROPIC_API_KEY"):
+        require_model_keys(model_keys_to_check("claude_code", claude), {})

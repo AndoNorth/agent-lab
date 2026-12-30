@@ -233,6 +233,12 @@ if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
   # compose resolves a relative bind source against stacks/ticket-agent/, so the path is made absolute here.
   case "$SFCT_MOCK_DISPATCH_KEY" in /*) ;; *) SFCT_MOCK_DISPATCH_KEY="$PWD/$SFCT_MOCK_DISPATCH_KEY" ;; esac
   PROFILES="$PROFILES,dispatch"
+  # The gateway refuses to start with a Claude model and no ANTHROPIC_API_KEY. A run here spends the token its person pasted,
+  # on the stand-in host, and never calls the gateway for a model, so without a key of the caller's the gateway gets a
+  # placeholder that Anthropic would reject. It is not sk-ant- shaped, so the subscription guard has nothing to read in it.
+  if [ "$PROFILE_NAME" = live ] && [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -z "$(file_value ANTHROPIC_API_KEY "$SFCT_AGENT_ENV_FILE")" ]; then
+    export ANTHROPIC_API_KEY=unused-the-stand-in-host-spends-the-token-of-each-run
+  fi
   export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
   export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
   export SFCT_HC_SSH_KEY="$SFCT_MOCK_DISPATCH_KEY" SFCT_DISPATCH_AUTHORIZED_KEYS="$SFCT_MOCK_DISPATCH_KEY.pub"
