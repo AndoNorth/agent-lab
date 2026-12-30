@@ -169,10 +169,9 @@ BRANCH="agent/$TICKET_ID-${RUN_ID: -8}"
 
 # Temporal: the run's history. The run id is a plain workflowId in the output whatever the payload encoding.
 place "temporal history for run $RUN_ID" "$RUN_ID" docker exec "$TEMPORAL" temporal workflow show --workflow-id "$RUN_ID" --output json
-# api-runs-start keeps no execution data (its body carries the secret handle), so the run id is found in n8n only through
-# a call that does: reading the run through the web app's own route. That read is the positive control of this place.
-$VIA_N8N && curl -fsS -m 30 "$SFCT_N8N_URL/webhook/run?id=$RUN_ID" >/dev/null
-$VIA_N8N && place "n8n executions" "$RUN_ID" n8n_executions
+# api-runs-start keeps no execution data (its body carries the secret handle), so the run id is not what proves this place
+# holds the run's own executions. The branch does: the worker's open-merge-request call carries it with either harness.
+$VIA_N8N && place "n8n executions" "$BRANCH" n8n_executions
 place "wrapper run view" "$RUN_ID" wcurl "$WRAPPER/runs/$RUN_ID"
 # A trace the implement step really wrote: entries must be non-empty.
 trace() { wcurl "$WRAPPER/runs/$RUN_ID/trace?step=implement&iteration=1" | tee "$WORK/trace.json"; jq -e '.entries | length > 0' "$WORK/trace.json" >/dev/null; }

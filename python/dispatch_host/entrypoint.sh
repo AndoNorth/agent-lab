@@ -10,6 +10,9 @@ KEYS=/run/dispatch/authorized_keys
 ssh-keygen -A >/dev/null
 mkdir -p /run/sshd /home/lab/.ssh "$XDG_RUNTIME_DIR"
 install -m 600 "$KEYS" /home/lab/.ssh/authorized_keys
+# A container that is started again (after a Docker restart) runs this again over its old filesystem: the earlier copy,
+# its sandboxes and the ready marker go first, so the copy is never nested inside itself and "ready" is never stale.
+rm -rf "$SFCT_DISPATCH_WORKSPACE" /home/lab/.lab /run/dispatch/ready
 cp -a /workspace-template "$SFCT_DISPATCH_WORKSPACE"
 chown -R lab:lab /home/lab "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"

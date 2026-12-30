@@ -23,9 +23,6 @@ host="$(verify_dispatch_container)"
 # The host's own commands run as its lab user, the one hc dispatches as.
 on_host() { docker exec -u lab "$host" "$@"; }
 WORKSPACE=/home/lab/workspace
-key="$SFCT_INTEGRATION_KEY"
-wrapper="http://localhost:$SFCT_WRAPPER_PORT"
-wcurl() { printf 'header = "X-Integration-Key: %s"\n' "$key" | curl -fsS -m 30 -K - "$@"; }
 view() { curl -fsS -m 30 "$SFCT_N8N_URL/webhook/run?id=$RUN_ID"; }
 wait_state() { # <state> [tries]
 	local i state
@@ -73,7 +70,7 @@ check "the implement step is done" "$(view | jq -r '[.steps[] | select(.step == 
 trace="$(curl -fsS "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1" || true)"
 check "the trace holds the fake claude's Edit call" "$(jq -r '[.entries[]? | select(.tool == "Edit")] | length > 0' <<<"$trace" 2>/dev/null)" "true"
 branch="$(view | jq -r '.mr.branch // empty')"
-check "the merge request is open on the mock code host, from the agent's branch" "$([ -n "$branch" ] && echo yes)" "yes"
+check "the merge request is open on the mock code host, from the agent's branch" "$(curl -fsS -m 30 -H 'Authorization: Bearer mock-token-not-a-secret' -H 'X-GitHub-Api-Version: 2022-11-28' "${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}/github/repos/mock/sandbox/pulls?state=open&per_page=100" | jq -r --arg b "$branch" '[.[] | select(.head.ref == $b)] | length')" "1"
 check "the branch holds the fake claude's edit" "$(docker exec -e GIT_CONFIG_GLOBAL=/etc/runner-gitconfig "$runner" git -C /git/repo.git show "$branch:README.md" 2>/dev/null | grep -c 'Changed by the stand-in claude')" "1"
 check "hc on the runner is paired with the stand-in" "$(docker exec "$runner" hc machine ls | jq -r '[.machines[].name] | index("dispatch-stand-in") != null')" "true"
 

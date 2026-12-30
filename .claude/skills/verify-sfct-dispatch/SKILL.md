@@ -27,7 +27,7 @@ $S/run.sh dispatch playwright      # the Start page with a dummy token, and the 
 $S/launch.sh --dispatch && $S/doctor.sh   # only the stack, and the doctor naming the stand-in
 ```
 
-`prepare.sh` starts the copy with `launch.sh --dispatch --web`, which recreates the agent-runner container if the copy ran the fake harness before.
+`prepare.sh` starts the copy with `launch.sh --dispatch --web`, which recreates the agent-runner, wrapper and worker (they all read `SFCT_HARNESS`) and creates the host, if the copy ran the fake harness before.
 Run another domain afterwards and `launch.sh` puts the fake harness back and removes the host.
 The browser driver needs the one-time `$S/setup.sh`, as the web domain does.
 

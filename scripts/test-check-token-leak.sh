@@ -30,7 +30,6 @@ case "$url" in *"${FAIL_IN:-NOMATCH}"*) exit 22 ;; esac
 leak() { [ "${LEAK_IN:-}" = "$1" ] && cat "$STUB/token" || true; }
 case "$url" in
   */webhook/profile) echo '{}' ;;
-  */webhook/run\?id=*) echo '{}' ;;
   */secrets/*) if [ -n "${NOT_REDEEMED:-}" ]; then echo '{"uses_left":20,"expires_in_s":3000}'; else echo '{"uses_left":18,"expires_in_s":3000}'; fi ;;
   */secrets) jq -r .value "$body" >"$STUB/token"; echo '{"handle":"h1"}' ;;
   */runs/active) echo '[]' ;;
@@ -45,10 +44,10 @@ case "$url" in
       echo "{\"run_id\":\"run-2-aaaaaaaa\",\"state\":\"AWAITING_MR_REVIEW\",\"steps\":$steps,\"note\":\"$(leak runview)\"}"
     else echo '{"run_id":"run-2-aaaaaaaa","state":"AWAITING_PLAN_APPROVAL","steps":[]}'; fi ;;
   *executions*)
-    if [ -n "${PAGED:-}" ] && [[ "$url" != *cursor=* ]]; then echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa"}],"nextCursor":"c2"}'
+    if [ -n "${PAGED:-}" ] && [[ "$url" != *cursor=* ]]; then echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa","branch":"agent/2-aaaaaaaa"}],"nextCursor":"c2"}'
     elif [ -n "${PAGED:-}" ]; then echo '{"data":[{"id":"2"}]}'; leak executions2
     elif [ -n "${NO_EXECUTIONS:-}" ]; then echo '{"data":[]}'
-    else echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa"}]}'; leak executions; fi ;;
+    else echo '{"data":[{"id":"1","run":"run-2-aaaaaaaa","branch":"agent/2-aaaaaaaa"}]}'; leak executions; fi ;;
   *pulls*|*merge_requests*)
     if [[ "$url" == *"page=1" && -z "${NO_MR:-}" ]]; then echo '[{"head":{"ref":"agent/2-aaaaaaaa"},"source_branch":"agent/2-aaaaaaaa"}]'; leak pulls; else echo '[]'; fi ;;
   *) echo "unexpected curl $url" >&2; exit 99 ;;
@@ -58,7 +57,7 @@ cat >"$T/bin/docker" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
   ps) case "$*" in
-        *project=ticket-agent\ --format*) printf 'ticket-agent-wrapper-1\nticket-agent-agent-runner-1\n' ;;
+        *project=ticket-agent\ --format*) printf 'ticket-agent-wrapper-1\nticket-agent-agent-runner-1\n'; [ -z "${DISPATCH:-}" ] || echo 'ticket-agent-dispatch-host-1' ;;
         *project=temporal\ --format*) echo 'temporal-temporal-1' ;;
       esac ;;
   logs) [ "${LEAK_IN:-}" = "logs:$2" ] && cat "$STUB/token"
@@ -71,6 +70,8 @@ case "$1" in
             case "${LEAK_IN:-}" in temporal64:*)
               k="${LEAK_IN#temporal64:}"; pre="$(head -c "$k" <<<"abcdef")"
               printf '{"payload":"%s"}\n' "$(printf '%s%s%s' "$pre" "$(cat "$STUB/token")" "tail-bytes-$k" | base64 -w0)" ;; esac ;;
+          ticket-agent-dispatch-host-1)
+            [ -n "${NO_REFLOG:-}" ] || echo "commit (initial): workspace template copy"; [ "${LEAK_IN:-}" = dispatch ] && cat "$STUB/token"; true ;;
           *) echo /jobs/run-2-aaaaaaaa-implement-1/state.json; [ "${LEAK_IN:-}" = jobs ] && cat "$STUB/token"
              true ;;
         esac ;;
@@ -97,6 +98,9 @@ run_case() {
 run_case "clean stack exits 0" 0 "^OK"
 run_case "leak in a runner log exits 1 naming it" 1 "LEAK: docker logs ticket-agent-agent-runner-1: 1" LEAK_IN=logs:ticket-agent-agent-runner-1
 run_case "leak in a non-runner container log exits 1" 1 "LEAK: docker logs ticket-agent-wrapper-1" LEAK_IN=logs:ticket-agent-wrapper-1
+run_case "a clean stand-in dispatch host exits 0" 0 "^OK" DISPATCH=1
+run_case "leak in the dispatch host's files exits 1 naming it" 1 "LEAK: dispatch host files: 1" DISPATCH=1 LEAK_IN=dispatch
+run_case "a dispatch host without its reflog exits 2" 2 "NOT CHECKED: dispatch host files (output lacks" DISPATCH=1 NO_REFLOG=1
 run_case "leak in docker inspect exits 1 naming it" 1 "LEAK: docker inspect ticket-agent-wrapper-1" LEAK_IN=inspect:ticket-agent-wrapper-1
 run_case "leak in n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions
 run_case "leak on the second page of n8n executions exits 1" 1 "LEAK: n8n executions" LEAK_IN=executions2 PAGED=1

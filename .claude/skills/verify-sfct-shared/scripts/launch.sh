@@ -85,7 +85,11 @@ if [ "$dispatch" = 0 ] && verify_stack_is_ours && [ -n "$(verify_dispatch_contai
 	echo "launch: removed the dispatch host of an earlier launch"
 fi
 
-if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && [ "$(verify_stack_dispatch)" = "$dispatch" ] && healthy; then
+# A reused stack must have a healthy host too: after a Docker restart the host stays stopped (restart "no"), and stack.sh up
+# starts that same container again, which keeps the host keys the runner has already trusted.
+dispatch_ok() { [ "$dispatch" = 0 ] || [ "$(docker inspect -f '{{.State.Health.Status}}' "$(verify_dispatch_container)" 2>/dev/null)" = healthy ]; }
+
+if verify_stack_is_ours && [ "$(verify_stack_backends)" = "$tracker/$codehost" ] && [ "$(verify_stack_dispatch)" = "$dispatch" ] && dispatch_ok && healthy; then
 	echo "launch: reusing the stack this skill already started (tracker $tracker, code host $codehost)"
 else
 	# A key file with no n8n volume belongs to a database that is gone (volumes removed by hand, or by an older

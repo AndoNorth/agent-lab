@@ -101,11 +101,12 @@ The field is a password input and is cleared after the post.
 - logs and `docker inspect` of every stack container
 - the wrapper run view and trace
 - the runner job state and traces
+- the files of the stand-in dispatch host, when the stack has one (`launch.sh --dispatch`)
 - the merge request body on the mock code host
 
 Exit 0 means absent everywhere, exit 1 names each place with a count, and exit 2 is a setup error or an unchecked place.
 `scripts/test-check-token-leak.sh` proves it can fail.
-It covers the mock harness only, because a fake token cannot authenticate a real Claude session.
+It runs on the mock profile, with the fake harness or, through `verify-sfct-dispatch`, with `hc_dispatch` against the stand-in host, because a fake token cannot authenticate a real Claude session.
 
 ## Validation
 

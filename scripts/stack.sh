@@ -206,6 +206,8 @@ PROFILES="$PROFILE_NAME"
 if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
   [ "$PROFILE_NAME" = mock ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY is for the mock profile; a live platform names its own dispatch host with SFCT_HC_SSH_TARGET" >&2; exit 1; }
   [ -f "$SFCT_MOCK_DISPATCH_KEY" ] && [ -f "$SFCT_MOCK_DISPATCH_KEY.pub" ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY=$SFCT_MOCK_DISPATCH_KEY needs the private key and its .pub beside it" >&2; exit 1; }
+  # compose resolves a relative bind source against stacks/ticket-agent/, so the path is made absolute here.
+  case "$SFCT_MOCK_DISPATCH_KEY" in /*) ;; *) SFCT_MOCK_DISPATCH_KEY="$PWD/$SFCT_MOCK_DISPATCH_KEY" ;; esac
   PROFILES="$PROFILES,dispatch"
   export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
   export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
