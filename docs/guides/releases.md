@@ -44,18 +44,55 @@ With no tag yet, it lists the whole history.
 Links use the `origin` remote, or `--repo-url`.
 It needs only git and Python, and `--start` is exclusive, like `git log start..end`.
 
+## One engine version
+
+The whole repo has one version, a SemVer `vX.Y.Z` tag, and no file holds it: a release commits nothing.
+`python/engine_version.py` reads it from `git describe` at build time, so the wrapper, the web build and the stack images all report the same string:
+
+| Where | Reads it |
+| ----- | -------- |
+| The wrapper | `GET /config` and `GET /healthz` return `engine_version`. |
+| The web app | The header shows it, fixed when `vite` builds (`web/vite.config.ts` runs `engine_version.py`). |
+| Each run | `run.json` stores the `engine_version` that ran it, at `prepare` and again at the end of the run. |
+| Images | `scripts/stack.sh` exports `SFCT_ENGINE_VERSION` and compose passes it as a build argument, because an image has no `.git`. A value already set wins. |
+
+On a tag the string is `0.1.0`; after it, `0.1.0+3.g1a2b3c4` (three commits on, SemVer build metadata); before any tag, `0.0.0+g1a2b3c4`.
+A later workspace manifest can name the engine versions it supports against this string.
+
+## The next version
+
+`python3 python/changelog.py --next-version` reads the subjects since the last `v*` tag and prints the version they call for.
+The highest change wins:
+
+| Subject | Raises |
+| ------- | ------ |
+| `!` after the type | Major, or minor while the major version is 0 |
+| `feat` | Minor |
+| `fix`, `perf` | Patch |
+| `docs`, `refactor`, `test`, `chore`, anything not in the form | Nothing on its own |
+
+With no release-worthy subject it prints nothing and exits 3.
+With no tag yet the base is 0.0.0, so the first `feat` gives `v0.1.0`.
+This is why the title check matters: a title in the wrong type releases the wrong version.
+
 ## Cut a release
 
-Tagging is a person's decision, and an agent does not push tags.
+Tagging is a person's decision, and an agent never starts the release.
+On GitHub, open Actions, choose Release and press Run workflow on `main`.
+Tick `dry_run` first to see what it would do.
 
-```sh
-git tag -a v0.1.0 -m "v0.1.0" origin/main && git push origin v0.1.0
-python3 python/changelog.py --end v0.1.0 --output /tmp/notes.md
-gh release create v0.1.0 --title v0.1.0 --notes-file /tmp/notes.md
-```
+The workflow (`.github/workflows/release.yml`, which runs `scripts/release.sh`) works on main's head only:
 
-Edit the Release on GitHub to add a short summary above the generated list.
+1. Computes the version with `--next-version`, and stops cleanly when nothing is release-worthy.
+2. Generates the notes for the range since the last tag.
+3. Runs `gh release create vX.Y.Z --target <head>`, which creates the tag and publishes the Release.
+
+A dry run does steps 1 and 2 and prints them, creating no tag and no Release.
+`scripts/release.sh --dry-run` does the same in a local clone with all tags.
+
+Edit the Release on GitHub afterwards to add a short summary above the generated list.
 The generated part is the audit trail, and the summary is what a reader takes in.
+The first tag, `v0.1.0`, is cut only on the maintainer's word.
 
 ## Sharing the changelog as a file
 

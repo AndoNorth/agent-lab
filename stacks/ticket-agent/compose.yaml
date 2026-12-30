@@ -15,6 +15,8 @@ name: ticket-agent
 x-python: &python
   build:
     context: ../../python
+    args:
+      SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
   restart: unless-stopped
 
 services:
@@ -138,6 +140,8 @@ services:
     <<: *python
     build:
       context: ../../python
+      args:
+        SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
       target: runner
     user: root
     # A dispatched hc session is interrupted and its sandbox removed on shutdown, which can take a few steps.
@@ -316,6 +320,8 @@ services:
     <<: *python
     build:
       context: ../../python
+      args:
+        SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
       target: runner
     profiles: [mock]
     restart: "no"
@@ -350,6 +356,8 @@ services:
     <<: *python
     build:
       context: ../../python
+      args:
+        SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
       target: runner   # it reads the repo with git
     profiles: [file-tracker, local-git]
     user: "${SFCT_LOCAL_UID:-10001}:${SFCT_LOCAL_GID:-10001}"
@@ -390,6 +398,8 @@ services:
     <<: *python
     build:
       context: ../../python
+      args:
+        SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
       target: jira
       additional_contexts:
         acli-vendor: ../../vendor/acli
@@ -442,6 +452,8 @@ services:
     <<: *python
     build:
       context: ../../python
+      args:
+        SFCT_ENGINE_VERSION: ${SFCT_ENGINE_VERSION:-}
       target: runner
     profiles: [local-git]
     restart: "no"

@@ -9,6 +9,7 @@ import { StartPage } from '@/features/start/StartPage'
 import { formatClock, profileLabel } from '@/lib/format'
 import { isOpenRun } from '@/lib/homeRows'
 import { useProfile, useRate, useRuns } from '@/lib/queries'
+import { engineVersion } from '@/lib/version'
 
 function ProfilePill() {
   const { data } = useProfile()
@@ -77,6 +78,12 @@ function Layout() {
           </NavLink>
         </nav>
         <div className="flex items-center gap-3">
+          <span
+            title="Engine version this web app was built from"
+            className="font-mono text-[10.5px] text-muted-foreground"
+          >
+            v{engineVersion}
+          </span>
           <ProfilePill />
           <Button variant="outline" aria-pressed={dev} onClick={() => setDev(!dev)}>
             Dev

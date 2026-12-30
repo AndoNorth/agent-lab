@@ -1,0 +1,38 @@
+# Cuts an engine release on a person's press of Run workflow: the version is computed from the PR titles on main
+# since the last v* tag (python/changelog.py --next-version), and the Release creates that tag. No commit is made.
+# Dry run prints the version and notes and creates nothing. docs/guides/releases.md describes the flow.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the version and notes without tagging or publishing
+        type: boolean
+        default: false
+
+# One release at a time: two presses would compute the same version.
+concurrency: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release
+    # A release is always main's head; a press from another branch would tag unmerged work.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Fetch every tag
+        run: git fetch --tags --force
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = true ]; then scripts/release.sh --dry-run; else scripts/release.sh; fi

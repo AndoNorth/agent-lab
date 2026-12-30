@@ -158,8 +158,9 @@ def client(service) -> TestClient:
     return TestClient(app)
 
 
-def test_health_needs_no_key(client):
-    assert client.get("/healthz").json() == {"status": "ok"}
+def test_health_needs_no_key_and_names_the_engine_version(client, monkeypatch):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", "1.2.3")
+    assert client.get("/healthz").json() == {"status": "ok", "engine_version": "1.2.3"}
 
 
 @pytest.mark.parametrize("headers", [{}, {"X-Integration-Key": "wrong"}, {"X-Integration-Key": ""}])
@@ -226,13 +227,15 @@ def test_start_on_a_busy_ticket_is_a_409_naming_the_running_run(client):
     assert response.json() == {"error": "ticket_busy", "run_id": "run-busy-bbbbbbbb"}
 
 
-def test_config_reports_the_harness_and_models(client, monkeypatch):
+def test_config_reports_the_harness_models_and_engine_version(client, monkeypatch):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", "1.2.3")
     client.app.state.settings = Settings.from_env()
 
     response = client.get("/config", headers=HEADERS)
 
     assert response.status_code == 200
-    assert set(response.json()) == {"harness", "model_plan", "model_implement"}
+    assert set(response.json()) == {"engine_version", "harness", "model_plan", "model_implement"}
+    assert response.json()["engine_version"] == "1.2.3"
     assert client.get("/config").status_code == 403
 
 

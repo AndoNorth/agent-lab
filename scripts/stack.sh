@@ -105,6 +105,9 @@ file_value() {
   printf '%s' "$value"
 }
 
+# One engine version for every image and the web build, read from the git tags (python/engine_version.py).
+export SFCT_ENGINE_VERSION="${SFCT_ENGINE_VERSION:-$(python3 "$ROOT/python/engine_version.py" 2>/dev/null || echo 0.0.0+unknown)}"
+
 compose() {  # compose <stack> <project> <args...>
   local stack="$1" project="$2" env_file files=()
   shift 2

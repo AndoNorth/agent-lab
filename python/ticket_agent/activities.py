@@ -7,6 +7,7 @@ import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from engine_version import engine_version
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
@@ -381,7 +382,12 @@ class Activities:
                 return pinned
             pin = await self._runner.prepare(run_id, target["id"], max_age_h)
             if pin.get("base_sha") and self._artifact_key:
-                record = {"run_id": run_id, "target": target["id"], **pin}
+                record = {
+                    "run_id": run_id,
+                    "target": target["id"],
+                    "engine_version": engine_version(),
+                    **pin,
+                }
                 await self._runner.put_artifact(
                     run_id, "run.json", json.dumps(record), "prepare", self._artifact_key
                 )
@@ -544,7 +550,7 @@ class Activities:
         try:
             existing = await self._runner.artifact(run_id, "run.json")
             pinned = json.loads(existing["content"]) if existing else {}
-            body = {**pinned, "run_id": run_id, **record}
+            body = {**pinned, "run_id": run_id, "engine_version": engine_version(), **record}
             await self._runner.put_artifact(
                 run_id, "run.json", json.dumps(body), "end", self._artifact_key
             )

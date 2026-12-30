@@ -9,6 +9,9 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 ENV PATH="/app/.venv/bin:$PATH"
 COPY . .
+# An image has no .git, so the version comes from the build (scripts/stack.sh passes it); engine_version.py reads it.
+ARG SFCT_ENGINE_VERSION=
+ENV SFCT_ENGINE_VERSION=${SFCT_ENGINE_VERSION}
 
 # Claude Code ships as a native binary inside its npm package, so this stage only downloads it. The version is
 # pinned, because the adapter reads its stream-json events and a new release can change them.

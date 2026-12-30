@@ -6,6 +6,7 @@ and a markdown copy is regenerated from git whenever one is needed.
 
     python3 python/changelog.py                      # last v* tag to HEAD, or the whole history
     python3 python/changelog.py --start v0.1.0 --end v0.2.0
+    python3 python/changelog.py --next-version       # the version the subjects since the last tag call for
 """
 
 from __future__ import annotations
@@ -78,6 +79,37 @@ def parse_subject(subject: str, sha: str = "") -> Entry:
         issues=issues,
         pr=pr,
     )
+
+
+VERSION_TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+
+def parse_version_tag(tag: str | None) -> tuple[int, int, int]:
+    """(major, minor, patch) of a vX.Y.Z tag; no tag is 0.0.0, so the first feat gives 0.1.0."""
+    if tag is None:
+        return (0, 0, 0)
+    m = VERSION_TAG_RE.match(tag)
+    if not m:
+        raise ValueError(f"not a vX.Y.Z tag: {tag}")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def next_version(
+    current: tuple[int, int, int], entries: list[Entry]
+) -> tuple[int, int, int] | None:
+    """The version the subjects call for, or None when none of them is release-worthy.
+
+    A `!` raises major, or minor while major is 0; feat raises minor; fix and perf raise patch. The highest
+    wins. Other types (docs, refactor, test, chore) and subjects not in the form never release on their own.
+    """
+    major, minor, patch = current
+    if any(e.breaking for e in entries):
+        return (major, minor + 1, 0) if major == 0 else (major + 1, 0, 0)
+    if any(e.category == "feat" for e in entries):
+        return (major, minor + 1, 0)
+    if any(e.category in ("fix", "perf") for e in entries):
+        return (major, minor, patch + 1)
+    return None
 
 
 def run_git(*args: str) -> str:
@@ -154,6 +186,11 @@ def main(argv: list[str] | None = None) -> int:
         "--start", help="exclusive start ref (default: the highest v* tag, else all history)"
     )
     p.add_argument("--end", default="HEAD", help="inclusive end ref (default: HEAD)")
+    p.add_argument(
+        "--next-version",
+        action="store_true",
+        help="print the next vX.Y.Z from the subjects since --start, and exit 3 when none is release-worthy",
+    )
     p.add_argument("--output", help="write to this file instead of stdout")
     p.add_argument("--repo-url", help="base URL for links (default: from the origin remote)")
     args = p.parse_args(argv)
@@ -161,6 +198,14 @@ def main(argv: list[str] | None = None) -> int:
     start = args.start or latest_tag()
     if start is None:
         print("no v* tag found: listing the whole history", file=sys.stderr)
+    if args.next_version:
+        entries = [parse_subject(s, sha) for sha, s in commits(start, args.end)]
+        nxt = next_version(parse_version_tag(start), entries)
+        if nxt is None:
+            print("no feat, fix, perf or breaking change since the last tag", file=sys.stderr)
+            return 3
+        print("v{}.{}.{}".format(*nxt))
+        return 0
     base = args.repo_url if args.repo_url is not None else repo_url()
     notes = build(start, args.end, base)
     if args.output:

@@ -103,3 +103,90 @@ def test_range_starts_after_the_latest_tag(tmp_path, monkeypatch):
         "fix: two (#2)",
         "docs: three (#3)",
     ]
+
+
+# Subjects copied from this repo's main, so the rule is read against the titles the check keeps in form.
+REAL_FEAT = "feat(workspace): [no-issue] add the software-factory workspace layer and its build script (#181)"
+REAL_FIX = "fix: count usage of failed sessions (#153)"
+REAL_PERF = "perf(web): [#71] load the run list once (#160)"
+REAL_DOCS = "docs(docs): [#182] record the metrics round 2 answers and their build stories (#184)"
+REAL_CHORE = "chore(stack): [no-issue] move the deployment's run targets out of the repo (#185)"
+REAL_REFACTOR = "refactor(factory): [#183] rename the project to agent-lab in its names, docs and workspace layer (#186)"
+
+
+def bump(current, *subjects):
+    return changelog.next_version(current, [parse_subject(s) for s in subjects])
+
+
+@pytest.mark.parametrize(
+    ("current", "subjects", "expected"),
+    [
+        ((0, 1, 0), [REAL_FIX], (0, 1, 1)),
+        ((0, 1, 0), [REAL_PERF], (0, 1, 1)),
+        ((0, 1, 0), [REAL_FEAT], (0, 2, 0)),
+        ((1, 4, 2), [REAL_FEAT], (1, 5, 0)),
+        ((1, 4, 2), [REAL_FIX, REAL_FEAT, REAL_DOCS], (1, 5, 0)),
+        ((1, 4, 2), [REAL_FEAT, "feat(api)!: [#9] rename the run id (#10)"], (2, 0, 0)),
+        # While 0.x a breaking change raises minor, so a pre-1.0 engine never jumps to 1.0.0 by accident.
+        ((0, 3, 4), ["fix(api)!: [#9] change the run id (#10)"], (0, 4, 0)),
+        ((0, 0, 0), [REAL_DOCS, REAL_FEAT], (0, 1, 0)),
+    ],
+)
+def test_next_version_follows_the_highest_change(current, subjects, expected):
+    assert bump(current, *subjects) == expected
+
+
+@pytest.mark.parametrize(
+    "subjects",
+    [[], [REAL_DOCS, REAL_CHORE, REAL_REFACTOR], ["Merge branch 'main' into x", "wip: half done"]],
+)
+def test_next_version_is_none_without_a_release_worthy_change(subjects):
+    assert bump((0, 1, 0), *subjects) is None
+
+
+def test_version_tag_parsing():
+    assert changelog.parse_version_tag("v1.20.3") == (1, 20, 3)
+    assert changelog.parse_version_tag(None) == (0, 0, 0)
+    with pytest.raises(ValueError):
+        changelog.parse_version_tag("v1.2")
+
+
+def _repo(tmp_path, steps):
+    def git(*a):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    for subject, tag in steps:
+        git("commit", "-q", "--allow-empty", "-m", subject)
+        if tag:
+            git("tag", tag)
+
+
+def test_next_version_flag_reads_the_range_since_the_last_tag(tmp_path, monkeypatch, capsys):
+    _repo(tmp_path, [(REAL_FEAT, "v0.4.0"), (REAL_FIX, None), (REAL_DOCS, None)])
+    monkeypatch.chdir(tmp_path)
+
+    assert changelog.main(["--next-version"]) == 0
+    # The feat is before the tag, so only the fix counts.
+    assert capsys.readouterr().out.strip() == "v0.4.1"
+
+
+def test_next_version_flag_exits_3_when_only_docs_follow_the_tag(tmp_path, monkeypatch, capsys):
+    _repo(tmp_path, [(REAL_FEAT, "v0.4.0"), (REAL_DOCS, None), (REAL_CHORE, None)])
+    monkeypatch.chdir(tmp_path)
+
+    assert changelog.main(["--next-version"]) == 3
+    assert capsys.readouterr().out == ""
+
+
+def test_the_first_release_from_untagged_history_is_0_1_0(tmp_path, monkeypatch, capsys):
+    _repo(tmp_path, [(REAL_DOCS, None), (REAL_FEAT, None)])
+    monkeypatch.chdir(tmp_path)
+
+    assert changelog.main(["--next-version"]) == 0
+    assert capsys.readouterr().out.strip() == "v0.1.0"
