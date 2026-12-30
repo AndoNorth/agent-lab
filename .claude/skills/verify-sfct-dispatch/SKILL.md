@@ -1,6 +1,6 @@
 ---
 name: verify-sfct-dispatch
-description: Prove a run works through the hc_dispatch harness on the isolated mock stack, against a stand-in dispatch host (sshd, git, hc and a fake claude in a container) - pairing, Preflight, plan and implement dispatched to the host, the result copied back, the merge request opened, the sandbox and session gone afterwards, the run token nowhere, and the run page's steps in a real browser. Use after changing hc_dispatch.py, python/dispatch_host/, the dispatch compose profile, the run token path or the workspace template's preflight. Needs no account and no Claude token. Needs verify-sfct-shared.
+description: Prove a run works through the hc_dispatch harness on the isolated mock stack, against a stand-in dispatch host (sshd, git, hc and a fake claude in a container) - pairing, Preflight, plan and implement dispatched to the host, the result copied back, the merge request opened, the sandbox and session gone afterwards, the run token nowhere, and the run page's steps in a real browser. Use after changing hc_dispatch.py, python/dispatch_host/, the dispatch compose profile, the run token path or the workspace template's preflight. Needs no account and no Claude token. Its --real-claude option puts the runner image's claude on the stand-in instead and runs one real session with a Claude token you paste, then checks the token is nowhere. Needs verify-sfct-shared.
 ---
 
 # verify-sfct-dispatch
@@ -16,6 +16,8 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first, its "The stand-
 - You changed `workspace-template/.claude/preflight.sh`, which the stand-in runs for real.
 
 It proves the dispatch plumbing, not a model: the fake `claude` has no model, so plan quality and the agent's own tool use stay with the live profile.
+The `--real-claude` journey below is the exception: one real Claude Code session on the stand-in, which spends a person's own token.
+Run it when a change could break a real session but not the fake, such as the session's permissions, the token staging or the `claude` version the runner pins.
 
 ## Run
 
@@ -31,6 +33,22 @@ $S/launch.sh --dispatch && $S/doctor.sh   # only the stack, and the doctor namin
 Run another domain afterwards and `launch.sh` puts the fake harness back and removes the host.
 The browser driver needs the one-time `$S/setup.sh`, as the web domain does.
 
+### With a real Claude session
+
+```bash
+$S/run.sh dispatch script -- --real-claude                 # asks for your Claude token at a hidden prompt, then runs one real session
+$S/launch.sh --dispatch --real-claude --web && $S/doctor.sh --web   # or start the run yourself on the Start page with your token,
+$S/run.sh dispatch script -- --real-claude --run <run id>  #   then check it here before you approve its merge request
+```
+
+`--real-claude` builds the stand-in from the `dispatch-host-real` target of `python/Dockerfile`, which is the same host with the runner image's own `claude` in place of the fake, so both run the one version the runner pins.
+Switching between the fake and the real `claude` recreates the host and the runner, because the new host has new host keys.
+The token is read from the terminal with echo off, stored behind a secret handle as the Start page stores it, and is never in an argument, the output or the evidence.
+With no terminal, as under an agent's shell, start the run on the Start page and pass `--run`.
+The run uses Haiku 5.5 at low effort on the 200k preset and spends the token's own account, at most 200,000 tokens.
+The default script journey and the browser driver need the fake `claude`, because their dummy token cannot authenticate a real one.
+`run.sh dispatch` without `--real-claude` switches the stand-in back, and `verify.sh` without it refuses a stand-in with the real `claude`.
+
 ## What it covers
 
 `verify.sh`, on the copy with the host:
@@ -45,6 +63,17 @@ The browser driver needs the one-time `$S/setup.sh`, as the web domain does.
 
 `verify.spec.ts`, in a real browser: the Start page takes a ticket, a budget, a model, an effort and a token in a password field. The run page lists Preflight and Plan, stops at the plan gate with the fake claude's plan, and after Approve lists Implement with the model, and stops at the merge request gate. The API agrees at each step.
 
+`real-claude.sh`, through `verify.sh --real-claude` on a stand-in with the real `claude`:
+
+- the stand-in's `claude` is the runner's own version, and it holds no sandbox before the run
+- a run on HOOK-102 with your token: Preflight done, a plan on the gate that is not the fake's, the plan step on the model the run asked for, then after approval the implement step done, an `Edit`, `Write` or `MultiEdit` call in its trace, the merge request open from the agent's branch, and files changed on that branch in the bare repo
+- `scripts/check-token-leak.sh --run <id> --finish` finds the token nowhere at the merge request gate, approves the merge request, finds the handle revoked once the run completes, and finds the token nowhere again
+- afterwards no sandbox, worktree, run branch, staged token or prompt, or hc session on the host
+- the run view and the plan and implement traces go into `data/` only once the leak check passed
+
+With `--run` it takes over a run you started on the Start page from wherever that run is, up to its merge request gate, approving its plan and its merge request as the journey does. It skips the model checks, because the run's model is yours to choose.
+It does not judge the change against the ticket: a real session's diff differs each run.
+
 The map is in [features/README.md](features/README.md).
 
 ## Evidence
@@ -58,4 +87,8 @@ On a failure read the `dispatch-host` and `agent-runner` logs first: the runner 
 - `Host key verification failed` after the host container was removed: it has new host keys the runner does not trust. Run `cleanup.sh`, then `launch.sh --dispatch` again, which recreates the runner too.
 - `template repo lock busy`: a run died holding the host's lock. Remove the host (`launch.sh` without `--dispatch`) and start again.
 - `the stand-in's clone is at this checkout's HEAD` fails: a commit landed after the host was launched, so its clone is older. Run `cleanup.sh`, then `launch.sh --dispatch` again.
+- `the plan session failed: ... 401`: the stand-in runs the real `claude` and the token is not a valid Claude token, or has expired. Paste a fresh one.
+- `the plan is the model's, not the fake claude's` fails: the host runs the fake. Run `launch.sh --dispatch --real-claude` and check that the doctor names the runner's `claude`.
+- `no terminal to paste a token into`: the journey reads the token from the terminal, never from a pipe. Start the run on the Start page and pass `--run`.
+- `is COMPLETED, not at its MR gate` or `has no use left to redeem` from the leak check: it reads the token through the run's handle, which the run revokes when it ends. Check a run with `--run` before you approve its merge request.
 - A step fails only here: the stand-in is the thing that differs from a lab host, so compare what `python/dispatch_host/` gives the session with what the workspace needs.
