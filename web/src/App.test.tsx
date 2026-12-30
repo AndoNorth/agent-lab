@@ -17,6 +17,16 @@ beforeEach(() => {
   vi.mocked(api.tickets).mockResolvedValue([])
 })
 
+vi.mock('@/lib/version', () => ({ engineVersion: '0.1.0+3.g1a2b3c4' }))
+
+describe('engine version', () => {
+  it('shows the version the web app was built from in the header', async () => {
+    renderAt('/')
+
+    expect(await screen.findByText('v0.1.0+3.g1a2b3c4')).toBeInTheDocument()
+  })
+})
+
 describe('profile pill', () => {
   it('shows the live providers and the implement model', async () => {
     renderAt('/')

@@ -1,9 +1,27 @@
+import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, lazyPlugins } from 'vite-plus'
 
+// One engine version for the repo (python/engine_version.py): SFCT_ENGINE_VERSION if set, else the git tags.
+function engineVersion(): string {
+  try {
+    return execFileSync(
+      'python3',
+      [path.resolve(import.meta.dirname, '../python/engine_version.py')],
+      {
+        encoding: 'utf8',
+        env: process.env,
+      },
+    ).trim()
+  } catch {
+    return 'unknown'
+  }
+}
+
 export default defineConfig({
+  define: { __ENGINE_VERSION__: JSON.stringify(engineVersion()) },
   fmt: { singleQuote: true, semi: false },
   lint: {
     plugins: ['react', 'typescript', 'oxc'],

@@ -90,3 +90,7 @@ EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/dispatch-entrypoint"]
 
 FROM base AS app
+# Only the wrapper and worker report the version. It sits here, not in base, so a new commit's version does not
+# rebuild the runner stage's layers. An image has no .git: scripts/stack.sh passes it as a build argument.
+ARG SFCT_ENGINE_VERSION=
+ENV SFCT_ENGINE_VERSION=${SFCT_ENGINE_VERSION}

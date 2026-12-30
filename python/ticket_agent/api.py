@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StrictInt
 from temporalio.client import Client
 
 import pipelines as pipelines_mod
+from engine_version import engine_version
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent.config import Settings
@@ -185,13 +186,14 @@ def create_app() -> FastAPI:
 
     @app.get("/healthz")
     async def healthz():
-        return {"status": "ok"}
+        return {"status": "ok", "engine_version": engine_version()}
 
     @app.get("/config", dependencies=[Depends(require_key)])
     async def config(request: Request):
         """What the deployment runs, for the profile pill: the harness and the two models."""
         s = request.app.state.settings
         return {
+            "engine_version": engine_version(),
             "harness": s.harness,
             "model_plan": s.model_plan,
             "model_implement": s.model_implement,

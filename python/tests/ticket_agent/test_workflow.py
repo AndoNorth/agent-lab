@@ -1531,8 +1531,9 @@ TARGET = {"id": "mono", "project": "g/mono", "workdir": ""}
 
 
 async def test_a_prepare_step_pins_the_commit_after_the_ticket_and_records_it_in_run_json(
-    skip_env, n8n_results, job_result
+    skip_env, n8n_results, job_result, monkeypatch
 ):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", "1.2.3")
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     runner.pins["mono"] = {"base_sha": "abc1234def5678", "ref": "refs/heads/main"}
@@ -1549,6 +1550,7 @@ async def test_a_prepare_step_pins_the_commit_after_the_ticket_and_records_it_in
     assert runner.prepared == [(RUN_ID, "mono", 6.0)]
     pinned = json.loads(runner.stored[RUN_ID]["run.json"]["content"])
     assert pinned["base_sha"] == "abc1234def5678" and pinned["target"] == "mono"
+    assert pinned["engine_version"] == "1.2.3"
 
 
 async def test_a_stale_mirror_fails_the_run_at_prepare_with_the_sync_instruction(
@@ -2167,8 +2169,9 @@ def run_records(runner):
 
 
 async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions(
-    skip_env, n8n_results, job_result
+    skip_env, n8n_results, job_result, monkeypatch
 ):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", "1.2.3")
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)
     async with worker(skip_env, n8n, runner):
@@ -2181,6 +2184,7 @@ async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions
 
     record = run_records(runner)[-1]
     assert record["outcome"] == "COMPLETED"
+    assert record["engine_version"] == "1.2.3"
     assert record["run_id"] == RUN_ID
     assert record["ticket"]["key"] == "HOOK-102"
     assert record["ticket"]["title"].startswith("Sign webhook")

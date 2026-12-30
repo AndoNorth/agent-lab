@@ -53,7 +53,7 @@ The AI workspace is [workspace-template/](workspace-template/) plus a project la
 The template is generic, and a project layer holds one project's repo cards, domains, pipelines, tools and checks.
 The first project layer is this repo's own, [workspaces/agent-lab/](workspaces/agent-lab/README.md), which lets the factory run its own work, and `scripts/build-workspace.sh` builds a deployed copy from the two.
 
-The engine will be versioned, with release notes made from pull request titles and a release that a person starts.
+The engine is versioned from its git tags, with release notes made from pull request titles and a Release workflow that a person starts: [docs/guides/releases.md](docs/guides/releases.md).
 The parts become epics, which [docs/system-design/direction.md](docs/system-design/direction.md) lists.
 None of the parts above is built yet unless this page says so.
 The standing-role rule below holds throughout.

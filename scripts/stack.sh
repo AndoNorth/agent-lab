@@ -12,6 +12,7 @@
 #   ./scripts/stack.sh <live|mock> <up|down|status> [--force]
 #
 # Environment (shell variables rank above the env files, so these choose the providers):
+#   SFCT_ENGINE_VERSION                the engine version baked into the app images (wrapper and worker), default read from the git tags
 #   SFCT_TRACKER_BACKEND, SFCT_CODEHOST_BACKEND
 #                                       which backend serves each port, default github. `gitlab` (the code host
 #                                       only) opens the merge request on the GitLab project named by GITLAB_PROJECT
@@ -104,6 +105,9 @@ file_value() {
   value="${value#\"}"; value="${value%\"}"; value="${value#\'}"; value="${value%\'}"
   printf '%s' "$value"
 }
+
+# One engine version for the app images (wrapper and worker) and the web build, read from the git tags (python/engine_version.py).
+export SFCT_ENGINE_VERSION="${SFCT_ENGINE_VERSION:-$(python3 "$ROOT/python/engine_version.py" 2>/dev/null || echo 0.0.0+unknown)}"
 
 compose() {  # compose <stack> <project> <args...>
   local stack="$1" project="$2" env_file files=()
