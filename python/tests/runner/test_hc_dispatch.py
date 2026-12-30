@@ -197,7 +197,6 @@ async def test_token_is_staged_over_stdin_and_never_in_argv(tmp_path):
     assert any(stdin == TOKEN.encode() for _, stdin in fake.calls)
     run_args = next(a for a, _ in fake.calls if a[0] == "run")
     assert "--bg" in run_args and "claude-sonnet-4-5" in run_args[-1]
-    assert "--allowedTools Read,Glob,Grep,Edit,Write" in run_args[-1]
     assert TOKEN not in repr(out) and TOKEN not in out.summary + out.log_tail
 
 
@@ -654,6 +653,31 @@ async def test_an_allow_entry_that_is_not_a_permission_rule_fails_before_the_tok
     assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
 
 
+@pytest.mark.parametrize("entry", ["Edit", "Write", "Edit(~/**)"])
+async def test_a_workspace_allow_entry_for_edit_or_write_fails_before_the_token_is_staged(
+    tmp_path, entry
+):
+    """Intent: a session's Edit and Write change files only under its sandbox's work/project. Given the workspace's
+    `Write` or `Edit(~/**)` entry beside the harness's own Edit rule, a real claude 2.1.301 session wrote the lab
+    user's home folder again."""
+    settings = json.loads((ROOT / "workspace-template/.claude/settings.json").read_text())
+    settings["permissions"]["allow"].append(entry)
+    fake = FakeHc()
+    fake.settings = json.dumps(settings).encode()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+
+    out = await h.run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert (
+        f"allows {entry!r}, but a dispatched session may edit files only under work/project"
+        in out.failure.message
+    )
+    assert not [a for a, _ in fake.calls if a[0] == "run"]
+    assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
+
+
 async def _session_script(tmp_path, **kwargs):
     fake = FakeHc()
     h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), **kwargs)
@@ -1008,6 +1032,77 @@ async def test_a_session_may_not_read_the_tokens_and_prompts_staged_for_any_job(
         assert any(refuses(r, str(path)) for r in rules), path
 
 
+def approves_edit(rule: str, path: str, cwd: str) -> bool:
+    """Whether an --allowedTools rule approves an Edit or Write of `path`, by the rules Claude Code documents: a bare
+    Edit or Write approves every path, a path starting `./` is taken from the session's folder, `//` from the root and
+    `~/` from the home folder, `**` crosses folders, and a rule matching a folder covers everything under it. claude
+    2.1.301 applies an Edit rule to Write too. A Write rule with a path is read the same way, which approves at least
+    as much as claude 2.1.301 does."""
+    name, _, spec = rule.partition("(")
+    if name not in ("Edit", "Write"):
+        return False
+    if not spec:
+        return True
+    pattern = spec.removesuffix(")")
+    if pattern.startswith("//"):
+        pattern = pattern[1:]
+    elif pattern.startswith("~/"):
+        pattern = LAB_HOME + pattern[1:]
+    elif pattern.startswith("./"):
+        pattern = cwd + pattern[1:]
+    else:
+        raise AssertionError(f"{rule} is not a path form this check reads")
+    parts = re.split(r"(\*\*|\*|\?)", pattern)
+    wild = {"**": ".*", "*": "[^/]*", "?": "[^/]"}
+    regex = re.compile("".join(wild.get(p, re.escape(p)) for p in parts))
+    target = PurePosixPath(path)
+    return any(regex.fullmatch(str(p)) for p in (target, *target.parents))
+
+
+@pytest.mark.parametrize("bash", [False, True])
+async def test_a_session_may_edit_and_write_only_under_its_work_project(tmp_path, bash):
+    """Intent: a session's Edit and Write change files only under its sandbox's work/project, the folder copied back
+    over the job workspace. Approved a bare Edit,Write, a real claude 2.1.301 session wrote the lab user's home folder,
+    another run's sandbox, the template workspace, the sandbox's own AGENTS.md and /tmp."""
+    host = LabHost(tmp_path / "lab")
+    host.settings = (ROOT / "workspace-template/.claude/settings.json").read_bytes()
+    work = tmp_path / "work"
+    work.mkdir()
+    h = HcDispatchHarness(host, machine="lab", template="/opt/agent-lab/workspace", bash=bash)
+    h.poll_s = 0
+
+    out = await h.run(adapter_input(work))
+
+    assert out.outcome == "done"
+    run_args = next(a for a, _ in host.calls if a[0] == "run")
+    sandbox = run_args[run_args.index("--cwd") + 1]
+    args = host.claude_args
+    # claude splits each --allowedTools word at the commas outside a rule's brackets.
+    rules = [
+        rule
+        for word in args[args.index("--allowedTools") + 1 : args.index("--disallowedTools")]
+        for rule in re.findall(r"[^,(]+(?:\([^)]*\))?", word)
+    ]
+    for path in (
+        f"{sandbox}/work/project/README.md",
+        f"{sandbox}/work/project/docs/guides/new-guide.md",
+        f"{sandbox}/work/project/.github/workflows/ci.yml",
+    ):
+        assert any(approves_edit(r, path, sandbox) for r in rules), path
+    for path in (
+        f"{LAB_HOME}/outside-sandbox.txt",
+        f"{LAB_HOME}/.profile",
+        f"{LAB_HOME}/.lab/worktrees/j0123456789ab/work/project/README.md",
+        "/opt/agent-lab/workspace/CLAUDE.md",
+        f"{sandbox}/AGENTS.md",
+        f"{sandbox}/.claude/settings.local.json",
+        f"{sandbox}/work/escape.md",
+        f"{sandbox}/work/project-evil/x.md",
+        "/tmp/planted.txt",
+    ):
+        assert [r for r in rules if approves_edit(r, path, sandbox)] == [], path
+
+
 def test_bash_is_off_unless_the_operator_opts_in(monkeypatch):
     from agent_runner.harness import hc_dispatch
 
@@ -1301,8 +1396,8 @@ async def test_a_bash_session_pre_approves_exactly_the_built_workspaces_allow_li
             "permissions"
         ]["allow"],
     }
-    assert approved[0] == "Read,Glob,Grep,Edit,Write"
-    assert sorted(approved[1:]) == sorted(named)
+    assert approved[:2] == ["Read,Glob,Grep", hc_dispatch.EDIT_RULE]
+    assert sorted(approved[2:]) == sorted(named)
     assert words[words.index("--tools") + 1] == "Read,Glob,Grep,Edit,Write,Bash"
     assert words[words.index("--permission-mode") + 1] == "dontAsk"
 

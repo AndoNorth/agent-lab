@@ -8,7 +8,9 @@ and the `hc` session are removed on success, failure, timeout and cancel.
 Limits: files the agent deletes in the sandbox are not deleted in the job workspace, and the agent runs as the lab
 user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refused only /proc, the runtime folder where
 the tokens are staged and the credential stores in DENIED_READS, so the rest of that user's home, other runs' sandboxes
-included, stays readable.
+included, stays readable. Its Edit and Write reach only the sandbox's work/project (EDIT_RULE), but a command on the
+workspace's Bash allow list can write wherever the lab user can, and `git commit` adds to the template repository's
+objects, which the sandbox's worktree shares.
 """
 
 import asyncio
@@ -33,6 +35,13 @@ from agent_runner.workspace import chown_tree
 log = logging.getLogger("agent_runner.hc_dispatch")
 
 TOOLS = "Read,Glob,Grep,Edit,Write"
+# The only files a session's Edit and Write may change are under work/project, the folder copied back over the job
+# workspace. A bare Edit or Write approval would let them change any file the lab user can write, such as other runs'
+# sandboxes, the template workspace the next run is cut from and the sandbox's own AGENTS.md, and dontAsk refuses an
+# edit no rule approves. Claude Code applies an Edit rule to Write too, and takes a `./` path from the session's folder,
+# the sandbox root, so the rule needs no host path.
+EDIT_RULE = "Edit(./work/project/**)"
+FILE_EDIT_TOOLS = ("Edit", "Write")
 # Where a session could read a credential from: every process environment under /proc (its own holds the run token), the
 # lab user's runtime folder and the credential stores in the lab user's home. The sandbox is under that home too, and
 # Claude Code puts a deny rule above any allow rule, so denying the whole home folder would refuse the session its own
@@ -343,6 +352,12 @@ class HcDispatchHarness:
                 raise _StepFailed(
                     f"the workspace's {WORKSPACE_SETTINGS} allows {rule!r}, which is not a permission rule"
                 )
+            # A bare Write or an Edit rule beside EDIT_RULE would approve edits outside work/project again.
+            if rule.split("(", 1)[0] in FILE_EDIT_TOOLS:
+                raise _StepFailed(
+                    f"the workspace's {WORKSPACE_SETTINGS} allows {rule!r}, but a dispatched session may edit "
+                    "files only under work/project"
+                )
         return allow
 
     async def _hc_call(self, *args: str, step: str) -> bytes:
@@ -438,7 +453,10 @@ class HcDispatchHarness:
         tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
         bash = self._bash and not inp.task.read_only
         available = f"{tools},{BASH_TOOL}" if bash else tools
-        approved = shlex.join([tools, *await self._workspace_allow(d)]) if bash else tools
+        rules = [READ_ONLY_TOOLS] if inp.task.read_only else [READ_ONLY_TOOLS, EDIT_RULE]
+        if bash:
+            rules += await self._workspace_allow(d)
+        approved = shlex.join(rules)
 
         prompt = _prompt(inp)
         await self._rx(
