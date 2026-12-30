@@ -118,7 +118,7 @@ The marks are the shaper's own report, so an unmarked call can slip through; the
 A must-ask decision is never bound by approval with the agent's pick standing:
 
 - **A person at the gate.** An unanswered must-ask decision stays open for that person. The spec gate does not accept approval while one is open, and the decision is asked again, past the round cap if need be, since the cap bounds the shaper's re-ranking and not the person's answers.
-- **Auto mode.** A run may be started with no person at the spec gate. The agent then reviews the spec and may accept it, must-ask decisions included, once the spec's confidence reaches the threshold. If it has not reached it after the turn limit, the run stops at the gate and asks a person, the human in the loop.
+- **Auto mode.** A run may be started in auto mode, chosen at Start beside the template (piece 4), with no person at the spec gate. The agent then reviews the spec and may accept it, must-ask decisions included, once the spec's confidence reaches the threshold. If it has not reached it after the turn limit, the run stops at the gate and asks a person, the human in the loop.
 
 ### Auto mode
 
@@ -133,9 +133,11 @@ The confidence is derived, never the model's own word, as [evidence-scoring.md](
 Each decision counts by its score, so the calls that matter weigh most, and it counts 1 when evidence settles it and 0 when it does not:
 
 - a `fact` with a citation counts 1;
-- an `ask` decision a person answered counts 1;
+- an `ask` decision a person answered counts 1, and one the agent answered in auto mode counts 1 only when its reason cites evidence, as an agent call does;
 - an `agent` call counts 1 when its reason cites evidence, and 0 when it gives only an opinion;
 - an open or reopened decision counts 0.
+
+In auto mode no person answers, so the agent's review answers each `ask` decision with its recommendation and reason, recorded as the agent's answer (`answered_by: "agent"` in `answers.vN.json`). The must-ask decisions stay open until the spec is accepted, and close together with its acceptance once the confidence is at or above `auto_threshold`.
 
 The confidence is the weighted share. A small pure module computes it, with a table of examples, so changing the weights is a reviewed edit with tests.
 Each turn the agent reviews the spec, folds in what it finds, and the engine recomputes the confidence.
@@ -217,8 +219,8 @@ Its rules, which the engine's check enforces:
 - `tier` is one of `ask`, `agent` and `fact`. Every decision that is not a fact needs options, a recommendation and a `reason`, and a `fact` needs a `citation`.
 - A decision may carry the marks `reverses`, `touches`, `ticket_asks` and `approaches`, which the must-ask rules read.
 - A decision has ratings from 1 to 5, and the engine writes `score` and `rank` itself, and enforces the cap and the cut. The shaper's ratings and marks still decide what qualifies to be asked.
-- At most `ask_cap` decisions are `ask` and open, and never more than 10.
-- An `ask` decision that is closed has an answer from a person, recorded in `answers.vN.json`.
+- At most `ask_cap` decisions are `ask` and open, and never more than 10. A decision that qualifies but waits for a later round has the status `held`, which the cap does not count, and the engine turns it to `open` when it takes a place in a round. A `held` decision is not closed, so approval is refused while a must-ask decision is `held` or `open`.
+- An `ask` decision that is closed has an answer recorded in `answers.vN.json`, from a person, or from the agent's review in auto mode with `answered_by: "agent"`.
 - A must-ask decision is closed only by a person's answer, or by the agent in auto mode with the confidence at or above `auto_threshold`. The engine refuses any other close.
 - `template` is `decision-cards` or `superpowers`, and `destination` is `pipeline` or `spec-only` (see [Spec-only runs](#spec-only-runs)).
 - Each figure names its pair, `source` and `image`, kept with the run's artifacts.
@@ -330,8 +332,8 @@ Reply to the pull request with a number to reopen one.
 | A5 | In the session a person drives a diagram with words and zooms and selects it. Anyone may download the pair to edit and export it. | Their words: an interactive draw.io window is hard to maintain. |
 | A6 | The superpowers template covers the spec only. | Their words: nobody pairs on the plan breakdown, and the focus is the interactive spec. |
 | A7 | This page gets a careful review. | Their choice on the plan: it reverses a glossary rule and sets the contract eight pieces build on. |
-| A8 | In auto mode the agent may review and accept the spec once its confidence is acceptable, and after a set number of turns without it, asks a person. Their words: "for decision 1, the must-ask for auto mode the agent may review and accept the spec once its reached a confidence score acceptable to move on, else if its not able to after a certain number of turns, it should ask for human in the loop." | See [Auto mode](#auto-mode). With a person at the gate, an unanswered must-ask decision stays open for that person, which is the design's reading of the human in the loop. |
-| A9 | The spec's diagrams live alongside the run's other artifacts, and how they are grouped and whether tasks share them in the shared AI workspace is decided later. Their words: "the spec's diagrams should live alongside the other task based artifacts in the ai workspace? we will decide how these are grouped and whether tasks can share information in the shared ai workspace." | The engine runs the export, so the shaper stays read-only. See [Diagrams](#diagrams) and the open question. |
+| A8 | In auto mode the agent may review and accept the spec once its confidence is acceptable, and after a set number of turns without it, asks a person. | The captain's answer on the review. See [Auto mode](#auto-mode). With a person at the gate, an unanswered must-ask decision stays open for that person, which is the design's reading of the human in the loop. |
+| A9 | The spec's diagrams live alongside the run's other artifacts, and how they are grouped and whether tasks share them in the shared AI workspace is decided later. | The captain's answer on the review. The engine runs the export, so the shaper stays read-only. See [Diagrams](#diagrams) and the open question. |
 
 ### Decisions made for the plan
 
@@ -381,7 +383,7 @@ The `verify-sfct-*` commands are run through `.claude/skills/verify-sfct-shared/
 | 1 | **Spec contract** (`theme: factory`): the schema for `spec.json`, the tier, rating, rank, reason and citation fields, versions with `parent`, the engine's floor-and-cap cut, `spec.md` rendered from it, and `implement` reading it. | `cd python && uv run --frozen pytest -q tests/runner/test_artifacts.py` refuses an ask or agent decision with no options, recommendation or reason, a fact with no citation and an agent call that carries a must-ask mark, and the cut asks exactly the decisions above the floor, at most 10. `run.sh workflow` passes. |
 | 2 | **Shape and Investigate write files** (`theme: factory`), adopting #151. | A canned reply with text before the first marker no longer fails, and a repair turn names only the bad file. `run.sh workflow` passes. |
 | 3 | **Decision triage and auto mode** (`theme: factory`): ratings, must-ask marks, re-ranking each round, counts in `run.json`, and auto mode with its confidence, threshold, turn limit and hand-off to a person. | On the fake harness a 24-decision round asks only the decisions above the floor and lists the rest, and a decision that reverses an ADR is always asked. With a person at the gate an unanswered must-ask decision refuses approval. In auto mode a run at or above `auto_threshold` accepts the spec, and one below it stops at the gate after `auto_turns` and waits for a person. `run.sh workflow` passes. |
-| 4 | **Two spec templates and the choice at Start** (`theme: factory`): `workspace-template/spec-templates/`, the adapted skill, `spec_template` in pipelines, a template select on the Start page. | `run.sh workspace` passes, and `run.sh web` starts the mock stack's HOOK-102 with each template. |
+| 4 | **Two spec templates and the choice at Start** (`theme: factory`): `workspace-template/spec-templates/`, the adapted skill, `spec_template` in pipelines, a template select and an auto mode choice on the Start page. | `run.sh workspace` passes, and `run.sh web` starts the mock stack's HOOK-102 with each template and once in auto mode. |
 | 5 | **Decision cards view with the full list** (`theme: ui`), with the version compare. | `run.sh web` shows the asked cards with tradeoff tables and the list filtered by tier, and Reopen moves a decision into the next round, which the run API shows. The compare view shows two versions' difference. |
 | 6 | **Superpowers spec view** (`theme: ui`). | `run.sh web` shows the spec sections and the person's calls for a superpowers run, and no plan. |
 | 7 | **draw.io diagrams in a spec** (`theme: ui`): the skill in the workspace template, the engine-side export, a figure size rule against the store's 256 KiB limit, the viewer, a note on a selected figure, and a working export script on rootless Docker. | `run.sh workspace` passes with the skill, `scripts/export-diagrams.sh --check` is clean, `run.sh web` opens a figure fitted then at actual size, a note on a selected figure comes back as a redrawn pair, and the pair downloads and opens in draw.io. |
