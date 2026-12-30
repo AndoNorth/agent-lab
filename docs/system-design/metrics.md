@@ -87,7 +87,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | The factory's share | Sum of the CPU and memory of `sfct-*` scopes (or process-tree roots), divided by the host totals | H, new |
 | Share per run | The same sum for one run's scopes | H, new |
 | Claude usage | Tokens and cost per job and per run in the window, summed from the step rows. The ledger adds requests for gateway-routed jobs only. | S, R, L for gateway jobs |
-| Claude share | The factory's Claude tokens (step rows whose `detail.model` is a Claude model, so local models routed through the gateway are left out) divided by those tokens plus the other Claude Code tokens on the lab host in the window. The other tokens are read from the host's local Claude Code session logs, outside the `sfct-*` worktrees. Round 2 question 3 asks whether to build this or to show usage with no share. | S, H new |
+| Claude share | The factory's Claude tokens (step rows whose `detail.model` is a Claude model, so local models routed through the gateway are left out) divided by those tokens plus the other Claude Code tokens on the lab host in the window. The other tokens are read from the host's local Claude Code session logs, outside the `sfct-*` worktrees. The captain chose this in round 2 question 3. | S, H new |
 
 ### 2. Flow
 
@@ -107,7 +107,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Tokens and cost per run | `tokens` and `cost_usd` of the run | R |
 | Per step | The same per step row. Step `cost_usd` is not in `run.json` today and is new there. | S, R new |
 | Per merged PR | Cost of a run whose outcome is `COMPLETED` and whose merge request was merged, plus the cost of earlier failed or cancelled runs of the same ticket. The run ends at the merge request review gate today, so the merged state needs the code host's answer, which the story that adds this metric reads. | R, new link |
-| Ledger check | For gateway-routed jobs only, the ledger's total beside the step rows' `detail` `input_tokens` plus `output_tokens`. `run.json` tokens also hold cache tokens, which the ledger does not, so they are not compared. A gap above 5 percent is a warning, and an `estimated` call is marked estimated. | L, S |
+| Ledger check | For gateway-routed jobs that started inside the retention window, the ledger's total beside the step rows' `detail` `input_tokens` plus `output_tokens`. `run.json` tokens also hold cache tokens, which the ledger does not, so they are not compared. A gap above 5 percent is a warning, and an `estimated` call is marked estimated. | L, S |
 
 ### 4. Workspace
 
@@ -130,7 +130,7 @@ Recommendation: one SQLite file, `metrics.db`, written by the wrapper. The wrapp
 | ----- | ----------- | ----------- |
 | `runs` | Run | `run.json` when it is written, plus the live view while the run is in flight |
 | `steps` | Step row | `run.json`, with the new step fields |
-| `usage` | Job | The step rows' tokens and `detail`, plus the gateway ledger totals for gateway-routed jobs, copied when the run ends, so they outlive the ledger's 90 days |
+| (columns on `steps`) | Step | `ledger_input_tokens` and `ledger_output_tokens`, the gateway ledger totals of a gateway-routed job, copied onto the step row when the run ends |
 | `samples` | 15-second host sample, and one per `sfct-*` scope | The host sampler |
 | `rollups` | Hour of samples | Folded from `samples` |
 | `workspace_events` | Guard denial | `workspace-events.json` |
@@ -149,24 +149,34 @@ Why this and not the alternatives.
 
 ## How long metrics are kept
 
-Recommendation, which round 2 question 2 asks the captain to confirm.
+The captain answered round 2 question 2: keep 30 days, make it configurable, and take monthly snapshots so history survives the short window.
 
 | Data | Kept | Why |
 | ---- | ---- | --- |
 | `run.json` and run artifacts | Unchanged: they are the record and the evidence | The metrics database can be rebuilt from them |
-| `runs`, `steps`, `usage`, `workspace_events` | 365 days | A year is enough to see a trend across releases, and rows are small |
-| Raw host samples | 14 days | Needed to explain a recent spike, and the largest table |
-| Hourly rollups | 180 days | Keeps the shape of use after raw samples are gone |
-| Gateway ledger `calls` | 90 days, then deleted by the gateway | The ledger has no clean-up today and grows with every call |
+| `runs`, `steps`, `workspace_events` | `SFCT_METRICS_RETENTION_DAYS`, default 30 | The captain's answer |
+| Raw host samples | The smaller of that setting and 14 days | The largest table, needed only to explain a recent spike |
+| Hourly rollups | `SFCT_METRICS_RETENTION_DAYS` | Same window as the run rows |
+| Gateway ledger `calls` | `SFCT_METRICS_RETENTION_DAYS`, deleted by the gateway | The ledger has no clean-up today and grows with every call |
+| Monthly snapshot | Kept until a person deletes it | See below |
 
 Pruning runs once a day inside the wrapper and writes a count of deleted rows to its log.
-Deleting `metrics.db` loses samples, rollups and the ledger totals of runs older than 90 days, and a rebuild restores the rest from `run.json`.
+Deleting `metrics.db` loses samples and rollups, and the ledger totals of runs whose jobs ended before the window, and a rebuild restores the rest from `run.json`.
+A run open longer than the window (gates have no timeout, and a failed run stays open) can lose its early ledger rows before the run-end copy, so the ledger check skips jobs that started before the window.
+
+### Monthly snapshots
+
+On the first day of each month the wrapper writes `metrics-snapshot-<YYYY-MM>.json` and a short markdown report of the month that just ended: the headline numbers of the four groups, the top failure reasons by step and cost per merged PR.
+The snapshot is written before that day's prune, and the prune keeps every row and rollup of the month just ended until its snapshot exists. Otherwise a 30-day window would delete the first day of a 31-day month before it was read. Once snapshots run, at the default this keeps rows at most one day past 30. Until story 9 ships them, the prune uses the setting alone.
+A snapshot holds aggregates only, so it is small and outlives the 30-day rows. Snapshots live in a fixed folder on the wrapper's data volume and are not pruned.
+The self-improvement side links the latest one through `GET /metrics/snapshots/latest`, below.
+Snapshots are a goal rather than part of the first builds: story 9 delivers them.
 
 ## The API both sides read
 
 The wrapper (`python/ticket_agent/api.py`) already serves `/runs`, `/runs/active` and `/rate` behind the engine key.
 This adds read-only endpoints beside them.
-The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, answers two fixed webhook paths with query parameters, as every `api-*` workflow does: `GET /webhook/metrics?group=<summary|resources|flow|cost|workspace>&window=&by=` for the five group endpoints and `GET /webhook/run-metrics?id=<run_id>` for one run. It forwards them to the paths below, and the web app's `web/src/lib/api.ts` reads the webhook paths.
+The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, answers two fixed webhook paths with query parameters, as every `api-*` workflow does: `GET /webhook/metrics?group=<summary|resources|flow|cost|workspace|snapshot>&window=&by=` for the five group endpoints and `GET /webhook/run-metrics?id=<run_id>` for one run. It forwards them to the paths below, and the web app's `web/src/lib/api.ts` reads the webhook paths.
 Both sides of the web app use the same ones, so a number cannot differ between them.
 
 | Endpoint | Returns | Read by |
@@ -176,6 +186,7 @@ Both sides of the web app use the same ones, so a number cannot differ between t
 | `GET /metrics/flow?window=7d` | Runs in flight, step time percentiles by step, gate waits, rework counts, first-pass rate, CI fix attempts | Both sides |
 | `GET /metrics/cost?window=30d&by=step` | Tokens and cost per run, per step or per merged PR, with the ledger check | Both sides |
 | `GET /metrics/workspace?window=30d` | Use by pipeline (agent and skill when they have a source), denials by rule, preflight failures, failure reasons by step | Self-improvement side |
+| `GET /metrics/snapshots/latest` | The latest monthly snapshot's report and JSON. Webhook: `/webhook/metrics?group=snapshot` | Self-improvement side |
 | `GET /runs/{run_id}/metrics` | One run: its steps with cost, time and tokens, its gate waits, its resource peak, its ledger total | The run page |
 
 Rules every endpoint follows.
@@ -185,7 +196,7 @@ Rules every endpoint follows.
 - Money is `cost_usd` as a number rounded to 6 places, as in the run view. Time is milliseconds. Shares are 0 to 1.
 - Data about the lab host is served from the sampler's last report, and a host that has not reported answers `sampler: "offline"`, which the screens show.
 
-The gateway gains one read endpoint, `GET /usage/calls?since=<ts>` behind the same key, returning rows in pages, so the wrapper can copy ledger totals into `usage` and run the ledger check without reading the gateway's file.
+The gateway gains one read endpoint, `GET /usage/calls?since=<ts>` behind the same key, returning rows in pages, so the wrapper can copy ledger totals onto the step rows and run the ledger check without reading the gateway's file.
 
 ## What the screens show
 
@@ -193,9 +204,9 @@ The Factory UX operations and self-improvement designs own the layout.
 The drawings on the design card show where each number appears, on sample data shaped like the mock stack's runs.
 The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the screens need the build stories' seeding step to show a populated page, listed below.
 
-| Screen | Numbers it reads, in order of the round 2 question 1 recommendation |
+| Screen | Numbers it reads, in the order the captain chose in round 2 question 1: flow and cost first |
 | ------ | ------------------------------------------------------------------- |
-| Operations: resources strip | Runs in flight, host CPU and memory with the factory's share, the Claude share (or Claude usage alone, by question 3) |
+| Operations: resources strip | Runs in flight, host CPU and memory with the factory's share, the Claude share (against other use, from the host's logs) |
 | Operations: board and run list | Per run: state, current step, wait at gate, cost so far |
 | Operations: run page | The run's steps with time and cost, gate waits, resource peak |
 | Self-improvement: overview | First-pass success, rework loops, guard denials, preflight failures |
@@ -203,18 +214,17 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 
 ## Round 2 questions
 
-Each has a recommendation and a default.
+The captain answered all three: flow and cost first, 30 days with monthly snapshots, and the Claude share against other use read from the host's logs.
 
 1. **Which numbers come first?**
-   Recommendation and default: first the flow and cost headline (runs in flight, first-pass success, cost per merged PR), then resources.
+   Answered: first the flow and cost headline (runs in flight, first-pass success, cost per merged PR), then resources.
    Flow and cost are already recorded, so they work after the first build story, while resources need the dispatch tags.
    The alternative puts resources first, which matches the Infinitary dashboard and waits for the sampler.
 2. **How long are metrics kept?**
-   Recommendation and default: the table under "How long metrics are kept", with 365 days for run rows and 14 days for raw samples.
-   A shorter window saves disk and loses year-on-year comparison. A longer one costs more disk for samples only.
+   Answered: 30 days, configurable by `SFCT_METRICS_RETENTION_DAYS`, with monthly snapshots as a goal (see "How long metrics are kept").
 3. **What is the Claude share measured against?**
    The plan asked for the factory's share of Claude usage against other use. The gateway cannot give it, because subscription runs bypass it.
-   (b) Recommendation and default: read other Claude Code token counts from the lab host's local session logs, so the share is the factory's tokens over all Claude Code tokens on that host. It gives the real share and depends on a log format Claude Code does not promise.
+   Answered, (b): read other Claude Code token counts from the lab host's local session logs, so the share is the factory's tokens over all Claude Code tokens on that host. It gives the real share and depends on a log format Claude Code does not promise.
    (c) Show the factory's usage with no share. It is always correct and does not say how much of the allowance the factory takes.
 
 ## Build stories
@@ -222,13 +232,14 @@ Each has a recommendation and a default.
 Each is one pull request and works alone, in this order.
 
 1. **Record the missing fields.** Step `cost_usd`, `started_at`, `last_error` and `detail` in `run.json`. Proof: a mock-stack run's `run.json` holds them.
-2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups, the wrapper data volume, and the n8n webhook for them. Proof: the endpoints answer on the mock stack after a run.
+2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups, the `ledger_input_tokens` and `ledger_output_tokens` step columns, the wrapper data volume, and the n8n webhook for them. Proof: the endpoints answer on the mock stack after a run.
 3. **Dispatch tags.** Session, scope, worktree and branch names from the job id and a per-attempt suffix, with a test that each name parses back to its run id and that two attempts of one job get different names. Proof: a mock-stack job's names, and a harness unit test.
-4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, and the webhook path for it. Proof: a sampled run's scope shows under its run id.
-5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the 90-day delete, the widened `step` column, the ledger check on gateway-routed jobs. Proof: a unit test of the delete and the endpoint on the mock stack.
+4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, the Claude share (a reader of the host's local Claude Code session logs for token counts only, marked `partial` when unreadable), and the webhook path for it. Proof: a sampled run's scope shows under its run id.
+5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the delete after `SFCT_METRICS_RETENTION_DAYS` (passed in the inference-gateway service's environment list in `stacks/ticket-agent/compose.yaml`, as `SFCT_INFERENCE_TPM_LIMIT` is, and described in `docs/guides/dev-env-setup.md` beside the gateway settings), the widened `step` column, the ledger check on gateway-routed jobs that started inside the window. Proof: a unit test of the delete and the endpoint on the mock stack.
 6. **Workspace events.** The workflow adds each harness job's denials by an activity after the job, which writes `workspace-events.json` from the worker, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
 7. **Seed runs for the mock stack.** A script that starts a fixed set of runs on the mock stack so the screens have data. Proof: the run list on the mock stack shows them.
-8. **Pruning.** The daily prune of metrics rows and its log line. Proof: a unit test with rows past their window.
+8. **Pruning.** The daily prune of metrics rows by `SFCT_METRICS_RETENTION_DAYS`, its log line, and the same setting in the wrapper service's environment list in `compose.yaml` (story 5 adds it to the gateway's first). The prune uses the setting alone until story 9 adds snapshots. Proof: a unit test with rows past their window.
+9. **Monthly snapshots.** The first-of-month JSON snapshot and markdown report, written before that day's prune, with the prune changed to keep the month just ended until its snapshot exists, kept in a fixed folder on the wrapper's data volume, and `GET /metrics/snapshots/latest` with its `group=snapshot` webhook for the self-improvement side to link. Proof: a unit test with a month of rows, one with the first of a 31-day month showing no row is pruned before its snapshot, and the report on the mock stack.
 
 The operations and self-improvement designs file the screens that read these endpoints.
 
@@ -236,7 +247,7 @@ The operations and self-improvement designs file the screens that read these end
 
 - A transient scope needs a user service manager on the lab host. The fallback is the process-group root, and the sampler names the method.
 - `run.json` is written when a run ends, so a run that crashes before that has live numbers only. The wrapper backfills `runs` from the live view at each state change.
-- The Claude share reads other Claude Code use from local session logs, whose format Claude Code does not promise. The sampler marks the share `partial` when it cannot read them, and question 3 offers the option with no share.
+- The Claude share reads other Claude Code use from local session logs, whose format Claude Code does not promise. The sampler marks the share `partial` when it cannot read them. The captain accepted that in round 2 question 3, and the screens show Claude usage alone while the share is `partial`.
 
 ## References
 
