@@ -593,6 +593,7 @@ class JobManager:
             claude_effort=req.claude_effort,
             workdir=req.repo.workdir,
             context=self._target_context(req),
+            run_id=req.run_id,
         )
         try:
             if run_as is not None:

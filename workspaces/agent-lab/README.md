@@ -28,4 +28,5 @@ scripts/build-workspace.sh ~/factory-workspace <commit>   # at a pinned commit
 ```
 
 To use a built copy, point `SFCT_HC_WORKSPACE` (the hc harness) and `SFCT_WORKSPACE_DIR` (the pipelines and worker mount) at it.
-Build at run start, not by symlink: the `hc` harness commits snapshots into the folder it points at, so a link into the repo would let a run see edits to the repo mid-run.
+Set `SFCT_HC_WORKSPACE_SOURCE` to a checkout of this repo on the dispatch host, and the harness builds the copy at each run start and keeps each run on the build it started with ([platform-provisioning.md](../../docs/guides/platform-provisioning.md#building-the-workspace-at-run-start)).
+Build, not symlink: the `hc` harness commits snapshots into the folder it points at, so a link into the repo would let a run see edits to the repo mid-run.

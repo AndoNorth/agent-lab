@@ -4,13 +4,15 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tarfile
+import uuid
 from pathlib import Path
 
 import pytest
 
-from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task
+from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task, hc_dispatch
 from agent_runner.harness.hc_dispatch import (
     HcDispatchHarness,
     SubprocessHc,
@@ -1000,3 +1002,231 @@ def test_the_implement_prompt_asks_for_planned_test_changes_and_bans_only_hiding
     assert "Do not change the tests" not in prompt
     assert "do not change the tests" not in prompt
     assert prompt.index("Approved plan:") < prompt.index("Make every test change")
+
+
+ROOT = Path(__file__).resolve().parents[3]
+needs_build_tools = pytest.mark.skipif(
+    not (shutil.which("flock") and shutil.which("jq")),
+    reason="the run start build needs util-linux flock and jq, as the dispatch host has",
+)
+
+
+def host_env(tmp_path: Path) -> dict[str, str]:
+    """What a script on the dispatch host runs with: no git config of the person running the tests."""
+    (tmp_path / "runtime").mkdir(exist_ok=True)
+    return {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "XDG_RUNTIME_DIR": str(tmp_path / "runtime"),
+    }
+
+
+def git_on_host(env: dict[str, str], *args: str, check: bool = True) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        env=env,
+        check=check,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.fixture
+def checkout(tmp_path) -> Path:
+    """The factory checkout on the dispatch host, as provisioning leaves it: this repo's template, layers and build
+    script at one commit."""
+    src = tmp_path / "factory"
+    for part in ("workspace-template", "workspaces"):
+        shutil.copytree(ROOT / part, src / part, symlinks=True)
+    (src / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts" / "build-workspace.sh", src / "scripts")
+    env = host_env(tmp_path)
+    git_on_host(env, "-C", str(src), "init", "-q")
+    git_on_host(env, "-C", str(src), "add", "-A")
+    git_on_host(env, "-C", str(src), "commit", "-q", "-m", "provisioned")
+    return src
+
+
+class DispatchHostHc(FakeHc):
+    """FakeHc, except that the sandbox and cleanup scripts run in sh on this machine, so the build, the lock and the
+    worktree are the build script's, flock's and git's own. `cut` keeps, for each sandbox as it was cut, the commit
+    named by the newest build in its history and its AGENTS.md."""
+
+    def __init__(self, tmp_path: Path):
+        super().__init__()
+        self.base = str(tmp_path / "host" / "worktrees")
+        self.env = host_env(tmp_path)
+        self.cut: list[tuple[str, str]] = []
+
+    async def _exec(self, args, stdin=None):
+        script = args[-1]
+        if args[0] == "exec" and ("worktree add" in script or "worktree remove" in script):
+            proc = await asyncio.to_thread(
+                subprocess.run, ["sh", "-c", script], capture_output=True, env=self.env
+            )
+            if proc.returncode:
+                self.calls.append((list(args), stdin))
+                return proc.returncode, proc.stdout + proc.stderr
+            if "worktree add" in script:
+                sandbox = Path(self.base) / re.search(r"run/(j[0-9a-f]+)", script).group(1)
+                # A sandbox with no build in its history records an empty commit, for the test to report.
+                build = git_on_host(
+                    self.env,
+                    *("-C", str(sandbox), "log", "-1", "--format=%s", "--grep=^build: "),
+                    check=False,
+                )
+                self.cut.append((build.rsplit(" ", 1)[-1], (sandbox / "AGENTS.md").read_text()))
+        return await super()._exec(args, stdin)
+
+
+def building_harness(
+    host: DispatchHostHc, workspace: Path, checkout: Path, layer="agent-lab"
+) -> HcDispatchHarness:
+    h = HcDispatchHarness(
+        host, machine="lab", template=str(workspace), source=str(checkout), layer=layer
+    )
+    h.poll_s = 0
+    return h
+
+
+def job_of(tmp_path: Path, run_id: str) -> AdapterInput:
+    work = tmp_path / "jobs" / uuid.uuid4().hex
+    work.mkdir(parents=True)
+    inp = adapter_input(work)
+    inp.run_id = run_id
+    return inp
+
+
+@needs_build_tools
+async def test_a_runs_first_job_builds_the_workspace_and_cuts_its_sandbox_from_the_build(
+    tmp_path, checkout, monkeypatch
+):
+    """Intent: each run start builds the dispatch host's workspace from the factory checkout with its layer, and the
+    job's sandbox is cut from that build."""
+    host = DispatchHostHc(tmp_path)
+    workspace = tmp_path / "host" / "workspace"
+    monkeypatch.setattr(hc_dispatch, "SubprocessHc", lambda *args: host)
+    monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
+    monkeypatch.setenv("SFCT_HC_WORKSPACE", str(workspace))
+    monkeypatch.setenv("SFCT_HC_WORKSPACE_SOURCE", str(checkout))
+    monkeypatch.setenv("SFCT_HC_WORKSPACE_LAYER", "agent-lab")
+    h = factory()
+    h.poll_s = 0
+
+    out = await h.run(job_of(tmp_path, "run-7-0123abcd"))
+
+    assert out.outcome == "done"
+    c1 = git_on_host(host.env, "-C", str(checkout), "rev-parse", "HEAD")
+    [(built_from, agents)] = host.cut
+    assert built_from == c1[:12]
+    layer_addition = (checkout / "workspaces/agent-lab/AGENTS.append.md").read_text()
+    assert agents.endswith(layer_addition)
+    subjects = git_on_host(host.env, "-C", str(workspace), "log", "--format=%s").splitlines()
+    assert f"build: workspace-template and agent-lab layer at {c1[:12]}" in subjects
+    assert not any(Path(host.base).iterdir())
+
+
+@needs_build_tools
+async def test_a_runs_later_jobs_keep_the_build_it_started_with(tmp_path, checkout):
+    """Intent: a build at another run's start never changes a run between its steps."""
+    host = DispatchHostHc(tmp_path)
+    h = building_harness(host, tmp_path / "host" / "workspace", checkout)
+    c1 = git_on_host(host.env, "-C", str(checkout), "rev-parse", "HEAD")
+
+    await h.run(job_of(tmp_path, "run-1-aaaaaaaa"))
+    with (checkout / "workspace-template/AGENTS.md").open("a") as f:
+        f.write("\n- A rule merged while run 1 waits at its plan gate.\n")
+    git_on_host(host.env, "-C", str(checkout), "commit", "-q", "-am", "newer")
+    c2 = git_on_host(host.env, "-C", str(checkout), "rev-parse", "HEAD")
+    await h.run(job_of(tmp_path, "run-2-bbbbbbbb"))
+    await h.run(job_of(tmp_path, "run-1-aaaaaaaa"))
+    await h.run(job_of(tmp_path, "run-2-bbbbbbbb"))
+
+    assert [built_from for built_from, _ in host.cut] == [c1[:12], c2[:12], c1[:12], c2[:12]]
+    assert ["merged while run 1 waits" in agents for _, agents in host.cut] == [
+        False,
+        True,
+        False,
+        True,
+    ]
+
+
+@needs_build_tools
+async def test_a_failed_build_fails_the_job_before_any_sandbox_or_session(tmp_path, checkout):
+    host = DispatchHostHc(tmp_path)
+    workspace = tmp_path / "host" / "workspace"
+    h = building_harness(host, workspace, checkout, layer="no-such-layer")
+
+    out = await h.run(job_of(tmp_path, "run-3-cccccccc"))
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert "has no workspaces/no-such-layer/" in out.failure.message
+    assert host.cut == [] and not any(args[0] == "run" for args, _ in host.calls)
+    assert not (workspace / ".git" / "sfct-runs" / "run-3-cccccccc").exists()
+
+
+@needs_build_tools
+async def test_no_other_job_gets_the_lock_between_a_runs_build_and_its_sandbox(tmp_path, checkout):
+    """Intent: the run start build holds the dispatch lock together with the snapshot and the worktree add, so another
+    job's commit cannot land between this run's build and the commit its sandbox is cut from."""
+    host = DispatchHostHc(tmp_path)
+    workspace = tmp_path / "host" / "workspace"
+    workspace.mkdir(parents=True)
+    git_on_host(host.env, "-C", str(workspace), "init", "-q")
+    built, fired = tmp_path / "built", tmp_path / "fired"
+    os.mkfifo(built)
+    # The build's own commit signals the other job, which then waits for the lock while the build still holds it.
+    hook = workspace / ".git" / "hooks" / "post-commit"
+    hook.write_text(
+        "#!/bin/sh\n"
+        'case "$(git log -1 --format=%s)" in build:*) '
+        f"[ -e {fired} ] || {{ : > {fired}; echo built > {built}; }};; esac\n"
+    )
+    hook.chmod(0o755)
+
+    def other_job() -> None:
+        built.read_text()
+        subprocess.run(
+            ["flock", "-w", "30", str(workspace / ".git" / "sfct-dispatch.lock")]
+            + [
+                "git",
+                "-C",
+                str(workspace),
+                "-c",
+                "user.name=o",
+                "-c",
+                "user.email=o@example.invalid",
+            ]
+            + ["commit", "-q", "--allow-empty", "-m", "another job"],
+            env=host.env,
+            check=True,
+        )
+
+    other = asyncio.ensure_future(asyncio.to_thread(other_job))
+    try:
+        out = await building_harness(host, workspace, checkout).run(
+            job_of(tmp_path, "run-4-dddddddd")
+        )
+    finally:
+        # A build that never committed leaves the other job waiting on the pipe, which would hang the test run.
+        signalled = fired.exists()
+        if not signalled:
+            built.write_text("unblock")
+        await other
+
+    assert out.outcome == "done" and signalled
+    pinned = (workspace / ".git" / "sfct-runs" / "run-4-dddddddd").read_text().strip()
+    assert git_on_host(host.env, "-C", str(workspace), "log", "-1", "--format=%s") == "another job"
+    assert git_on_host(host.env, "-C", str(workspace), "rev-parse", "HEAD~1") == pinned
+
+
+async def test_building_at_run_start_without_a_run_id_fails_before_any_hc_call(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template="/srv/workspace", source="/srv/factory")
+
+    out = await h.run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed" and "valid run id" in out.failure.message
+    assert fake.calls == []

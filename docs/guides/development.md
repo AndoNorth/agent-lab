@@ -14,7 +14,8 @@ It owns the prompts, agent definitions, skills, pipelines and the command guard 
 
 - `workspaces/agent-lab/` is this repo's own layer on the template, with its repo card, domains, run target, guard patterns and preflight.
   `scripts/build-workspace.sh DEST [COMMIT]` makes a deployed copy from the template plus the layer at a commit, in its own git folder, and leaves the copy's run state alone.
-  Build at run start instead of linking the folder, because the `hc` harness commits snapshots into the folder it points at.
+  The `hc` harness runs that build at each run start when `SFCT_HC_WORKSPACE_SOURCE` names a checkout on the dispatch host ([platform-provisioning.md](platform-provisioning.md#building-the-workspace-at-run-start)).
+  Build instead of linking the folder, because the harness commits snapshots into the folder it points at.
   Improve a generic rule in the template and a rule that names this repo in the layer; see [the layer's README](../../workspaces/agent-lab/README.md).
 - Keep `workspace-template/` generic: no hosts, accounts or lab paths. `scripts/check-workspace-template.sh` fails on them.
   An environment's own rules go in its copy, for example `.claude/hooks/local-patterns.txt`.
