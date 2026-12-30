@@ -28,7 +28,7 @@ same "first build records its commit" "$c1" "$(cat "$dest/.deployed-from")"
 [ "$(jq -r '.permissions.deny[0]' "$dest/.claude/settings.json")" = "Bash(git push:*)" ] \
 	&& jq -e '.permissions.allow | index("Bash(npm run build:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& ok "settings keep the template's push denial and gain the layer's allowances" || fail "settings were not merged"
-[ ! -e "$dest/README.md" ] || grep -q 'AI workspace template' "$dest/README.md" && ok "the layer's README does not replace the template's" || fail "layer README replaced the template's"
+grep -q 'AI workspace template' "$dest/README.md" && ok "the layer's README does not replace the template's" || fail "layer README replaced the template's"
 
 # Run state, as a run and the hc harness leave it: committed snapshots, a worktree, and uncommitted edits.
 mkdir -p "$dest/runs/r1" "$dest/artifacts/r1" "$dest/worktrees/ai-atm-n8n"

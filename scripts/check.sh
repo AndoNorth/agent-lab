@@ -9,6 +9,13 @@ echo "== env names"
 
 echo "== workspace template"
 ./scripts/check-workspace-template.sh >/dev/null
+./workspace-template/.claude/hooks/test-guard.sh | tail -1
+deployed="$(mktemp -d)"
+trap 'rm -rf "$deployed"' EXIT
+./scripts/build-workspace.sh "$deployed/copy" >/dev/null
+./scripts/check-workspace-template.sh "$deployed/copy" >/dev/null
+"$deployed/copy/.claude/hooks/test-guard.sh" | tail -1
+./scripts/test-build-workspace.sh >/dev/null
 
 echo "== python: format, lint, tests"
 (

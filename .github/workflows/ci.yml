@@ -52,6 +52,28 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  workspace:
+    name: Workspace template and software-factory layer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      - name: Template
+        run: |
+          ./scripts/check-workspace-template.sh
+          ./workspace-template/.claude/hooks/test-guard.sh
+      - name: Built copy (template plus the software-factory layer)
+        run: |
+          ./scripts/build-workspace.sh "$RUNNER_TEMP/deployed"
+          ./scripts/check-workspace-template.sh "$RUNNER_TEMP/deployed"
+          "$RUNNER_TEMP/deployed/.claude/hooks/test-guard.sh"
+      - name: The build keeps a copy's run state
+        run: ./scripts/test-build-workspace.sh
+
   mock-stack:
     name: Mock stack checks
     runs-on: ubuntu-latest

@@ -23,6 +23,13 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first.
 
 It takes a few seconds and starts nothing.
 
+The software-factory layer is covered by building a copy and checking that:
+
+```bash
+scripts/build-workspace.sh /tmp/deployed && .claude/skills/verify-sfct-shared/scripts/run.sh workspace script -- /tmp/deployed
+/tmp/deployed/.claude/hooks/test-guard.sh && scripts/test-build-workspace.sh
+```
+
 ## What it covers
 
 - Every required file exists and `preflight.sh` is executable.
