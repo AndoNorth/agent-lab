@@ -30,7 +30,8 @@ def load_contexts(path: Path = CONTEXTS_FILE) -> list[str]:
 def check_title(title: str, contexts: list[str], *, require_pr: bool = False) -> list[str]:
     """What is wrong with a title, in words. An empty list means it is in the form.
 
-    A PR title carries no `(#PR)`: GitHub appends it when it squash merges. A subject read from main
+    A PR title carries no `(#PR)`: GitHub appends it when it writes the squash subject, and a merge that
+    sends its own commit title must end it with ` (#N)`. A subject read from main
     (require_pr) must have it.
     """
     text = title.strip()
@@ -40,10 +41,10 @@ def check_title(title: str, contexts: list[str], *, require_pr: bool = False) ->
         text = PR_SUFFIX_RE.sub("", text)
         if not require_pr:
             problems.append(
-                "remove the trailing (#N): GitHub adds the PR number when it squash merges"
+                "remove the trailing (#N): GitHub adds the PR number to the squash subject"
             )
     elif require_pr:
-        problems.append("no (#PR) suffix: the commit did not come from a squash merged PR")
+        problems.append("no (#PR) suffix: end the subject with the PR number, for example (#172)")
 
     m = SUBJECT_RE.match(text)
     if not m:

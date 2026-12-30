@@ -21,3 +21,8 @@ stack
 verify
 secrets
 usage
+factory
+design
+compose
+workflow
+docker

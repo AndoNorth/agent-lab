@@ -62,9 +62,9 @@ def test_free_text_is_not_in_the_form():
 
 
 def test_an_unlisted_context_names_the_file():
-    problems = check_title("chore(factory): [#122] rename the verify-aiatm skills", CONTEXTS)
+    problems = check_title("chore(billing): [#122] rename the verify-aiatm skills", CONTEXTS)
     assert problems == [
-        "context 'factory' is not listed in .github/title-contexts.txt: use one of "
+        "context 'billing' is not listed in .github/title-contexts.txt: use one of "
         + ", ".join(CONTEXTS)
     ]
 
@@ -85,12 +85,12 @@ def test_two_issue_numbers_in_the_bracket_are_valid():
 
 def test_a_pr_title_with_the_pr_suffix_is_told_to_drop_it():
     problems = check_title("fix(runner): [no-issue] copy workspaces (#172)", CONTEXTS)
-    assert problems == ["remove the trailing (#N): GitHub adds the PR number when it squash merges"]
+    assert problems == ["remove the trailing (#N): GitHub adds the PR number to the squash subject"]
 
 
 def test_a_main_subject_without_the_suffix_is_flagged_when_required():
     problems = check_title("fix(runner): [no-issue] copy workspaces", CONTEXTS, require_pr=True)
-    assert problems == ["no (#PR) suffix: the commit did not come from a squash merged PR"]
+    assert problems == ["no (#PR) suffix: end the subject with the PR number, for example (#172)"]
 
 
 def test_a_bracket_that_is_not_an_issue_is_named():
@@ -116,9 +116,21 @@ def test_range_lists_only_the_subjects_out_of_form():
     ]
 
 
-def test_the_contexts_file_lists_the_contexts_the_conventions_name():
-    assert {"n8n", "temporal", "python", "web", "mcp", "skills", "docs", "infra"} <= set(CONTEXTS)
+def test_the_contexts_file_keeps_the_original_contexts_and_the_ones_history_uses():
+    assert {"n8n", "temporal", "python", "web", "mcp", "skills", "docs", "infra", "factory"} <= set(
+        CONTEXTS
+    )
     assert len(CONTEXTS) == len(set(CONTEXTS))
+
+
+def test_the_example_titles_in_the_conventions_doc_pass_the_check():
+    doc = (REPO / ".claude/rules/git-conventions.md").read_text()
+    examples = re.findall(
+        r"^e\.g\. `((?:feat|fix|perf|refactor|docs|test|chore)\([^`]+)`", doc, re.M
+    )
+    assert len(examples) == 2
+    for title in examples:
+        assert check_title(title, CONTEXTS) == [], title
 
 
 def test_the_conventions_doc_points_at_the_contexts_file_and_lists_every_type():

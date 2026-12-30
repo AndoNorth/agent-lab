@@ -42,4 +42,6 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: |
           if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
-          python3 python/title_check.py range --start "$BEFORE" --end HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 python/title_check.py range --start "$BEFORE" --end HEAD | tee listing.txt
+          # The summary renders Markdown, which would run the plain listing into one paragraph.
+          { echo '```text'; cat listing.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

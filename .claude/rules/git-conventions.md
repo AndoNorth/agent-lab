@@ -27,7 +27,7 @@ Every PR is squash merged and its title becomes the commit subject, so a commit 
 - `<context>` is the area touched, one of the lines of [`.github/title-contexts.txt`](../../.github/title-contexts.txt).
   That file is the only list: the title check reads it, so add a line there in the PR that first needs a new context.
 - `!` after the context marks a breaking change, and the release notes list it first.
-- `[#N]` names the issue; `[#N,#M]` names two. Never put the PR number in the bracket: GitHub appends `(#PR)` when it squash merges.
+- `[#N]` names the issue; `[#N,#M]` names two. Never put the PR number in the bracket. The PR title has no `(#PR)` either: GitHub appends it when it writes the squash subject, and a merge that sends its own commit title must end that subject with ` (#N)`.
 - Write the message for a reader of the release notes who has not seen the diff.
 
 e.g. `feat(temporal): [#3] add Python worker for the n8n webhook activity`

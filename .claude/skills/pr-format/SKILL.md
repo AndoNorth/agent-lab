@@ -47,11 +47,11 @@ Two delivery paths produce a PR, and each has one owner for the body and the scr
 The title is the release note: the repo squash merges, takes the PR title as the commit subject and the PR body as its message.
 `.claude/rules/git-conventions.md` defines the form, the types (`feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `chore`) and the contexts, which are the lines of `.github/title-contexts.txt`.
 
-- The bracket carries the issue number, or `[no-issue]`. It never carries the PR number: GitHub adds `(#PR)` to the squash subject.
+- The bracket carries the issue number, or `[no-issue]`. It never carries the PR number: GitHub adds `(#PR)` when it writes the squash subject, and a merge that sends its own commit title must end it with ` (#N)`.
 - The title is therefore known when you create the PR, with no second edit once the number exists.
 - The `PR title` check in CI runs `python/title_check.py` on every PR, again when the title is edited, and names what is wrong.
   Run it before creating the PR: `python3 python/title_check.py title "<title>"`.
-  `.claude/skills/verify-sfct-shared/scripts/check-mr-body.sh --title "<title>"` checks the body rules.
+  `.claude/skills/verify-sfct-shared/scripts/check-mr-body.sh --title "<title>"` runs the same title check.
 - Self-assign the PR (`gh pr create --assignee @me` or
   `gh pr edit <N> --add-assignee @me` after creation).
 
@@ -98,13 +98,13 @@ Proof is embedded or pasted, never a local file or path: see
 ## Creating vs. editing
 
 ```bash
-# Create (issue number known, PR number not yet)
+# Create (the title is complete now: it carries no PR number)
 gh pr create --title "..." --body "$(cat <<'EOF'
 ...
 EOF
 )"
 
-# Reformat after creation (PR number now known)
+# Reformat the title or body after creation
 gh pr edit <N> --title "..." --body "$(cat <<'EOF'
 ...
 EOF
