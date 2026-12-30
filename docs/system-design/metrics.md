@@ -3,7 +3,7 @@ status: draft
 date: 2026-12-30
 updated: 2026-12-30
 issues: [182]
-scope: [metrics, web, runner, gateway, workflow]
+scope: [metrics, web, runner, gateway, workflow, workspace]
 ---
 
 # Metrics: what the factory measures about itself, and the API both sides of the web app read
@@ -20,6 +20,7 @@ Both need numbers, and today the numbers are scattered.
 - The inference gateway keeps one ledger row per model call, keyed by run and job, and answers one run's token total, for the jobs routed through it. The `hc` harness does not route through it.
 - Nothing records how much of the computer the factory uses, because the `hc` session name, the worktree and the process tree carry no run id that a monitor can filter on.
 - Nothing stores guard denials, and a failed step's error text is not in `run.json`, so the self-improvement side has little to learn from.
+- No run records which project's AI workspace it ran in, so the loops a project's runs go through and the tools they use cannot be told apart from another project's.
 
 Without one settled place and one API, each side builds its own reader and the two disagree.
 
@@ -28,6 +29,7 @@ Without one settled place and one API, each side builds its own reader and the t
 - Four metric groups, each metric defined by its source and its formula: resources, flow, cost and workspace.
 - A dispatch pattern that tags everything a run causes with its run id, so the factory's work and resources filter from other use of the same computer.
 - One place the metrics are stored, how long each kind is kept, and one API that both sides read.
+- Loop and tool metrics per project AI workspace, each pointing at the workspace file or factory setting it suggests changing (see "Loops and tools per project workspace").
 - Build stories that deliver this in small steps, each shippable alone.
 
 ## Non-Goals
@@ -36,6 +38,7 @@ Without one settled place and one API, each side builds its own reader and the t
 - Sign-in and per-person views. Who acted is the later shared-use epic.
 - Tracing inside a model session. The full tool-call trace stays on the runner, fetched by job id.
 - A metrics server such as Prometheus. The reasoning is under "Where metrics are stored".
+- Suggestions, verdicts on whether a workspace change helped, and the screens that show them. They belong to the self-improvement design, which is deferred. This page measures and stops there.
 
 ## What exists today
 
@@ -76,7 +79,7 @@ The sampler reports which method it used, so a number never silently means two t
 
 ## The four metric groups
 
-Each metric below names its source: step rows (S), `run.json` (R), the gateway ledger (L), the host sampler (H), or the workspace events (W) that this design adds.
+Each metric below names its source: step rows (S), `run.json` (R), the gateway ledger (L), the host sampler (H), each job's `tool_use` map (T), or the workspace events (W). T and W are added by this design.
 "New" means the field is not recorded today and a build story records it.
 
 ### 1. Resources
@@ -97,7 +100,7 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 | Time per step | `duration_ms` per step name, as median and 90th percentile over a window. Gate rows are left out. | S, R |
 | Waits at gates | `duration_ms` of the gate rows, per gate step | S, R |
 | Rework loops | Count of `gate_actions` whose action is `reject_plan` or `request_changes` (the send-backs), per run. Question rounds are shown as their own number, not as rework. | R |
-| First-pass success | Of the ended runs (`COMPLETED` or `CANCELLED`), the share with outcome `COMPLETED`, zero send-backs and no step with `attempts > 1` | R |
+| First-pass success | Of the ended runs (`COMPLETED` or `CANCELLED`), the share with outcome `COMPLETED`, zero send-backs and no retried attempt. A row's `attempts` is above 1 only when every attempt failed, so a retry that succeeded counts from story 15's per-attempt record, and until then the share counts only failed retries. | R, story 15 |
 | CI fix attempts | Count of `watch_ci` rows with `iteration > 1` per run | S, R |
 
 ### 3. Cost
@@ -113,14 +116,148 @@ Each metric below names its source: step rows (S), `run.json` (R), the gateway l
 
 | Metric | Formula | Source |
 | ------ | ------- | ------ |
-| Agent, skill and pipeline use | Per pipeline id: count of runs, from `run.json`. Per agent and per skill: these wait. No run records an agent name today, because a pipeline step's `agent:` is parsed and never read, and `hc` sessions get no Skill tool, so a trace holds no skill call. They are filled once steps run as their named agent and a session can invoke a skill. | R; agent and skill wait |
-| Guard denials | Tool calls the workspace's hooks or the allow list refused, by rule | W, new |
+| Agent, skill and pipeline use | Per pipeline id: count of runs, from `run.json`. Per agent and per skill: these wait. No run records an agent name today, because a pipeline step's `agent:` is parsed and never read, and `hc` sessions get no Skill tool, so a trace holds no skill call. Named agent use and skill calls are defined under "Loops and tools per project workspace": an agent by the steps that name it, a skill at zero until a session can invoke one. | R; agents and skills below |
+| Guard denials | Tool calls the workspace's guard or the allow list refused, by rule, from the `refused` counts in each job's `tool_use` map, the one count of refusals. W adds example texts of each rule's refusals and counts none. | T, new; W for examples |
 | Preflight failures | Failed `preflight` step rows, whose `last_error` carries the `FAIL` lines that name the failing checks | S, R new |
 | Failure reasons by step | Count of failed step rows by step and by the error kind in `last_error` (`timeout`, `harness_error`, a validation error and so on) | S, R new |
 
-W events are guard denials only. They come from the runner, which already reads the session's event stream for the trace (`python/agent_runner/trace.py`).
-The runner keeps each job's trace for 24 hours only, so the workflow adds each harness job's denials with an activity right after that job, and the activity writes the run-level `workspace-events.json` as an engine artifact from the worker, which holds the artifact key as `record_run` does for `run.json`. Building it at run end would lose jobs older than 24 hours when a later gate waits with no timeout. The activity writes only when the job had denials, because the store refuses a name's 21st version and a run with reworks and CI fixes can reach it. Like `record_run`, the write is best effort: a refused or failed write is logged and never changes the run's outcome. Artifact names have one writer from a fixed table, so story 6 adds the name to `python/agent_runner/artifacts.py` and its row to [sdlc/artifacts.md](sdlc/artifacts.md).
-Denials are read from the trace's tool results and hook output, so a lab with no hooks reports zero, not an error.
+Refusals are counted once, in the `tool_use` map that story 12 adds (see Tools under "Loops and tools per project workspace"). It counts on the session's event stream as entries arrive, so it sees every refusal, past the trace's 500-entry cap too.
+W events are example refusals only: for each rule, the first three a job hit, each with the tool call's input and the refusal message, so a person reading a count sees what was refused. They come from the runner, which already reads the session's event stream for the trace (`python/agent_runner/trace.py`).
+The runner keeps each job's trace for 24 hours only, so the workflow adds each harness job's examples with an activity right after that job, and the activity writes the run-level `workspace-events.json` as an engine artifact from the worker, which holds the artifact key as `record_run` does for `run.json`. Building it at run end would lose jobs older than 24 hours when a later gate waits with no timeout. The activity writes only when the job had refusals, because the store refuses a name's 21st version and a run with reworks and CI fixes can reach it. A refused write loses examples and no count. Like `record_run`, the write is best effort: a refused or failed write is logged and never changes the run's outcome. Artifact names have one writer from a fixed table, so story 6 adds the name to `python/agent_runner/artifacts.py` and its row to [sdlc/artifacts.md](sdlc/artifacts.md).
+Examples are read from the trace's tool results and hook output, so a lab with no hooks has none, not an error.
+
+## Loops and tools per project workspace
+
+The next question after the four groups is narrower: for one project's AI workspace, which loops do its runs go through, which tools do they use, and what in that workspace or in the factory's operations would make the next runs better.
+This section answers it with numbers and stops there. Turning the numbers into suggestions is the self-improvement design's job, and that design is deferred.
+
+### What a project is
+
+A run's project is the project layer its AI workspace was built from: `workspaces/<layer>/` laid over `workspace-template/` (see [glossary.md](../glossary.md)).
+The layer is what a person upgrades, so it is the grouping. A layer can serve several run targets, so `target` is the second grouping.
+A run's workspace build is its layer and the factory commit the layer was built from, written `<layer>@<sha12>`, so two versions of one project's workspace can be compared.
+
+Today no run records either.
+`scripts/build-workspace.sh` writes the source commit to `.deployed-from` in the copy, which the template's `.gitignore` keeps out of every sandbox, and names the layer only in the subject of its build commit. `run.json` holds `target` only when `prepare` pinned a mirror commit.
+With `SFCT_HC_WORKSPACE_SOURCE` set, the `hc` harness builds the workspace at each run's first job and pins the run's later jobs to the commit it cut that job's sandbox from (`hc_dispatch.py`, the pin under `sfct-runs/`), so a run keeps one build from its first job to its last.
+Story 10 replaces `.deployed-from` with a committed `.workspace-build.json` at the copy's root, holding the layer, the source commit and the tool inventory below, so every sandbox cut from the copy holds it.
+The harness reads the file from each job's sandbox and returns it on the job result, and the workflow writes the first job's answer to `run.json` as `workspace`.
+A pin is deleted 30 days after the run's first job (`PIN_KEEP_DAYS`), and a run still waiting at a gate after that gets a fresh build at its next job, so a step row's `detail` keeps its build only when it differs from the run's.
+Runs with no AI workspace have project `none`, and every value that includes them carries `partial: true`. These are runs on the `claude_code` harness, which works in a clone of the target, and runs from before story 10. The mock stack's `fake` harness has no AI workspace either, so story 10 has it return a fixture build and mock-stack runs get a project. A ticket label `sim:build-<name>` picks the fixture build, as `sim:large` picks the fake harness's large job today, so seeded runs can cover two builds.
+
+### Loops
+
+A loop is work sent back to a step that already ran.
+The step rows are in run order, and a row's `iteration` is the number of earlier rows of its step plus one (`_new_row` in `workflows.py`).
+So a loop is counted at each row that runs a step again: a working step (`investigate`, `shape`, `plan`, `implement`) with `iteration > 1`, or any step right after its own failed row.
+Its kind is named by the row just before it. Gate and `watch_ci` rows that repeat inside a loop belong to that loop and are not counted again.
+One formula covers every kind, including a kind a new pipeline adds.
+
+| Loop kind | Row before the rerun | Ceiling in the code | Cause kept | Points to |
+| --------- | -------------------- | ------------------- | ---------- | --------- |
+| Plan send-back | `approve_plan`, action `reject_plan` | none | The rerun row's `feedback` | The plan step's agent file and the repo card's context. Repeated send-backs: a pipeline with `investigate` or `shape` before `plan` |
+| Merge request send-back | `review_mr`, action `request_changes` | none | The rerun row's `feedback` | The implement step's agent file, the target's `verify` commands, the repo card's conventions |
+| Investigation rework | `approve_investigation`, action `request_changes` | `MAX_INVESTIGATION_REWORKS`, 3 | The rerun row's `feedback`, also kept in `feedback.json` | `.claude/agents/investigator.md` |
+| Spec revision | `approve_spec`, action `request_changes` | `MAX_SPEC_REVISIONS`, 3 | The run's `feedback.json`: the rerun `shape` row gets no `feedback` | `.claude/agents/shaper.md` |
+| Question round | `answer` | `MAX_QUESTION_ROUNDS`, 2 per phase | The answers the rerun row adds to the row before it of the same step: a row's `answers` hold every answer of its phase so far, each question with its answer | The repo card and `AGENTS.append.md`: an answer given in two runs is a fact the workspace should hold |
+| Decision round | `answer_decisions` | `MAX_DECISION_ROUNDS`, 3 | The run's `decisions.json` artifact and the answers `record_answers` stores. `recommendation_overrides` counts the answers that left the recommendation | The repo card, when a decision gets the same answer in two runs. `.claude/agents/shaper.md`, when answers often leave its recommendation |
+| CI fix | `watch_ci` with CI failing | The run's `ci_fix_attempts`, 2 by default | The failing check names in the `watch_ci` row's `detail.checks` | That check in the target's `verify` list in the layer's `targets.yaml`, and in `.claude/platform-preflight.sh` when the check failed for a missing tool |
+| Retry | Not a rerun row: an attempt of a row that failed and was tried again. A row's `attempts` is above 1 only when every attempt failed (`_note_attempts`), so story 15's per-attempt record is the source | The activity's retry policy | The error of each failed attempt, in story 15's record | Factory operations: the runner, the dispatch host and the code host connection a failed attempt hit. A failed session is not retried, so not the turn limit. Not the workspace |
+| Budget or limit stop | The same step's failed row, whose `last_error` is `Stopped: budget exhausted` or `Stopped by the shared inference limit` | The run's token allowance | The stop reason | Factory operations: the run's allowance and the shared inference limit (`SFCT_INFERENCE_TPM_LIMIT`) |
+| Restart | The same step's failed row with any other `last_error`, after the gate action `restart` | none | The failed row's `last_error` | Factory operations, by the failed step's error |
+
+Each kind is measured per project, in the window, and grouped `by=kind`, `step`, `pipeline`, `build` or `target`:
+
+| Metric | Formula | Source |
+| ------ | ------- | ------ |
+| Loops per run | Rows counted as loops of the kind, divided by the ended runs. A retry counts each attempt past the first, from story 15's record. | S, R, story 15 for retries |
+| Share of runs | Ended runs with at least one loop of the kind, divided by the ended runs. For send-backs this is the reference kit's `sent_back`. | S, R |
+| Send-back rate per gate | For `approve_plan`, `approve_spec`, `approve_investigation` and `review_mr`: the gate's rows followed by a rerun of a working step, divided by all the gate's rows, so it shows which gate catches problems. The `reject_plan` and `request_changes` counts in `gate_actions` check the total. | S, R |
+| Hours added | The rerun rows' `duration_ms`, plus the wait before each one, so a person's time in the loop shows: the gate row's `duration_ms` where a gate came before, and otherwise, for a stop or a restart, the time from the failed row's end to the rerun row's `started_at` | S, R new (story 1) |
+| Cost added | The rerun rows' `cost_usd` | S, R new (story 1) |
+| Tokens on retried attempts | Tokens of the attempts that failed before the attempt that returned, per step and per run, for sizing models. For a job the gateway counts, the row already holds them: `_settled` and `llm_plan` replace the job's usage with the ledger total for its job id, which every attempt shares. For any other job a row's `tokens` comes only from the attempt that returned (`_spend` in `workflows.py`), so those tokens are on no row today. | The ledger total for gateway-counted jobs; per-attempt token rows for the rest, new (story 15) |
+| Ceiling hits | Runs where the kind reached its ceiling: for a CI fix a failed `watch_ci` row whose `last_error` says the fix attempts are spent, for a question round a phase whose `rounds` count equals `MAX_QUESTION_ROUNDS` | S, R new |
+| Causes | The latest ten causes of the kind, newest first. Fixed names (check names, error kinds) are counted. Free text (feedback, questions) is listed and never grouped by a model. | S, R new (story 11) |
+| Lead time per ticket | Per step, the visits per ticket (the step's rows across the ticket's runs, return trips counted) times the mean hours per visit. The products add up to the time the ticket's rows took, and the largest names the step that takes the time. | S, R new (story 1) |
+| Time and tokens per run | Medians over `COMPLETED` runs only, so failed runs do not pull them down, as the kit's `run_minutes` and `run_tokens` do. Time runs from the first row's `started_at` to the end of the last row, and tokens are the run's `tokens`. | R new (story 1) |
+
+`run.json` holds the step rows in order today, so every kind can be counted from it. It does not hold a step row's `feedback` or `answers`, so story 11 adds them for the causes.
+
+### Tools
+
+| Metric | Formula | Source |
+| ------ | ------- | ------ |
+| Tool calls by tool | Per job, the `tool_call` entries by `tool`, with the number whose result was an error. Summed per step, run, project and build. | The runner's trace sink, new counter |
+| Allow-list refusals | Calls the session's permission settings refused, by tool, and for Bash by the command's first word | The `permission_denials` list on the session's `result` line, which Claude Code prints and the adapters do not read today. New |
+| Guard refusals | Bash calls the workspace guard blocked, by matched pattern, from tool results carrying the guard's `Matched pattern:` line (`.claude/hooks/deny-dangerous.sh`) | The trace's tool results, new. Story 6 keeps example refusals as workspace events and counts none |
+| Guard flags | A refusal rule flagged for review when it fires more than 10 times in 14 days, or 3 times or more in one run, a run fighting the rule. A flag is a question for a person, never proof that the rule is wrong. | From the `refused` counts in `tool_use`, with the reference kit's thresholds |
+| Named agent use | Per agent, the steps whose pipeline step names it with `agent:`, with their loops, failures and cost. It counts named, not loaded: a session does not load the agent file today. | The run's pipeline, from the copy of `SFCT_PIPELINES_DIR` that the wrapper loads when it starts, written on each step row by story 10. New |
+| Skill calls | `Skill` calls by skill name. Zero while sessions have no Skill tool: an `hc` session that may write gets `Read,Glob,Grep,Edit,Write`, and Bash only when `SFCT_HC_BASH` is `1`. | The trace, new. Waits for a session that can invoke a skill |
+| Subagent calls | Calls of Claude Code's subagent tool by agent type. Zero while sessions have no such tool. | The trace, new. Waits |
+| Script runs | Bash calls whose command runs a workspace file (`.claude/*.sh`) or one of the target's `verify` commands, by script, with how many failed. `.claude/preflight.sh` runs as a SessionStart hook and as the `preflight` step, never as a Bash call, so its pass and fail come from the `preflight` step row. | The trace, new, and S |
+| Inventory against use | Each tool the build holds, beside its use in the window: agents, skills, hook scripts, the guard's pattern count, scripts, pipelines with the agents they name, and the target's `verify` commands. A tool with no use in 30 days is listed as unused. The pipelines runs use come from the wrapper's loaded copy, which lags a build that changes `pipelines/` until the wrapper restarts, so a step's `agent:` can differ from the pipelines in its run's inventory. | `.workspace-build.json`, new |
+
+The trace stores at most 500 entries a job (`MAX_ENTRIES` in `trace.py`), and the runner keeps a job for 24 hours by default (`SFCT_JOB_RETENTION_S`), so tool use is counted as entries arrive, not read back later.
+`TraceSink` already counts every `tool_call`, past the cap too, and `JobResult.tool_calls` carries the total.
+Story 12 widens that counter into one map per job, returned on the job result as `tool_use` and kept in the step row's `detail`, so with story 1 it reaches `run.json` and outlives the trace.
+Both harnesses read the session's events through the same `_Stream` class in `claude_code.py`, so the count is made in one place.
+
+```json
+{"calls": {"Read": 41, "Edit": 6, "Bash": 12}, "errors": {"Bash": 2},
+ "refused": {"allow:Bash(npm)": 2, "guard:rm -rf": 1},
+ "skills": {}, "agents": {}, "scripts": {"verify:cd python && uv run --frozen pytest": 1}}
+```
+
+Each map keeps its 50 largest keys and sums the rest under `other`, so a long session cannot grow the record.
+
+What each tool number points to:
+
+| Finding | Points to |
+| ------- | --------- |
+| An allow-list refusal of a command the project needs | An allow entry in the layer's `settings.add.json` |
+| An allow-list refusal of a command the project does not need | A note in the step's agent file |
+| A guard rule that is right but keeps firing | The step's agent file, or the repo card's `Never` section |
+| A project rule that is wrong | The layer's `.claude/hooks/local-patterns.txt`. The template's `dangerous-patterns.txt` changes only through a reviewed template change |
+| An unused skill or agent | Make it reachable, through the Skill tool or a step whose `agent:` loads, or remove it from the layer |
+| Errors of one tool, or a script that often fails | The script, or a tool missing from the workspace's dev shell, which `.claude/platform-preflight.sh` should check |
+| A `verify` command no session runs | The implement step's agent file |
+
+### Comparing two builds of one project's workspace
+
+Every loop and tool value can be grouped `by=build`, so a workspace change shows as the new build's numbers beside the previous build's.
+A side with fewer than 8 ended runs answers `too_few: true` and no difference, the reference kit's minimum.
+The answer names the project's other builds inside the compared days, because the numbers cannot tell them apart.
+It gives numbers, never a verdict: judging a change belongs to the deferred self-improvement design.
+
+### What the reference kits measure, and what this page takes
+
+The reference software factory kits keep a small set of task-execution metrics.
+The newest kit adds a learning loop (`improve.py`, `flow_model.py`) and a guard report to the older kit's statistics (`stats.py`).
+
+| Kit metric | What the kit computes | Here |
+| ---------- | --------------------- | ---- |
+| `sent_back` | Share of implement tasks a failed job sent back | Adopted as the share of runs, per loop kind |
+| `run_ok` | Share of runs that succeeded | Already here as first-pass success, which is stricter: no send-back and, once story 15 records every attempt, no retry |
+| `lead_hours` | Hours from an item's first move to its merge | Adapted as lead time per ticket, hours times visits per step, which the flow model also uses |
+| `run_minutes`, `run_tokens` | Minutes and tokens of successful runs only | Adopted: time and tokens per run count `COMPLETED` runs only |
+| A registered change and its verdict | A change names its metric and direction first, and the same number of days on each side is compared, with at least 8 pieces of work a side and the other changes in those days named | Adapted: the comparison of two builds keeps the 8-run minimum and names the other builds, and gives no verdict while the self-improvement design is deferred |
+| Guard report | Refusals grouped by rule, flagged above 10 in 14 days or at 3 in one session | Adopted as guard flags, for the guard and the allow list both, with 3 in one run |
+| `better` and `unit` on every metric | Each metric says whether up or down is better, and its unit | Adopted for every endpoint, so one before-and-after rule reads every number |
+| Flow model `show` | Hours per item at each station, and how often work moves back | Adapted: the loop kinds are its moves back, with the hours and cost each adds |
+| Flow model `choose` | Scores proposed changes by resampling the history 300 times | Left out: scoring a proposed change is suggestion work, which is deferred |
+| Per-step runs, successes, failures, cost and hours | Totals per step | Already here, as time per step, failure reasons by step and cost per step |
+| Usage attribution | The factory's, chat seats' and interactive use's share of the weekly allowance | Already here, as the Claude share |
+| Stall age | Time since a running job's last tool progress | Left out: a live signal of a running job, which the operations design owns |
+| Story points, velocity, burn-down, cost per point, seat dollars | Tracker points and subscription-equivalent dollars | Left out: the factory reads no story points, and cost per merged PR answers the cost question |
+| `learning.metrics_cmd` | A command through which a project adds its own metrics | Left out for now: one project layer exists. Revisit when a second project needs a metric of its own |
+
+### Decisions this section makes
+
+- A project is its project layer, not its target, because the layer is what gets upgraded. Grouping by target stays available as `by=target`.
+- Tool use is counted on the job result as the session runs, because the trace keeps 500 entries and 24 hours.
+- Refusals are counted once, in `tool_use`, which every endpoint reads. Workspace events keep example texts and count nothing, so two endpoints cannot disagree on a refusal count.
+- Loops are reruns named by the row before them, so a new loop kind needs no new metric.
+- Builds are compared with numbers and no verdict, and causes are listed, counted only where they are fixed names. No model call groups free text, as in the kit's learning loop.
 
 ## Where metrics are stored
 
@@ -133,7 +270,11 @@ Recommendation: one SQLite file, `metrics.db`, written by the wrapper. The wrapp
 | (columns on `steps`) | Step | `ledger_input_tokens` and `ledger_output_tokens`, the gateway ledger totals of a gateway-routed job, copied onto the step row when the run ends |
 | `samples` | 15-second host sample, and one per `sfct-*` scope | The host sampler |
 | `rollups` | Hour of samples | Folded from `samples` |
-| `workspace_events` | Guard denial | `workspace-events.json` |
+| `workspace_events` | Example refusal: its rule, job, tool call input and message | `workspace-events.json` |
+| (columns on `runs`) | Run | `project`, `workspace_build` and `target`, from `run.json` `workspace` and `target` |
+| (columns on `steps`) | Step | `workspace_build`, `agent`, `loop_kind` (the kind named by the row before, worked out when the row is written), `feedback` and `answers` |
+| `tool_use` | Job and key | The step row's `detail.tool_use`: the map (`calls`, `errors`, `refused`, `skills`, `agents`, `scripts`), the key and its count |
+| `workspace_builds` | Workspace build | `run.json` `workspace`: layer, source commit, first and last run seen, and the inventory |
 
 The gateway ledger stays where it is and keeps its own table.
 The wrapper reads the ledger over the gateway's existing API (extended below) and never opens its file, so the two services stay separate.
@@ -154,7 +295,8 @@ The captain answered round 2 question 2: keep 30 days, make it configurable, and
 | Data | Kept | Why |
 | ---- | ---- | --- |
 | `run.json` and run artifacts | Unchanged: they are the record and the evidence | The metrics database can be rebuilt from them |
-| `runs`, `steps`, `workspace_events` | `SFCT_METRICS_RETENTION_DAYS`, default 30 | The captain's answer |
+| `runs`, `steps`, `workspace_events`, `tool_use` | `SFCT_METRICS_RETENTION_DAYS`, default 30 | The captain's answer |
+| `workspace_builds` | While a run row names the build, and always the newest build of each project | Small, and the inventory is what "unused" is read against |
 | Raw host samples | The smaller of that setting and 14 days | The largest table, needed only to explain a recent spike |
 | Hourly rollups | `SFCT_METRICS_RETENTION_DAYS` | Same window as the run rows |
 | Gateway ledger `calls` | `SFCT_METRICS_RETENTION_DAYS`, deleted by the gateway | The ledger has no clean-up today and grows with every call |
@@ -178,6 +320,7 @@ The wrapper (`python/ticket_agent/api.py`) already serves `/runs`, `/runs/active
 This adds read-only endpoints beside them.
 The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, answers two fixed webhook paths with query parameters, as every `api-*` workflow does: `GET /webhook/metrics?group=<summary|resources|flow|cost|workspace|snapshot>&window=&by=` for the five group endpoints and `GET /webhook/run-metrics?id=<run_id>` for one run. It forwards them to the paths below, and the web app's `web/src/lib/api.ts` reads the webhook paths.
 Both sides of the web app use the same ones, so a number cannot differ between them.
+The per-project endpoints below take the same workflow and path, as `group=<projects|loops|tools|report>&project=`.
 
 | Endpoint | Returns | Read by |
 | -------- | ------- | ------- |
@@ -185,15 +328,21 @@ Both sides of the web app use the same ones, so a number cannot differ between t
 | `GET /metrics/resources?window=1h&by=run` | Host series, factory series, and per-run series when `by=run`; the sampling method per point | Operations side |
 | `GET /metrics/flow?window=7d` | Runs in flight, step time percentiles by step, gate waits, rework counts, first-pass rate, CI fix attempts | Both sides |
 | `GET /metrics/cost?window=30d&by=step` | Tokens and cost per run, per step or per merged PR, with the ledger check | Both sides |
-| `GET /metrics/workspace?window=30d` | Use by pipeline (agent and skill when they have a source), denials by rule, preflight failures, failure reasons by step | Self-improvement side |
+| `GET /metrics/workspace?window=30d` | Use by pipeline (agent and skill when they have a source), refusals by rule from `tool_use` with example texts from the workspace events, preflight failures, failure reasons by step | Self-improvement side |
 | `GET /metrics/snapshots/latest` | The latest monthly snapshot's report and JSON. Webhook: `/webhook/metrics?group=snapshot` | Self-improvement side |
 | `GET /runs/{run_id}/metrics` | One run: its steps with cost, time and tokens, its gate waits, its resource peak, its ledger total | The run page |
+| `GET /metrics/projects?window=30d` | Each project with its runs, first-pass success, loops per run, lead time, cost per merged PR, refusals and its newest build | The project report, and a later project view |
+| `GET /metrics/loops?project=&window=&by=kind` | Per loop kind: loops per run, share of runs, hours and cost added, ceiling hits and the latest causes. `by` is `kind`, `step`, `pipeline`, `build` or `target`, and `by=build` marks a side under 8 ended runs `too_few` | The project report |
+| `GET /metrics/tools?project=&window=&by=build` | Tool calls and errors by tool, refusals by rule with their flags, named agent use, skill and subagent calls, script runs, and the inventory against use | The project report |
+| `GET /metrics/projects/{project}/report?window=30d` | A markdown report of one project: each loop kind and tool finding with its numbers, its counted causes, and the workspace file or factory setting it points to | A person upgrading that project's workspace |
 
 Rules every endpoint follows.
 
 - `window` is one of `1h`, `24h`, `7d`, `30d`, `90d`. An unknown value is a 422 that lists the allowed ones.
-- Each value carries `source` (`step_rows`, `run_json`, `ledger`, `sampler`, `workspace_events`) and `partial: true` when part of the window has no data, such as before a field existed, so a gap is shown as a gap and never as zero.
+- Each value carries `source` (`step_rows`, `run_json`, `ledger`, `sampler`, `workspace_events`, `tool_use`, `workspace_build`) and `partial: true` when part of the window has no data, such as before a field existed, so a gap is shown as a gap and never as zero.
+- `project` is a layer name (lowercase letters, digits and hyphens, the names `build-workspace.sh` accepts) or `none`. An unknown project is a 404 that lists the known ones.
 - Money is `cost_usd` as a number rounded to 6 places, as in the run view. Time is milliseconds. Shares are 0 to 1.
+- Each value carries `unit` (`ms`, `usd`, `tokens`, `share` or `count`) and `better`, which is `up` or `down`, or `neither` for a number with no better direction, such as runs in flight. One before-and-after rule then reads every metric, and a screen never colours a `neither` number.
 - Data about the lab host is served from the sampler's last report, and a host that has not reported answers `sampler: "offline"`, which the screens show.
 
 The gateway gains one read endpoint, `GET /usage/calls?since=<ts>` behind the same key, returning rows in pages, so the wrapper can copy ledger totals onto the step rows and run the ledger check without reading the gateway's file.
@@ -211,6 +360,9 @@ The mock stack seeds tickets (`seeds/tickets.json`), not finished runs, so the s
 | Operations: run page | The run's steps with time and cost, gate waits, resource peak |
 | Self-improvement: overview | First-pass success, rework loops, guard denials, preflight failures |
 | Self-improvement: workspace use | Pipelines by use (agents and skills wait for a source), failure reasons by step, cost per merged PR |
+
+The self-improvement screens are deferred, and the operations design owns what its screens show.
+Until a screen reads the per-project endpoints, the project report is how a person reads a project's loops and tools: through its webhook at any time, and in the monthly snapshot.
 
 ## Round 2 questions
 
@@ -236,10 +388,19 @@ Each is one pull request and works alone, in this order.
 3. **Dispatch tags.** Session, scope, worktree and branch names from the job id and a per-attempt suffix, with a test that each name parses back to its run id and that two attempts of one job get different names. Proof: a mock-stack job's names, and a harness unit test.
 4. **Host sampler and resource endpoint.** Sampler, `samples` and `rollups`, `/metrics/resources`, the sampling method on each point, the Claude share (a reader of the host's local Claude Code session logs for token counts only, marked `partial` when unreadable), and the webhook path for it. Proof: a sampled run's scope shows under its run id.
 5. **Gateway calls endpoint, ledger check and clean-up.** `GET /usage/calls`, the delete after `SFCT_METRICS_RETENTION_DAYS` (passed in the inference-gateway service's environment list in `stacks/ticket-agent/compose.yaml`, as `SFCT_INFERENCE_TPM_LIMIT` is, and described in `docs/guides/dev-env-setup.md` beside the gateway settings), the widened `step` column, the ledger check on gateway-routed jobs that started inside the window. Proof: a unit test of the delete and the endpoint on the mock stack.
-6. **Workspace events.** The workflow adds each harness job's denials by an activity after the job, which writes `workspace-events.json` from the worker, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. Proof: a seeded denial shows in the endpoint.
+6. **Workspace events.** The workflow adds each harness job's example refusals, the first three per rule, by an activity after the job, which writes `workspace-events.json` from the worker, with its name in `artifacts.py` and its row in `sdlc/artifacts.md`, stores it, and serves `/metrics/workspace` and its webhook. It counts no refusal: the endpoint's refusals by rule come from the `tool_use` table once story 13 adds it, and answer `partial` until then. Proof: a seeded refusal's example text shows in the endpoint.
 7. **Seed runs for the mock stack.** A script that starts a fixed set of runs on the mock stack so the screens have data. Proof: the run list on the mock stack shows them.
 8. **Pruning.** The daily prune of metrics rows by `SFCT_METRICS_RETENTION_DAYS`, its log line, and the same setting in the wrapper service's environment list in `compose.yaml` (story 5 adds it to the gateway's first). The prune uses the setting alone until story 9 adds snapshots. Proof: a unit test with rows past their window.
 9. **Monthly snapshots.** The first-of-month JSON snapshot and markdown report, written before that day's prune, with the prune changed to keep the month just ended until its snapshot exists, kept in a fixed folder on the wrapper's data volume, and `GET /metrics/snapshots/latest` with its `group=snapshot` webhook for the self-improvement side to link. Proof: a unit test with a month of rows, one with the first of a 31-day month showing no row is pruned before its snapshot, and the report on the mock stack.
+
+Stories 10 to 15 add loops and tools per project workspace. Stories 10, 11, 12 and 15 record. Stories 10, 12 and 15 write into a step row's `detail`, which reaches `run.json` only with story 1, so their `run.json` proofs need story 1. Story 13 needs stories 2, 6, 7, 10, 11 and 12, and story 14 needs story 13.
+
+10. **Record the run's workspace build.** `scripts/build-workspace.sh` replaces `.deployed-from` with a committed `.workspace-build.json` (layer, source commit, inventory). The `hc` harness reads it from each job's sandbox, on the run-start build and pin, and returns it on the job result. The workflow writes the first job's answer to `run.json` as `workspace`, a step row's build in its `detail` only when it differs from the run's, and each step's `agent:` from the pipeline on its row. The `fake` harness returns the fixture build a ticket's `sim:build-<name>` label picks, and a default one without it, so mock-stack runs have a project and seeds can make two builds. Proof: `scripts/test-build-workspace.sh` checks the file, and a run through `verify-sfct-dispatch` writes a `run.json` naming the layer and commit.
+11. **Record loop causes.** Each step row's `feedback` and `answers` in `run.json`, and the spec feedback passed to the rerun `shape` row as it is to the `investigate` row. It records what the deferred self-improvement story 1 (#203) asked for, and [improvement.md](improvement.md) reads a send-back's typed text from it, so #203 can close as covered once this ships. Proof: a workflow test with a plan send-back, a question round and a CI fix writes each cause into `run.json`.
+12. **Count tool use per job.** `TraceSink` keeps the `tool_use` map, `_Stream` feeds it the result line's `permission_denials` and the guard's `Matched pattern:` results, and `JobResult` and the step row's `detail` carry it. Proof: adapter tests on recorded stream-json lines with a guard block and an allow-list refusal, and a run through `verify-sfct-dispatch` writes `tool_use` into `run.json`.
+13. **Loop and tool endpoints per project.** The `runs` and `steps` columns, the `tool_use` and `workspace_builds` tables, `/metrics/projects`, `/metrics/loops`, `/metrics/tools`, their webhook groups, `by=build` with the 8-run minimum, guard flags, refusals by rule on `/metrics/workspace`, the send-back rate per gate and lead time per ticket, and `better` and `unit` on every metric value, those of endpoints already built included. Tokens on retried attempts answer `partial` until story 15 ships. Proof: seeded runs (story 7) labelled with two fixture builds of the `fake` harness answer through the webhook with loops by kind, and a side under 8 runs answers `too_few`.
+14. **Project report.** `GET /metrics/projects/{project}/report` and its webhook group: each loop kind and tool finding with its numbers, its counted causes and the workspace file or factory setting it points to, and one report per project in the monthly snapshot once story 9 has shipped. Proof: after seeded runs, the mock stack's report names a failing CI check and the layer's `targets.yaml` it points to.
+15. **Per-attempt rows.** The runner keeps each attempt's usage and error under its job id and returns the earlier attempts' with the next result, and with the error when every attempt failed. The workflow writes them on the step row's `detail` as `attempts_usage`, the source of the retry count. `/metrics/loops` sums their tokens as tokens on retried attempts only for jobs the gateway does not count, because a gateway-counted row already holds them through the ledger total. The budget's counting stays as built. Proof: a workflow test whose first attempt fails after spending tokens shows those tokens in `attempts_usage` and in `run.json`.
 
 The operations and self-improvement designs file the screens that read these endpoints.
 
@@ -248,6 +409,9 @@ The operations and self-improvement designs file the screens that read these end
 - A transient scope needs a user service manager on the lab host. The fallback is the process-group root, and the sampler names the method.
 - `run.json` is written when a run ends, so a run that crashes before that has live numbers only. The wrapper backfills `runs` from the live view at each state change.
 - The Claude share reads other Claude Code use from local session logs, whose format Claude Code does not promise. The sampler marks the share `partial` when it cannot read them. The captain accepted that in round 2 question 3, and the screens show Claude usage alone while the share is `partial`.
+- Allow-list refusals read `permission_denials` from Claude Code's result line, and guard refusals read the guard's message text. Neither format is promised by its owner, so story 12's tests use recorded lines, and a result line without the field marks that job's refusals `partial`.
+- Story 11 makes `run.json` the first lasting copy of a plan send-back's feedback and of question answers. Investigation and spec feedback already reach `feedback.json`, and a merge request send-back's text is already on the code host, in the rework comment the workflow posts on the merge request (best effort). `metrics.db` then holds that text for the retention window.
+- A workspace copy edited by hand, with no build, has no `.workspace-build.json`, so its runs count under project `none` until the next build.
 
 ## References
 
@@ -255,3 +419,4 @@ The operations and self-improvement designs file the screens that read these end
 - [evidence-scoring.md](evidence-scoring.md) and [per-run-token.md](per-run-token.md): how a run's token and the gateway fit together.
 - [sdlc/artifacts.md](sdlc/artifacts.md): the artifact names and their writers.
 - [run-takeover.md](run-takeover.md): the `hc` session and worktree lifecycle that the tags apply to.
+- [workspaces/agent-lab/README.md](../../workspaces/agent-lab/README.md): the first project layer and how `scripts/build-workspace.sh` builds a copy from it.
