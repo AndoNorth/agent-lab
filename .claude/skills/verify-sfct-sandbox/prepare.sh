@@ -10,6 +10,8 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 		--rehearse) rehearse=1; doctor+=("$1") ;;
 		--allow-reset) doctor+=("$1") ;;
+		--stand-in) doctor+=("$1") ;;
+		--run) shift ;;
 		--answer | --keep-stack | --cancel) ;;
 		--ticket) shift ;;
 		*) echo "prepare: unknown flag $1" >&2; exit 2 ;;

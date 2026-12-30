@@ -5,11 +5,15 @@
 # It spends local inference and writes only to the repo named by SFCT_GITHUB_REPO. It needs a GPU and the sandbox token,
 # so it is for the machine that has them. Run doctor.sh first: it refuses a sandbox that holds someone else's leftovers.
 # Usage: verify.sh [--ticket KEY|NUMBER]... [--answer] [--cancel] [--allow-reset] [--keep-stack]
+#        verify.sh --stand-in [--ticket KEY|NUMBER] [--run ID] [--allow-reset] [--keep-stack]
 #        verify.sh --rehearse
 #   --ticket       a ticket to run, repeatable, default BUG-403 (BUG-404 asks questions: add --answer)
 #   --answer       answer clarifying questions with the text check-live.sh holds
 #   --cancel       also run the cancel check on a second ticket
 #   --allow-reset  the pass may reset leftover agent state it finds in the sandbox (see doctor.sh)
+#   --stand-in     the route with no GPU: the stand-in dispatch host runs the real claude on a person's own Claude token (Haiku 5.5),
+#                  with no Ollama. The web app starts on its own port for the Start page, where the person pastes the token and
+#                  starts the run (live-pass.sh waits for it), or --run ID names a run they started. See live-pass.sh --stand-in
 #   --keep-stack   leave the isolated live stacks up at the end, instead of stopping them
 #   --rehearse     the same scripts against the mock service of the isolated mock stack, which touches no account:
 #                  seed-sandbox.sh twice (the second must change nothing), then the mock reset. verify-sandbox.sh and
@@ -23,6 +27,8 @@ while [ $# -gt 0 ]; do
 		--rehearse) rehearse=1 ;;
 		--ticket) live+=(--ticket "${2:?--ticket needs a key or number}"); shift ;;
 		--answer | --cancel) live+=("$1") ;;
+		--stand-in) live+=("$1") ;;
+		--run) live+=(--run "${2:?--run needs a run id}"); shift ;;
 		--keep-stack) keep_stack=1 ;;
 		--allow-reset) ;; # read by doctor.sh
 		*) echo "verify: unknown flag $1" >&2; exit 2 ;;
@@ -50,6 +56,10 @@ source "$here/../verify-sfct-shared/scripts/env.sh"
 source "$here/live-env.sh"
 [ "$keep_stack" = 1 ] || live+=(--down)
 cd "$SFCT_VERIFY_REPO_ROOT"
+case " ${live[*]} " in
+	*" --stand-in "*)
+		export SFCT_START_PAGE_URL="$SFCT_VERIFY_WEB_URL" SFCT_LIVE_PASS_AFTER_UP="$here/../verify-sfct-shared/scripts/web.sh" ;;
+esac
 echo "== live-pass.sh ${live[*]}"
 ./scripts/live-pass.sh "${live[@]}"
 echo "verify: the live pass passed"

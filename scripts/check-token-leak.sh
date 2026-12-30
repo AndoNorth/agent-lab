@@ -3,8 +3,10 @@
 #
 # Looks for a per-run Claude token in every place it must never be: Temporal history of the run, n8n executions, the logs
 # and `docker inspect` of every stack container, the wrapper's run view and traces, the runner's job state and traces on
-# its volume, the files of the stand-in dispatch host when the stack has one, the merge request body on the mock code host,
-# and the ticket's comments on the mock GitHub tracker.
+# its volume, the files of the stand-in dispatch host when the stack has one, the merge request body on the code host,
+# and the ticket's comments on the GitHub tracker. On the mock profile those two are read from the mock service. On the live
+# profile with GitHub they are read from the real repo (SFCT_GITHUB_REPO) with the sandbox token, which only --run takes: a
+# fake token is refused there, because a real claude cannot use it and the run would write to a real repo for nothing.
 #
 # Usage:
 #   check-token-leak.sh                     starts one run with a fake token (sk-ant-oat01-LEAKCHECK<random>) through the
@@ -17,7 +19,9 @@
 #                                           the merge request, waits for the run to complete, checks that the handle no
 #                                           longer answers, and searches every place again
 #
-# Needs the stack up: ./scripts/stack.sh mock up. The mock profile only: the MR body check reads the mock GitHub or GitLab.
+# Needs the stack up: ./scripts/stack.sh mock up, or the live profile on the stand-in host (scripts/live-pass.sh --stand-in).
+# The merge request and comment checks read the mock GitHub or GitLab, or on the live profile the real GitHub; a live GitLab
+# is not read and is reported as NOT CHECKED.
 # The fake-token run starts through the n8n webhooks when n8n answers. The leak search covers the token and its base64
 # forms, whatever bytes surround them. The fake-token run is cancelled after the search, so a leak that only the cancel
 # path causes is not covered.
@@ -55,6 +59,10 @@ MOCK="${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}"
 CODEHOST="${SFCT_CODEHOST_BACKEND:-github}"
 TRACKER="${SFCT_TRACKER_BACKEND:-github}"
 TICKET_ID=2
+# The live profile's code host and tracker are real, so their pages are read from there, with the sandbox token.
+LIVE=false
+[ "$(curl -s -m 10 "$SFCT_N8N_URL/webhook/profile" 2>/dev/null | jq -r '.profile // empty' 2>/dev/null)" != live ] || LIVE=true
+[ "$LIVE" = false ] || [ -n "$RUN_ARG" ] || { echo "setup error: on the live profile only --run ID is accepted: a fake token cannot start a real claude" >&2; exit 2; }
 WORK="$(mktemp -d)"
 chmod 700 "$WORK"
 umask 077
@@ -232,6 +240,9 @@ mr_pages() {  # mr_pages URL_BASE [HEADER...]: every page of 100, until an empty
   done
 }
 
+# Every page of a list from the real repo. The sandbox library reads the token itself and keeps it off argv and out of output.
+live_github() { ( source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"; gh_all "$1" ); }
+
 BRANCH="agent/$TICKET_ID-${RUN_ID: -8}"
 [ -z "$RUN_ARG" ] || BRANCH="$(jq -r --arg b "$BRANCH" '.mr.branch // $b' <<<"$VIEW")"
 
@@ -277,16 +288,20 @@ search_all() {
     || place "dispatch host files" "workspace template copy" docker exec "$DISPATCH_HOST" sh -c 'find /home/lab /run /tmp -type f -exec cat {} + 2>/dev/null; true'
 
   # The merge request body on the mock code host: the run's own branch must be listed.
-  case "$CODEHOST" in
-    github) place "merge request body (mock github)" "$BRANCH" mr_pages "$MOCK/github/repos/mock/sandbox/pulls?state=all" -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" ;;
-    gitlab) place "merge request body (mock gitlab)" "$BRANCH" mr_pages "$MOCK/gitlab/api/v4/projects/mock%2Fsandbox/merge_requests?state=all" -H "PRIVATE-TOKEN: mock-token-not-a-secret" ;;
+  case "$LIVE:$CODEHOST" in
+    true:github) place "pull request bodies (GitHub)" "$BRANCH" live_github "/pulls?state=all" ;;
+    true:*) UNCHECKED+=("merge request body (live code host backend $CODEHOST is not read)") ;;
+    false:github) place "merge request body (mock github)" "$BRANCH" mr_pages "$MOCK/github/repos/mock/sandbox/pulls?state=all" -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" ;;
+    false:gitlab) place "merge request body (mock gitlab)" "$BRANCH" mr_pages "$MOCK/gitlab/api/v4/projects/mock%2Fsandbox/merge_requests?state=all" -H "PRIVATE-TOKEN: mock-token-not-a-secret" ;;
     *) UNCHECKED+=("merge request body (code host backend $CODEHOST is not a mock one)") ;;
   esac
 
   # The ticket's comments on the mock tracker, where the run posts what it did. A run at its MR gate may have posted none
   # yet, so an empty list still counts as read.
-  case "$TRACKER" in
-    github) place "ticket comments (mock github issue $TICKET_ID)" "-" curl -fsS -m 30 -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" "$MOCK/github/repos/mock/sandbox/issues/$TICKET_ID/comments?per_page=100" ;;
+  case "$LIVE:$TRACKER" in
+    true:github) place "ticket comments (GitHub issue $TICKET_ID)" "-" live_github "/issues/$TICKET_ID/comments" ;;
+    true:*) UNCHECKED+=("ticket comments (live tracker backend $TRACKER is not read)") ;;
+    false:github) place "ticket comments (mock github issue $TICKET_ID)" "-" curl -fsS -m 30 -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" "$MOCK/github/repos/mock/sandbox/issues/$TICKET_ID/comments?per_page=100" ;;
     *) UNCHECKED+=("ticket comments (tracker backend $TRACKER has no mock comments to read)") ;;
   esac
 }
