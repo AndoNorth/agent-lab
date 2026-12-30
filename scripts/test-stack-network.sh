@@ -31,7 +31,7 @@ expect() { # <name> <yes|no: the network is there after down>
   if [ "$status" = 0 ] && [ "$there" = "$2" ]; then
     ok "$1"
   else
-    fail "$1 (down exited $status; network there after down: expected $2, got $there; down said: $(grep -i network <<<"$said" || echo "$said" | tail -3))"
+    fail "$1 (down exited $status; network there after down: expected $2, got $there; down said: $(grep -i network <<<"$said" || echo "nothing about a network"))"
   fi
 }
 # An image with no files: `docker create` never runs its command, so the holder needs no pull.
