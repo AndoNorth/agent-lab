@@ -1,14 +1,30 @@
 # The repos a run may work on. A run names one of these by id, and everything else here comes from this file, never from
 # the client. Edit through a reviewed merge request, because a wrong entry sends runs to the wrong repo.
 #
+# This file ships only the sandbox. A deployment's real targets live in its own file, outside this repo: point
+# SFCT_TARGETS_FILE at it (in the container) and SFCT_TARGETS_HOST_FILE at its host path (stacks/ticket-agent/compose.yaml
+# mounts it there). Copy the shape of the example below, and see docs/system-design/targets.md.
+#
 #   kind        sandbox (the regression repo) or real. A real target always needs plan approval.
 #   project     code host project path. Empty means the stack's own default project (GITLAB_PROJECT).
-#   mirror      bare mirror name under /opt/agent-lab/repos/syntrix, kept current by syntrix-mirror-sync.sh.
+#   mirror      bare mirror name under the mirror root (SFCT_MIRROR_DIR), kept current by the deployment's mirror sync.
 #               Empty means clone from the stack's SFCT_GIT_CLONE_URL.
 #   workdirs    suggestions for the Start page, relative to the repo root. A run may name any existing directory.
 #   pipeline    optional id of the pipeline a run on this target uses when the request names none.
 #   verify      optional commands for a run to execute from the repo root before it hands back, in order (recorded, not run yet).
 #   write       false means plan only: the run cannot push or open a merge request.
+#
+# Example (not active):
+#   - id: example-service
+#     name: Example service
+#     kind: real
+#     project: group/example-service
+#     mirror: example-service
+#     base: main
+#     workdirs: [".", "src", "docs"]
+#     context: ["AGENTS.md", "README.md"]
+#     read_repos: [example-deploy]
+#     write: true
 default: sandbox
 targets:
   - id: sandbox
@@ -18,57 +34,3 @@ targets:
     workdirs: ["."]
     context: ["README.md"]
     write: true
-
-  - id: syntrix-code
-    name: syntrix-code
-    kind: real
-    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-code
-    mirror: syntrix-code
-    base: main
-    # Go services and their entrypoints, the Angular UI, and the entity profiles.
-    workdirs: [".", "cmd", "internal", "ui", "platform", "api", "docs"]
-    context: ["AGENTS.md", "README.md"]
-    read_repos: [syntrix-deploy, syntrix-charts, syntrix-infrastructure, syntrix-asset-dependencies]
-    write: true
-
-  - id: syntrix-deploy
-    name: syntrix-deploy
-    kind: real
-    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-deploy
-    mirror: syntrix-deploy
-    base: main
-    workdirs: ["."]
-    context: ["AGENTS.md", "README.md"]
-    read_repos: [syntrix-code, syntrix-charts]
-    write: false
-
-  - id: syntrix-charts
-    name: syntrix-charts
-    kind: real
-    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-charts
-    mirror: syntrix-charts
-    base: main
-    workdirs: ["."]
-    context: ["README.md"]
-    read_repos: [syntrix-code, syntrix-deploy]
-    write: false
-
-  - id: syntrix-infrastructure
-    name: syntrix-infrastructure
-    kind: real
-    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-infrastructure
-    mirror: syntrix-infrastructure
-    base: main
-    workdirs: ["."]
-    context: ["README.md"]
-    write: false
-
-  - id: syntrix-asset-dependencies
-    name: syntrix-asset-dependencies
-    kind: real
-    project: cs-global/research-and-development/software/portfolio/cloud/syntrix/syntrix-asset-dependencies
-    mirror: syntrix-asset-dependencies
-    base: main
-    workdirs: ["."]
-    context: ["README.md"]
-    write: false

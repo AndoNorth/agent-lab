@@ -180,8 +180,10 @@ if [ "$SFCT_CODEHOST_BACKEND" = gitlab ] && [ "$PROFILE_NAME" = live ]; then
   GITLAB_URL="${GITLAB_URL%/}"
   [ -n "$GITLAB_PROJECT" ] || { echo "refusing: SFCT_CODEHOST_BACKEND=gitlab needs GITLAB_PROJECT, the group/name path of the sandbox project, in the environment or in $SFCT_AGENT_ENV_FILE" >&2; exit 1; }
   [ "$SFCT_TRACKER_BACKEND" != github ] || { echo "refusing: SFCT_CODEHOST_BACKEND=gitlab on the live profile would send the one SFCT_GIT_TOKEN (the GitLab token) to GitHub through the GitHub tracker, so set SFCT_TRACKER_BACKEND=file" >&2; exit 1; }
-  # The projects the run targets name (python/targets.yaml) are the only others n8n may reach, besides GITLAB_PROJECT.
-  GITLAB_PROJECTS="${GITLAB_PROJECTS:-$(sed -n 's/^[^#]*project: *\([A-Za-z0-9_.\/-]*\).*/\1/p' "$ROOT/python/targets.yaml" | sort -u | paste -sd, -)}"
+  # The projects the run targets name (the deployment's SFCT_TARGETS_HOST_FILE, else python/targets.yaml) are the only others n8n may reach, besides GITLAB_PROJECT.
+  TARGETS_HOST_FILE="${SFCT_TARGETS_HOST_FILE:-$(file_value SFCT_TARGETS_HOST_FILE "$SFCT_AGENT_ENV_FILE")}"
+  TARGETS_HOST_FILE="${TARGETS_HOST_FILE:-$ROOT/python/targets.yaml}"
+  GITLAB_PROJECTS="${GITLAB_PROJECTS:-$(sed -n 's/^[^#]*project: *\([A-Za-z0-9_.\/-]*\).*/\1/p' "$TARGETS_HOST_FILE" | sort -u | paste -sd, -)}"
   export GITLAB_PROJECT GITLAB_PROJECTS GITLAB_URL
   export SFCT_GIT_CLONE_URL="$GITLAB_URL/$GITLAB_PROJECT.git" SFCT_GIT_USERNAME=oauth2
 fi

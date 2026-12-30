@@ -12,15 +12,15 @@ scope: [runner, wrapper, web, n8n, workspace]
 
 Every run works on one repo, and that repo is fixed for the whole stack.
 `SFCT_GIT_CLONE_URL` (runner clone), `SFCT_GITHUB_REPO` and `GITLAB_PROJECT` (the n8n code host, which opens the merge request) are process settings, and the job request only carries a base and a branch.
-So the lab stack can only ever work on the sandbox repo, and pointing it at `syntrix-code` would repoint every run.
-The factory is meant to launch from an AI workspace that knows all the Syntrix repos, with most changes in `syntrix-code` (backend and frontend services), using each repo's own context.
+So the lab stack can only ever work on the sandbox repo, and pointing it at another repo would repoint every run.
+The factory is meant to launch from an AI workspace that knows a deployment's repos, with most changes in one application repo (backend and frontend services), using each repo's own context.
 
 ## Goals
 
 - A run names a target, and optionally a working directory inside it, and the Start page offers both.
-- The sandbox stays a target, so the smoke test keeps working, and `syntrix-code` is a second target.
+- The sandbox stays a target, so the smoke test keeps working, and a real repo such as `example-code` is a second target.
 - The session starts in the AI workspace, with the target repo checked out beside the workspace context, and the repo's own `AGENTS.md` and docs load as context.
-- Other Syntrix repos are readable for context during a run, and only the target can be changed (read access is deferred, see Out of Scope).
+- Other repos of a deployment are readable for context during a run, and only the target can be changed (read access is deferred, see Out of Scope).
 - A run with no target behaves as it does today.
 
 ## Non-Goals
@@ -28,24 +28,25 @@ The factory is meant to launch from an AI workspace that knows all the Syntrix r
 - More than one target repo changed in a single run (a cross repo change is a later step).
 - Choosing the target from ticket text or labels.
 - Per target models, tokens or budgets: the member's token and the run's budget apply.
-- Replacing the file tracker with Jira for `syntrix-code`.
+- Replacing the file tracker with Jira for a real target.
 
 ## Design
 
 ### Target registry
 
 `python/targets.yaml` lives in the factory repo and is baked into the wrapper and runner images, so both read the same file (`SFCT_TARGETS_FILE` overrides the path).
+The shipped file holds only the sandbox. A deployment keeps its real targets in its own file, outside this repo: `SFCT_TARGETS_HOST_FILE` names it on the host and the compose stack mounts it at `/config/targets.yaml`, which `SFCT_TARGETS_FILE` names inside the containers. `scripts/stack.sh` builds the code host allow list from the same file.
 It changes through a reviewed merge request, and the client never supplies a URL.
 The AI workspace carries the repos' context and skills, and the registry is a factory concern because the factory resolves targets before it dispatches.
 
 | Field | Meaning |
 | ----- | ------- |
-| `id` | Short slug, the value the Start page sends (`sandbox`, `syntrix-code`) |
+| `id` | Short slug, the value the Start page sends (`sandbox`, `example-code`) |
 | `name` | Display name |
 | `kind` | `sandbox` or `real`. A `real` target should always require plan approval and open a draft merge request (not enforced yet) |
-| `project` | Code host project path, for example `cs-global/.../syntrix/syntrix-code` |
+| `project` | Code host project path, for example `group/example-code` |
 | `base` | Default base branch |
-| `mirror` | Optional mirror name under the mirror root (`runbooks/syntrix-mirrors.md` in the lab docs), the clone source |
+| `mirror` | Optional mirror name under the mirror root (`SFCT_MIRROR_DIR`, kept current by the deployment's mirror sync), the clone source |
 | `workdirs` | The working directories the Start page offers (`.` is the whole repo) |
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
 | `read_repos` | Other targets offered read only for context (recorded, not used yet) |
@@ -88,9 +89,9 @@ With only the sandbox the page sends the same request as before.
 
 ### Starting working directories
 
-`syntrix-code` offers `.` (whole repo), `cmd`, `internal`, `ui`, `platform`, `api` and `docs`, so a first pass can aim at a backend service area or the frontend.
-These are proposals from the repo layout and are meant to be edited in `targets.yaml` once the real layout is checked on a checkout.
-`syntrix-deploy`, `syntrix-charts`, `syntrix-infrastructure` and `syntrix-asset-dependencies` are registered read only with the whole repo as the one working directory.
+A real application repo can offer `.` (whole repo) and its service and frontend areas, so a first pass can aim at one of them.
+These are proposals from the repo layout and are meant to be edited in the deployment's `targets.yaml` once the real layout is checked on a checkout.
+The other repos a deployment names (for example its deploy and chart repos) are registered read only with the whole repo as the one working directory.
 
 ## Validation
 
@@ -100,14 +101,14 @@ These are proposals from the repo layout and are meant to be edited in `targets.
 - A workflow test that the project comes from the request, falls back to the environment, and is refused when it is not allowed.
 - The leak check still passes.
 - `scripts/check-targets.sh` (run by the `verify-sfct-workflow` skill) and the "Run targets" journey of `verify-sfct-web` prove the route, the refusals, a targeted run and the Start page on the mock stack, with the `fake` harness and no Claude.
-- E2E: the `ASCII-1` change on `syntrix-code` from the UI, with a draft merge request, and the sandbox run unchanged.
+- E2E: a small change on a real application repo from the UI, with a draft merge request, and the sandbox run unchanged.
 
 ## Open Questions
 
-- Are the proposed `syntrix-code` working directories right once checked against a real checkout?
-- Which credential opens merge requests on `syntrix-code`: the operator's key for a first test, then the service account?
-- Where do tickets for `syntrix-code` come from before Jira: seed entries in the file tracker?
-- How large is a `syntrix-code` clone, and is a shallow or partial clone needed for run start time?
+- Are the proposed working directories of each real target right once checked against a real checkout?
+- Which credential opens merge requests on a real target: the operator's key for a first test, then the service account?
+- Where do tickets for a real target come from before Jira: seed entries in the file tracker?
+- How large is a real target's clone, and is a shallow or partial clone needed for run start time?
 
 ## Out of Scope
 
@@ -127,4 +128,4 @@ These are proposals from the repo layout and are meant to be edited in `targets.
 
 - `python/agent_runner/models.py` (`Repo`), `python/agent_runner/jobs.py`, `python/agent_runner/workspace.py`
 - `workflows/lib-gitlab-request.json`, `stacks/ticket-agent/compose.yaml`
-- `per-run-token.md` in this directory, and in the lab docs `roster.md` and `runbooks/syntrix-mirrors.md`
+- `per-run-token.md` in this directory, and in the deployment's docs its roster and mirror runbook

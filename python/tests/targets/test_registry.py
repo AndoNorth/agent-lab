@@ -14,14 +14,23 @@ targets:
 """
 
 
-def test_shipped_registry_parses_and_defaults_to_the_sandbox():
+def test_shipped_registry_parses_and_ships_only_the_sandbox():
     reg = targets.load()
 
     assert reg.default == "sandbox"
     assert reg.get(None).id == "sandbox"
-    assert reg.get("syntrix-code").write is True
-    assert reg.get("syntrix-deploy").write is False
-    assert reg.get("syntrix-code").kind == "real"
+    assert [t.id for t in reg.targets] == ["sandbox"]
+
+
+def test_a_deployment_file_replaces_the_shipped_registry(tmp_path, monkeypatch):
+    deployment = tmp_path / "targets.yaml"
+    deployment.write_text(TEXT)
+    monkeypatch.setenv("SFCT_TARGETS_FILE", str(deployment))
+
+    reg = targets.load()
+
+    assert reg.default == "a"
+    assert reg.get("b").project == "g/p"
 
 
 def test_get_unknown_target_is_refused():
