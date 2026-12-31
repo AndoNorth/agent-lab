@@ -446,7 +446,7 @@ def test_a_must_ask_decision_is_not_closed_by_the_agent():
     data["decisions"][0].update(status="closed", answer="a", answered_by="agent")
     with pytest.raises(ArtifactError) as err:
         validate("spec.json", json.dumps(data))
-    assert "only by a person" in " ".join(err.value.detail)
+    assert "only in auto mode" in " ".join(err.value.detail)
     data["decisions"][0]["answered_by"] = "person"
     validate("spec.json", json.dumps(data))
 

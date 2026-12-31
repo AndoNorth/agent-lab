@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import pytest
 from temporalio.exceptions import ApplicationError
@@ -758,3 +759,43 @@ async def test_check_spec_blocks_approval_while_a_must_ask_decision_is_open():
     checked = await run(acts(None, runner).check_spec, RUN, 1)
 
     assert checked["problems"] == ["must-ask decision d1 is not answered"]
+
+
+# --- auto mode's review (Interactive speccing, piece 3) ---------------------------------------------------------
+
+
+def auto_acts(runner) -> Activities:
+    return Activities(None, None, None, runner, artifact_key="k")
+
+
+async def test_auto_review_accepts_at_the_threshold_and_the_agent_answers_the_must_ask_decision(
+    auto_contract,
+):
+    runner = FakeRunner()
+    runner.stored[RUN] = {"spec.json": {"version": 1, "content": auto_contract(cites=True)}}
+
+    result = await run(auto_acts(runner).auto_review, RUN, 1)
+
+    assert (result["accepted"], result["confidence"]) == (True, 1.0)
+    assert result["answered"] == ["d1", "d2"]
+    answers = next(json.loads(p["content"]) for p in runner.puts if p["name"] == "answers.json")
+    assert {(a["decision_id"], a["answered_by"]) for a in answers["answers"]} == {
+        ("d1", "agent"),
+        ("d2", "agent"),
+    }
+    spec = json.loads(next(p["content"] for p in runner.puts if p["name"] == "spec.json"))
+    assert spec["version"] == 2 and spec["auto"]["turns"] == 1
+    assert [d["status"] for d in spec["decisions"]] == ["closed", "closed"]
+
+
+async def test_auto_review_below_the_threshold_answers_only_what_no_must_ask_mark_reserves(
+    auto_contract,
+):
+    runner = FakeRunner()
+    runner.stored[RUN] = {"spec.json": {"version": 1, "content": auto_contract(cites=False)}}
+
+    result = await run(auto_acts(runner).auto_review, RUN, 1)
+
+    assert (result["accepted"], result["confidence"]) == (False, 0.0)
+    assert result["answered"] == ["d2"] and result["gaps"] == ["d1", "d2"]
+    assert [p["name"] for p in runner.puts] == ["answers.json"]

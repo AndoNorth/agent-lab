@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from agent_runner.artifacts import ArtifactStore
 from agent_runner.config import Settings
 from agent_runner.harness import AdapterInput, AdapterOutput
 from agent_runner.harness.fake import FakeHarness
@@ -45,6 +46,17 @@ def remote(tmp_path) -> Path:
     sh("commit", "-m", "seed", cwd=seed)
     sh("push", str(bare), "main", cwd=seed)
     return bare
+
+
+@pytest.fixture
+def store(tmp_path) -> ArtifactStore:
+    return ArtifactStore(tmp_path / "artifacts")
+
+
+@pytest.fixture
+def sha(remote) -> str:
+    """The commit a shape or investigate job is pinned to."""
+    return sh("rev-parse", "main", cwd=remote).strip()
 
 
 @pytest.fixture

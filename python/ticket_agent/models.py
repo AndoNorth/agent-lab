@@ -100,6 +100,9 @@ class RunInput:
     investigate: bool = False
     # Shape the ticket into decisions and a spec, with rounds of answers and a gate on the spec. Set when the pipeline lists it.
     shape: bool = False
+    # Auto mode of the speccing session: with no person at the spec gate the agent may accept the spec itself once the
+    # engine's confidence in it reaches the threshold. Chosen at Start.
+    auto_spec: bool = False
     mirror_max_age_h: float = 24.0
 
 

@@ -394,7 +394,7 @@ done
 check "a run on the shaped pipeline is accepted" 202 '.run_id | startswith("run-2-")'
 RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
 wait_run "$RUN_ID" '.state == "AWAITING_DECISIONS"' || true
-check "the run stops at the decisions gate with the open decisions and stored artifacts" 200 '.state == "AWAITING_DECISIONS" and .gate.kind == "decisions" and .gate.round == 1 and .gate.rounds_left == 3 and (.gate.open | length) > 0 and ([.gate.artifacts[].name] == ["decisions.json", "spec.md", "visual-sign.html"])'
+check "the run stops at the decisions gate with the open decisions and stored artifacts" 200 '.state == "AWAITING_DECISIONS" and .gate.kind == "decisions" and .gate.round == 1 and .gate.rounds_left == 3 and (.gate.open | length) > 0 and ([.gate.artifacts[].name] == ["decisions.json", "spec.md", "visual-sign.html", "spec.json"])'
 OPEN_IDS="$(jq -c '[.gate.open[] | {decision_id: ., option_id: "a"}]' <<<"$BODY")"
 act approve_spec
 check "an approve_spec action at the decisions gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_DECISIONS"'

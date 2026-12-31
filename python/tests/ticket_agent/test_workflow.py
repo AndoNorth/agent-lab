@@ -1934,6 +1934,7 @@ async def test_a_round_of_decisions_is_answered_then_the_spec_is_approved(
         "option_id": "b",
         "text": None,
         "kept_recommendation": False,
+        "answered_by": "person",
     }
     assert put["answers"][1]["text"] == "Use the header X-Sig"
     assert [j["revise"] for j in shape_jobs(runner)] == [False, False]
@@ -2521,3 +2522,97 @@ async def test_a_sonnet_alias_is_priced_in_the_budget(skip_env, n8n_results, job
         view = await approve_through(handle)
 
     assert view.budget.cost_usd > 0
+
+
+# --- auto mode of the speccing session (Interactive speccing, piece 3) -------------------------------------------------
+
+
+def shaping_with_spec(job_result, spec_content: str):
+    """A runner whose shape jobs store decisions.json, spec.md and a spec.json whose head is read from `spec_content`."""
+    from agent_runner.spec import check_spec_json
+
+    spec = check_spec_json(spec_content)
+    head = {
+        "open": [d.id for d in spec.decisions if d.status == "open"],
+        "blocking": spec.blocking(),
+        "version": spec.version,
+        "counts": spec.counts.model_dump(),
+        "held": [],
+    }
+
+    def make(job: dict) -> dict:
+        if job.get("kind") != "shape":
+            return job_result(job)
+        n = int(job["job_id"].rsplit("-", 1)[1])
+        done = shaping(job_result, [head["open"]])(job)
+        done["artifacts"].append(
+            {"name": "spec.json", "version": n, "sha256": f"j{n}", "head": head}
+        )
+        return done
+
+    return make
+
+
+async def run_auto(env, runner, n8n_results, until):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(env, n8n, runner):
+        handle = await env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, shape=True, auto_spec=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await until(handle)
+        await handle.cancel()
+        return view
+
+
+async def test_auto_mode_accepts_a_spec_at_the_threshold_and_skips_both_gates(
+    skip_env, n8n_results, job_result, auto_contract
+):
+    runner = FakeRunner(shaping_with_spec(job_result, auto_contract(cites=True)))
+    runner.stored[RUN_ID] = {
+        "spec.md": {"name": "spec.md", "version": 1, "content": SPEC},
+        "spec.json": {"version": 1, "content": auto_contract(cites=True)},
+    }
+
+    async def to_merge_request_gate(handle):
+        view = await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+        return view
+
+    view = await run_auto(skip_env, runner, n8n_results, to_merge_request_gate)
+
+    assert view.state == MR_GATE
+    assert "answer_decisions" not in [r.step for r in view.steps]
+    assert "approve_spec" not in [r.step for r in view.steps]
+    assert len(shape_jobs(runner)) == 1
+    record = run_records(runner)[-1]
+    assert record["decision_counts"] == {"asked": 2, "agent": 0, "fact": 0, "reopened": 0}
+    assert record["auto"] == {
+        "confidence": 1.0,
+        "threshold": 0.8,
+        "turns": 1,
+        "accepted": True,
+        "handed_off": False,
+    }
+
+
+async def test_auto_mode_below_the_threshold_hands_the_spec_to_a_person_after_three_turns(
+    skip_env, n8n_results, job_result, auto_contract
+):
+    runner = FakeRunner(shaping_with_spec(job_result, auto_contract(cites=False)))
+    runner.stored[RUN_ID] = {"spec.md": {"name": "spec.md", "version": 1, "content": SPEC}}
+    runner.stored[RUN_ID]["spec.json"] = {"version": 1, "content": auto_contract(cites=False)}
+
+    view = await run_auto(skip_env, runner, n8n_results, lambda h: reach(h, DECISIONS_GATE))
+
+    assert view.state == DECISIONS_GATE and view.gate["open"] == ["d1", "d2"]
+    # Three review turns, each followed by a round that folds the agent's answers in, then the person's round.
+    assert len(shape_jobs(runner)) == 4
+    assert [a["answered_by"] for p in answers_puts(runner) for a in p["answers"]] == [
+        "agent",
+        "agent",
+        "agent",
+    ]

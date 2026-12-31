@@ -33,6 +33,7 @@ from agent_runner.secrets_client import SecretsClient
 from agent_runner.shape_prompt import build_shape_prompt
 from agent_runner.spec import Spec
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, merge_tool_use, read_trace
+from agent_runner.triage import TriageError, is_rated, settled_ids, triage
 from providers.model import resolve_model
 
 log = logging.getLogger("agent_runner")
@@ -398,7 +399,8 @@ class JobManager:
                 answered = _answered(store, req.run_id)
                 last = answered[-1] if answered else set()
                 before = set().union(*answered) if answered else set()
-                if errors := shape_errors(decisions, before, last):
+                prior = _latest_spec(store, req.run_id)
+                if errors := shape_errors(decisions, before, last, settled_ids(prior)):
                     refused["decisions.json"] = errors
                 wanted = {d.visual.artifact for d in decisions.decisions if d.visual}
                 for n in sorted(wanted - sent):
@@ -418,7 +420,25 @@ class JobManager:
                     refused[n] = err.detail or [err.reason]
             if refused:
                 raise FilesRefused(refused)
-            return [(n, files[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
+            stored = [(n, files[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
+            if not is_rated(decisions):
+                return stored
+            # Rated decisions are triaged by the engine: the cut sets which a person is asked, the agent decides
+            # the rest, and `spec.json` is the spec the gate reads. The decisions view is rewritten to match.
+            try:
+                spec, view = triage(
+                    decisions,
+                    files["spec.md"],
+                    answered_by=_answerers(store, req.run_id),
+                    prior=prior,
+                )
+            except TriageError as err:
+                raise FilesRefused({"decisions.json": [str(err)]}) from err
+            return [
+                ("decisions.json", view.model_dump_json(indent=1, exclude_none=True)),
+                *stored[1:],
+                ("spec.json", spec.model_dump_json(indent=1, exclude_none=True), "engine"),
+            ]
 
         names = ("investigation.md", "decisions.json", "answers.json", "feedback.json")
         return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)
@@ -482,12 +502,12 @@ class JobManager:
                 continue
             refs = []
             try:
-                for name, text in produced:
+                for name, text, *by in produced:
                     stored = self.artifacts.put(
                         req.run_id,
                         name,
                         text,
-                        writer="session",
+                        writer=by[0] if by else "session",
                         step=step,
                         job_id=req.job_id,
                         redact=(self._job_tokens.get(req.job_id) or "",),
@@ -761,8 +781,37 @@ def _head(name: str, content: str) -> dict:
         return {
             "open": [d.id for d in spec.decisions if d.status == "open"],
             "blocking": spec.blocking(),
+            "version": spec.version,
+            "counts": spec.counts.model_dump(),
+            "held": [d.id for d in spec.decisions if d.status == "held"],
         }
     return {}
+
+
+def _latest_spec(store: ArtifactStore | None, run_id: str) -> Spec | None:
+    """The newest `spec.json` of the run, which the next round's version grows from."""
+    if store is None:
+        return None
+    try:
+        _, text = store.get(run_id, "spec.json")
+    except ArtifactError:
+        return None
+    return Spec.model_validate_json(text)
+
+
+def _answerers(store: ArtifactStore | None, run_id: str) -> dict[str, str]:
+    """Who answered each decision, a person or the agent's auto review, from every round of answers."""
+    who: dict[str, str] = {}
+    if store is None:
+        return who
+    for entry in store.listing(run_id):
+        if entry["name"] != "answers.json":
+            continue
+        for v in entry["versions"]:
+            _, text = store.get(run_id, "answers.json", v["version"])
+            for a in json.loads(text)["answers"]:
+                who[a["decision_id"]] = a.get("answered_by", "person")
+    return who
 
 
 def _answered(store: ArtifactStore | None, run_id: str) -> list[set[str]]:
