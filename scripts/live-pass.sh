@@ -148,7 +148,7 @@ for want in "${TICKETS[@]}"; do
         curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
       [ -n "$handle" ] || { echo "POST /webhook/secrets returned no handle" >&2; exit 2; }
       run="$(jq -n --arg t "$id" --arg h "$handle" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' |
-        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | tee "${TMPDIR:-/tmp}/live-pass-start.$$" | jq -r '.run_id // empty')" || true
+        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | tee "${TMPDIR:-/tmp}/live-pass-start.$$" | jq -r 'if .error then empty else .run_id // empty end')" || true
       [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id: $(cat "${TMPDIR:-/tmp}/live-pass-start.$$" 2>/dev/null)" >&2; rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"; exit 2; }
       rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"
     elif [ -z "$run" ]; then
