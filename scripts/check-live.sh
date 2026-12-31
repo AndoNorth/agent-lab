@@ -199,6 +199,22 @@ if ! $SKIP_RUN; then
   TRACE="$(j "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1")"
   check "the trace lists the tool calls, each with its arguments, and results with output" "$(jq -r '[.entries[] | select(.kind == "tool_call")] as $c | ($c | length) > 0 and all($c[]; .args != null and (.summary | length) > 0) and any(.entries[]; .kind == "tool_result")' <<<"$TRACE")"
   check "an edit is among the tool calls" "$(jq -r 'any(.entries[]; .kind == "tool_call" and (.category == "edit" or .category == "write"))' <<<"$TRACE")"
+  # The edit check above passes a run whose edits to the tests went through while its edits to the source were refused, and
+  # such a run still opens a pull request, with the new tests and without the fix. Each implement row's tool_use counts the
+  # allow list's refusals over every call, where the trace keeps 500 entries. A row marked refused_partial ended before its
+  # result line named them, so it cannot show that no edit was refused.
+  REFUSED_EDITS="$(jq -r '[.steps[] | select(.step == "implement")] as $rows
+    | if ($rows | length) == 0 then ["no implement step"] else [$rows[] | .tool_use
+        | if . == null then "no tool use recorded" elif .refused_partial then "refusals not known"
+          else .refused // {} | to_entries[] | select(.key | test("^allow:(Edit|MultiEdit|NotebookEdit|Write)$")) | "\(.key) \(.value)" end] end
+    | join(", ")' <<<"$VIEW" || echo "the run view could not be read")"
+  FAILED_EDITS="$(jq -r '(INDEX(.entries[] | select(.kind == "tool_call"); .seq)) as $calls
+    | [.entries[] | select(.kind == "tool_result" and .ok == false) | $calls[(.ref | tostring)] // empty
+        | select(.category == "edit" or .category == "write")
+        | .args.file_path // .args.notebook_path // .args.path // .summary | sub("^.*/work/project/"; "")]
+    | unique | join(", ")' <<<"$TRACE" || true)"
+  check "no Edit or Write was refused in the implement step" "$([ -z "$REFUSED_EDITS" ] && echo true || echo false)" \
+    "refused: $REFUSED_EDITS${FAILED_EDITS:+; failed edits in the trace: $FAILED_EDITS}"
   check "the trace holds no token" "$(jq -r '[.entries[] | (.args // {} | tostring), (.result // "")] | all(test("ghp_|github_pat_|sk-ant-") | not)' <<<"$TRACE")"
   # Implement is not stopped at its allowance yet (the guardrails slice), and the harness counts every turn's whole prompt, so only the count is checked.
   check "the budget counted the agent's tokens" "$(jq -r '.budget.phases.implement.spent > 0' <<<"$VIEW")" "$(jq -c '.budget.phases' <<<"$VIEW")"

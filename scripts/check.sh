@@ -29,6 +29,9 @@ echo "== verify run"
 echo "== live pass cleanup"
 ./scripts/test-live-pass-cancel.sh | tail -1
 
+echo "== live check refusals"
+./scripts/test-check-live.sh | tail -1
+
 echo "== stack network"
 ./scripts/test-stack-network.sh | grep -E "^FAIL|^stack network"
 
