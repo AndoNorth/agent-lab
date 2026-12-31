@@ -27,17 +27,13 @@ calls = 0
 def text_of(body: dict) -> str:
     """The system prompt and the messages' text, as claude sent them."""
     parts = body.get("system") or ""
-    text = (
-        parts if isinstance(parts, str) else "\n".join(p.get("text", "") for p in parts)
-    )
+    text = parts if isinstance(parts, str) else "\n".join(p.get("text", "") for p in parts)
     for message in body.get("messages") or []:
         content = message.get("content")
         if isinstance(content, str):
             text += "\n" + content
         else:
-            text += "\n" + "\n".join(
-                c.get("text", "") for c in content if isinstance(c, dict)
-            )
+            text += "\n" + "\n".join(c.get("text", "") for c in content if isinstance(c, dict))
     return text
 
 
@@ -62,14 +58,10 @@ def turn(body: dict) -> tuple[list[dict], str]:
         calls = 2
         folder = WORKING_DIRECTORY.search(text)
         path = f"{folder.group(1) if folder else '/nowhere'}/{WRITTEN}"
-        return tool_use(
-            "Write", {"file_path": path, "content": "written after the tests ran\n"}
-        )
+        return tool_use("Write", {"file_path": path, "content": "written after the tests ran\n"})
     found = TEST_COMMAND.search(text)
     if not found:
-        return [
-            {"type": "text", "text": "The prompt names no test command."}
-        ], "end_turn"
+        return [{"type": "text", "text": "The prompt names no test command."}], "end_turn"
     calls = 1
     return tool_use("Bash", {"command": found.group(1), "description": "Run the tests"})
 
