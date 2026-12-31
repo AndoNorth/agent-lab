@@ -26,8 +26,10 @@ expect() { # <name> <wanted text> <yes|no: the output holds it> <output>
 }
 out="$(run AndoNorth/ai-atm-sandbox "$work/agent-lab.yaml")"
 expect "a registry naming another repo is refused, naming both" "names the project AndoNorth/agent-lab, but SFCT_GITHUB_REPO is AndoNorth/ai-atm-sandbox" yes "$out"
+expect "and nothing was started after that refusal" "stub docker refused" no "$out"
 out="$(run AndoNorth/agent-lab "$work/two.yaml")"
 expect "one project of two that differs is refused" "names the project AndoNorth/ai-atm-sandbox, but SFCT_GITHUB_REPO is AndoNorth/agent-lab" yes "$out"
+expect "and nothing was started after that refusal" "stub docker refused" no "$out"
 out="$(run andonorth/AGENT-LAB "$work/agent-lab.yaml")"
 expect "the same repo in another case passes the check" "names the project" no "$out"
 out="$(run AndoNorth/agent-lab "$work/agent-lab.yaml")"
