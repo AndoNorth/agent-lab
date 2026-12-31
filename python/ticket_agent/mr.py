@@ -18,7 +18,7 @@ _PLAN_FIELD = re.compile(
 )
 
 
-_FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+_FENCE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1", re.S | re.M)
 
 
 def _plan_fields(plan_md: str) -> dict[str, str]:

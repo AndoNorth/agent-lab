@@ -83,7 +83,12 @@ def test_a_context_the_plan_names_but_the_repo_does_not_list_falls_back_to_the_d
 
 @pytest.mark.parametrize(
     "plan",
-    ["Type: Bug\n", "Type: feature\n", "```python\nclass A:\n    type: str\n```\n"],
+    [
+        "Type: Bug\n",
+        "Type: feature\n",
+        "```yaml\ntype: docs\n```\n",
+        "1. Step\n\n   ```yaml\n   type: docs\n   ```\n",
+    ],
 )
 def test_a_plan_type_the_repo_does_not_list_or_one_inside_code_is_ignored(plan):
     title = mr.mr_title(ISSUE, _agent_lab_mr(), plan)
