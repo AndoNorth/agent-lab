@@ -8,7 +8,7 @@ The map of what `verify-sfct-ports` proves.
 - Code host operations: open a pull request, read it, comment on it, list its changed files.
 - Error mapping: a missing ticket is a not-found, and a rate-limited backend is a rate-limit error the workflow can retry.
 - Idempotence: a second run leaves the backend as the first found it.
-- Merge request `ci`: a read of a merge request carries `ci` (passing, failing or pending) when the code host reports one, and no `ci` otherwise.
+- Merge request `ci`: a read of a merge request carries `ci` (passing, failing or pending) when the code host reports one, and no `ci` otherwise. On GitHub a check that ran more than once on the head commit counts only its newest run.
 - Backend flavors: `github/github` (the mock service through n8n), `github/gitlab` (the mock GitLab through n8n, with `check-gitlab.sh` after the contract), `file` tracker, `local` code host, or URLs you name.
 
 ## How to get to it (user POV)
