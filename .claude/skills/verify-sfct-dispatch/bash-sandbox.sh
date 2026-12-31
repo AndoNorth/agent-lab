@@ -69,7 +69,7 @@ check "that write is approved, with the test command's cd behind it" "$(jq -r '.
 
 echo "== a job whose target lists the repo's own test command, uv run --frozen pytest, on this repo's python/ at HEAD"
 docker exec "$runner" sh -c 'rm -rf /tmp/uv-proof && mkdir /tmp/uv-proof'
-git -C "$SFCT_VERIFY_REPO_ROOT" archive HEAD python | docker exec -i "$runner" tar x -C /tmp/uv-proof
+git -C "$SFCT_VERIFY_REPO_ROOT" archive HEAD python workspaces/agent-lab .github | docker exec -i "$runner" tar x -C /tmp/uv-proof
 uv="$(job uv)"
 drop_pin "$uv"
 docker exec "$runner" rm -rf /tmp/uv-proof

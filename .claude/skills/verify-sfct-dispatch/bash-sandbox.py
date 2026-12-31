@@ -4,7 +4,7 @@ The job's workspace is the sandbox package with one more test, which looks for t
 environment and in every process's under /proc. The session's claude is pointed at the scripted API on the stand-in,
 which answers with one Bash call, the test command the prompt names. `off` drops claude's bubblewrap sandbox from the
 session script, so the same test can be seen to find the token. Prints the outcome and the trace as one JSON object.
-`uv` runs the target's own test command, `cd python && uv run --frozen pytest`, on a copy of this repo's python/ that
+`uv` runs the target's own test command, `cd python && uv run --frozen pytest`, on a copy of this repo (python/, the layer and .github, which its tests read) that
 bash-sandbox.sh unpacked in the runner at /tmp/uv-proof, with the same token probe added, offered to the session through
 the job's verify commands as a target's registry does.
 Usage: python - <port> on|off|uv < bash-sandbox.py"""
