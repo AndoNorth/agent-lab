@@ -240,7 +240,9 @@ class TicketToMrWorkflow:
         if action == "answer":
             _check_answers(self._view.gate["questions"], payload)
         if action == "answer_decisions":
-            _check_decision_answers(self._view.gate["open"], payload)
+            _check_decision_answers(
+                self._view.gate["open"], payload, self._view.gate.get("figures", [])
+            )
         if action == "reopen_decisions":
             _check_reopen(self._view.gate.get("reopenable", []), payload)
         if action == "approve_spec" and self._view.gate["problems"]:
@@ -749,6 +751,7 @@ class TicketToMrWorkflow:
             open_ids = refs["decisions.json"]["head"]["open"]
             spec_head = refs["spec.json"]["head"] if "spec.json" in refs else None
             must_ask_open: list[str] = []
+            figure_ids = spec_head.get("figures", []) if spec_head else []
             if spec_head:
                 open_ids = spec_head["open"]
                 self._spec_counts = spec_head["counts"]
@@ -800,16 +803,21 @@ class TicketToMrWorkflow:
                         "rounds_left": MAX_DECISION_ROUNDS - rounds,
                         "open": open_ids,
                         "artifacts": artifacts,
+                        # Only a spec that has figures names them, so a person's notes can be checked against them.
+                        **({"figures": figure_ids} if figure_ids else {}),
                     },
                 )
                 await self._sync(inp.ticket_id, "running")
                 rounds += 1
                 reopened = False
-                self._decision_answers += len(payload["answers"])
-                self._overrides += sum(
-                    1 for a in payload["answers"] if not a.get("kept_recommendation")
-                )
-                await self._call("record_answers", view.run_id, rounds, payload["answers"])
+                given_answers = payload.get("answers", [])
+                self._decision_answers += len(given_answers)
+                self._overrides += sum(1 for a in given_answers if not a.get("kept_recommendation"))
+                notes = payload.get("figure_notes") or []
+                if notes and workflow.patched("figure-notes"):
+                    await self._call("record_answers", view.run_id, rounds, given_answers, notes)
+                else:
+                    await self._call("record_answers", view.run_id, rounds, given_answers)
                 continue
             spec_version = refs["spec.md"]["version"]
             checked = await self._call("check_spec", view.run_id, spec_version)
@@ -1319,15 +1327,36 @@ def _check_reopen(reopenable: list[str], payload: dict | None) -> None:
         )
 
 
-def _check_decision_answers(open_ids: list[str], payload: dict | None) -> None:
+def _check_decision_answers(
+    open_ids: list[str], payload: dict | None, figure_ids: list[str] | None = None
+) -> None:
     """One entry per decision answered: an option id or free text. A decision left out keeps the recommendation as a
-    proposal and stays open."""
+    proposal and stays open. A round may instead carry only notes on figures, each figure once, and the shaper redraws them."""
     invalid = ApplicationError(
         "answer_decisions needs answers of an option id or text for the open decisions",
         type="invalid_payload",
     )
-    answers = (payload or {}).get("answers")
-    if not isinstance(answers, list) or not answers:
+    notes = (payload or {}).get("figure_notes")
+    if notes is not None:
+        if (
+            not isinstance(notes, list)
+            or len({n.get("figure_id") for n in notes if isinstance(n, dict)}) != len(notes)
+            or not all(
+                isinstance(n, dict)
+                and n.get("figure_id") in (figure_ids or [])
+                and isinstance(n.get("text"), str)
+                and 0 < len(n["text"].strip())
+                and len(n["text"]) <= MAX_ANSWER_CHARS
+                for n in notes
+            )
+        ):
+            raise ApplicationError(
+                "figure_notes needs one note of 1 to "
+                f"{MAX_ANSWER_CHARS} characters for each figure of the spec",
+                type="invalid_payload",
+            )
+    answers = (payload or {}).get("answers", [] if notes else None)
+    if not isinstance(answers, list) or (not answers and not notes):
         raise invalid
     seen = set()
     for a in answers:

@@ -208,6 +208,9 @@ services:
       # The only key that writes engine artifacts. It defaults to the integration key and can be a narrower one.
       - SFCT_ARTIFACT_KEY=${SFCT_ARTIFACT_KEY:-${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}}
       - SFCT_ARTIFACT_WARN_DAYS=${SFCT_ARTIFACT_WARN_DAYS:-90}
+      # How the engine exports a spec's figures: docker, fake (a plain stand-in, for a stack with no Docker) or a program.
+      # Empty exports nothing and the shaper is not asked for figures. The runner image has no Docker, so a live stack sets a program.
+      - SFCT_DRAWIO_EXPORT=${SFCT_DRAWIO_EXPORT:-}
       - SFCT_HARNESS_GID=10002
       # The subscription guard reads these, so a token left in .env is refused at the first run and never used.
       # There is no ANTHROPIC_API_KEY here: the harness gets a placeholder, and the real key is the gateway's.

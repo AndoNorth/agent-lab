@@ -571,7 +571,13 @@ class Activities:
         }
 
     @activity.defn
-    async def record_answers(self, run_id: str, round_no: int, answers: list[dict]) -> dict:
+    async def record_answers(
+        self,
+        run_id: str,
+        round_no: int,
+        answers: list[dict],
+        figure_notes: list[dict] | None = None,
+    ) -> dict:
         """Stores a person's answers to one round of decisions as the next `answers` version."""
         if not self._artifact_key:
             return {"skipped": "no artifact key"}
@@ -588,6 +594,10 @@ class Activities:
                 for a in answers
             ],
         }
+        if figure_notes:
+            body["figure_notes"] = [
+                {"figure_id": n["figure_id"], "text": n["text"].strip()} for n in figure_notes
+            ]
         try:
             await self._runner.put_artifact(
                 run_id, "answers.json", json.dumps(body), "answer_decisions", self._artifact_key

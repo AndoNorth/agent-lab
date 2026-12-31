@@ -6,6 +6,7 @@ import type {
   ArtifactContent,
   ArtifactEntry,
   DecisionAnswer,
+  FigureNote,
   GateAction,
   Preset,
   Profile,
@@ -164,7 +165,7 @@ export const api = {
       | { feedback: string; size?: Size }
       | { size: Size }
       | { answers: { id: string; text: string }[] }
-      | { answers: DecisionAnswer[] }
+      | { answers: DecisionAnswer[]; figure_notes?: FigureNote[] }
       | { decisions: string[] }
       | { tokens: number },
   ) =>

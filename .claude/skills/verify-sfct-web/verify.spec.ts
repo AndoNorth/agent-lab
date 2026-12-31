@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, profile, resetMock, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, profile, resetMock, runArtifacts, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -630,11 +630,14 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		ev.check("a card for each open decision", await page.locator("fieldset legend").count(), 2);
 		ev.check("each recommendation is badged and preselected", `${await page.getByText("Recommended").count()} ${await page.getByRole("radio", { checked: true }).count()}`, "2 2");
 		await expect(page.getByLabel("Draft spec")).toBeVisible();
-		ev.check("nothing from the spec runs or loads as html", `${await page.locator("main script").count()} ${await page.locator("main img").count()}`, "0 0");
+		ev.check("nothing from the spec runs or loads as html", `${await page.locator("main script").count()} ${await page.locator("main img:not([data-size])").count()}`, "0 0");
 		const frame = page.locator("iframe[title^='Picture for']");
 		await expect(frame).toHaveCount(1);
 		ev.check("the decision picture sits in a frame with no permissions", await frame.getAttribute("sandbox"), "");
+		const seen = problems.length;
 		await expect(page.frameLocator("iframe[title^='Picture for']").locator("svg")).toBeVisible();
+		// Playwright's probe runs script in the frame and Chrome logs the sandbox refusing it: the permission holding, not a fault.
+		problems.splice(seen, problems.length, ...problems.slice(seen).filter((m) => !m.includes("Blocked script execution in 'about:srcdoc'")));
 		ev.json("run-shaping", view);
 		await ev.shot(page, "decisions-desktop", { fullPage: true });
 		const wide = page.viewportSize() as { width: number; height: number };
@@ -692,6 +695,67 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
 		ev.check("steps in order, with no plan step", view.steps.map((r) => r.step).slice(0, 10).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,shape,answer_decisions,shape,approve_spec,implement");
 	});
+});
+
+test("A figure in the spec: opens fitted then at actual size, a note redraws it, and the pair downloads", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(240_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+	const picture = page.getByRole("img", { name: "How a message is signed" });
+
+	await ev.step("The decisions gate shows the figure the shaper drew, exported by the engine, fitted to the window", async () => {
+		const started = await startRun("2", "200k", "shaped");
+		ev.check("the run is accepted", started.status, 202);
+		runId = started.body.run_id ?? "";
+		await page.goto(`/runs/${runId}`);
+		await expect(page.getByText(/Waiting for your decisions, round 1 of 3/)).toBeVisible({ timeout: 90_000 });
+		await expect(picture).toBeVisible({ timeout: 30_000 });
+		ev.check("the figure opens fitted", await picture.getAttribute("data-size"), "fit");
+		ev.check("it is an image, so no script of the file runs", `${await picture.evaluate((e) => e.tagName)} ${(await picture.getAttribute("src"))?.startsWith("data:image/svg+xml")}`, "IMG true");
+		await ev.shot(page, "figure-fitted", { fullPage: true });
+	});
+
+	await ev.step("A press switches the figure to its actual size, a drag pans it, and the next press fits it again", async () => {
+		await page.getByRole("button", { name: /at actual size$/ }).click();
+		ev.check("actual size", await picture.getAttribute("data-size"), "actual");
+		const frame = page.getByTestId("figure-frame");
+		const box = (await frame.boundingBox()) as { x: number; y: number; width: number; height: number };
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2, { steps: 5 });
+		await page.mouse.up();
+		ev.check("the drag did not switch the size", await picture.getAttribute("data-size"), "actual");
+		await ev.shot(page, "figure-actual-size", { fullPage: true });
+		await page.getByRole("button", { name: /to the window$/ }).click();
+		ev.check("fitted again", await picture.getAttribute("data-size"), "fit");
+	});
+
+	await ev.step("A note on the selected figure comes back as a redrawn pair, marked in the next version", async () => {
+		await page.getByRole("button", { name: "Write a note on this figure" }).click();
+		await page.getByRole("textbox", { name: /What should change in/ }).fill("show the retry path");
+		await ev.shot(page, "figure-note", { fullPage: true });
+		await page.getByRole("button", { name: "Redraw figures only" }).click();
+		await expect(page.getByText(/Waiting for your decisions, round 2 of 3/)).toBeVisible({ timeout: 90_000 });
+		await expect(page.getByText("Redrawn", { exact: true })).toBeVisible({ timeout: 30_000 });
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("both decisions are still open: only the figure changed", `${view.gate?.kind} open ${view.gate?.open?.join(",")}`, "decisions open d1,d2");
+		const versions = Object.fromEntries((await runArtifacts(runId)).artifacts.map((a) => [a.name, a.current]));
+		ev.check("the source and the image are each at version 2", `${versions["figure-flow.drawio"]} ${versions["figure-flow.drawio.svg"]}`, "2 2");
+		await ev.shot(page, "figure-redrawn", { fullPage: true });
+	});
+
+	await ev.step("The pair downloads", async () => {
+		const [svg] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download flow.drawio.svg" }).click()]);
+		ev.check("the image's file name", svg.suggestedFilename(), "flow.drawio.svg");
+		const [source] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download flow.drawio" }).click()]);
+		ev.check("the source's file name", source.suggestedFilename(), "flow.drawio");
+		ev.check("the source carries the note", (await (await import("node:fs/promises")).readFile((await source.path()) as string, "utf8")).includes("show the retry path"), true);
+	});
+	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
 test("The Tracker and MR strip shows the GitLab merge request's state and its checks", async ({ page }) => {

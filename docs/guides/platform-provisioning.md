@@ -85,6 +85,7 @@ The dispatch host needs `git`, `flock` and `jq` for the build, and the checkout'
 | `SFCT_MIRROR_DIR` | Host directory of bare mirrors, mounted read-only at `/mirrors` in the runner | `./data/mirrors` |
 | `SFCT_MIRROR_MAX_AGE_H` | How old a mirror may be before a run is refused | `24` |
 | `SFCT_ARTIFACTS_VOLUME` | Where run artifacts and `run.json` are kept, mounted at `/artifacts` | A Docker volume, which `compose down -v` deletes |
+| `SFCT_DRAWIO_EXPORT` | How the engine exports a spec's figures: `docker`, a program run as `<program> <source> <image> <flags>`, or `fake` (a plain stand-in for a stack with no Docker). The runner image has no Docker. | Empty: no figures are exported, and the shaper is not asked for any |
 | `SFCT_TRACKER_BACKEND`, `SFCT_CODEHOST_BACKEND` | Which tracker and code host the stack uses | `github` |
 
 Point `SFCT_ARTIFACTS_VOLUME` at a host directory on any platform that wants its run records to outlive the containers.

@@ -13,6 +13,36 @@ from agent_runner.trace import TraceEntry
 _KEY_IN_TITLE = re.compile(r"^\s*([A-Z][A-Z0-9]*-[0-9]+)\b")
 
 
+def _fake_figure(note: str = "") -> str:
+    """A small draw.io flow for the canned shape session, with a person's note as one more label when they wrote one."""
+    cells = [
+        ("sender", "Sender", 40, 40, 120),
+        ("proxy", "Signing proxy", 240, 40, 140),
+        ("receiver", "Receiver", 460, 40, 120),
+    ]
+    xml = "".join(
+        f'<mxCell id="{i}" value="{label}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" '
+        f'vertex="1" parent="1"><mxGeometry x="{x}" y="{y}" width="{w}" height="60" as="geometry"/></mxCell>'
+        for i, label, x, y, w in cells
+    )
+    xml += "".join(
+        f'<mxCell id="e{n}" style="endArrow=classic;html=1;" edge="1" parent="1" source="{a}" target="{b}">'
+        '<mxGeometry relative="1" as="geometry"/></mxCell>'
+        for n, (a, b) in enumerate((("sender", "proxy"), ("proxy", "receiver")))
+    )
+    if note:
+        text = note.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+        xml += (
+            f'<mxCell id="note" value="{text}" style="text;html=1;" vertex="1" parent="1">'
+            '<mxGeometry x="40" y="140" width="540" height="30" as="geometry"/></mxCell>'
+        )
+    return (
+        '<mxfile host="agent-lab"><diagram name="Signing flow" id="flow">'
+        '<mxGraphModel dx="800" dy="400" grid="1" gridSize="10" page="1" pageWidth="700" pageHeight="300">'
+        f'<root><mxCell id="0"/><mxCell id="1" parent="0"/>{xml}</root></mxGraphModel></diagram></mxfile>'
+    )
+
+
 _FAKE_VISUAL = (
     '<!doctype html><meta charset="utf-8"><style>body{margin:0;font:14px sans-serif;background:#fff;color:#111}'
     "</style><svg viewBox='0 0 240 70' width='100%'><rect x='5' y='15' width='70' height='40' fill='#cde'/>"
@@ -92,14 +122,19 @@ class FakeHarness:
         return seq
 
     @staticmethod
-    def _shape_files(inp: AdapterInput, label: str, superpowers: bool = False) -> dict[str, str]:
+    def _shape_files(
+        inp: AdapterInput, label: str, superpowers: bool = False, figures: bool = False
+    ) -> dict[str, str]:
         """The files of a shape session: two decisions in the first round, and in a later round the ones a person answered
         are closed with their answer."""
         staged = inp.workspace / ".factory" / "answers.json"
         answers = {}
+        note = ""
         if staged.is_file():
-            for a in json.loads(staged.read_text())["answers"]:
+            body = json.loads(staged.read_text())
+            for a in body["answers"]:
                 answers[a["decision_id"]] = a.get("option_id") or a.get("text")
+            note = " ".join(n["text"] for n in body.get("figure_notes", []))
         decisions = []
         # Rated so the engine's cut asks both: scores 40 and 12, and 12 is the floor.
         rated = {"d1": (5, 4, 4), "d2": (3, 2, 2)}
@@ -145,11 +180,21 @@ class FakeHarness:
                 "Sign in the sender or at a proxy.\n\n"
                 f"## Design\n\nFake design, with {len(answers)} answered decision(s).\n"
             )
-        return {
+        files = {
             "decisions.json": json.dumps(body),
             "spec.md": spec,
             "visual-sign.html": _FAKE_VISUAL,
         }
+        if figures:
+            body["figures"] = [{"id": "flow", "title": "How a message is signed"}]
+            files["decisions.json"] = json.dumps(body)
+            # A later round keeps the figure as it was drawn last, which the engine stages beside the answers.
+            kept = inp.workspace / ".factory" / "figure-flow.drawio"
+            if note or not kept.is_file():
+                files["figure-flow.drawio"] = _fake_figure(note)
+            else:
+                files["figure-flow.drawio"] = kept.read_text()
+        return files
 
     def _write_all(self, inp: AdapterInput, files: dict[str, str]) -> None:
         for name, text in files.items():
@@ -206,7 +251,10 @@ class FakeHarness:
             self._write_all(
                 inp,
                 self._shape_files(
-                    inp, label, "Spec template: superpowers spec" in (task.prompt or "")
+                    inp,
+                    label,
+                    "Spec template: superpowers spec" in (task.prompt or ""),
+                    "figure-<id>.drawio" in (task.prompt or ""),
                 ),
             )
             return AdapterOutput("done", "Wrote the spec files.", usage=usage, turns=1)

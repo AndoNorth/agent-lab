@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from xml.etree import ElementTree
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from ruamel.yaml import YAML, YAMLError
@@ -24,6 +25,10 @@ Writer = Literal["session", "engine"]
 
 RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 VISUAL = re.compile(r"visual-[a-z0-9][a-z0-9-]{0,39}\.html")
+# A spec's figure is a pair: the session writes the draw.io source and only the engine writes the exported image.
+FIGURE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+FIGURE_SOURCE = re.compile(r"figure-([a-z0-9][a-z0-9-]{0,39})\.drawio")
+FIGURE_IMAGE = re.compile(r"figure-([a-z0-9][a-z0-9-]{0,39})\.drawio\.svg")
 
 # Which writer owns each name. A visual is session written and shown on the run page in a sandboxed frame.
 WRITERS: dict[str, Writer] = {
@@ -66,7 +71,9 @@ class FilesRefused(ArtifactError):
 def writer_of(name: str) -> Writer | None:
     if name in WRITERS:
         return WRITERS[name]
-    return "session" if VISUAL.fullmatch(name) else None
+    if VISUAL.fullmatch(name) or FIGURE_SOURCE.fullmatch(name):
+        return "session"
+    return "engine" if FIGURE_IMAGE.fullmatch(name) else None
 
 
 def _stored(name: str, version: int) -> str:
@@ -132,6 +139,19 @@ class Decision(_Strict):
         return self
 
 
+class FigureRef(_Strict):
+    """A figure the shaper draws: `figure-<id>.drawio` beside decisions.json. The engine exports its image."""
+
+    id: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _is_a_figure_id(self) -> "FigureRef":
+        if not FIGURE_ID.fullmatch(self.id):
+            raise ValueError(f"figure id {self.id!r} must be lowercase letters, digits and dashes")
+        return self
+
+
 class Decided(_Strict):
     title: str
     gist: str
@@ -143,12 +163,16 @@ class Decisions(_Strict):
     decided: list[Decided] = []
     fog: list[str] = []
     adr_candidates: list[str] = []
+    figures: list[FigureRef] = []
 
     @model_validator(mode="after")
     def _ten_open_at_most(self) -> "Decisions":
         ids = [d.id for d in self.decisions]
         if len(ids) != len(set(ids)):
             raise ValueError("decision ids must be unique")
+        fids = [f.id for f in self.figures]
+        if len(fids) != len(set(fids)):
+            raise ValueError("figure ids must be unique")
         # Rated decisions are cut by the engine, which holds the open ones to its cap; the shaper lists them all.
         rated = any(d.ratings for d in self.decisions)
         if not rated and sum(d.status == "open" for d in self.decisions) > 10:
@@ -173,9 +197,17 @@ class Answer(_Strict):
         return self
 
 
+class FigureNote(_Strict):
+    """What a person wrote on a selected figure: the shaper redraws it, so only words change a figure."""
+
+    figure_id: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+
+
 class Answers(_Strict):
     round: int = Field(ge=1)
     answers: list[Answer]
+    figure_notes: list[FigureNote] = []
 
 
 class Feedback(_Strict):
@@ -276,11 +308,40 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
             )
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the findings are empty"])
+    elif FIGURE_SOURCE.fullmatch(name):
+        check_drawio(content)
+    elif FIGURE_IMAGE.fullmatch(name):
+        check_svg(content)
     elif name == "spec.md":
         head, body = front_matter(content)
         _check(SpecHead, head)
         if not body:
             raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])
+
+
+def check_drawio(content: str) -> None:
+    """A figure source is draw.io XML. Entities and doctypes are refused before the parser sees them, since the
+    session writes the file and a parser expands entities by default."""
+    if re.search(r"<!(DOCTYPE|ENTITY)", content, re.IGNORECASE):
+        raise ArtifactError(422, "invalid_artifact", ["a doctype or entity is not allowed"])
+    try:
+        root = ElementTree.fromstring(content)
+    except ElementTree.ParseError as err:
+        raise ArtifactError(422, "invalid_artifact", [f"not valid xml: {err}"]) from err
+    if root.tag not in ("mxfile", "mxGraphModel"):
+        raise ArtifactError(
+            422, "invalid_artifact", ["a draw.io file starts with <mxfile> or <mxGraphModel>"]
+        )
+    if not any(True for _ in root.iter("mxCell")):
+        raise ArtifactError(422, "invalid_artifact", ["the diagram has no cells"])
+
+
+def check_svg(content: str) -> None:
+    """An exported image: an SVG with no script, which a viewer shows as a picture and never runs."""
+    if "<svg" not in content[:2000]:
+        raise ArtifactError(422, "invalid_artifact", ["not an svg"])
+    if re.search(r"<script|\son[a-z]+\s*=", content, re.IGNORECASE):
+        raise ArtifactError(422, "invalid_artifact", ["an svg may carry no script"])
 
 
 def unfence(text: str) -> str:

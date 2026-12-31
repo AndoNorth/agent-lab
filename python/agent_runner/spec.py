@@ -107,6 +107,8 @@ class Figure(_Strict):
     title: str = Field(min_length=1)
     source: str = Field(min_length=1)
     image: str = Field(min_length=1)
+    # Set by the engine when this version's source differs from the parent's, so a reader sees what was redrawn.
+    changed: bool = False
 
 
 class SpecFactory(_Strict):

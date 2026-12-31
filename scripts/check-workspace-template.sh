@@ -9,7 +9,7 @@ fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
 ok() { echo "PASS  $*"; }
 
-for f in AGENTS.md README.md repos/INDEX.md pipelines/default.yaml .claude/preflight.sh .claude/settings.json .claude/agents/worker.md .claude/agents/observer.md .claude/agents/investigator.md .claude/agents/shaper.md domains.yaml locks.yaml intent/README.md adr/README.md .claude/skills/grill-with-docs/SKILL.md .claude/skills/to-spec/SKILL.md .claude/skills/LICENSE-mattpocock-skills pipelines/shaped.yaml pipelines/investigate-first.yaml .claude/skills/superpowers-spec/SKILL.md .claude/skills/LICENSE-superpowers; do
+for f in AGENTS.md README.md repos/INDEX.md pipelines/default.yaml .claude/preflight.sh .claude/settings.json .claude/agents/worker.md .claude/agents/observer.md .claude/agents/investigator.md .claude/agents/shaper.md domains.yaml locks.yaml intent/README.md adr/README.md .claude/skills/grill-with-docs/SKILL.md .claude/skills/to-spec/SKILL.md .claude/skills/LICENSE-mattpocock-skills pipelines/shaped.yaml pipelines/investigate-first.yaml .claude/skills/superpowers-spec/SKILL.md .claude/skills/LICENSE-superpowers .claude/skills/drawio/SKILL.md; do
 	[ -f "$dir/$f" ] && ok "$f present" || fail "$f missing"
 done
 for s in "$dir"/.claude/skills/*/SKILL.md; do
@@ -49,6 +49,17 @@ for t in pipelines.SPEC_TEMPLATES:
     if not (d / "spec-templates" / f"{t}.md").is_file():
         print(f"FAIL  spec template {t} has no spec-templates/{t}.md")
         sys.exit(1)
+# The drawio skill's example is the engine's own idea of a figure source, so the file a shaper copies from it exports.
+import re
+from agent_runner.artifacts import ArtifactError, check_drawio
+skill = (d / ".claude/skills/drawio/SKILL.md").read_text()
+block = re.search(r"```xml\n(.*?)```", skill, re.S)
+try:
+    check_drawio(block.group(1) if block else "")
+except ArtifactError as e:
+    print(f"FAIL  the drawio skill's example is not a figure source: {e.detail or e.reason}")
+    sys.exit(1)
+print("PASS  the drawio skill's example is a valid figure source")
 print(f"PASS  every spec template has its file ({', '.join(pipelines.SPEC_TEMPLATES)})")
 print(f"PASS  pipelines valid ({len(reg.pipelines)}), step types known, agents exist")
 PY

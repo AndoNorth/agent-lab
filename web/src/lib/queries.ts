@@ -6,6 +6,7 @@ import type {
   FailureMode,
   FailureTarget,
   DecisionAnswer,
+  FigureNote,
   GateAction,
   Preset,
   RunState,
@@ -201,6 +202,16 @@ export function useVisual(runId: string, name: string, decisionsVersion: number)
   })
 }
 
+/** The newest stored image of a figure. The engine re-exports a redrawn figure, so it is read again per spec version. */
+export function useFigure(runId: string, name: string, specVersion: number) {
+  return useQuery({
+    queryKey: ['figure', runId, name, specVersion],
+    queryFn: () => api.artifact(runId, name),
+    retry: retryNetworkErrors,
+    staleTime: Infinity,
+  })
+}
+
 export function useAct(runId: string) {
   const client = useQueryClient()
   return useMutation({
@@ -209,6 +220,7 @@ export function useAct(runId: string) {
       feedback,
       answers,
       decisions,
+      figureNotes,
       reopen,
       tokens,
       size,
@@ -218,6 +230,8 @@ export function useAct(runId: string) {
       size?: Size
       answers?: { id: string; text: string }[]
       decisions?: DecisionAnswer[]
+      /** Words on figures, sent with the round's answers. */
+      figureNotes?: FigureNote[]
       /** The ids of the decisions to ask again. */
       reopen?: string[]
       tokens?: number
@@ -228,7 +242,9 @@ export function useAct(runId: string) {
         reopen
           ? { decisions: reopen }
           : decisions
-            ? { answers: decisions }
+            ? figureNotes && figureNotes.length > 0
+              ? { answers: decisions, figure_notes: figureNotes }
+              : { answers: decisions }
             : answers
               ? { answers }
               : tokens !== undefined

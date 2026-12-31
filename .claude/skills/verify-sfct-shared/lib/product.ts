@@ -35,6 +35,9 @@ export interface RunView {
 /** The backends the stack runs, as `/webhook/profile` names them: a journey picks the tracker it can drive from this. */
 export const profile = (): Promise<{ tracker: string; codehost: string }> => getJson(`${base()}/webhook/profile`);
 export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webhook/run?id=${encodeURIComponent(id)}`);
+/** The artifacts a run stored, each with its newest version. */
+export const runArtifacts = (id: string): Promise<{ artifacts: { name: string; current: number }[] }> =>
+	getJson(`${base()}/webhook/run-artifact?id=${encodeURIComponent(id)}`);
 export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
 export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: string; ci?: string; in_sync: boolean } | null }> =>
 	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);

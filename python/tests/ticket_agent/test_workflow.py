@@ -2943,3 +2943,53 @@ async def test_the_shape_session_follows_the_template_the_run_started_with_and_t
 
     assert [j["spec_template"] for j in shape_jobs(runner)] == ["superpowers"]
     assert run_records(runner)[-1]["spec_template"] == "superpowers"
+
+
+async def test_a_note_on_a_figure_goes_with_the_round_and_a_note_on_an_unknown_figure_is_refused(
+    skip_env, n8n_results, job_result
+):
+    """Speccing story 7: a person's words on a selected figure are stored with the round's answers, a round may be
+    only notes, and a note on a figure the spec does not hold is refused."""
+    rounds = shaping(job_result, [["d1"], []])
+
+    def make(job: dict) -> dict:
+        done = rounds(job)
+        if job.get("kind") == "shape":
+            n = int(job["job_id"].rsplit("-", 1)[1])
+            head = {
+                "open": ["d1"] if n == 1 else [],
+                "blocking": [],
+                "version": n,
+                "counts": {"asked": 1, "agent": 0, "fact": 0, "reopened": 0},
+                "held": [],
+                "reopenable": [],
+                "figures": ["flow"],
+            }
+            done["artifacts"].append(
+                {"name": "spec.json", "version": n, "sha256": f"j{n}", "head": head}
+            )
+        return done
+
+    runner = FakeRunner(make)
+    stored_spec(runner)
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, DECISIONS_GATE)
+        assert view.gate["figures"] == ["flow"]
+        with pytest.raises(WorkflowUpdateFailedError):
+            await act(
+                handle,
+                "answer_decisions",
+                {"answers": [], "figure_notes": [{"figure_id": "nope", "text": "x"}]},
+            )
+        await act(
+            handle,
+            "answer_decisions",
+            {"figure_notes": [{"figure_id": "flow", "text": " show the retry path "}]},
+        )
+        await reach(handle, SPEC_GATE)
+        await handle.cancel()
+
+    (put,) = answers_puts(runner)
+    assert put["answers"] == []
+    assert put["figure_notes"] == [{"figure_id": "flow", "text": "show the retry path"}]

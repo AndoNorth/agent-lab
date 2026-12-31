@@ -160,8 +160,9 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
     {
       "id": "flow",
       "title": "Dispatch retry flow",
-      "source": "figures/flow.drawio",
-      "image": "figures/flow.drawio.svg"
+      "source": "figure-flow.drawio",
+      "image": "figure-flow.drawio.svg",
+      "changed": false
     }
   ],
   "decisions": [
@@ -226,7 +227,7 @@ Its rules, which the engine's check enforces:
 - An `ask` decision that is closed has an answer recorded in `answers.vN.json`, from a person, or from the agent's review in auto mode with `answered_by: "agent"`.
 - A must-ask decision is closed only by a person's answer, or by the agent in auto mode with the confidence at or above `auto_threshold`. The engine refuses any other close.
 - `template` is `decision-cards` or `superpowers`, and `destination` is `pipeline` or `spec-only` (see [Spec-only runs](#spec-only-runs)).
-- Each figure names its pair, `source` and `image`, kept with the run's artifacts.
+- Each figure names its pair, `source` and `image`, the artifact names `figure-<id>.drawio` and `figure-<id>.drawio.svg` kept with the run's artifacts. `changed` is true when the source differs from the parent version's.
 - `scope` lists the areas the spec covers, and it holds no task breakdown, because `implement` plans from the spec.
 - `counts` is written by the engine, and `run.json` records the same asked, agent, fact and reopened counts. A high reopen rate shows the ranking is wrong.
 
@@ -290,15 +291,17 @@ Its sections map into `spec.json`: the intent into `summary`, the goals, non-goa
 
 Every figure in a spec is a `.drawio` and `.drawio.svg` pair, as in [docs/diagrams/](../diagrams/README.md), made with one tool.
 
-- The shaper stays read-only, so it writes only the figure's draw.io XML, or Mermaid, as the `drawio` skill directs. The engine runs the headless draw.io this repo already runs (the image `rlespinasse/drawio-desktop-headless`, as [scripts/export-diagrams.sh](../../scripts/export-diagrams.sh) does) on that file and writes the `.drawio.svg`, laying out Mermaid on the way.
+- The shaper stays read-only, so it writes only the figure's draw.io XML to `.factory/out/figure-<id>.drawio` and lists the figure under `figures` in `decisions.json`, as the `drawio` skill directs. The engine runs the headless draw.io this repo already runs (the image `rlespinasse/drawio-desktop-headless`, as [scripts/export-diagrams.sh](../../scripts/export-diagrams.sh) does) on that file and writes the `.drawio.svg`. As built, the engine takes draw.io XML only: a Mermaid source is not converted, though the headless image can do it.
 - No other diagram tool is added: no Mermaid renderer, no hand-drawn SVG and no layout checker.
-- The session shows the `.drawio.svg` in a viewer where a person zooms and selects. The viewer opens a figure fitted to the window, switches to actual size on the next press, and pans by drag. It shows the picture and runs no script.
+- The session shows the `.drawio.svg` as an image in a viewer where a person zooms and selects. The viewer opens a figure fitted to the window, switches to actual size on the next press, and pans by drag. It shows the picture and runs no script.
 - In the session a person changes a figure only with words: they select it and write what should change. The note goes with the round's answers, and the shaper redraws the figure. Only the shaper changes a figure's source, the engine re-exports its image, and a changed figure is marked in the next version.
 - Outside the session, anyone may download the pair, edit it in draw.io and export it.
 - `spec.json` names each pair, kept with the run's other artifacts and staged into the session's workspace as the `.factory/` files are. The sandboxed HTML frame stays only for runs already in flight.
-- The artifact store refuses a version over 256 KiB, and four of the six SVGs on this page (05, 06, 08 and 10) are over it. Piece 7 sets a figure size rule: a size limit the engine checks, and a way to export a smaller image, such as `--optimize-svg`, when a figure is over it.
+- The artifact store refuses a version over 256 KiB, and four of the six SVGs on this page (05, 06, 08 and 10) are over it. As built, the engine exports each figure in up to three steps (the plain export, then `--optimize-svg`, then `--optimize-svg` without embedded fonts), keeps the first that fits the limit, and refuses the figure by name when none does, so the shaper draws fewer shapes. With the real export, diagram 05 is 355 KiB plain and 27 KiB optimised.
 
-The `drawio` skill goes into the workspace template once piece 7 checks its source and licence. It points at draw.io's own `drawio-mcp` repository, and `scripts/check-workspace-template.sh` must pass with it.
+The `drawio` skill is in the workspace template. Piece 7 checked its source: draw.io's own skill in `jgraph/drawio-mcp` is AGPL-3.0, which a copied workspace must not inherit, so the template holds a skill written for it that points at that repository for the shapes it does not cover. `scripts/check-workspace-template.sh` checks that the skill's example is a figure source the engine accepts.
+
+The engine's exporter is chosen with `SFCT_DRAWIO_EXPORT`: `docker` runs the headless image, a path runs that program as `<program> <source> <image> <flags>`, and `fake` draws a plain stand-in that the mock stack uses because the runner image has no Docker. Empty exports nothing, and the shaper is not asked for figures. The runner image has no Docker, so a live stack needs a program that reaches the headless image.
 
 Two facts found while writing this page matter to piece 7:
 
@@ -411,6 +414,7 @@ Pieces 1 and 2 merge before 3, and piece 4's auto mode choice merges after piece
 - Where does a spec-only run save the spec on a ticket? Piece 9's design decides.
 - Does `decisions.json` merge into `spec.json`? Piece 1 decides.
 - How are a run's figures grouped in the shared AI workspace, and may tasks share them? The captain will decide.
+- How does a live stack, whose runner image has no Docker, reach the headless draw.io? Piece 7 built the exporter as a setting and left the stack's wiring open.
 
 ## References
 
