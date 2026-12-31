@@ -782,10 +782,22 @@ def _probe(d: str) -> str:
     return f'[ -f {pid} ] || {{ echo alive; exit 0; }}; if kill -0 "$(cat {pid})" 2>/dev/null; then echo alive; else echo dead; fi'
 
 
+def _from_sandbox_root(command: str) -> str:
+    """A verify command, which a target writes from the repo root, as the session runs it from the sandbox root.
+
+    Claude Code refuses a command with more than one `cd` ("Multiple directory changes in one command require approval"),
+    so a command that starts with its own `cd python` becomes one `cd work/project/python`, not two.
+    """
+    own_cd = re.match(r"cd ([A-Za-z0-9._@+-][A-Za-z0-9._@+/-]*) && (.+)$", command)
+    if own_cd and ".." not in own_cd.group(1).split("/"):
+        return f"cd work/project/{own_cd.group(1)} && {own_cd.group(2)}"
+    return f"cd work/project && {command}"
+
+
 def _prompt(inp: AdapterInput, *, can_run_tests: bool = False) -> str:
     # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
     test_command = f"cd work/project && {TEST_COMMAND}" if can_run_tests else None
-    verify = tuple(f"cd work/project && {c}" for c in inp.verify) if can_run_tests else ()
+    verify = tuple(_from_sandbox_root(c) for c in inp.verify) if can_run_tests else ()
     body = build_prompt(inp, test_command=test_command, verify=verify).replace(
         "in the current directory", "in ./work/project"
     )

@@ -772,7 +772,8 @@ async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the
 ):
     """Intent (the dogfood pass): a session on a target whose tests are `uv run --frozen pytest` is told to run that, and
     may, not the fixed `python -m pytest -q` that fails on a repo with no pytest in its Python. Its prompt and its allow
-    list both carry the target's commands, each after the `cd` into the checkout."""
+    list both carry the target's commands, each with one `cd` into the checkout, because Claude Code refuses a command
+    with two (seen in the journey's first run on the stand-in)."""
     verify = _agent_lab_verify()
     fake = FakeHc()
     h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
@@ -786,13 +787,14 @@ async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the
     words = shlex.split(script)
     approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
     prompt = _staged_prompt(fake)
-    assert "- `cd work/project && cd python && uv run --frozen pytest`" in prompt
-    assert "- `cd work/project && cd web && npm run build`" in prompt
+    assert "- `cd work/project/python && uv run --frozen pytest`" in prompt
+    assert "- `cd work/project/web && npm run build`" in prompt
     assert "python -m pytest" not in prompt and "You cannot run commands" not in prompt
     assert "Bash(uv run --frozen pytest:*)" in approved
     assert "Bash(uv run --frozen ruff format --check:*)" in approved
     assert "Bash(npm run build:*)" in approved
     assert "Bash(python -m pytest:*)" not in approved
+    assert all(c.count("cd ") <= 1 for c in re.findall(r"^- `([^`]+)`$", prompt, re.M))
 
 
 @pytest.mark.parametrize(
