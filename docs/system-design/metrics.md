@@ -265,6 +265,7 @@ Built with story 2: the wrapper keeps `metrics.db` at `SFCT_METRICS_DB_PATH` on 
 The worker asks the wrapper to index a run each time it writes the run's `run.json` or `workspace-events.json`, and the wrapper reads both from the runner, so a lost request is caught up by the next one or by a rebuild.
 A new or outdated file is filled from every `run.json` in the artifact store when the wrapper starts, and `python -m ticket_agent.metrics rebuild` does the same by hand.
 A step's failure is counted under a fixed error kind matched on its `last_error`, such as `timeout`, `budget` or `git`, and `other` when none matches.
+Story 6's examples are written by the activity that ran the job, once the job ends, and taken off its result first, so a refused command's text never enters the workflow's history.
 
 | Table | One row per | Filled from |
 | ----- | ----------- | ----------- |
