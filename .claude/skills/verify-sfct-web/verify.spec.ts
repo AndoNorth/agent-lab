@@ -414,6 +414,24 @@ test("Spec templates: Start offers a template and auto mode for a shaping pipeli
 		await cancelOpenRuns();
 	});
 
+	await ev.step("A superpowers run shows the spec's sections and the person's calls at the spec gate, and no plan", async () => {
+		const { runId } = await startShaped(async () => {
+			await page.getByLabel("Spec template").selectOption("superpowers");
+		});
+		await expect(page.getByText(/Waiting for your decisions, round 1/)).toBeVisible({ timeout: 90_000 });
+		await page.getByRole("radio").nth(1).check();
+		await page.getByRole("button", { name: "Send answers" }).click();
+		await expect(page.getByText("Waiting for your approval of the spec")).toBeVisible({ timeout: 90_000 });
+		const doc = page.getByRole("article", { name: "Superpowers spec" });
+		await expect(doc).toBeVisible();
+		ev.check("the sections of the spec", await doc.getByRole("heading", { level: 3 }).allTextContents(), ["Intent", "Goals", "Non-goals", "Approaches considered", "Design", "Your calls"]);
+		ev.check("the approaches decision is listed first among the calls", (await page.getByRole("region", { name: "Your calls" }).getByRole("listitem").first().textContent())?.includes("Where to sign"), true);
+		ev.check("the draft spec of decision cards is not shown", await page.getByLabel("Draft spec").count(), 0);
+		ev.check("the run has no plan step", (await runView(runId)).steps?.some((st: { step: string }) => st.step === "plan") ?? false, false);
+		await ev.shot(page, "superpowers-spec-gate", { fullPage: true });
+		await cancelOpenRuns();
+	});
+
 	await ev.step("Starting in auto mode sends it, and the run does not wait at the decisions gate for a person", async () => {
 		const { body, runId } = await startShaped(async () => {
 			await page.getByRole("checkbox", { name: /auto mode/i }).check();

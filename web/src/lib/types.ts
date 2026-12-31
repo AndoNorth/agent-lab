@@ -216,6 +216,8 @@ export interface SpecDecision {
   answered_by?: 'person' | 'agent' | null
   citation?: string | null
   reopens?: number
+  /** The superpowers template's approaches decision, which a person is always asked. */
+  approaches?: boolean
 }
 
 /** The engine's `spec.json`, of which the web app reads the decisions. Every round stores a version. */
@@ -280,6 +282,8 @@ export interface RunView {
   skipped: { kind: string; message: string; wanted?: string }[]
   rate: { used: number; cap: number; llm_blocked_until: string | null } | null
   degraded: boolean
+  /** The pipeline the run started with. `spec_template` is set on a pipeline that shapes. Null is the built-in flow. */
+  pipeline?: { id?: string; name?: string; spec_template?: string } | null
   /** True when the run was started with the person's own Claude token. The token is never in the view. */
   own_claude_token: boolean
   /** A label for who the run is for. It is not an identity: nothing authenticates it. */

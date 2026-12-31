@@ -11,7 +11,7 @@ import { FeedbackDialog } from './FeedbackDialog'
 import { DecisionsPanel } from './DecisionsPanel'
 import { PromptBox } from './PromptBox'
 import { SpecDecisions } from './SpecDecisions'
-import { SpecPreview } from './SpecPreview'
+import { SpecView } from './SpecView'
 
 const SIZES: Size[] = ['small', 'medium', 'large']
 
@@ -105,7 +105,6 @@ function GateContent({
     )
   }
   if (gate?.kind === 'spec') {
-    const spec = gate.artifacts.find((a) => a.name === 'spec.md')
     // A run view stored before warnings existed has no list.
     const warnings = gate.warnings ?? []
     return (
@@ -151,7 +150,7 @@ function GateContent({
             </ul>
           </div>
         ) : null}
-        {spec ? <SpecPreview runId={view.run_id} version={spec.version} /> : null}
+        <SpecView view={view} artifacts={gate.artifacts} />
         <SpecDecisions
           runId={view.run_id}
           specRef={gate.artifacts.find((a) => a.name === 'spec.json')}

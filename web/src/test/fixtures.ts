@@ -216,7 +216,7 @@ export function awaitingInvestigation(overrides: Partial<RunView> = {}): RunView
   })
 }
 
-function artifactOf(name: string, version: number, content: string): ArtifactContent {
+export function artifactOf(name: string, version: number, content: string): ArtifactContent {
   return {
     name,
     version,
