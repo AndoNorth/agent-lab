@@ -299,4 +299,50 @@ def test_every_metric_value_of_every_endpoint_carries_its_unit_and_which_way_is_
 
 
 def test_the_groups_include_the_three_loop_and_tool_endpoints():
-    assert {"projects", "loops", "tools"} <= set(GROUPS)
+    assert {"projects", "loops", "tools", "report"} <= set(GROUPS)
+
+
+def _with_failing_ci(run_id: str, check: str) -> dict:
+    """Run 1 with its implement step run again after a CI watch that saw `check` failing."""
+    ci = copy.deepcopy(record("run-1-4cb56394"))
+    ci["run_id"] = run_id
+    steps = ci["steps"]
+    watch = {**copy.deepcopy(steps[-3]), "step": "watch_ci", "feedback": None}
+    watch["detail"] = {"checks": [{"name": check, "state": "failing"}]}
+    fix = {**copy.deepcopy(steps[8]), "iteration": 3, "feedback": None}
+    steps[-1:-1] = [watch, fix]
+    return ci
+
+
+def test_the_project_report_names_a_failing_ci_check_and_the_targets_file_it_points_to(store):
+    store.index("run-ci", _with_failing_ci("run-ci", "lint"), [])
+
+    answer = loop_metrics.report(store, "24h", "fixture")
+
+    # Design story 14's proof: a failing CI check and the layer's targets.yaml.
+    assert "Cause `lint`: 1." in answer["markdown"]
+    assert "verify list of the layer's `targets.yaml`" in answer["markdown"]
+    assert "Name the files the change touches." in answer["markdown"]
+    ci = next(f for f in answer["findings"] if f["name"] == "ci_fix")
+    assert ci["causes"] == [{"name": "lint", "count": 1}]
+    assert "targets.yaml" in ci["points_to"]
+
+
+def test_the_report_flags_a_refusal_rule_and_lists_an_unused_tool(store):
+    repeated = copy.deepcopy(record("run-6-e5a58b29"))
+    repeated["run_id"] = "run-6-repeat"
+    repeated["steps"][3]["tool_use"]["refused"]["guard:--no-preserve-root"] = 3
+    store.index("run-6-repeat", repeated, [])
+
+    answer = loop_metrics.report(store, "24h", "fixture")
+
+    assert "Flagged: 3 or more in one run" in answer["markdown"]
+    assert {"kind": "refusal", "name": "guard:--no-preserve-root"}.items() <= next(
+        f for f in answer["findings"] if f["kind"] == "refusal" and "guard" in f["name"]
+    ).items()
+    assert "agent `observer`" in answer["markdown"]
+
+
+def test_the_report_of_an_unknown_project_lists_the_known_ones(store):
+    with pytest.raises(loop_metrics.UnknownProject):
+        loop_metrics.report(store, "24h", "nope")
