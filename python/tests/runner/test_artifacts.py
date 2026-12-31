@@ -5,9 +5,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent_runner.api import create_app
-from agent_runner.artifacts import ArtifactError, ArtifactStore
+from agent_runner.artifacts import ArtifactError, ArtifactStore, validate
 from agent_runner.harness.fake import FakeHarness
 from agent_runner.jobs import JobManager
+from agent_runner.spec import Option, Proposed, Ratings, SpecFactory, render_md
+from agent_runner.spec import build as build_spec
 
 from .conftest import PATCHES
 
@@ -260,3 +262,209 @@ def test_a_version_file_that_already_exists_is_never_overwritten(store, tmp_path
 
     assert err.value.status == 409 and stray.read_text() == "left behind"
     assert [v["version"] for v in store.listing(RUN)[0]["versions"]] == [1]
+
+
+# --- spec.json: the contract of docs/system-design/speccing-session.md (Interactive speccing, piece 1) ----------------
+
+FACTORY = SpecFactory(domains=["ticket-agent"], profile="backend", validation="run the unit tests")
+
+
+def proposal(n: int, impact: int, undo: int, unc: int, **kw) -> Proposed:
+    """A shaper decision for an invented hook-dispatcher ticket, with two options and a recommendation."""
+    return Proposed(
+        id=f"d{n}",
+        title=f"Decision {n}",
+        ratings=Ratings(impact=impact, undo_cost=undo, uncertainty=unc),
+        options=[
+            Option(id="a", label="Option A", tradeoffs="Simple."),
+            Option(id="b", label="Option B", tradeoffs="Fair."),
+        ],
+        recommended="a",
+        reason="The existing dispatcher does it this way.",
+        **kw,
+    )
+
+
+def spec_of(decisions: list[Proposed], **kw):
+    kw.setdefault("version", 1)
+    kw.setdefault("parent", None)
+    return build_spec(
+        decisions,
+        template="decision-cards",
+        destination="pipeline",
+        summary="Add a retry budget to the hook dispatcher.",
+        factory=FACTORY,
+        **kw,
+    )
+
+
+def spec_json(spec) -> str:
+    return spec.model_dump_json(exclude_none=True)
+
+
+def test_the_cut_asks_exactly_the_decisions_at_or_above_the_floor_and_at_most_ten():
+    # 24 decisions: scores 50 down to 4. Twelve score at or above the floor of 12.
+    ratings = (
+        [(5, 5, 5)] * 2 + [(4, 3, 3)] * 4 + [(3, 2, 2)] * 6 + [(2, 2, 1)] * 6 + [(1, 2, 2)] * 6
+    )
+    decisions = [proposal(i + 1, *r) for i, r in enumerate(ratings)]
+
+    cut = {d.id: d for d in spec_of(decisions).decisions}
+    asked = [d for d in cut.values() if d.tier == "ask" and d.status == "open"]
+    held = [d for d in cut.values() if d.status == "held"]
+
+    assert len(asked) == 10 and len(held) == 2
+    assert {d.id for d in asked} == {f"d{i}" for i in range(1, 11)}
+    assert {d.id for d in held} == {"d11", "d12"}
+    assert all(d.tier == "agent" and d.answer == "a" for d in cut.values() if d.score < 12)
+    assert cut["d1"].score == 50 and cut["d1"].rank == 1 and cut["d24"].score == 4
+
+
+def test_a_ticket_with_three_meaningful_decisions_asks_three():
+    decisions = [proposal(1, 5, 4, 4), proposal(2, 4, 3, 3), proposal(3, 3, 3, 3)] + [
+        proposal(i, 1, 1, 2) for i in range(4, 9)
+    ]
+    spec = spec_of(decisions)
+    assert [d.id for d in spec.decisions if d.status == "open"] == ["d1", "d2", "d3"]
+    assert spec.counts.model_dump() == {"asked": 3, "agent": 5, "fact": 0, "reopened": 0}
+
+
+def test_ties_break_by_decision_id_not_text_order():
+    spec = spec_of([proposal(10, 3, 2, 2), proposal(2, 3, 2, 2)])
+    assert [(d.id, d.rank) for d in sorted(spec.decisions, key=lambda d: d.rank)] == [
+        ("d2", 1),
+        ("d10", 2),
+    ]
+
+
+def test_a_must_ask_decision_is_asked_whatever_its_score_and_takes_a_place_first():
+    low_adr = proposal(30, 1, 1, 1, reverses=True)
+    decisions = [proposal(i, 5, 5, 5) for i in range(1, 11)] + [low_adr]
+    cut = {d.id: d for d in spec_of(decisions).decisions}
+
+    assert cut["d30"].tier == "ask" and cut["d30"].status == "open" and cut["d30"].rank == 1
+    assert cut["d10"].status == "held"
+    assert spec_of(decisions).blocking() == ["d30"]
+
+
+def test_the_approaches_decision_is_placed_before_other_must_ask_decisions():
+    decisions = [proposal(1, 5, 5, 5, touches=True), proposal(2, 1, 1, 1, approaches=True)]
+    assert [d.id for d in sorted(spec_of(decisions).decisions, key=lambda d: d.rank)] == [
+        "d2",
+        "d1",
+    ]
+
+
+def test_a_fact_sits_outside_the_cut():
+    fact = Proposed(
+        id="d9",
+        title="Language",
+        fact=True,
+        ratings=Ratings(impact=5, undo_cost=5, uncertainty=1),
+        answer="Python",
+        citation="python/ticket_agent/workflows.py:17",
+    )
+    spec = spec_of([fact, proposal(1, 3, 3, 3)])
+    got = {d.id: d for d in spec.decisions}
+    assert got["d9"].tier == "fact" and got["d9"].rank is None and got["d9"].status == "closed"
+    assert spec.counts.fact == 1 and spec.counts.asked == 1
+
+
+def test_a_stored_spec_round_trips_and_its_versions_chain(store):
+    first = spec_of([proposal(1, 5, 4, 4), proposal(2, 1, 1, 2)])
+    put(store, "spec.json", spec_json(first), writer="engine")
+    second = spec_of([proposal(1, 5, 4, 4)], version=2, parent=1)
+    put(store, "spec.json", spec_json(second), writer="engine")
+
+    assert [v["version"] for v in store.listing(RUN)[0]["versions"]] == [1, 2]
+    assert json.loads(store.get(RUN, "spec.json", 1)[1])["decisions"][1]["tier"] == "agent"
+    with pytest.raises(ArtifactError) as err:
+        put(store, "spec.json", spec_json(spec_of([proposal(1, 5, 4, 4)])), writer="engine")
+    assert err.value.status == 409
+    with pytest.raises(ArtifactError) as err:
+        put(store, "spec.json", spec_json(first), writer="session")
+    assert err.value.status == 403
+
+
+def mutate(**edits):
+    """The stored form of a cut spec with a decision edited, to drive each refusal."""
+    data = json.loads(spec_json(spec_of([proposal(1, 5, 4, 4), proposal(2, 1, 1, 2)])))
+    which = edits.pop("which", 0)
+    for k, v in edits.items():
+        if v is None:
+            data["decisions"][which].pop(k, None)
+        else:
+            data["decisions"][which][k] = v
+    return json.dumps(data)
+
+
+@pytest.mark.parametrize(
+    ("which", "edit", "message"),
+    [
+        (0, {"options": []}, "at least two options"),
+        (0, {"recommended": None}, "recommendation"),
+        (0, {"reason": ""}, "needs a reason"),
+        (1, {"options": []}, "at least two options"),
+        (1, {"recommended": None}, "recommendation"),
+        (1, {"reason": ""}, "needs a reason"),
+        (1, {"touches": True}, "must-ask mark"),
+        (1, {"answer": "b"}, "recommendation as the answer"),
+        (0, {"score": 3}, "score must be"),
+        (
+            0,
+            {"ratings": {"impact": 6, "undo_cost": 4, "uncertainty": 4}},
+            "less than or equal to 5",
+        ),
+        (0, {"status": "closed"}, "answer and who gave it"),
+    ],
+)
+def test_the_contract_refuses_a_decision_that_breaks_its_rules(store, which, edit, message):
+    with pytest.raises(ArtifactError) as err:
+        put(store, "spec.json", mutate(which=which, **edit), writer="engine")
+    assert err.value.status == 422
+    assert message in " ".join(err.value.detail)
+
+
+def test_a_fact_with_no_citation_is_refused(store):
+    fact = Proposed(
+        id="d9",
+        title="Language",
+        fact=True,
+        ratings=Ratings(impact=2, undo_cost=3, uncertainty=1),
+        answer="Python",
+        citation="python/x.py:1",
+    )
+    data = json.loads(spec_json(spec_of([fact])))
+    data["decisions"][0]["citation"] = " "
+    with pytest.raises(ArtifactError) as err:
+        put(store, "spec.json", json.dumps(data), writer="engine")
+    assert "needs a citation" in " ".join(err.value.detail)
+
+
+def test_a_must_ask_decision_is_not_closed_by_the_agent():
+    data = json.loads(spec_json(spec_of([proposal(1, 5, 4, 4, reverses=True)])))
+    data["decisions"][0].update(status="closed", answer="a", answered_by="agent")
+    with pytest.raises(ArtifactError) as err:
+        validate("spec.json", json.dumps(data))
+    assert "only by a person" in " ".join(err.value.detail)
+    data["decisions"][0]["answered_by"] = "person"
+    validate("spec.json", json.dumps(data))
+
+
+def test_counts_and_version_lineage_are_checked():
+    data = json.loads(spec_json(spec_of([proposal(1, 5, 4, 4)])))
+    with pytest.raises(ArtifactError):
+        validate("spec.json", json.dumps({**data, "counts": {**data["counts"], "asked": 2}}))
+    with pytest.raises(ArtifactError):
+        validate("spec.json", json.dumps({**data, "version": 2}))
+
+
+def test_the_rendered_spec_md_carries_the_factory_block_implement_reads():
+    spec = spec_of(
+        [proposal(1, 1, 1, 2), proposal(2, 5, 4, 4)],
+        requirements=["A hook that fails 3 times is parked."],
+    )
+    md = render_md(spec)
+    validate("spec.md", md)
+    assert "## Requirements\n\n- A hook that fails 3 times is parked." in md
+    assert "**Decision 1**: Option A (agent" in md and "Decision 2" not in md

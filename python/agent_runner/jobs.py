@@ -29,6 +29,7 @@ from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobS
 from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.shape_prompt import build_shape_prompt
+from agent_runner.spec import Spec
 from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
 
@@ -710,6 +711,12 @@ def _head(name: str, content: str) -> dict:
     if name == "decisions.json":
         parsed = Decisions.model_validate_json(content)
         return {"open": [d.id for d in parsed.decisions if d.status == "open"]}
+    if name == "spec.json":
+        spec = Spec.model_validate_json(content)
+        return {
+            "open": [d.id for d in spec.decisions if d.status == "open"],
+            "blocking": spec.blocking(),
+        }
     return {}
 
 

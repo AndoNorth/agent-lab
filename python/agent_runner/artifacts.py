@@ -18,6 +18,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from ruamel.yaml import YAML, YAMLError
 
+from agent_runner.spec import Ratings, Spec
+
 Writer = Literal["session", "engine"]
 
 RUN_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
@@ -28,6 +30,7 @@ WRITERS: dict[str, Writer] = {
     "investigation.md": "session",
     "decisions.json": "session",
     "spec.md": "session",
+    "spec.json": "engine",
     "answers.json": "engine",
     "feedback.json": "engine",
     "run.json": "engine",
@@ -88,9 +91,16 @@ class Decision(_Strict):
     why: str = ""
     options: list[Option] = Field(min_length=2)
     recommended: str
-    status: Literal["open", "closed"] = "open"
+    status: Literal["open", "held", "closed"] = "open"
     answer: str | None = None
     visual: VisualRef | None = None
+    # The speccing contract's fields (docs/system-design/speccing-session.md). The engine writes them from spec.json.
+    tier: Literal["ask", "agent", "fact"] | None = None
+    ratings: Ratings | None = None
+    score: int | None = None
+    rank: int | None = None
+    reason: str = ""
+    citation: str | None = None
 
     @model_validator(mode="after")
     def _recommended_is_an_option(self) -> "Decision":
@@ -209,6 +219,8 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
         raise ArtifactError(422, "invalid_artifact", ["content is empty"])
     if name == "decisions.json":
         _check(Decisions, _json(content))
+    elif name == "spec.json":
+        _check(Spec, _json(content))
     elif name == "answers.json":
         _check(Answers, _json(content))
     elif name == "feedback.json":
@@ -303,6 +315,13 @@ def shape_errors(
     return errors
 
 
+def _check_lineage(content: str, stored: int) -> None:
+    """A spec version is the next one stored, so a rerun adds a version and never replaces one."""
+    spec = json.loads(content)
+    if spec["version"] != stored + 1:
+        raise ArtifactError(409, "wrong_spec_version", [f"the next spec version is {stored + 1}"])
+
+
 # --- store -------------------------------------------------------------------------------------------------------
 
 
@@ -365,6 +384,8 @@ class ArtifactStore:
             run_dir.mkdir(parents=True, exist_ok=True)
             manifest = self._manifest(run_dir)
             versions = manifest.setdefault(name, [])
+            if name == "spec.json":
+                _check_lineage(content, len(versions))
             if len(versions) >= MAX_VERSIONS:
                 raise ArtifactError(409, "too_many_versions")
             if len(manifest) > MAX_NAMES:

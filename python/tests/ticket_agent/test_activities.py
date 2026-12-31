@@ -703,3 +703,58 @@ async def test_an_own_token_job_ignores_the_shared_limit_and_sets_no_allowance(j
     assert len(runner.started) == 1
     assert gateway.allowances == {}
     assert not [c for c in gateway.calls if c[0] == "status"]
+
+
+# --- the spec gate reads spec.json (Interactive speccing, piece 1; docs/system-design/speccing-session.md) -------------
+
+RUN = "run-STX-1-aaaaaaaa"
+
+
+def contract(*, must_ask_open: bool) -> str:
+    from agent_runner.spec import Option, Proposed, Ratings, SpecFactory
+    from agent_runner.spec import build as build_spec
+
+    decision = Proposed(
+        id="d1",
+        title="Where the retry budget is counted",
+        ratings=Ratings(impact=5, undo_cost=4, uncertainty=4),
+        options=[Option(id="per-run", label="Per run"), Option(id="per-hook", label="Per hook")],
+        recommended="per-hook",
+        reason="A shared budget lets one noisy hook starve the rest.",
+        touches=must_ask_open,
+    )
+    spec = build_spec(
+        [decision],
+        version=1,
+        parent=None,
+        template="decision-cards",
+        destination="pipeline",
+        summary="Add a retry budget to the hook dispatcher.",
+        factory=SpecFactory(domains=["ticket-agent"], profile="backend", validation="unit tests"),
+        scope=["python/ticket_agent/"],
+    )
+    return spec.model_dump_json(exclude_none=True)
+
+
+async def test_check_spec_reads_spec_json_and_hands_implement_its_rendering():
+    runner = FakeRunner()
+    runner.stored[RUN] = {
+        "spec.json": {"name": "spec.json", "version": 1, "content": contract(must_ask_open=False)}
+    }
+
+    checked = await run(acts(None, runner).check_spec, RUN, 1)
+
+    assert checked["problems"] == []
+    assert "## Summary\n\nAdd a retry budget to the hook dispatcher." in checked["plan_md"]
+    assert "- python/ticket_agent/" in checked["plan_md"]
+
+
+async def test_check_spec_blocks_approval_while_a_must_ask_decision_is_open():
+    runner = FakeRunner()
+    runner.stored[RUN] = {
+        "spec.json": {"name": "spec.json", "version": 1, "content": contract(must_ask_open=True)}
+    }
+
+    checked = await run(acts(None, runner).check_spec, RUN, 1)
+
+    assert checked["problems"] == ["must-ask decision d1 is not answered"]
