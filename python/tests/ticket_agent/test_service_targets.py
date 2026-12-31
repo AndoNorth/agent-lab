@@ -93,7 +93,7 @@ def test_a_target_with_an_mr_block_gives_it_as_plain_values():
 
 
 def test_a_run_that_names_no_target_takes_the_default_targets_mr_block():
-    assert service(MR_REGISTRY)._mr_format(None) == service(MR_REGISTRY)._mr_format("a")
+    assert service(MR_REGISTRY)._mr_format(None)["title"] == "{type}: {title}"
     assert service(MR_REGISTRY)._resolve_target(None, None) is None
 
 
