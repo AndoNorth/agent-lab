@@ -172,7 +172,7 @@ step() { echo; echo "== $*"; }
 
 if $STAND_IN; then
   if $REHEARSE; then
-    # The mock profile's own models and the fake claude on the stand-in host. The registry is the agent-lab one with its project
+    # The mock profile's own models and, unless a Claude token file is given, the fake claude on the stand-in host. The registry is the agent-lab one with its project
     # pointed at the mock code host's repo, and the one ready issue in the ticket file it writes is the one the pass runs.
     export SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local SFCT_LOCAL_GIT_SEED=head
     rehearsal_dir="$ROOT/stacks/ticket-agent/data/rehearsal${SFCT_STACK_SUFFIX:-}"
@@ -200,8 +200,10 @@ YAML
     TICKETS=(1)
     if [ -n "$TOKEN_FILE" ]; then
       # With a Claude token of the person's own, the stand-in runs the real claude, so the rehearsal measures the tokens
-      # Haiku 5.5 at low effort spends on this repo before anything is written to GitHub. The plan is the mock profile's canned one.
-      export SFCT_DISPATCH_CLAUDE=real
+      # Haiku 5.5 at low effort spends on this repo before anything is written to GitHub. A run with a token plans in a read-only
+      # Claude Code session too, so the plan and implement figures of the spent line are both real Haiku counts. The wait for
+      # the merge request gate is the live pass's, because a real session on the whole repo outlasts the fake one's 600 s.
+      export SFCT_DISPATCH_CLAUDE=real SFCT_HARNESS_WAIT_S="${SFCT_HARNESS_WAIT_S:-1500}"
     else
       # The fake claude needs a token in its environment, and takes any. This one is made for the pass and holds nothing real.
       TOKEN_FILE="$rehearsal_dir/claude.env"
