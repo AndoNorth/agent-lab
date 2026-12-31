@@ -345,3 +345,72 @@ def test_the_ledger_check_has_no_gap_when_the_gateway_counted_no_job():
 
     assert value(check["jobs"]) == 0 and check["warning"] is False
     assert check["gap"]["partial"] is True
+
+
+def ts_of(run_id: str) -> float:
+    return datetime.fromisoformat(record(run_id)["recorded_at"]).timestamp()
+
+
+def count(store: MetricsStore, table: str) -> int:
+    return store.rows(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"]
+
+
+def test_prune_deletes_a_run_past_the_retention_with_its_rows_and_keeps_the_rest():
+    """Metrics design story 8 (issue #196): rows past SFCT_METRICS_RETENTION_DAYS are deleted."""
+    # The window starts between run-1 (recorded first) and run-16 (the next).
+    now = ts_of("run-16-66d5cabf") - 1 + 30 * 86_400
+    store = MetricsStore(clock=lambda: now)
+    for run_id in SEEDED:
+        store.index(run_id, record(run_id), events("run-6-e5a58b29") if "run-6" in run_id else [])
+    run_1_steps = len(record("run-1-4cb56394")["steps"])
+    steps_before = count(store, "steps")
+
+    deleted = store.prune(30)
+
+    assert deleted["runs"] == 1
+    assert deleted["steps"] == run_1_steps
+    assert count(store, "steps") == steps_before - run_1_steps
+    assert [r["run_id"] for r in store.rows("SELECT run_id FROM runs ORDER BY run_id")] == [
+        "run-15-2eaf59d7",
+        "run-16-66d5cabf",
+        "run-6-e5a58b29",
+    ]
+    # Run-6's tool use and refusal examples survive, run-1 has none left.
+    assert count(store, "workspace_events") == len(events("run-6-e5a58b29"))
+    assert store.rows("SELECT 1 FROM tool_use WHERE run_id = 'run-1-4cb56394'") == []
+
+
+def test_prune_leaves_the_newest_build_of_a_project_when_every_run_is_past_the_window():
+    older = {**record("run-1-4cb56394")}
+    older["workspace"] = {**older["workspace"], "commit": "a" * 40}
+    store = MetricsStore(clock=lambda: ts_of("run-6-e5a58b29") + 60 * 86_400)
+    store.index("run-1-4cb56394", older, [])
+    store.index("run-6-e5a58b29", record("run-6-e5a58b29"), [])
+    assert count(store, "workspace_builds") == 2
+
+    deleted = store.prune(30)
+
+    assert deleted["runs"] == 2
+    kept = store.rows("SELECT build FROM workspace_builds")
+    # Both runs are gone, so no run names a build, and only the later one of the layer stays.
+    assert [r["build"] for r in kept] == ["fixture@10f8e009a06e"]
+
+
+def test_prune_keeps_host_samples_for_the_smaller_of_the_setting_and_fourteen_days():
+    now = 1_000_000_000.0
+    store = MetricsStore(clock=lambda: now)
+    db = store._db
+    for age_days in (1, 13, 15, 29, 31):
+        ts = now - age_days * 86_400
+        db.execute("INSERT INTO samples VALUES (?, 'host', NULL, 'scope', 1.0, 1, 1, NULL)", (ts,))
+        db.execute(
+            "INSERT INTO rollups VALUES (?, 'host', NULL, 'scope', 1, 1.0, 1.0, 1.0, 1)",
+            (int(ts // 3600 * 3600),),
+        )
+    db.commit()
+
+    store.prune(30)
+
+    assert count(store, "samples") == 2
+    # Hourly rollups follow the setting itself, so the 15- and 29-day ones stay.
+    assert count(store, "rollups") == 4

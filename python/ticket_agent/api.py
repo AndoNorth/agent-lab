@@ -128,6 +128,22 @@ async def _fill_metrics(store: MetricsStore, runner, gateway) -> None:
     log.warning("metrics database left empty: run python -m ticket_agent.metrics rebuild")
 
 
+async def _prune_metrics(store: MetricsStore, days: int, interval_s: float = 86_400) -> None:
+    """Deletes metrics rows past the retention at start-up and then once a day, so the file stops growing."""
+    while True:
+        try:
+            deleted = store.prune(days)
+            log.info(
+                "metrics prune: deleted %d rows older than %d days (%s)",
+                sum(deleted.values()),
+                days,
+                ", ".join(f"{t} {n}" for t, n in deleted.items() if n),
+            )
+        except Exception:
+            log.exception("metrics prune failed")
+        await asyncio.sleep(interval_s)
+
+
 def _live_answer(view: RunView, indexed: dict | None) -> dict:
     """One run's metrics from its live view, with the ledger totals the index holds for its rows."""
     ledger = {(r["step"], r["iteration"]): r for r in (indexed or {}).get("steps", [])}
@@ -178,6 +194,9 @@ def create_app() -> FastAPI:
             if app.state.metrics.fresh
             else None
         )
+        pruning = asyncio.ensure_future(
+            _prune_metrics(app.state.metrics, settings.metrics_retention_days)
+        )
         app.state.service = RunService(
             client,
             settings.task_queue,
@@ -200,6 +219,7 @@ def create_app() -> FastAPI:
         app.state.key = settings.integration_key
         app.state.redeem_key = settings.redeem_key
         yield
+        pruning.cancel()
         if filling is not None:
             filling.cancel()
         app.state.metrics.close()

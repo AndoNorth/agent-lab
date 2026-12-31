@@ -210,6 +210,8 @@ TOOL_KINDS = ("calls", "errors", "refused", "skills", "agents", "scripts")
 RUN_TS = 8
 RUN_BUILD = 16
 RECENT_RUNS = 100
+DAY_S = 86_400
+SAMPLE_DAYS = 14
 LATEST = 10
 
 
@@ -521,6 +523,44 @@ class MetricsStore:
                 json.dumps(workspace.get("inventory")),
             ),
         )
+
+    def prune(self, retention_days: int) -> dict[str, int]:
+        """Deletes what is older than `retention_days` and returns the deleted count per table.
+
+        A run's rows go with the run, by its `recorded_ts`. Raw samples keep the smaller of the setting and 14 days
+        because they are the largest table. A workspace build stays while a run row names it, and the newest build of
+        each project always stays, since its inventory is what unused tools are read against.
+        """
+        now = self._clock()
+        cutoff = now - retention_days * DAY_S
+        sample_cutoff = now - min(retention_days, SAMPLE_DAYS) * DAY_S
+        hour_cutoff = int(cutoff // 3600 * 3600)
+        deleted: dict[str, int] = {}
+        with self._lock, self._db:
+            old = "(SELECT run_id FROM runs WHERE recorded_ts < ?)"
+            for table in ("steps", "workspace_events", "tool_use"):
+                deleted[table] = self._db.execute(
+                    f"DELETE FROM {table} WHERE run_id IN {old}", (cutoff,)
+                ).rowcount
+            deleted["runs"] = self._db.execute(
+                "DELETE FROM runs WHERE recorded_ts < ?", (cutoff,)
+            ).rowcount
+            deleted["workspace_builds"] = self._db.execute(
+                "DELETE FROM workspace_builds WHERE build NOT IN"
+                " (SELECT workspace_build FROM runs WHERE workspace_build IS NOT NULL)"
+                " AND last_seen_ts < (SELECT MAX(b.last_seen_ts) FROM workspace_builds b"
+                " WHERE b.layer = workspace_builds.layer)"
+            ).rowcount
+            deleted["samples"] = self._db.execute(
+                "DELETE FROM samples WHERE ts < ?", (sample_cutoff,)
+            ).rowcount
+            deleted["rollups"] = self._db.execute(
+                "DELETE FROM rollups WHERE hour_ts < ?", (hour_cutoff,)
+            ).rowcount
+            deleted["claude_other"] = self._db.execute(
+                "DELETE FROM claude_other WHERE hour_ts < ?", (hour_cutoff,)
+            ).rowcount
+        return deleted
 
     # -- reading -----------------------------------------------------------------------------------
 
