@@ -16,6 +16,7 @@
 - Under the cards and at the spec gate, "All decisions (N)" opens the full list, filtered by who settles each (Asked, Agent calls, Facts), with the answer and who gave it.
   From version 2 on, a compare shows what a version added, removed, changed and reopened against an earlier one.
 - At the spec gate each closed ask or agent decision has Reopen, which asks it again in a new decisions round; the card shows "reopened 1x".
+- A run on the superpowers spec template shows the spec as its sections (intent, goals, approaches, design) and a Your calls list with the approaches decision first, in place of the marked draft. It holds no plan.
 - Approving the spec makes it the plan: the run goes on to implement and stops at the merge request review, with no plan step.
 
 ## How to get to it (user POV)

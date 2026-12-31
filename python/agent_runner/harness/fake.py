@@ -92,7 +92,7 @@ class FakeHarness:
         return seq
 
     @staticmethod
-    def _shape_files(inp: AdapterInput, label: str) -> dict[str, str]:
+    def _shape_files(inp: AdapterInput, label: str, superpowers: bool = False) -> dict[str, str]:
         """The files of a shape session: two decisions in the first round, and in a later round the ones a person answered
         are closed with their answer."""
         staged = inp.workspace / ".factory" / "answers.json"
@@ -120,6 +120,7 @@ class FakeHarness:
             }
             if did == "d1":
                 option["visual"] = {"artifact": "visual-sign.html"}
+                option["approaches"] = superpowers
             if did in answers:
                 option.update(status="closed", answer=answers[did])
             else:
@@ -137,6 +138,13 @@ class FakeHarness:
             "  sensitivity: normal\n  validation: unit tests\n---\n\n"
             f"## Spec\n\nFake spec for {label}, with {len(answers)} answered decision(s).\n"
         )
+        if superpowers:
+            spec = spec.split("## Spec")[0] + (
+                f"## Intent\n\nShip {label}.\n\n## Goals\n\n- Receivers can verify the sender.\n\n"
+                "## Non-goals\n\n- No new key management.\n\n## Approaches considered\n\n"
+                "Sign in the sender or at a proxy.\n\n"
+                f"## Design\n\nFake design, with {len(answers)} answered decision(s).\n"
+            )
         return {
             "decisions.json": json.dumps(body),
             "spec.md": spec,
@@ -195,7 +203,12 @@ class FakeHarness:
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
         if task.read_only and task.out_dir and task.prompt and "out/decisions.json" in task.prompt:
-            self._write_all(inp, self._shape_files(inp, label))
+            self._write_all(
+                inp,
+                self._shape_files(
+                    inp, label, "Spec template: superpowers spec" in (task.prompt or "")
+                ),
+            )
             return AdapterOutput("done", "Wrote the spec files.", usage=usage, turns=1)
         if (
             task.read_only

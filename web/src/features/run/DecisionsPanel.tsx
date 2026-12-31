@@ -5,7 +5,7 @@ import { actionError } from '@/lib/actions'
 import { useAct, useArtifact } from '@/lib/queries'
 import type { Decision, DecisionsFile, RunView } from '@/lib/types'
 import { SpecDecisions } from './SpecDecisions'
-import { SpecPreview } from './SpecPreview'
+import { SpecView } from './SpecView'
 import { VisualFrame } from './VisualFrame'
 
 import { answersFrom, type Draft } from './answersFrom'
@@ -84,7 +84,6 @@ function DecisionCard({
 export function DecisionsPanel({ view }: { view: RunView }) {
   const gate = view.gate?.kind === 'decisions' ? view.gate : null
   const decisionsRef = gate?.artifacts.find((a) => a.name === 'decisions.json')
-  const specRef = gate?.artifacts.find((a) => a.name === 'spec.md')
   const specJsonRef = gate?.artifacts.find((a) => a.name === 'spec.json')
   const found = useArtifact(
     view.run_id,
@@ -134,7 +133,7 @@ export function DecisionsPanel({ view }: { view: RunView }) {
               ))}
               <SpecDecisions runId={view.run_id} specRef={specJsonRef} />
             </div>
-            {specRef ? <SpecPreview runId={view.run_id} version={specRef.version} /> : null}
+            <SpecView view={view} artifacts={gate.artifacts} />
           </div>
         )}
         {act.isError ? (
