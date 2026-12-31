@@ -81,6 +81,16 @@ def test_a_context_the_plan_names_but_the_repo_does_not_list_falls_back_to_the_d
     assert title == "fix(factory): [#176] ignore the convention"
 
 
+@pytest.mark.parametrize(
+    "plan",
+    ["Type: Bug\n", "Type: feature\n", "```python\nclass A:\n    type: str\n```\n"],
+)
+def test_a_plan_type_the_repo_does_not_list_or_one_inside_code_is_ignored(plan):
+    title = mr.mr_title(ISSUE, _agent_lab_mr(), plan)
+
+    assert title == "fix(factory): [#176] ignore the convention"
+
+
 def test_the_body_starts_with_the_closing_line_then_the_usual_body():
     body = mr.mr_body(ISSUE, "plan", "did it", {}, _agent_lab_mr())
 

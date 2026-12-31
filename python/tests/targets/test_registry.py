@@ -167,17 +167,21 @@ def test_an_mr_template_with_an_unknown_placeholder_is_refused(bad):
         targets.parse(MR % bad)
 
 
-def test_the_shipped_agent_lab_target_reads_the_title_contexts_of_this_repo():
+def test_the_shipped_agent_lab_contexts_equal_this_repos_title_contexts():
+    import title_check
+
     path = Path(targets.__file__).resolve().parent.parent / "workspaces/agent-lab/targets.yaml"
 
     mr = targets.load(path).get("agent-lab").mr
 
-    assert "factory" in mr.contexts and "runner" in mr.contexts
+    assert list(mr.contexts) == title_check.load_contexts()
+    assert list(mr.types) == title_check.TYPES
 
 
-def test_a_default_context_the_repo_does_not_list_is_refused(tmp_path):
-    (tmp_path / "ctx.txt").write_text("web\n")
-    text = MR % "title: '({context}) {title}', default_context: nope, contexts_file: ctx.txt"
+def test_a_default_context_or_type_the_repo_does_not_list_is_refused():
+    base = "title: '({context}) {title}', default_context: %s, contexts: [web], %s"
 
-    with pytest.raises(TargetError, match="not in the contexts file"):
-        targets.parse(text, tmp_path)
+    with pytest.raises(TargetError, match="mr.contexts"):
+        targets.parse(MR % (base % ("nope", "default_type: fix")))
+    with pytest.raises(TargetError, match="mr.types"):
+        targets.parse(MR % (base % ("web", "default_type: bug, types: [fix]")))

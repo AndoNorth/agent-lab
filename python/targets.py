@@ -43,8 +43,10 @@ class MrFormat:
     default_context: str = ""
     # Issue label to type, for example bug to fix.
     label_types: tuple[tuple[str, str], ...] = ()
-    # The contexts a title may name, read at load from the target repo's own list. Empty means any.
+    # The contexts and types a title may name, copied from the target repo's own rule (agent-lab: .github/title-contexts.txt).
+    # They live here, not in a file beside the registry, because a deployment mounts the registry alone. Empty means any.
     contexts: tuple[str, ...] = ()
+    types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,31 +136,15 @@ def _check_template(tid: str, name: str, template: str) -> str:
     return template
 
 
-def _contexts(tid: str, path: str, base_dir: Path | None) -> tuple[str, ...]:
-    if not path:
-        return ()
-    if base_dir is None:
-        raise TargetError(
-            f"target {tid}: mr.contexts_file needs the registry to be loaded from a file"
-        )
-    file = (base_dir / path).resolve()
-    try:
-        lines = (line.split("#", 1)[0].strip() for line in file.read_text().splitlines())
-        return tuple(line for line in lines if line)
-    except OSError as err:
-        raise TargetError(
-            f"target {tid}: cannot read mr.contexts_file {path!r}: {err.strerror}"
-        ) from err
-
-
-def _mr(tid: str, raw: object, base_dir: Path | None) -> MrFormat | None:
+def _mr(tid: str, raw: object) -> MrFormat | None:
     if raw is None:
         return None
     if not isinstance(raw, dict) or not raw.get("title"):
         raise TargetError(f"target {tid}: mr needs a title template")
     title = _check_template(tid, "title", str(raw["title"]))
     body_prefix = _check_template(tid, "body_prefix", str(raw.get("body_prefix") or ""))
-    contexts = _contexts(tid, str(raw.get("contexts_file") or ""), base_dir)
+    contexts = tuple(str(c) for c in raw.get("contexts") or ())
+    types = tuple(str(t) for t in raw.get("types") or ())
     default_type = str(raw.get("default_type") or "")
     default_context = str(raw.get("default_context") or "")
     if "{type}" in title and not default_type:
@@ -171,22 +157,28 @@ def _mr(tid: str, raw: object, base_dir: Path | None) -> MrFormat | None:
         )
     if contexts and default_context and default_context not in contexts:
         raise TargetError(
-            f"target {tid}: mr.default_context {default_context!r} is not in the contexts file"
+            f"target {tid}: mr.default_context {default_context!r} is not in mr.contexts"
         )
     label_types = raw.get("label_types") or {}
     if not isinstance(label_types, dict):
         raise TargetError(f"target {tid}: mr.label_types must map a label to a type")
+    label_types = {str(k).lower(): str(v) for k, v in label_types.items()}
+    if types:
+        for named in (default_type, *label_types.values()):
+            if named and named not in types:
+                raise TargetError(f"target {tid}: mr type {named!r} is not in mr.types")
     return MrFormat(
         title=title,
         body_prefix=body_prefix,
         default_type=default_type,
         default_context=default_context,
-        label_types=tuple((str(k), str(v)) for k, v in label_types.items()),
+        label_types=tuple(label_types.items()),
         contexts=contexts,
+        types=types,
     )
 
 
-def _target(raw: dict, base_dir: Path | None = None) -> Target:
+def _target(raw: dict) -> Target:
     tid = str(raw.get("id", ""))
     if not TARGET_ID.fullmatch(tid):
         raise TargetError(f"invalid target id {tid!r}")
@@ -216,14 +208,13 @@ def _target(raw: dict, base_dir: Path | None = None) -> Target:
         write=bool(raw.get("write", True)),
         pipeline=pipeline,
         verify=tuple(str(c) for c in raw.get("verify") or ()),
-        mr=_mr(tid, raw.get("mr"), base_dir),
+        mr=_mr(tid, raw.get("mr")),
     )
 
 
-def parse(text: str, base_dir: Path | None = None) -> Registry:
-    """The registry in `text`. `base_dir` is where a relative `mr.contexts_file` is read from."""
+def parse(text: str) -> Registry:
     data = YAML(typ="safe").load(text) or {}
-    targets = tuple(_target(t, base_dir) for t in data.get("targets") or ())
+    targets = tuple(_target(t) for t in data.get("targets") or ())
     ids = [t.id for t in targets]
     if len(set(ids)) != len(ids):
         raise TargetError("duplicate target id")
@@ -242,4 +233,4 @@ def parse(text: str, base_dir: Path | None = None) -> Registry:
 def load(path: str | os.PathLike | None = None) -> Registry:
     """The registry from SFCT_TARGETS_FILE, or the file shipped beside this module."""
     file = Path(path or os.environ.get("SFCT_TARGETS_FILE") or DEFAULT_FILE)
-    return parse(file.read_text(), file.parent)
+    return parse(file.read_text())

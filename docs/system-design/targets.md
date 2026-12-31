@@ -51,7 +51,7 @@ The AI workspace carries the repos' context and skills, and the registry is a fa
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
 | `read_repos` | Other targets offered read only for context (recorded, not used yet) |
 | `verify` | Commands a run executes from the repo root before it hands back, in order (recorded, not run by the engine yet) |
-| `mr` | Optional. How the merge request is written: `title` and `body_prefix` templates over `{key}`, `{number}`, `{title}`, `{type}`, `{context}` (any other placeholder is refused at load), `default_type`, `default_context`, `label_types` (issue label to type) and `contexts_file` (the target repo's list of allowed contexts, relative to the registry file). `type` and `context` come from a `Type:` or `Context:` line of the approved plan, else `type` from the labels, else the defaults. Without `mr` the title is `KEY: title` and the body is unchanged. A run that names no target uses the stack's default project and so no `mr` |
+| `mr` | Optional. How the merge request is written: `title` and `body_prefix` templates over `{key}`, `{number}`, `{title}`, `{type}`, `{context}` (any other placeholder is refused at load), `default_type`, `default_context`, `label_types` (issue label to type) and `types` and `contexts` (the allowed lists, copied from the target repo's rule because a deployment carries the registry alone; a plan value outside them is skipped). `type` and `context` come from a `Type:` or `Context:` line of the approved plan, else `type` from the labels, else the defaults. Without `mr` the title is `KEY: title` and the body is unchanged. A run that names no target uses the stack's default project and so no `mr` |
 | `write` | `true` when the run may push and open a merge request. `false` means plan only |
 
 ### Run input
@@ -60,7 +60,7 @@ The run start request gains `target` (an id) and `workdir` (a relative path).
 Both are plain values and not secrets, so they travel in workflow input.
 The wrapper resolves `target` through the registry and refuses an unknown id at start, as `roster.md` does for `agent_id`.
 `workdir` must be relative, contain no `..`, match a conservative character set, and exist in the checkout without a symlink escape, or the step fails before the session starts.
-The wrapper turns the target into plain values (`id`, `project`, `workdir`) at start, so the workflow and the activities never look the registry up again, and a read only target is refused at start.
+The wrapper turns the target into plain values (`id`, `project`, `workdir`, and `mr` when the target has an `mr` block) at start, so the workflow and the activities never look the registry up again, and a read only target is refused at start.
 Activities add `project` to the code host calls and `target` and `workdir` to the runner job.
 
 ### Runner

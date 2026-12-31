@@ -72,3 +72,19 @@ def test_targets_listing_has_no_project_or_mirror():
     assert listing["default"] == "sandbox"
     assert {t["id"] for t in listing["targets"]} == {"sandbox", "example-code", "example-deploy"}
     assert all(set(t) == {"id", "name", "kind", "workdirs", "write"} for t in listing["targets"])
+
+
+# Intent: GitHub issue #176, the wrapper hands a target's mr block to the workflow as plain values.
+def test_a_target_with_an_mr_block_carries_it_into_the_resolved_target():
+    reg = targets.parse(
+        "targets: [{id: a, project: g/p, mr: {title: '{type}: {title}', default_type: fix, label_types: {Bug: fix}}}]"
+    )
+
+    resolved = service(reg)._resolve_target("a", None)
+
+    assert resolved["mr"]["title"] == "{type}: {title}"
+    assert resolved["mr"]["label_types"] == (("bug", "fix"),)
+
+
+def test_a_target_without_an_mr_block_resolves_without_one():
+    assert "mr" not in service()._resolve_target("example-code", None)

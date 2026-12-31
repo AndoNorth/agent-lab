@@ -18,9 +18,13 @@ _PLAN_FIELD = re.compile(
 )
 
 
+_FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
+
+
 def _plan_fields(plan_md: str) -> dict[str, str]:
+    """The first `Type:` and `Context:` lines, ignoring code blocks (a quoted `type: str` is code, not a choice)."""
     found: dict[str, str] = {}
-    for kind, value in _PLAN_FIELD.findall(plan_md or ""):
+    for kind, value in _PLAN_FIELD.findall(_FENCE.sub("", plan_md or "")):
         found.setdefault(kind.lower(), value.lower())
     return found
 
@@ -34,10 +38,11 @@ def _number(ticket: dict) -> str:
 def _mr_values(ticket: dict, fmt: dict, plan_md: str) -> dict[str, str]:
     """The placeholder values: type and context from the plan, else the labels (type only), else the target's defaults.
 
-    A value the plan names that does not fit (an unlisted context) is skipped, so the title still passes the target's check."""
+    A value the plan names that does not fit (an unlisted type or context) is skipped, so the title still passes the target's check."""
     plan = _plan_fields(plan_md)
     kind = plan.get("type", "")
-    if not _TYPE.fullmatch(kind):
+    types = fmt.get("types") or ()
+    if not (kind in types if types else _TYPE.fullmatch(kind)):
         kind = ""
     if not kind:
         by_label = dict(fmt.get("label_types") or {})

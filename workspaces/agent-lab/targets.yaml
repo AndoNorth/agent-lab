@@ -19,7 +19,9 @@ targets:
       default_type: chore
       default_context: factory
       label_types: {bug: fix, enhancement: feat}
-      contexts_file: ../../.github/title-contexts.txt
+      # Copies of this repo's rule: the registry is deployed without the repo. A test holds the contexts equal to .github/title-contexts.txt.
+      types: [feat, fix, perf, refactor, docs, test, chore]
+      contexts: [n8n, temporal, python, web, mcp, skills, docs, infra, ci, tooling, runner, wrapper, workspace, pipelines, ticket-agent, harness, stack, verify, secrets, usage, factory, design, compose, workflow, docker]
     verify:
       - cd python && uv run --frozen ruff format --check
       - cd python && uv run --frozen ruff check

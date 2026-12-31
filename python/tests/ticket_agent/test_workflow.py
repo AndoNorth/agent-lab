@@ -3141,3 +3141,37 @@ async def test_a_run_cannot_start_from_a_spec_the_source_run_never_saved(
         view = await failed_view(skip_env, handle)
 
     assert shape_jobs(runner) == [] and "saved no spec" in view.steps[-1].last_error
+
+
+# Intent: GitHub issue #176, a target's mr block decides the title and body start of the opened merge request.
+MR_TARGET = {
+    **TARGET,
+    "mr": {
+        "title": "{type}({context}): [#{number}] {title}",
+        "body_prefix": "Closes #{number}.",
+        "default_type": "fix",
+        "default_context": "factory",
+        "label_types": [],
+        "contexts": [],
+        "types": [],
+    },
+}
+
+
+async def test_a_target_with_an_mr_block_titles_and_opens_the_merge_request_by_it(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=MR_TARGET),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        await approve_through(handle)
+
+    open_mr = calls(n8n, "codehost-open-mr")[0]
+    assert open_mr["title"] == "fix(factory): [#102] Sign webhook payloads with HMAC-SHA256"
+    assert open_mr["body"].startswith("Closes #102.\n\nTicket:")
