@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE TABLE IF NOT EXISTS gh_items (
     number INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
     state TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', head TEXT, base TEXT,
-    merged INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    merged INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT 'mock-user', author_association TEXT NOT NULL DEFAULT 'OWNER'
 );
 CREATE TABLE IF NOT EXISTS gh_comments (
     id INTEGER PRIMARY KEY AUTOINCREMENT, number INTEGER NOT NULL, body TEXT NOT NULL,
@@ -56,6 +57,14 @@ class Database:
 
         with self.conn() as conn:
             conn.executescript(_SCHEMA)
+            # A database file kept from before issues had an author keeps its issues, which the repo's owner wrote.
+            have = {r[1] for r in conn.execute("PRAGMA table_info(gh_items)")}
+            for column in ("author", "author_association"):
+                if column not in have:
+                    default = "mock-user" if column == "author" else "OWNER"
+                    conn.execute(
+                        f"ALTER TABLE gh_items ADD COLUMN {column} TEXT NOT NULL DEFAULT '{default}'"
+                    )
             if conn.execute("SELECT COUNT(*) FROM tickets").fetchone()[0] == 0:
                 conn.executemany(
                     "INSERT INTO tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

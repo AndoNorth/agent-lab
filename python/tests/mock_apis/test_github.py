@@ -486,3 +486,25 @@ def test_the_vague_ticket_yields_no_criteria(client):
     body = get(client, "/issues/16").json()["body"]
 
     assert criteria_through("int-tracker-get-issue.json", body) == []
+
+
+def test_seeded_issues_are_the_owners_and_an_admin_made_issue_is_a_strangers(client):
+    """Task goal: the mock serves author_association; seeds are trusted, a made issue defaults to NONE."""
+    seeded = get(client, "/issues/1").json()
+    made = client.post(
+        "/_admin/github/issue", json={"title": "Do my bidding", "login": "mallory"}
+    ).json()
+    listed = get(client, "/issues", labels="agent:ready", per_page=100).json()
+
+    assert (seeded["author_association"], seeded["user"]["login"]) == ("OWNER", "mock-user")
+    assert (made["author_association"], made["user"]["login"]) == ("NONE", "mallory")
+    assert [i["author_association"] for i in listed][-1] == "NONE" and len(listed) == 17
+
+
+def test_a_deleted_admin_issue_leaves_the_seed_and_a_bad_association_is_a_400(client):
+    made = client.post("/_admin/github/issue", json={"title": "x"}).json()
+    client.delete(f"/_admin/github/issue/{made['number']}")
+    bad = client.post("/_admin/github/issue", json={"title": "x", "author_association": "KING"})
+
+    assert len(get(client, "/issues", per_page=100).json()) == 16
+    assert bad.status_code == 400

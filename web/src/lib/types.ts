@@ -346,6 +346,8 @@ export interface Ticket {
   cached?: boolean
   /** True when the tracker could not be reached and this is the last answer it gave. */
   stale?: boolean
+  /** Why a run cannot start from this ticket, in words a person reads, such as an issue by someone with no standing in the repo. */
+  start_refusal?: string
 }
 
 export type TicketSummary = Omit<Ticket, 'body' | 'acceptance_criteria'>

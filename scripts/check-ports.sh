@@ -93,6 +93,32 @@ call "$TRACKER" tracker-list-issues '{"status":"ready","limit":5}'
 expect "tracker-list-issues returns TicketSummary rows without a body" 200 \
   'type == "array" and length <= 5 and all(.[]; has("id") and has("key") and has("title") and (has("body") | not))'
 
+# A tracker that knows who wrote a ticket refuses one by an untrusted author with a plain reason; the mock GitHub can
+# make issues by any author_association. The ticket under check is the owner's, so it carries no refusal.
+if [ -n "$MOCK_ADMIN" ]; then
+  call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
+  expect "a ticket by the repository owner carries no start_refusal" 200 '(has("start_refusal") | not)'
+  made=()
+  for assoc in NONE MEMBER COLLABORATOR; do
+    n="$(curl -s -X POST "$MOCK_ADMIN/github/issue" -H 'Content-Type: application/json' \
+      -d "{\"title\":\"port check, $assoc author\",\"login\":\"port-check-$assoc\",\"author_association\":\"$assoc\"}" | jq -r '.number')"
+    made+=("$n")
+    call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$n\"}"
+    if [ "$assoc" = NONE ]; then
+      expect "tracker-get-issue gives a ticket by a stranger a start_refusal that names the author" 200 \
+        '(.start_refusal | type == "string") and (.start_refusal | contains("port-check-NONE")) and .title == "port check, NONE author"'
+    else
+      expect "tracker-get-issue gives a ticket by a $assoc no start_refusal" 200 '(has("start_refusal") | not)'
+    fi
+  done
+  call "$TRACKER" tracker-list-issues '{"status":"ready","limit":100}'
+  expect "tracker-list-issues marks only the stranger's ticket with a start_refusal" 200 \
+    "[.[] | select(has(\"start_refusal\")) | .id] == [\"${made[0]}\"]"
+  for n in "${made[@]}"; do curl -s -X DELETE "$MOCK_ADMIN/github/issue/$n" >/dev/null; done
+else
+  skip "the author checks need --mock-admin (a mock GitHub that can make issues by other authors)"
+fi
+
 call "$TRACKER" tracker-get-issue '{"ticket_id":"99999999"}'
 expect "an unknown ticket is a non-retryable 404" 404 '.error.retryable == false and .error.status == 404'
 

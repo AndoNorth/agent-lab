@@ -58,6 +58,18 @@ export async function resetMock(): Promise<void> {
 	if (!res.ok) throw new Error(`the mock service did not reset: ${res.status}`);
 }
 
+/** Opens an issue on the mock GitHub as an author of the given `author_association` (OWNER, MEMBER, COLLABORATOR, NONE, ...) and returns its number. Only the mock GitHub has this; `resetMock` removes it. */
+export async function makeMockIssue(title: string, login: string, authorAssociation: string): Promise<string> {
+	const res = await fetch(`${mockAdmin()}/github/issue`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ title, login, author_association: authorAssociation }),
+		signal: AbortSignal.timeout(30_000),
+	});
+	if (!res.ok) throw new Error(`the mock GitHub did not make the issue: ${res.status}`);
+	return String(((await res.json()) as { number: number }).number);
+}
+
 /** Sets the pipeline status (a GitLab status, or null for none) and the state of the mock GitLab's merge requests of a branch. Only the mock GitLab has this. */
 export async function setMockGitlabMr(branch: string, change: { pipeline?: string | null; state?: string }): Promise<void> {
 	const res = await fetch(`${mockAdmin()}/gitlab/merge-request`, {

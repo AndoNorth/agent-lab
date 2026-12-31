@@ -218,9 +218,14 @@ class Activities:
 
     @activity.defn
     async def fetch_ticket(self, ticket_id: str) -> dict:
-        return await self._call(
+        ticket = await self._call(
             self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS
         )
+        # The start already refused such a ticket, but its author or the tracker's answer may differ by now, and the
+        # body is the agent's prompt.
+        if reason := ticket.get("start_refusal"):
+            raise ApplicationError(reason, type="TicketRefused", non_retryable=True)
+        return ticket
 
     @activity.defn
     async def revoke_secret(self, handle: str) -> bool:

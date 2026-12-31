@@ -450,14 +450,18 @@ export function StartPage() {
               {items.map((ticket) => (
                 <label
                   key={ticket.id}
-                  className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto_auto] cursor-pointer hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring`}
+                  className={`${ROW} grid-cols-[16px_minmax(0,1fr)_auto] md:grid-cols-[16px_minmax(0,1fr)_auto_auto_auto] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring ${
+                    ticket.start_refusal
+                      ? 'cursor-not-allowed opacity-80'
+                      : 'cursor-pointer hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-muted'
+                  }`}
                 >
                   <input
                     type="radio"
                     name="ticket"
                     value={ticket.id}
                     checked={selected === ticket.id}
-                    disabled={start.isPending}
+                    disabled={start.isPending || Boolean(ticket.start_refusal)}
                     onChange={() => {
                       setTicketId(ticket.id)
                       start.reset()
@@ -481,7 +485,12 @@ export function StartPage() {
                   <span className="hidden text-[11px] text-muted-foreground md:block">
                     {details(ticket)}
                   </span>
-                  <ReadyBadge label={ticket.tracker_status} />
+                  <ReadyBadge label={ticket.start_refusal ? 'Refused' : ticket.tracker_status} />
+                  {ticket.start_refusal ? (
+                    <p className="order-5 col-span-full pl-6 text-[11px] text-s-retry">
+                      {ticket.start_refusal}
+                    </p>
+                  ) : null}
                 </label>
               ))}
             </fieldset>

@@ -31,6 +31,8 @@ services:
     environment:
       - TEMPORAL_ADDRESS=temporal:7233
       - SFCT_RUNNER_URL=http://agent-runner:8200
+      # A start reads its ticket from the tracker to refuse one the tracker will not let run; empty is n8n's port.
+      - SFCT_TRACKER_BASE_URL=${SFCT_TRACKER_BASE_URL:-}
       - SFCT_INTEGRATION_KEY=${SFCT_INTEGRATION_KEY:?SFCT_INTEGRATION_KEY must be set}
       # The runner's own key, accepted only on the redeem and status routes of a token handle.
       - SFCT_REDEEM_KEY=${SFCT_REDEEM_KEY:-}

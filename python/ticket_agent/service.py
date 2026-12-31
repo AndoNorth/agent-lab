@@ -18,6 +18,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 import pipelines as pipelines_mod
 import targets
+from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
@@ -90,6 +91,14 @@ class TicketBusy(Exception):
         self.run_id = run_id
 
 
+class TicketRefused(Exception):
+    """The tracker says this ticket may not start a run, and gives the reason a person reads."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
 class InvalidState(Exception):
     """The action does not apply to the run's current state."""
 
@@ -145,7 +154,10 @@ class RunService:
         registry: targets.Registry | None = None,
         harness: str | None = None,
         pipelines: pipelines_mod.Registry | None = None,
+        tracker: IntegrationCaller | None = None,
     ) -> None:
+        # None skips the ticket read at start, which a test with no tracker wants.
+        self._tracker = tracker
         self._pipelines = pipelines
         self._secrets = secrets
         # The deployment's harness. None skips the checks that depend on it, which is what a test with no profile wants.
@@ -209,6 +221,7 @@ class RunService:
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
         ):
             raise InvalidRequest("invalid secret_handle")
+        await self._check_ticket_allowed(ticket_id)
         # start_workflow succeeds with no worker, and the run would then sit unseen, so a start waits for a worker.
         # That is also the more useful answer than a busy ticket, which cannot be acted on while no worker runs.
         if self._check_worker and not await self._worker_online():
@@ -294,6 +307,19 @@ class RunService:
                 raise WorkerUnavailable() from err
             raise
         return run_id
+
+    async def _check_ticket_allowed(self, ticket_id: str) -> None:
+        """Refuses a ticket the tracker marks `start_refusal`. A tracker that cannot be read here is left to the run's
+        own first step, which reads the ticket again and applies the same refusal."""
+        if self._tracker is None:
+            return
+        try:
+            ticket = await self._tracker.call("tracker-get-issue", {"ticket_id": ticket_id})
+        except IntegrationError:
+            return
+        reason = ticket.get("start_refusal") if isinstance(ticket, dict) else None
+        if isinstance(reason, str) and reason:
+            raise TicketRefused(reason)
 
     def targets(self) -> dict:
         """The targets the Start page offers, without project paths or mirror names."""

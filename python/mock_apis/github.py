@@ -118,7 +118,8 @@ def issue_json(owner: str, repo: str, row: sqlite3.Row) -> dict:
         "state": row["state"],
         "labels": _labels(row["labels"]),
         "html_url": _item_url(owner, repo, row),
-        "user": {"login": "mock-user"},
+        "user": {"login": row["author"]},
+        "author_association": row["author_association"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -643,6 +644,67 @@ def set_actions_runs(request: Request, body: dict):
     actions[body.get("branch") or ""] = stored
     request.app.state.gh_actions = actions
     return {"runs": len(runs)}
+
+
+ASSOCIATIONS = (
+    "OWNER",
+    "MEMBER",
+    "COLLABORATOR",
+    "CONTRIBUTOR",
+    "FIRST_TIME_CONTRIBUTOR",
+    "FIRST_TIMER",
+    "MANNEQUIN",
+    "NONE",
+)
+
+
+@admin_router.post("/issue")
+def create_issue(request: Request, body: dict):
+    """Mock-only: opens an issue as a chosen author. GitHub reports who wrote an issue as `author_association`.
+
+    Takes `{title, body?, labels?, login?, author_association?}`; the author defaults to a stranger, since the seeded
+    issues are the owner's. `/_admin/reset` removes it.
+    """
+    title, text = body.get("title"), body.get("body", "")
+    labels = body.get("labels", ["agent:ready"])
+    association = body.get("author_association", "NONE")
+    valid = (
+        isinstance(title, str)
+        and title
+        and isinstance(text, str)
+        and isinstance(labels, list)
+        and all(isinstance(n, str) for n in labels)
+        and association in ASSOCIATIONS
+        and isinstance(body.get("login", "stranger"), str)
+    )
+    if not valid:
+        return JSONResponse(
+            {
+                "error": f"title is a string, labels a list of names, author_association one of {ASSOCIATIONS}"
+            },
+            status_code=400,
+        )
+    now = _now()
+    with request.app.state.db.conn() as conn:
+        cursor = conn.execute(
+            "INSERT INTO gh_items (kind, title, body, labels, created_at, updated_at, author, author_association)"
+            " VALUES ('issue', ?, ?, ?, ?, ?, ?, ?)",
+            (title, text, json.dumps(labels), now, now, body.get("login", "stranger"), association),
+        )
+        for name in labels:
+            conn.execute("INSERT OR IGNORE INTO gh_labels VALUES (?, ?, '')", (name, LABEL_COLOR))
+        row = conn.execute(
+            "SELECT * FROM gh_items WHERE number = ?", (cursor.lastrowid,)
+        ).fetchone()
+    return issue_json("mock", "sandbox", row)
+
+
+@admin_router.delete("/issue/{number}")
+def delete_issue(number: int, request: Request):
+    """Mock-only: removes an issue made with `POST /issue`, so a check leaves the seed as it found it."""
+    with request.app.state.db.conn() as conn:
+        conn.execute("DELETE FROM gh_items WHERE number = ? AND kind = 'issue'", (number,))
+    return {"deleted": number}
 
 
 @admin_router.post("/check-runs")

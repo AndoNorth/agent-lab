@@ -36,6 +36,18 @@ async def test_fetch_ticket_asks_the_tracker_port_by_id(ticket, n8n_results):
     assert n8n.calls == [("tracker-get-issue", {"ticket_id": "HOOK-102"})]
 
 
+async def test_fetch_ticket_fails_a_ticket_the_tracker_refuses_without_retrying(ticket):
+    """Task goal: an issue by a non-collaborator never reaches the agent as a prompt, even if it got past the start."""
+    reason = "Opened by drive-by-dev, who is not the repository owner, a member or a collaborator."
+    n8n = RecordingClient(results={"tracker-get-issue": {**ticket, "start_refusal": reason}})
+
+    with pytest.raises(ApplicationError) as failed:
+        await run(acts(n8n).fetch_ticket, "HOOK-102")
+
+    assert failed.value.non_retryable and failed.value.type == "TicketRefused"
+    assert reason in str(failed.value)
+
+
 async def test_the_activities_use_the_port_each_belongs_to(n8n_results):
     tracker, codehost, llm = (FakeIntegrationClient(results=n8n_results) for _ in range(3))
     a = Activities(tracker, codehost, llm, FakeRunner(), poll_interval_s=0)
