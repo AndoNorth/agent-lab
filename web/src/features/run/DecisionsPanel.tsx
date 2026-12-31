@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { actionError } from '@/lib/actions'
 import { useAct, useArtifact } from '@/lib/queries'
 import type { Decision, DecisionsFile, RunView } from '@/lib/types'
+import { SpecDecisions } from './SpecDecisions'
 import { SpecPreview } from './SpecPreview'
 import { VisualFrame } from './VisualFrame'
 
@@ -34,6 +35,12 @@ function DecisionCard({
           decisionsVersion={decisionsVersion}
           title={`Picture for ${decision.title}`}
         />
+      ) : null}
+      {decision.reason ? (
+        <details className="text-[13px]">
+          <summary className="cursor-pointer text-muted-foreground">Reason</summary>
+          <p>{decision.reason}</p>
+        </details>
       ) : null}
       {decision.options.map((option) => (
         <label key={option.id} className="flex items-start gap-2">
@@ -78,6 +85,7 @@ export function DecisionsPanel({ view }: { view: RunView }) {
   const gate = view.gate?.kind === 'decisions' ? view.gate : null
   const decisionsRef = gate?.artifacts.find((a) => a.name === 'decisions.json')
   const specRef = gate?.artifacts.find((a) => a.name === 'spec.md')
+  const specJsonRef = gate?.artifacts.find((a) => a.name === 'spec.json')
   const found = useArtifact(
     view.run_id,
     'decisions.json',
@@ -124,6 +132,7 @@ export function DecisionsPanel({ view }: { view: RunView }) {
                   onChange={(draft) => setDrafts((all) => ({ ...all, [decision.id]: draft }))}
                 />
               ))}
+              <SpecDecisions runId={view.run_id} specRef={specJsonRef} />
             </div>
             {specRef ? <SpecPreview runId={view.run_id} version={specRef.version} /> : null}
           </div>

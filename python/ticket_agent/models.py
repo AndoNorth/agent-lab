@@ -47,6 +47,7 @@ ACTIONS = (
     "reject_plan",
     "approve_mr",
     "request_changes",
+    "reopen_decisions",
     "extend_budget",
     "pause",
     "resume",

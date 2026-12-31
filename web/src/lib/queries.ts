@@ -209,6 +209,7 @@ export function useAct(runId: string) {
       feedback,
       answers,
       decisions,
+      reopen,
       tokens,
       size,
     }: {
@@ -217,24 +218,28 @@ export function useAct(runId: string) {
       size?: Size
       answers?: { id: string; text: string }[]
       decisions?: DecisionAnswer[]
+      /** The ids of the decisions to ask again. */
+      reopen?: string[]
       tokens?: number
     }) =>
       api.act(
         runId,
         action,
-        decisions
-          ? { answers: decisions }
-          : answers
-            ? { answers }
-            : tokens !== undefined
-              ? { tokens }
-              : feedback === undefined
-                ? size === undefined
-                  ? undefined
-                  : { size }
-                : size === undefined
-                  ? { feedback }
-                  : { feedback, size },
+        reopen
+          ? { decisions: reopen }
+          : decisions
+            ? { answers: decisions }
+            : answers
+              ? { answers }
+              : tokens !== undefined
+                ? { tokens }
+                : feedback === undefined
+                  ? size === undefined
+                    ? undefined
+                    : { size }
+                  : size === undefined
+                    ? { feedback }
+                    : { feedback, size },
       ),
     onSuccess: ({ state }, { action }) => {
       // The list is read from an index that trails the run, so show the new state until the next poll agrees.

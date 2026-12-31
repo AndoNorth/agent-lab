@@ -2173,6 +2173,49 @@ async def test_sending_the_spec_back_revises_it_and_opens_no_new_round(
     assert json.loads(put["content"]) == {"gate": "spec", "text": "Add a rollback section."}
 
 
+async def test_reopening_a_decision_at_the_spec_gate_asks_it_again_in_the_next_round(
+    skip_env, n8n_results, job_result
+):
+    """Speccing story 5: Reopen moves a closed decision into the next round, and a decision the spec does not hold
+    closed, such as a fact, is refused."""
+    rounds = shaping(job_result, [[], ["d1"]])
+
+    def make(job: dict) -> dict:
+        done = rounds(job)
+        if job.get("kind") == "shape":
+            n = int(job["job_id"].rsplit("-", 1)[1])
+            head = {
+                "open": [] if n == 1 else ["d1"],
+                "blocking": [],
+                "version": n,
+                "counts": {"asked": 0, "agent": 1, "fact": 0, "reopened": 0},
+                "held": [],
+                "reopenable": ["d1"] if n == 1 else [],
+            }
+            done["artifacts"].append(
+                {"name": "spec.json", "version": n, "sha256": f"j{n}", "head": head}
+            )
+        return done
+
+    runner = FakeRunner(make)
+    stored_spec(runner)
+    runner.stored[RUN_ID]["answers.json"] = {"version": 2, "content": "{}"}
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await start_shaping(skip_env)
+        view = await reach(handle, SPEC_GATE, 1)
+        assert view.gate["reopenable"] == ["d1"]
+        with pytest.raises(WorkflowUpdateFailedError):
+            await act(handle, "reopen_decisions", {"decisions": ["d9"]})
+        await act(handle, "reopen_decisions", {"decisions": ["d1"]})
+        view = await reach(handle, DECISIONS_GATE, 2)
+        assert view.gate["open"] == ["d1"]
+        await handle.cancel()
+
+    (put,) = [p for p in runner.puts if p["name"] == "reopens.json"]
+    assert json.loads(put["content"]) == {"decisions": ["d1"], "after_answers": 2}
+    assert [j["revise"] for j in shape_jobs(runner)] == [False, False]
+
+
 async def test_after_three_revisions_the_spec_can_only_be_approved(
     skip_env, n8n_results, job_result
 ):

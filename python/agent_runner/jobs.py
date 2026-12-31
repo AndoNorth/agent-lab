@@ -414,6 +414,7 @@ class JobManager:
                 last = answered[-1] if answered else set()
                 before = set().union(*answered) if answered else set()
                 prior = _latest_spec(store, req.run_id)
+                reopens, pending = _reopened(store, req.run_id, answered)
                 if errors := shape_errors(decisions, before, last, settled_ids(prior)):
                     refused["decisions.json"] = errors
                 wanted = {d.visual.artifact for d in decisions.decisions if d.visual}
@@ -445,6 +446,9 @@ class JobManager:
                     files["spec.md"],
                     answered_by=_answerers(store, req.run_id),
                     prior=prior,
+                    reopens=reopens,
+                    pending=pending,
+                    given=_given(store, req.run_id),
                 )
             except TriageError as err:
                 raise FilesRefused({"decisions.json": [str(err)]}) from err
@@ -454,7 +458,13 @@ class JobManager:
                 ("spec.json", spec.model_dump_json(indent=1, exclude_none=True), "engine"),
             ]
 
-        names = ("investigation.md", "decisions.json", "answers.json", "feedback.json")
+        names = (
+            "investigation.md",
+            "decisions.json",
+            "answers.json",
+            "feedback.json",
+            "reopens.json",
+        )
         return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)
 
     async def _artifact_job(
@@ -806,6 +816,9 @@ def _head(name: str, content: str) -> dict:
             "version": spec.version,
             "counts": spec.counts.model_dump(),
             "held": [d.id for d in spec.decisions if d.status == "held"],
+            "reopenable": [
+                d.id for d in spec.decisions if d.tier != "fact" and d.status == "closed"
+            ],
         }
     return {}
 
@@ -834,6 +847,46 @@ def _answerers(store: ArtifactStore | None, run_id: str) -> dict[str, str]:
             for a in json.loads(text)["answers"]:
                 who[a["decision_id"]] = a.get("answered_by", "person")
     return who
+
+
+def _given(store: ArtifactStore | None, run_id: str) -> dict[str, str]:
+    """What each answered decision was answered with, the option id or the person's own words, newest round winning."""
+    given: dict[str, str] = {}
+    if store is None:
+        return given
+    for entry in store.listing(run_id):
+        if entry["name"] != "answers.json":
+            continue
+        for v in entry["versions"]:
+            _, text = store.get(run_id, "answers.json", v["version"])
+            for a in json.loads(text)["answers"]:
+                given[a["decision_id"]] = a.get("option_id") or a.get("text")
+    return given
+
+
+def _reopened(
+    store: ArtifactStore | None, run_id: str, answered: list[set[str]]
+) -> tuple[dict[str, int], set[str]]:
+    """How often a person reopened each decision, and which of them no round of answers has covered since.
+    `answered` is each round of answers, oldest first, so the rounds after `after_answers` are `answered[after:]`."""
+    counts: dict[str, int] = {}
+    pending: set[str] = set()
+    if store is None:
+        return counts, pending
+    for entry in store.listing(run_id):
+        if entry["name"] != "reopens.json":
+            continue
+        for v in entry["versions"]:
+            _, text = store.get(run_id, "reopens.json", v["version"])
+            body = json.loads(text)
+            later = set().union(*answered[body["after_answers"] :])
+            for decision_id in body["decisions"]:
+                counts[decision_id] = counts.get(decision_id, 0) + 1
+                if decision_id not in later:
+                    pending.add(decision_id)
+                else:
+                    pending.discard(decision_id)
+    return counts, pending
 
 
 def _answered(store: ArtifactStore | None, run_id: str) -> list[set[str]]:

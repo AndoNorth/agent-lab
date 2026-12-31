@@ -337,3 +337,54 @@ export function awaitingSpec(overrides: Partial<RunView> = {}): RunView {
     ...overrides,
   })
 }
+
+/** `spec.json` of an invented webhook-signing ticket: two asked decisions, an agent call and a fact. */
+export function specJsonOf(version: number) {
+  const base = {
+    version,
+    parent: version > 1 ? version - 1 : null,
+    decisions: [
+      {
+        id: 'd1',
+        title: 'Which algorithm signs the body?',
+        tier: 'ask',
+        status: version === 1 ? 'open' : 'closed',
+        score: 40,
+        rank: 1,
+        options: [
+          { id: 'a', label: 'HMAC-SHA256', tradeoff: 'Shared secret, simple.' },
+          { id: 'b', label: 'Ed25519', tradeoff: 'No shared secret, more setup.' },
+        ],
+        recommended: 'a',
+        reason: 'Receivers already hold a shared secret.',
+        ...(version === 1 ? {} : { answer: 'b', answered_by: 'person' }),
+      },
+      {
+        id: 'd2',
+        title: 'Which header carries it?',
+        tier: 'agent',
+        status: 'closed',
+        score: 3,
+        rank: 2,
+        options: [
+          { id: 'a', label: 'X-Signature' },
+          { id: 'b', label: 'Authorization' },
+        ],
+        recommended: 'a',
+        answer: 'a',
+        answered_by: 'agent',
+        reason: 'Matches the existing X-Hook-Id header in hooks/send.py:12.',
+      },
+      {
+        id: 'd3',
+        title: 'Language of the sender',
+        tier: 'fact',
+        status: 'closed',
+        score: 8,
+        answer: 'Python',
+        citation: 'hooks/send.py:1',
+      },
+    ],
+  }
+  return artifactOf('spec.json', version, JSON.stringify(base))
+}

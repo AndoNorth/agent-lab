@@ -134,7 +134,7 @@ If the engine answers 409 because the run moved, the card shows the message `act
 | `AWAITING_ANSWER` | Answer | The run page at the question, because an answer is a form |
 | `AWAITING_DECISIONS` | Answer | The run page at the decisions, for the same reason |
 | `AWAITING_INVESTIGATION_APPROVAL` | `approve_investigation`, `request_changes` | A peek with the investigation, then the action |
-| `AWAITING_SPEC_APPROVAL` | `approve_spec`, `request_changes` | A peek with the spec's open points and problems, then the action |
+| `AWAITING_SPEC_APPROVAL` | `approve_spec`, `request_changes`, `reopen_decisions` | A peek with the spec's open points and problems, then the action |
 | `AWAITING_PLAN_APPROVAL` | `approve_plan`, `reject_plan` | A peek with the plan, then the action |
 | `BUDGET_EXCEEDED` | `extend_budget`, `cancel` | The amount, filled with the preset size as the run page does |
 | `FAILED` | `restart`, `cancel` | |
