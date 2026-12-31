@@ -111,3 +111,26 @@ def test_entries_past_the_cap_are_counted_but_not_stored(monkeypatch):
     seqs = [sink(call()) for _ in range(4)]
 
     assert seqs == [1, 2, 3, 4] and len(sink.entries) == 2
+
+
+def test_tool_use_keeps_the_50_largest_keys_and_sums_the_rest_under_other():
+    """Issue #225: each map is capped, so a long session cannot grow the record."""
+    sink = TraceSink()
+    for i in range(60):
+        for _ in range(i + 1):
+            sink(TraceEntry(kind="tool_call", tool=f"mcp__t{i:02d}", args={}))
+
+    calls = sink.tool_use.snapshot()["calls"]
+
+    assert len(calls) == 51 and calls["mcp__t59"] == 60
+    assert calls["other"] == sum(range(1, 11))  # the ten smallest, 1 through 10
+
+
+def test_a_secret_in_a_script_name_never_reaches_the_tool_use_keys():
+    sink = TraceSink(redact=Redactor(["hunter2-secret"]))
+
+    sink(
+        TraceEntry(kind="tool_call", tool="Bash", args={"command": ".claude/run-hunter2-secret.sh"})
+    )
+
+    assert sink.tool_use.snapshot()["scripts"] == {".claude/run-***.sh": 1}

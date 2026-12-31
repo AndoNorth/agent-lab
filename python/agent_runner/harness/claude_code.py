@@ -356,6 +356,8 @@ class _Stream:
         summary = (result.get("result") or "").strip()
         turns = result.get("num_turns") or len(self._messages)
         tail = "\n".join(filter(None, [summary[-1500:], stderr_tail[-500:]]))
+        denials = result.get("permission_denials")
+        denials = denials if isinstance(denials, list) else None
         if code != 0 or result.get("is_error"):
             reason_text = (
                 summary or stderr_tail.strip() or f"claude ended with {result.get('subtype')}"
@@ -371,6 +373,7 @@ class _Stream:
                         cost_usd=cost,
                         log_tail=tail,
                         turns=turns,
+                        permission_denials=denials,
                     )
             if _UPSTREAM_TIMEOUT in seen:
                 return _failed(
@@ -380,9 +383,16 @@ class _Stream:
                     cost_usd=cost,
                     log_tail=tail,
                     turns=turns,
+                    permission_denials=denials,
                 )
             return _failed(
-                "harness_error", reason_text, usage=usage, cost_usd=cost, log_tail=tail, turns=turns
+                "harness_error",
+                reason_text,
+                usage=usage,
+                cost_usd=cost,
+                log_tail=tail,
+                turns=turns,
+                permission_denials=denials,
             )
         if self._retries:
             log.info("claude retried %d model call(s)", self._retries)
@@ -393,4 +403,5 @@ class _Stream:
             cost_usd=cost,
             log_tail=tail,
             turns=turns,
+            permission_denials=denials,
         )

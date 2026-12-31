@@ -658,6 +658,7 @@ async def test_the_trace_is_redacted_and_restarted_with_the_job(settings):
         and "SFCT_GIT_TOKEN=***" in entries[1].result
     )
     assert (result.turns, result.tool_calls) == (2, 1)
+    assert result.tool_use["calls"] == {"Bash": 1} and result.tool_use["refused_partial"] is True
     # A lost job that runs again starts a fresh trace, not one appended to the old run's.
     (secret.jobs_dir / "run-2-aaaaaaaa-implement-1" / "job.json").write_text(
         JobState(state="lost").model_dump_json()
