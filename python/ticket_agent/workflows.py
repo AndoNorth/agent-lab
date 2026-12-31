@@ -293,6 +293,8 @@ class TicketToMrWorkflow:
                     "attempts": r.attempts,
                     "duration_ms": r.duration_ms,
                     "tokens": r.tokens,
+                    # What the step's tools did, kept here because the trace holds 500 entries and 24 hours.
+                    "tool_use": (r.detail or {}).get("tool_use"),
                     # What sent the step round again: a person's typed text, the engine's CI text, or the answers
                     # to a round of questions. None on a row that no loop started.
                     "feedback": r.feedback,

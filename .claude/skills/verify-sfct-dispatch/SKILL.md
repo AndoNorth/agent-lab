@@ -57,7 +57,7 @@ The default script journey and the browser driver need the fake `claude`, becaus
 - a run started with a dummy token through the secret handle and the `haiku` alias: Preflight done, the fake claude's plan on the gate, the plan step naming the model id the session reported (`claude-haiku-5-5`), its turns and as many tool calls as its trace holds, then after approval the implement step done with the same model id, an `Edit` call in the trace, the merge request open from the agent's branch, and the edit on that branch in the bare repo
 - `hc` on the runner is paired with the stand-in
 - the first run's workspace is pinned at a build of the clone's HEAD, as its first job builds it
-- the run's `run.json` names the layer and the commit of its workspace build, with the tool inventory, and gives its plan and implement steps the agent their pipeline names
+- the run's `run.json` names the layer and the commit of its workspace build, with the tool inventory, and gives its plan and implement steps the agent their pipeline names, and the implement step its `tool_use` map
 - the clone then gets a new commit that adds a file the layer lays in, and a second run, started and held at its plan gate, builds the new HEAD: its pin is new and holds the file, and the first run's pin, build and files are unchanged
 - after the runs: no sandbox directory, worktree, run branch or hc session on the host, no Claude Code state (`~/.claude`, `~/.claude.json`, `/tmp/claude-<uid>`) in the lab user's home or `/tmp`, the host's copy clean at the build of the clone's latest HEAD, the dummy token in no file of the host, and `workspace-template/` in this checkout unchanged
 - `scripts/check-token-leak.sh` passes with the hc harness, and also searches the host's files

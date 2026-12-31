@@ -95,6 +95,7 @@ check "run.json names the layer of the run's workspace" "$(jq -r '.workspace.lay
 check "run.json names the clone's HEAD the workspace was built from" "$(jq -r '.workspace.commit' <<<"$record")" "$HEAD_A"
 check "run.json holds the workspace's tool inventory" "$(jq -r '(.workspace.inventory.agents | index("worker")) != null and .workspace.inventory.guard_patterns > 0' <<<"$record")" "true"
 check "run.json gives the plan and implement steps the agent their pipeline names" "$(jq -r '[.steps[] | select(.step == "plan" or .step == "implement") | .agent] | unique | join(",")' <<<"$record")" "worker"
+check "run.json gives the implement step its tool_use, with the fake claude's Edit call counted" "$(jq -r '[.steps[] | select(.step == "implement") | .tool_use.calls.Edit] | map(. // 0) | max' <<<"$record")" "1"
 
 echo "== the stand-in host after the first run"
 host_is_clean
