@@ -262,6 +262,7 @@ class RunService:
                     claude_effort,
                     owner,
                     resolved_pipeline,
+                    mr_format=self._mr_format(target),
                     ci_poll_s=self._ci[0],
                     ci_wait_s=self._ci[1],
                     ci_fix_attempts=self._ci[2],
@@ -367,10 +368,15 @@ class RunService:
             raise InvalidRequest(str(err)) from err
         if not tgt.write:
             raise InvalidRequest(f"target {tgt.id} is read only: a run cannot change it yet")
-        resolved = {"id": tgt.id, "project": tgt.project, "workdir": rel}
-        if tgt.mr:
-            resolved["mr"] = dataclasses.asdict(tgt.mr)
-        return resolved
+        return {"id": tgt.id, "project": tgt.project, "workdir": rel}
+
+    def _mr_format(self, target: str | None) -> dict | None:
+        """The target's mr block as plain values, or the default target's when the run names none."""
+        try:
+            tgt = (self._registry or targets.load()).get(target)
+        except targets.TargetError:
+            return None
+        return dataclasses.asdict(tgt.mr) if tgt.mr else None
 
     async def _running_run(self, ticket_id: str) -> str | None:
         """The id of a run of this ticket that has not finished. The prefix also matches `HOOK-1-x`, so the suffix is checked."""

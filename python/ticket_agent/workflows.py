@@ -455,7 +455,7 @@ class TicketToMrWorkflow:
                 feedback = payload["feedback"]
 
             branch = f"agent/{inp.ticket_id}-{view.run_id[-8:]}"
-            mr_format = self._target.get("mr") if isinstance(self._target, dict) else None
+            mr_format = inp.mr_format
             base = self._digest["default_branch"]
             feedback = None
             round_no = 0

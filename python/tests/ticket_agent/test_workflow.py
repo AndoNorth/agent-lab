@@ -3144,21 +3144,18 @@ async def test_a_run_cannot_start_from_a_spec_the_source_run_never_saved(
 
 
 # Intent: GitHub issue #176, a target's mr block decides the title and body start of the opened merge request.
-MR_TARGET = {
-    **TARGET,
-    "mr": {
-        "title": "{type}({context}): [#{number}] {title}",
-        "body_prefix": "Closes #{number}.",
-        "default_type": "fix",
-        "default_context": "factory",
-        "label_types": [],
-        "contexts": [],
-        "types": [],
-    },
+MR_FORMAT = {
+    "title": "{type}({context}): [#{number}] {title}",
+    "body_prefix": "Closes #{number}.",
+    "default_type": "fix",
+    "default_context": "factory",
+    "label_types": [],
+    "contexts": [],
+    "types": [],
 }
 
 
-async def test_a_target_with_an_mr_block_titles_and_opens_the_merge_request_by_it(
+async def test_a_run_with_an_mr_format_titles_and_opens_the_merge_request_by_it(
     skip_env, n8n_results, job_result
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
@@ -3166,7 +3163,7 @@ async def test_a_target_with_an_mr_block_titles_and_opens_the_merge_request_by_i
     async with worker(skip_env, n8n, runner):
         handle = await skip_env.client.start_workflow(
             TicketToMrWorkflow.run,
-            RunInput("HOOK-102", "200k", target=MR_TARGET),
+            RunInput("HOOK-102", "200k", mr_format=MR_FORMAT),
             id=RUN_ID,
             task_queue=QUEUE,
         )

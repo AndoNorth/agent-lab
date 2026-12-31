@@ -108,6 +108,9 @@ class RunInput:
     # newest spec-only run of the ticket that saved one.
     spec_from: str | None = None
     mirror_max_age_h: float = 24.0
+    # How the merge request title and body start are written, from the target's mr block, or the default target's when
+    # the run names none. Kept apart from `target` so a run with no target still reaches the stack's default repo.
+    mr_format: dict | None = None
 
 
 @dataclass
