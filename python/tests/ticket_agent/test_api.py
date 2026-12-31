@@ -765,6 +765,7 @@ def test_a_metrics_group_outside_the_set_or_window_is_a_422_listing_the_allowed_
             "loops",
             "tools",
             "report",
+            "snapshot",
         ],
     }
     assert window.status_code == 422
@@ -853,3 +854,19 @@ def test_the_sampler_posts_a_report_and_the_resources_route_answers_it(client, m
     assert answer.json()["factory"]["cpu_share"]["value"] == 0.2
     assert client.post("/metrics/samples", json=body, headers={}).status_code == 403
     assert client.get("/metrics/resources?by=pod", headers=HEADERS).status_code == 422
+
+
+def test_the_latest_snapshot_answers_by_both_paths_and_is_a_404_before_one_exists(
+    client, metrics, tmp_path
+):
+    """Metrics story 9 (#197): `/metrics/snapshots/latest`, and `/metrics/snapshot` for the `group=snapshot` webhook."""
+    client.app.state.snapshots = tmp_path
+    assert client.get("/metrics/snapshots/latest", headers=HEADERS).status_code == 404
+    (tmp_path / "metrics-snapshot-2026-12.json").write_text('{"month": "2026-12"}')
+    (tmp_path / "metrics-snapshot-2026-12.md").write_text("# Metrics for 2026-12\n")
+
+    for path in ("/metrics/snapshots/latest", "/metrics/snapshot"):
+        answer = client.get(path, headers=HEADERS)
+        assert answer.status_code == 200
+        assert answer.json()["month"] == "2026-12"
+        assert answer.json()["report"].startswith("# Metrics for")

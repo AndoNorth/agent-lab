@@ -6,6 +6,7 @@ import os
 import time
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,6 +21,7 @@ from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
 from ticket_agent import loop_metrics, resource_metrics
 from ticket_agent import metrics as metrics_mod
+from ticket_agent import snapshots as snapshot_mod
 from ticket_agent.config import Settings
 from ticket_agent.metrics import GROUPS, InvalidQuery, MetricsStore, index_run, job_id_of
 from ticket_agent.models import RunView
@@ -128,11 +130,16 @@ async def _fill_metrics(store: MetricsStore, runner, gateway) -> None:
     log.warning("metrics database left empty: run python -m ticket_agent.metrics rebuild")
 
 
-async def _prune_metrics(store: MetricsStore, days: int, interval_s: float = 86_400) -> None:
-    """Deletes metrics rows past the retention at start-up and then once a day, so the file stops growing."""
+async def _prune_metrics(
+    store: MetricsStore, days: int, snapshots: Path | None = None, interval_s: float = 86_400
+) -> None:
+    """Deletes metrics rows past the retention at start-up and then once a day, so the file stops growing.
+
+    The month just ended is snapshotted first, and its rows stay until that snapshot exists."""
     while True:
         try:
-            deleted = store.prune(days)
+            keep_from = snapshot_mod.write_due(store, snapshots) if snapshots else None
+            deleted = store.prune(days, keep_from)
             log.info(
                 "metrics prune: deleted %d rows older than %d days (%s)",
                 sum(deleted.values()),
@@ -195,7 +202,11 @@ def create_app() -> FastAPI:
             else None
         )
         pruning = asyncio.ensure_future(
-            _prune_metrics(app.state.metrics, settings.metrics_retention_days)
+            _prune_metrics(
+                app.state.metrics,
+                settings.metrics_retention_days,
+                Path(settings.metrics_snapshot_dir) if settings.metrics_snapshot_dir else None,
+            )
         )
         app.state.service = RunService(
             client,
@@ -216,6 +227,9 @@ def create_app() -> FastAPI:
             else None,
         )
         app.state.settings = settings
+        app.state.snapshots = (
+            Path(settings.metrics_snapshot_dir) if settings.metrics_snapshot_dir else None
+        )
         app.state.key = settings.integration_key
         app.state.redeem_key = settings.redeem_key
         yield
@@ -229,6 +243,7 @@ def create_app() -> FastAPI:
     app.state.limiter = ClientLimiter(int(os.environ.get("SFCT_CLIENT_RATE_PER_MIN", "30")))
     app.state.redeem_key = ""
     app.state.metrics = None
+    app.state.snapshots = None
     app.state.runner = None
     app.state.gateway = None
 
@@ -486,6 +501,16 @@ def create_app() -> FastAPI:
     @app.get("/metrics/workspace", dependencies=[Depends(require_key)])
     async def metrics_workspace(request: Request, window: str = "30d"):
         return metrics_store(request).workspace(window)
+
+    @app.get("/metrics/snapshots/latest", dependencies=[Depends(require_key)])
+    @app.get("/metrics/snapshot", dependencies=[Depends(require_key)])
+    async def metrics_snapshot(request: Request):
+        """The latest monthly snapshot. The second path is the one the webhook's `group=snapshot` forwards to."""
+        folder = request.app.state.snapshots
+        found = snapshot_mod.latest(folder) if folder else None
+        if found is None:
+            raise HTTPException(status_code=404, detail={"error": "no_snapshot"})
+        return found
 
     @app.get("/metrics/{group}", dependencies=[Depends(require_key)])
     async def metrics_unknown(group: str):
