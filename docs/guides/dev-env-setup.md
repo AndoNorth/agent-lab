@@ -366,6 +366,25 @@ It spends the Claude token of the person who starts the run, pasted on the Start
   `--claude-token-file FILE` starts the run with the token in a mode-0600 file instead (a `CLAUDE_SUB_TOKEN=` line, read once and never printed), with the same calls the Start page makes.
 - The ambient OAuth refusal stays: a `CLAUDE_CODE_OAUTH_TOKEN` in the shell or an env file stops `stack.sh up`, and the sandbox doctor fails on it.
 
+### Dogfood: this repo's own issue through the factory
+
+`live-pass.sh --dogfood --ticket N` runs one issue of `AndoNorth/agent-lab` (the repo named by `SFCT_GITHUB_REPO`) on the same stand-in route, with the target `agent-lab`.
+It resets and seeds nothing and leaves the pull request open for a person to merge or close.
+
+```bash
+./scripts/create-agent-labels.sh                       # once; leaves labels that exist alone
+./scripts/doctor-dogfood.sh --ticket N --claude-token-file ~/.config/agent-lab/claude.env
+./scripts/live-pass.sh --dogfood --ticket N --claude-token-file ~/.config/agent-lab/claude.env --hold-plan --workdir python --down
+./scripts/live-pass.sh --dogfood --rehearse --down     # the same pass on the mock profile, no account and no token
+```
+
+- The git token is a one-repo token in `~/.config/agent-lab/dogfood.env` (`SFCT_GIT_TOKEN=`, mode 600), or `--git-token-file`. It is read in the process and never printed.
+- `stack.sh live up` takes `SFCT_TARGETS_HOST_FILE=workspaces/agent-lab/targets.yaml` and refuses when that file names a project other than `SFCT_GITHUB_REPO`.
+- The dispatched session is told the target's `verify` commands and may run exactly those. Only plain commands, optionally after one `cd <dir> &&`, can be approved, so a job whose command has a pipe or a redirect fails before a session starts.
+- `--hold-plan` prints the plan and waits for a person to approve it, so the plan can be checked against the issue's acceptance criteria first.
+- After the run: the leak check also searches the pull request and the issue's comments, and `verify-dogfood.sh --wait-ci` reads the pull request's title and its Actions runs through the Actions API.
+- `--rehearse` seeds the local code host from this checkout's HEAD (`SFCT_LOCAL_GIT_SEED=head` on `stack.sh`) and runs one ticket on the file tracker with the fake claude.
+
 An isolated copy (below) works with these scripts as given, after exporting the variables of that section.
 Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `SFCT_STACK_SUFFIX` is set.
 To look at a run page of the copy, `cd web && SFCT_N8N_PROXY=http://localhost:15678 vp dev --port 15173`.

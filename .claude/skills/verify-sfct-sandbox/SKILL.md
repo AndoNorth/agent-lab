@@ -47,6 +47,7 @@ The live profile reads the owner's real env files from this checkout or the main
 
 - The doctor (with `--stand-in`, ssh-keygen and the web app's dependencies replace the Ollama and GPU checks): the env files exist, no stale env name is set, no OAuth token, the model is usable, the live copy's ports are free, the sandbox repo is readable and writable, and `reset-sandbox.sh --dry-run` says the sandbox is clean.
 - The live pass: a reset to a clean sandbox, the live stack up, `check-live.sh` per ticket (the run through the product's own API, both gates, each step compared with GitHub), `verify-sandbox.sh` before and after, the pass's unfinished run cancelled when a check failed, and a reset again.
+- The dogfood pass: `scripts/doctor-dogfood.sh`, then `live-pass.sh --dogfood --ticket N` on `AndoNorth/agent-lab` with the owner's tokens (see dev-env-setup.md, "Dogfood"); `live-pass.sh --dogfood --rehearse` runs it on the mock profile with the local code host seeded from HEAD.
 - The rehearsal: `seed-sandbox.sh` twice against the mock service, the second changing nothing. `verify-sandbox.sh` and `reset-sandbox.sh` need the issue timeline and the branch listing, which the mock does not serve, so only the live pass runs them.
 
 The map is in [features/README.md](features/README.md).
