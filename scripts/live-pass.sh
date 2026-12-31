@@ -145,11 +145,12 @@ for want in "${TICKETS[@]}"; do
     if [ -n "$TOKEN_FILE" ]; then
       # The Start page's own two calls, with the token read from the file into one process's environment only.
       handle="$(CLAUDE_TOKEN="$(grep -m1 '^CLAUDE_SUB_TOKEN=' "$TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\\1\$/\\2/")" jq -n '{value: env.CLAUDE_TOKEN, uses: 8, ttl_s: 3600}' |
-        curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
+        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
       [ -n "$handle" ] || { echo "POST /webhook/secrets returned no handle" >&2; exit 2; }
       run="$(jq -n --arg t "$id" --arg h "$handle" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' |
-        curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | jq -r '.run_id // empty')" || true
-      [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id" >&2; exit 2; }
+        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | tee "${TMPDIR:-/tmp}/live-pass-start.$$" | jq -r '.run_id // empty')" || true
+      [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id: $(cat "${TMPDIR:-/tmp}/live-pass-start.$$" 2>/dev/null)" >&2; rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"; exit 2; }
+      rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"
     elif [ -z "$run" ]; then
       # Runs of earlier passes are still listed (stack.sh live down keeps the Temporal history), so only a run not in this list is the person's new one.
       before="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[]?.run_id]' 2>/dev/null || echo '[]')"
