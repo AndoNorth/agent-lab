@@ -51,6 +51,26 @@ only a proposal: you never answer a decision yourself.
 
 When the files are written, reply with one short sentence. Only the files are read, never your reply."""
 
+# What each spec template asks of the session. Both write the same files, so these words change how the decisions and
+# the spec are composed and never the format above. The workspace's `spec-templates/<id>.md` holds the full template.
+_TEMPLATES = {
+    "decision-cards": (
+        "Spec template: decision cards. Follow spec-templates/decision-cards.md in the AI workspace when it is there. "
+        "Lead the spec with its answer in one short summary, then the decisions. Give each option a tradeoff on "
+        "named qualities where high is better, with a few words for each. Tag the recommended option and the option "
+        "that is as built. Keep each reason to one line."
+    ),
+    "superpowers": (
+        "Spec template: superpowers spec. Follow spec-templates/superpowers.md and the superpowers-spec skill in the "
+        "AI workspace when they are there. The spec covers intent, goals, non-goals, anti-goals, constraints, the "
+        "approaches considered and the chosen design, and no plan breakdown: the build plans from the approved spec. "
+        "The approaches are your first decision, with `approaches` set and one option for each approach. Sort every "
+        "other question by who owns it: already answered in the ticket or the code is a fact with its citation, "
+        "minor and the builder's own is a decision the engine leaves to the agent, and the person's call is an open "
+        "decision with its recommendation."
+    ),
+}
+
 _ANSWERS = (
     "A person answered some decisions in .factory/answers.json (the newest round is the last version) or, "
     "in auto mode, the agent's review did. Close every answered decision (status closed, with its answer), fold the "
@@ -70,6 +90,7 @@ def build_shape_prompt(
     answered: bool,
     revise: bool,
     errors: dict[str, list[str]] | None,
+    spec_template: str | None = None,
 ) -> str:
     parts = [
         "You are shaping a ticket into a spec, from the investigation in .factory/investigation.md, against the "
@@ -86,6 +107,8 @@ def build_shape_prompt(
             "This is the first round. Open the decisions a person has to make before this can be built, and write "
             "the spec as far as the code and the investigation settle it."
         )
+    if spec_template:
+        parts.append(_TEMPLATES[spec_template])
     if errors:
         parts.append(refusal_note(errors))
     parts.append(_FORMAT)

@@ -2616,3 +2616,38 @@ async def test_auto_mode_below_the_threshold_hands_the_spec_to_a_person_after_th
         "agent",
         "agent",
     ]
+
+
+# --- spec templates (Interactive speccing, piece 4) -------------------------------------------------------------------
+
+
+async def test_the_shape_session_follows_the_template_the_run_started_with_and_the_record_keeps_it(
+    skip_env, n8n_results, job_result, auto_contract
+):
+    """The ask: a run keeps the spec template chosen at Start; the shaping session reads it."""
+    pipeline = {
+        "id": "shaped",
+        "name": "Shape, then ticket to merge request",
+        "spec_template": "superpowers",
+        "steps": [{"type": "fetch_ticket"}, {"type": "shape"}, {"type": "approve_spec"}],
+    }
+    runner = FakeRunner(shaping_with_spec(job_result, auto_contract(cites=True)))
+    runner.stored[RUN_ID] = {
+        "spec.md": {"name": "spec.md", "version": 1, "content": SPEC},
+        "spec.json": {"version": 1, "content": auto_contract(cites=True)},
+    }
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput(
+                "HOOK-102", "200k", target=TARGET, shape=True, auto_spec=True, pipeline=pipeline
+            ),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    assert [j["spec_template"] for j in shape_jobs(runner)] == ["superpowers"]
+    assert run_records(runner)[-1]["spec_template"] == "superpowers"

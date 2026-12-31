@@ -1,6 +1,8 @@
 # The default flow with a shaping phase first: a read only session turns the ticket into decisions for a person to
 # answer in rounds, then a spec the person approves. The approved spec is the plan, so there is no plan step.
 id: shaped
+# The spec template the shaping session follows unless the person picks another at Start. See spec-templates/.
+spec_template: decision-cards
 name: Shape, then ticket to merge request
 steps:
   - type: fetch_ticket

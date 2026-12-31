@@ -300,3 +300,33 @@ async def test_a_session_job_clones_a_remote_with_the_stack_credentials(
     await settle(manager, job(sha))
 
     assert (seen["creds"].username, seen["creds"].token) == ("oauth2", "tok-123")
+
+
+@pytest.mark.parametrize(
+    "template,words",
+    [
+        (None, None),
+        ("decision-cards", ["Spec template: decision cards", "tradeoff"]),
+        (
+            "superpowers",
+            ["Spec template: superpowers spec", "no plan breakdown", "`approaches` set"],
+        ),
+    ],
+)
+async def test_each_spec_template_changes_the_prompt_and_none_leaves_it_as_before(
+    settings, store, sha, template, words
+):
+    """The ask: two templates, decision cards and the superpowers spec, over one spec.json."""
+
+    async def script(inp):
+        return wrote(inp, decision("d1"))
+
+    manager, harness = run_shape(settings, store, script, None)
+    result = await settle(manager, job(sha, spec_template=template))
+
+    prompt = harness.inputs[0].task.prompt
+    assert result.outcome == "done"
+    if words is None:
+        assert "Spec template" not in prompt
+    for word in words or ():
+        assert word in prompt

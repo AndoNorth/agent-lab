@@ -41,7 +41,8 @@ export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: st
 export interface TargetList {
 	default: string;
 	targets: { id: string; name: string; kind: string; workdirs: string[]; write: boolean; pipeline?: string }[];
-	pipelines?: { id: string; name: string }[];
+	pipelines?: { id: string; name: string; shapes?: boolean; spec_template?: string }[];
+	spec_templates?: { id: string; name: string }[];
 	default_pipeline?: string | null;
 }
 /** The repos a run can work in, as the Start page reads them. */

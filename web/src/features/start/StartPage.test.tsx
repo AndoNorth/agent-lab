@@ -938,3 +938,65 @@ describe('StartPage pipelines', () => {
     expect(screen.getByLabelText('Pipeline')).toHaveValue('default')
   })
 })
+
+// Interactive speccing, piece 4: the template and auto mode are chosen at Start for a pipeline that shapes.
+describe('StartPage speccing choices', () => {
+  const shaping: TargetList = {
+    ...sandboxOnly,
+    pipelines: [
+      { id: 'default', name: 'Default', shapes: false, spec_template: 'decision-cards' },
+      { id: 'shaped', name: 'Shaped', shapes: true, spec_template: 'decision-cards' },
+    ],
+    default_pipeline: 'shaped',
+    spec_templates: [
+      { id: 'decision-cards', name: 'Decision cards' },
+      { id: 'superpowers', name: 'Superpowers spec' },
+    ],
+  }
+
+  beforeEach(() => {
+    vi.mocked(api.tickets).mockResolvedValue(tickets)
+    vi.mocked(api.targets).mockResolvedValue(shaping)
+    vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-2-aaaaaaaa' })
+    vi.mocked(api.run).mockResolvedValue(runView())
+  })
+
+  it('offers the templates with the pipeline default selected, and sends none until it changes', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    expect(await screen.findByLabelText('Spec template')).toHaveValue('decision-cards')
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    await waitFor(() => expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k'))
+  })
+
+  it('starts with the superpowers template and auto mode when the person picks them', async () => {
+    const user = userEvent.setup()
+    renderAt('/')
+
+    await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+    await user.click(screen.getByRole('radio', { name: /200k/ }))
+    await user.selectOptions(await screen.findByLabelText('Spec template'), 'superpowers')
+    await user.click(screen.getByRole('checkbox', { name: /auto mode/i }))
+    await user.click(screen.getByRole('button', { name: /start run/i }))
+
+    await waitFor(() =>
+      expect(api.startRun).toHaveBeenCalledWith('HOOK-102', '200k', {
+        specTemplate: 'superpowers',
+        autoSpec: true,
+      }),
+    )
+  })
+
+  it('shows neither choice for a pipeline with no shaping phase', async () => {
+    vi.mocked(api.targets).mockResolvedValue({ ...shaping, default_pipeline: 'default' })
+    renderAt('/')
+
+    await screen.findByRole('radio', { name: /HOOK-102/ })
+    expect(screen.queryByLabelText('Spec template')).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /auto mode/i })).not.toBeInTheDocument()
+  })
+})

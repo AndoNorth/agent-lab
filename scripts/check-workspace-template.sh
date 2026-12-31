@@ -9,7 +9,7 @@ fails=0
 fail() { echo "FAIL  $*"; fails=$((fails + 1)); }
 ok() { echo "PASS  $*"; }
 
-for f in AGENTS.md README.md repos/INDEX.md pipelines/default.yaml .claude/preflight.sh .claude/settings.json .claude/agents/worker.md .claude/agents/observer.md .claude/agents/investigator.md .claude/agents/shaper.md domains.yaml locks.yaml intent/README.md adr/README.md .claude/skills/grill-with-docs/SKILL.md .claude/skills/to-spec/SKILL.md .claude/skills/LICENSE-mattpocock-skills pipelines/shaped.yaml pipelines/investigate-first.yaml; do
+for f in AGENTS.md README.md repos/INDEX.md pipelines/default.yaml .claude/preflight.sh .claude/settings.json .claude/agents/worker.md .claude/agents/observer.md .claude/agents/investigator.md .claude/agents/shaper.md domains.yaml locks.yaml intent/README.md adr/README.md .claude/skills/grill-with-docs/SKILL.md .claude/skills/to-spec/SKILL.md .claude/skills/LICENSE-mattpocock-skills pipelines/shaped.yaml pipelines/investigate-first.yaml .claude/skills/superpowers-spec/SKILL.md .claude/skills/LICENSE-superpowers; do
 	[ -f "$dir/$f" ] && ok "$f present" || fail "$f missing"
 done
 for s in "$dir"/.claude/skills/*/SKILL.md; do
@@ -22,6 +22,9 @@ grep -q 'Matt Pocock' "$dir/.claude/skills/LICENSE-mattpocock-skills" && grep -q
 for s in grill-with-docs to-spec; do
 	grep -q 'LICENSE-mattpocock-skills' "$dir/.claude/skills/$s/SKILL.md" && ok "skill $s names its licence" || fail "skill $s must point at LICENSE-mattpocock-skills"
 done
+grep -q 'Jesse Vincent' "$dir/.claude/skills/LICENSE-superpowers" && grep -q 'MIT License' "$dir/.claude/skills/LICENSE-superpowers" \
+	&& grep -q 'LICENSE-superpowers' "$dir/.claude/skills/superpowers-spec/SKILL.md" \
+	&& ok "the superpowers-spec skill keeps its MIT licence and attribution" || fail "superpowers-spec must point at the upstream MIT licence with its attribution"
 [ "$(readlink "$dir/.claude/CLAUDE.md" 2>/dev/null)" = "../AGENTS.md" ] && ok ".claude/CLAUDE.md links to AGENTS.md" || fail ".claude/CLAUDE.md must be a symlink to ../AGENTS.md, or Claude Code never loads AGENTS.md"
 [ -x "$dir/.claude/preflight.sh" ] && ok "preflight.sh is executable" || fail "preflight.sh is not executable"
 
@@ -42,6 +45,11 @@ try:
 except pipelines.PipelineError as e:
     print(f"FAIL  {e}")
     sys.exit(1)
+for t in pipelines.SPEC_TEMPLATES:
+    if not (d / "spec-templates" / f"{t}.md").is_file():
+        print(f"FAIL  spec template {t} has no spec-templates/{t}.md")
+        sys.exit(1)
+print(f"PASS  every spec template has its file ({', '.join(pipelines.SPEC_TEMPLATES)})")
 print(f"PASS  pipelines valid ({len(reg.pipelines)}), step types known, agents exist")
 PY
 ) || fails=$((fails + 1))

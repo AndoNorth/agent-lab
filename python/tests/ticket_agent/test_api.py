@@ -42,8 +42,11 @@ class FakeService:
         claude_effort=None,
         owner=None,
         pipeline=None,
+        spec_template=None,
+        auto_spec=False,
     ) -> str:
         self.targeting = (target, workdir)
+        self.speccing = (spec_template, auto_spec)
         self.owner = owner
         if secret_handle is not None and self.secrets.expires_in(secret_handle) is None:
             raise InvalidRequest("invalid secret_handle")
@@ -198,6 +201,23 @@ def test_start_passes_the_target_and_workdir_to_the_service(client, service):
 
     assert response.status_code == 202
     assert service.targeting == ("syntrix-code", "ui")
+
+
+def test_start_passes_the_spec_template_and_auto_mode_to_the_service(client, service):
+    """Interactive speccing piece 4: the Start page picks a template and may turn auto mode on."""
+    response = client.post(
+        "/runs",
+        json={
+            "ticket_id": "HOOK-102",
+            "budget_preset": "200k",
+            "spec_template": "superpowers",
+            "auto_spec": True,
+        },
+        headers=HEADERS,
+    )
+
+    assert response.status_code == 202
+    assert service.speccing == ("superpowers", True)
 
 
 def test_targets_lists_what_the_start_page_offers(client, service):

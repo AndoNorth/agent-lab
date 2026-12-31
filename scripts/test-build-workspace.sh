@@ -43,7 +43,7 @@ same "the build file names the layer" "agent-lab" "$(jq -r .layer "$dest/.worksp
 [ ! -e "$dest/.deployed-from" ] && ok "a build leaves no .deployed-from" || fail ".deployed-from is still written"
 git -C "$dest" ls-files --error-unmatch .workspace-build.json >/dev/null 2>&1 && ok "the build file is committed, so a sandbox cut from the copy holds it" || fail "the build file is not committed"
 same "the inventory lists the template's agents" '["investigator","observer","shaper","worker"]' "$(jq -c .inventory.agents "$dest/.workspace-build.json")"
-same "the inventory lists the template's skills" '["grill-with-docs","to-spec"]' "$(jq -c .inventory.skills "$dest/.workspace-build.json")"
+same "the inventory lists the template's skills" '["grill-with-docs","superpowers-spec","to-spec"]' "$(jq -c .inventory.skills "$dest/.workspace-build.json")"
 same "the inventory lists hook scripts" '["deny-dangerous.sh","local-cases.sh","test-guard.sh"]' "$(jq -c .inventory.hook_scripts "$dest/.workspace-build.json")"
 same "the inventory lists the scripts under .claude" '["platform-preflight.sh","preflight.sh"]' "$(jq -c .inventory.scripts "$dest/.workspace-build.json")"
 same "the guard's pattern count is the non-comment lines of both pattern files" \

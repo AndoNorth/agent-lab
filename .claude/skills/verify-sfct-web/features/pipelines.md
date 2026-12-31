@@ -24,3 +24,9 @@ It skips itself on a stack that offers one pipeline and on the JIRA tracker.
 - Select by the label `Pipeline`.
 - The mock stack reads pipelines from `workspace-template/pipelines` through `SFCT_PIPELINES_DIR`.
 - The run is left at the decisions gate and cancelled at the end, because an open run keeps its ticket busy.
+
+## Spec template and auto mode
+
+- A pipeline with a shaping phase makes the Start page show a Spec template select (the targets route's `spec_templates`, the pipeline's own `spec_template` chosen) and an Auto mode checkbox. A pipeline without one shows neither.
+- An untouched template select sends no `spec_template`. A picked one sends it, and auto mode sends `auto_spec: true`. The run's `pipeline.spec_template` is what the session follows.
+- Journey: "Spec templates: Start offers a template and auto mode for a shaping pipeline, and the run keeps what was chosen".

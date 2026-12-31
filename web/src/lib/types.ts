@@ -346,6 +346,16 @@ export interface Target {
 export interface PipelineChoice {
   id: string
   name: string
+  /** The pipeline has a shaping phase, so the person may pick a spec template and auto mode. */
+  shapes?: boolean
+  /** The template the pipeline follows unless the person picks another. */
+  spec_template?: string
+}
+
+/** A spec template the Start page offers for a shaping pipeline. */
+export interface SpecTemplateChoice {
+  id: string
+  name: string
 }
 
 export interface TargetList {
@@ -353,6 +363,7 @@ export interface TargetList {
   targets: Target[]
   pipelines?: PipelineChoice[]
   default_pipeline?: string | null
+  spec_templates?: SpecTemplateChoice[]
 }
 
 export const CLAUDE_MODELS = ['haiku', 'sonnet', 'opus'] as const
