@@ -156,7 +156,7 @@ One formula covers every kind, including a kind a new pipeline adds.
 | Plan send-back | `approve_plan`, action `reject_plan` | none | The rerun row's `feedback` | The plan step's agent file and the repo card's context. Repeated send-backs: a pipeline with `investigate` or `shape` before `plan` |
 | Merge request send-back | `review_mr`, action `request_changes` | none | The rerun row's `feedback` | The implement step's agent file, the target's `verify` commands, the repo card's conventions |
 | Investigation rework | `approve_investigation`, action `request_changes` | `MAX_INVESTIGATION_REWORKS`, 3 | The rerun row's `feedback`, also kept in `feedback.json` | `.claude/agents/investigator.md` |
-| Spec revision | `approve_spec`, action `request_changes` | `MAX_SPEC_REVISIONS`, 3 | The run's `feedback.json`: the rerun `shape` row gets no `feedback` | `.claude/agents/shaper.md` |
+| Spec revision | `approve_spec`, action `request_changes` | `MAX_SPEC_REVISIONS`, 3 | The rerun `shape` row's `feedback`, also kept in `feedback.json` | `.claude/agents/shaper.md` |
 | Question round | `answer` | `MAX_QUESTION_ROUNDS`, 2 per phase | The answers the rerun row adds to the row before it of the same step: a row's `answers` hold every answer of its phase so far, each question with its answer | The repo card and `AGENTS.append.md`: an answer given in two runs is a fact the workspace should hold |
 | Decision round | `answer_decisions` | `MAX_DECISION_ROUNDS`, 3 | The run's `decisions.json` artifact and the answers `record_answers` stores. `recommendation_overrides` counts the answers that left the recommendation | The repo card, when a decision gets the same answer in two runs. `.claude/agents/shaper.md`, when answers often leave its recommendation |
 | CI fix | `watch_ci` with CI failing | The run's `ci_fix_attempts`, 2 by default | The failing check names in the `watch_ci` row's `detail.checks` | That check in the target's `verify` list in the layer's `targets.yaml`, and in `.claude/platform-preflight.sh` when the check failed for a missing tool |
@@ -175,11 +175,11 @@ Each kind is measured per project, in the window, and grouped `by=kind`, `step`,
 | Cost added | The rerun rows' `cost_usd` | S, R new (story 1) |
 | Tokens on retried attempts | Tokens of the attempts that failed before the attempt that returned, per step and per run, for sizing models. For a job the gateway counts, the row already holds them: `_settled` and `llm_plan` replace the job's usage with the ledger total for its job id, which every attempt shares. For any other job a row's `tokens` comes only from the attempt that returned (`_spend` in `workflows.py`), so those tokens are on no row today. | The ledger total for gateway-counted jobs; per-attempt token rows for the rest, new (story 15) |
 | Ceiling hits | Runs where the kind reached its ceiling: for a CI fix a failed `watch_ci` row whose `last_error` says the fix attempts are spent, for a question round a phase whose `rounds` count equals `MAX_QUESTION_ROUNDS` | S, R new |
-| Causes | The latest ten causes of the kind, newest first. Fixed names (check names, error kinds) are counted. Free text (feedback, questions) is listed and never grouped by a model. | S, R new (story 11) |
+| Causes | The latest ten causes of the kind, newest first. Fixed names (check names, error kinds) are counted. Free text (feedback, questions) is listed and never grouped by a model. | S, R |
 | Lead time per ticket | Per step, the visits per ticket (the step's rows across the ticket's runs, return trips counted) times the mean hours per visit. The products add up to the time the ticket's rows took, and the largest names the step that takes the time. | S, R new (story 1) |
 | Time and tokens per run | Medians over `COMPLETED` runs only, so failed runs do not pull them down, as the kit's `run_minutes` and `run_tokens` do. Time runs from the first row's `started_at` to the end of the last row, and tokens are the run's `tokens`. | R new (story 1) |
 
-`run.json` holds the step rows in order today, so every kind can be counted from it. It does not hold a step row's `feedback` or `answers`, so story 11 adds them for the causes.
+`run.json` holds the step rows in order today, so every kind can be counted from it. It also holds each step row's `feedback` and `answers`, which are the causes (story 11).
 
 ### Tools
 

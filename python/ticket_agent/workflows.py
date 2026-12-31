@@ -293,6 +293,10 @@ class TicketToMrWorkflow:
                     "attempts": r.attempts,
                     "duration_ms": r.duration_ms,
                     "tokens": r.tokens,
+                    # What sent the step round again: a person's typed text, the engine's CI text, or the answers
+                    # to a round of questions. None on a row that no loop started.
+                    "feedback": r.feedback,
+                    "answers": r.answers,
                 }
                 for r in view.steps
             ],
@@ -688,6 +692,7 @@ class TicketToMrWorkflow:
         the next session reads them. After the round cap, or once the spec has been sent back, no new round opens."""
         view = self._view
         rounds, revise = 0, False
+        feedback = None
         while True:
             found = await self._step(
                 Step.shape,
@@ -705,6 +710,7 @@ class TicketToMrWorkflow:
                     kind="implement",
                 ),
                 phase="plan",
+                feedback=feedback,
             )
             refs = {a["name"]: a for a in found["artifacts"]}
             open_ids = refs["decisions.json"]["head"]["open"]
