@@ -12,7 +12,8 @@
 #   --branch NAME       a branch that exists on the code host, for the pull request checks (default
 #                       agent/check-ports-<time> with --mock-admin, otherwise those checks are skipped)
 #   --mock-admin URL    the mock service's /_admin URL. Turns on the rate-limit mapping check, which uses
-#                       failure injection and so cannot run against a real service
+#                       failure injection and so cannot run against a real service. Also turns on the author checks,
+#                       which make issues by other authors on the mock GitHub
 #
 # Examples:
 #   ./scripts/check-ports.sh http://localhost:5678/webhook/int http://localhost:5678/webhook/int \
@@ -92,6 +93,33 @@ READ_ONLY="$(jq -r '.read_only // false' <<<"$BODY")"
 call "$TRACKER" tracker-list-issues '{"status":"ready","limit":5}'
 expect "tracker-list-issues returns TicketSummary rows without a body" 200 \
   'type == "array" and length <= 5 and all(.[]; has("id") and has("key") and has("title") and (has("body") | not))'
+
+# A tracker that knows who wrote a ticket refuses one by an untrusted author with a plain reason; the mock GitHub can
+# make issues by any author_association. The ticket under check is the owner's, so it carries no refusal.
+if [ -n "$MOCK_ADMIN" ]; then
+  call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$TICKET\"}"
+  expect "a ticket by the repository owner carries no start_refusal" 200 '(has("start_refusal") | not)'
+  made=()
+  for assoc in NONE MEMBER COLLABORATOR; do
+    n="$(curl -s -X POST "$MOCK_ADMIN/github/issue" -H 'Content-Type: application/json' \
+      -d "{\"title\":\"port check, $assoc author\",\"login\":\"port-check-$assoc\",\"author_association\":\"$assoc\"}" | jq -r '.number')"
+    made+=("$n")
+    call "$TRACKER" tracker-get-issue "{\"ticket_id\":\"$n\"}"
+    if [ "$assoc" = NONE ]; then
+      expect "tracker-get-issue gives a ticket by a stranger a start_refusal that names the author" 200 \
+        '(.start_refusal | type == "string") and (.start_refusal | contains("port-check-NONE")) and .title == "port check, NONE author"'
+    else
+      expect "tracker-get-issue gives a ticket by a $assoc no start_refusal" 200 '(has("start_refusal") | not)'
+    fi
+  done
+  call "$TRACKER" tracker-list-issues '{"status":"ready","limit":100}'
+  # Only the tickets made here are judged, so an issue left in a kept mock by another check does not count.
+  expect "tracker-list-issues marks the stranger's ticket with a start_refusal and not the member's or collaborator's" 200 \
+    "[.[] | select(.id == \"${made[0]}\" or .id == \"${made[1]}\" or .id == \"${made[2]}\") | {id, refused: has(\"start_refusal\")}] == [{id: \"${made[0]}\", refused: true}, {id: \"${made[1]}\", refused: false}, {id: \"${made[2]}\", refused: false}]"
+  for n in "${made[@]}"; do curl -s -X DELETE "$MOCK_ADMIN/github/issue/$n" >/dev/null; done
+else
+  skip "the author checks need --mock-admin (a mock GitHub that can make issues by other authors)"
+fi
 
 call "$TRACKER" tracker-get-issue '{"ticket_id":"99999999"}'
 expect "an unknown ticket is a non-retryable 404" 404 '.error.retryable == false and .error.status == 404'

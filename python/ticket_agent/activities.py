@@ -218,9 +218,14 @@ class Activities:
 
     @activity.defn
     async def fetch_ticket(self, ticket_id: str) -> dict:
-        return await self._call(
+        ticket = await self._call(
             self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS
         )
+        # The start fails open when the tracker cannot be read, and the author's association may have changed since,
+        # so this read is what keeps a stranger's issue body from the agent: the body is its prompt.
+        if reason := ticket.get("start_refusal"):
+            raise ApplicationError(reason, type="TicketRefused", non_retryable=True)
+        return ticket
 
     @activity.defn
     async def revoke_secret(self, handle: str) -> bool:

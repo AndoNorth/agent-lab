@@ -20,6 +20,7 @@ from ticket_agent.service import (
     ResumeLocked,
     RunnerUnavailable,
     TicketBusy,
+    TicketRefused,
     WorkerUnavailable,
 )
 
@@ -61,6 +62,8 @@ class FakeService:
             raise InvalidRequest("invalid ticket_id")
         if ticket_id == "busy":
             raise TicketBusy("run-busy-bbbbbbbb")
+        if ticket_id == "stranger":
+            raise TicketRefused("Opened by a-stranger, who is not the repository owner.")
         if ticket_id == "capped":
             raise RateLimited(
                 "rate_cap", {"error": "rate_cap", "used": 5, "cap": 5, "retry_after_s": 120}
@@ -870,3 +873,15 @@ def test_the_latest_snapshot_answers_by_both_paths_and_is_a_404_before_one_exist
         assert answer.status_code == 200
         assert answer.json()["month"] == "2026-12"
         assert answer.json()["report"].startswith("# Metrics for")
+
+
+def test_start_on_a_ticket_the_tracker_refuses_is_a_403_with_its_reason(client):
+    response = client.post(
+        "/runs", json={"ticket_id": "stranger", "budget_preset": "200k"}, headers=HEADERS
+    )
+
+    assert response.status_code == 403
+    assert response.json() == {
+        "error": "ticket_refused",
+        "message": "Opened by a-stranger, who is not the repository owner.",
+    }

@@ -749,6 +749,40 @@ describe('StartPage targets', () => {
       expect(screen.getAllByText('cache only')).toHaveLength(2)
     })
 
+    it('shows why a ticket cannot start, and does not let it be picked', async () => {
+      const reason =
+        'Opened by drive-by-dev, who is not the repository owner, a member or a collaborator, so the agent will not take its text as a prompt.'
+      vi.mocked(api.tickets).mockResolvedValue([
+        tickets[0],
+        { ...tickets[1], start_refusal: reason },
+      ])
+      const user = userEvent.setup()
+      renderAt('/')
+
+      const refused = await screen.findByRole('radio', { name: /BILL-203/ })
+      expect(refused).toBeDisabled()
+      expect(screen.getByText(reason)).toBeInTheDocument()
+      expect(screen.getByText('Refused')).toBeInTheDocument()
+      await user.click(refused)
+      expect(refused).not.toBeChecked()
+      expect(screen.getByRole('radio', { name: /HOOK-102/ })).toBeEnabled()
+    })
+
+    it('shows the reason the server gave when it refuses a start', async () => {
+      const reason = 'Opened by drive-by-dev, who is not the repository owner.'
+      vi.mocked(api.startRun).mockRejectedValue(
+        new ApiError(403, { error: 'ticket_refused', message: reason }),
+      )
+      const user = userEvent.setup()
+      renderAt('/')
+
+      await user.click(await screen.findByRole('radio', { name: /HOOK-102/ }))
+      await user.click(screen.getByRole('radio', { name: /200k/ }))
+      await user.click(screen.getByRole('button', { name: /^Start/ }))
+
+      expect(await screen.findByText(new RegExp(reason))).toBeInTheDocument()
+    })
+
     it('shows no stale note for a plain cache hit', async () => {
       vi.mocked(api.tickets).mockResolvedValue(
         tickets.map((t) => ({

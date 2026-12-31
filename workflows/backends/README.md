@@ -32,6 +32,10 @@ workflows/backends/<backend>/int-codehost-comment-mr.json
 A backend that is not an n8n folder runs as a service instead: set `SFCT_TRACKER_BASE_URL` or `SFCT_CODEHOST_BASE_URL` to its URL, and it answers the same operations.
 Credentials that a backend needs are `__CRED_*__` placeholders in its JSON, resolved by the deploy script (see how `__CRED_GITHUB_TOKEN__` is written from `GITHUB_TOKEN`, which `export_git_tool_token` fills from `SFCT_GIT_TOKEN`; a new code host adds its case there).
 
+The issue body is the agent's prompt, so the GitHub tracker sets `start_refusal` on an issue whose `author_association` is not `OWNER`, `MEMBER` or `COLLABORATOR` (and on one that carries none).
+The Start page shows the reason and does not offer the ticket, the wrapper refuses its start with a 403 `ticket_refused` carrying it, and the run's first step fails a ticket that reached it anyway.
+Comments are not read, so they are not checked. `check-ports.sh --mock-admin` makes issues by each author kind on the mock GitHub (`POST /_admin/github/issue`) and asserts it.
+
 `gitlab` is the second n8n folder: it goes through `lib-gitlab-request` the way `github` goes through `lib-github-request`, maps GitLab's failures in `lib-integration-response`, and has its own fake in `python/mock_apis/gitlab.py` with `check-gitlab.sh` for what the neutral contract does not cover.
 A code host that reports CI returns it as `ci` on the Mr (`passing`, `failing` or `pending`, left out when there is no pipeline), which `check-ports.sh` checks for shape.
 GitLab's `head_pipeline.status` becomes `ci` in the `Shape` code of `int-codehost-get-mr`.
@@ -47,7 +51,7 @@ It is also the shortest model to copy for another backend that is not an n8n fol
 
 | Operation | Input | Answer |
 |---|---|---|
-| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria`, and `read_only: true` on a tracker the agent never writes to |
+| `tracker-get-issue` | `ticket_id` | a Ticket: `id`, `key`, `title`, `body`, `url`, `status`, `labels`, `acceptance_criteria`, `read_only: true` on a tracker the agent never writes to, and `start_refusal` (a plain reason) on a ticket that may not start a run |
 | `tracker-list-issues` | `status`, `limit` | TicketSummary rows: the same fields without `body` |
 | `tracker-comment` | `ticket_id`, `body`, `marker` | `comment_id`. A second call with the same `marker` updates that comment in place. A read-only tracker answers the read-only result instead. |
 | `tracker-set-status` | `ticket_id`, `status` | the status. It converges: the ticket ends with exactly one `agent:*`-style status, whatever it had. A read-only tracker answers the read-only result instead. |

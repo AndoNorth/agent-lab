@@ -16,6 +16,7 @@ from temporalio.client import Client
 
 import pipelines as pipelines_mod
 from engine_version import engine_version
+from n8n_integration.client import IntegrationClient
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
@@ -36,6 +37,7 @@ from ticket_agent.service import (
     RunnerUnavailable,
     RunService,
     TicketBusy,
+    TicketRefused,
     WorkerUnavailable,
 )
 
@@ -225,6 +227,7 @@ def create_app() -> FastAPI:
             pipelines=pipelines_mod.load_dir(settings.pipelines_dir)
             if settings.pipelines_dir
             else None,
+            tracker=IntegrationClient(settings.tracker_base_url, settings.integration_key),
         )
         app.state.settings = settings
         app.state.snapshots = (
@@ -283,6 +286,12 @@ def create_app() -> FastAPI:
     @app.exception_handler(TicketBusy)
     async def busy(request: Request, exc: TicketBusy):
         return JSONResponse(status_code=409, content={"error": "ticket_busy", "run_id": exc.run_id})
+
+    @app.exception_handler(TicketRefused)
+    async def ticket_refused(request: Request, exc: TicketRefused):
+        return JSONResponse(
+            status_code=403, content={"error": "ticket_refused", "message": exc.reason}
+        )
 
     @app.exception_handler(WorkerUnavailable)
     async def unavailable(request: Request, exc: WorkerUnavailable):
