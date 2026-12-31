@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 # The tables are an index of `run.json`, so a change to them bumps this, drops them and rebuilds them from the
 # artifact store instead of migrating rows.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE runs (
@@ -70,6 +70,7 @@ CREATE TABLE steps (
   output_tokens INTEGER,
   ledger_input_tokens INTEGER,
   ledger_output_tokens INTEGER,
+  ledger_estimated INTEGER,
   workspace_build TEXT,
   agent TEXT,
   loop_kind TEXT,
@@ -482,6 +483,7 @@ class MetricsStore:
             detail.get("output_tokens"),
             used["input_tokens"] if used else None,
             used["output_tokens"] if used else None,
+            int(bool(used.get("estimated"))) if used else None,
             _build_id(detail.get("workspace") or None) or run_build,
             row.get("agent"),
             kind,
@@ -610,6 +612,7 @@ class MetricsStore:
                 round(cost / len(runs), 6) if runs else None, "usd", "down", "run_json"
             ),
         }
+        answer["ledger_check"] = _ledger_check(steps)
         if by == "run":
             by_run: dict[str, list[sqlite3.Row]] = {}
             for s in steps:
@@ -874,6 +877,36 @@ def _ledger_total(steps: list[sqlite3.Row]) -> int | None:
         if s["ledger_input_tokens"] is not None
     ]
     return sum(found) if found else None
+
+
+# A gap between the ledger and the step rows above this share of the ledger's tokens is a warning.
+LEDGER_GAP = 0.05
+
+
+def _ledger_check(steps: list[sqlite3.Row]) -> dict:
+    """The gateway's token total beside the step rows' own `input_tokens` plus `output_tokens`, over the rows whose job
+    the gateway counted. `run.json` tokens also count cache tokens, which the ledger does not, so they are not used."""
+    jobs: dict[str, tuple[int, int, bool]] = {}
+    for s in steps:
+        if s["ledger_input_tokens"] is None or s["input_tokens"] is None or not s["job_id"]:
+            continue
+        # A job's attempts share one job id and one ledger total, so a job is compared once.
+        jobs[s["job_id"]] = (
+            s["ledger_input_tokens"] + s["ledger_output_tokens"],
+            s["input_tokens"] + (s["output_tokens"] or 0),
+            bool(s["ledger_estimated"]),
+        )
+    ledger = sum(j[0] for j in jobs.values())
+    rows = sum(j[1] for j in jobs.values())
+    gap = abs(ledger - rows) / ledger if ledger else (0.0 if not rows else 1.0)
+    return {
+        "jobs": metric(len(jobs), "count", "neither", "ledger"),
+        "ledger_tokens": metric(ledger, "tokens", "neither", "ledger"),
+        "step_tokens": metric(rows, "tokens", "neither", "step_rows"),
+        "gap": metric(round(gap, 4), "share", "down", "ledger", partial=not jobs),
+        "warning": gap > LEDGER_GAP,
+        "estimated": any(j[2] for j in jobs.values()),
+    }
 
 
 def _per_step(steps: list[sqlite3.Row]) -> list[dict]:

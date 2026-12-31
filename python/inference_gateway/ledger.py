@@ -4,7 +4,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-_STEP = re.compile(r"-(plan|implement)-\d+$")
+_STEP = re.compile(r"-([a-z][a-z_]*)-\d+$")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls (
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS allowances (
 
 
 def step_of(job_id: str) -> str:
-    """`plan` or `implement`, read off a job id of the form `<run_id>-<step>-<n>`."""
+    """The step name, read off a job id of the form `<run_id>-<step>-<n>`."""
     match = _STEP.search(job_id)
     return match.group(1) if match else ""
 
@@ -97,6 +97,30 @@ class Ledger:
                 (since,),
             )
             return cur.fetchall()
+
+    def calls_page(self, since: float, after: int, limit: int) -> list[dict]:
+        """Calls finished at or after `since` with an id above `after`, oldest first, at most `limit`.
+
+        The id is the cursor: a call written during paging gets a later id, so no page skips or repeats a row.
+        """
+        with self._lock:
+            cur = self._db.execute(
+                "SELECT id, ts, run_id, job_id, step, model, input_tokens, output_tokens, status, estimated"
+                " FROM calls WHERE ts >= ? AND id > ? ORDER BY id LIMIT ?",
+                (since, after, limit),
+            )
+            names = [c[0] for c in cur.description]
+            rows = [dict(zip(names, r, strict=True)) for r in cur.fetchall()]
+        for row in rows:
+            row["estimated"] = bool(row["estimated"])
+        return rows
+
+    def delete_before(self, cutoff: float) -> int:
+        """Deletes the calls finished before `cutoff` and returns how many. Allowances are not calls and stay."""
+        with self._lock:
+            cur = self._db.execute("DELETE FROM calls WHERE ts < ?", (cutoff,))
+            self._db.commit()
+            return cur.rowcount
 
     def set_allowance(self, run_id: str, job_id: str, tokens: int) -> int:
         """Records the allowance of a job once. A second call changes nothing and returns what is stored."""

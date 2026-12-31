@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import time
@@ -5,7 +6,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, Header, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -36,6 +37,18 @@ class Forbidden(Exception):
     pass
 
 
+DAY_S = 86_400
+log = logging.getLogger("inference_gateway")
+
+
+async def _prune_daily(gateway: Gateway, days: int, clock: Callable[[], float]) -> None:
+    """Deletes ledger rows older than `days` at start-up and then once a day, so the file stops growing."""
+    while True:
+        deleted = gateway.ledger.delete_before(clock() - days * DAY_S)
+        log.info("ledger prune: deleted %d calls older than %d days", deleted, days)
+        await asyncio.sleep(DAY_S)
+
+
 def create_app(
     settings: Settings | None = None,
     env: dict[str, str] | None = None,
@@ -52,7 +65,11 @@ def create_app(
         require_model_keys(s.models, e)
         logging.basicConfig(level=logging.INFO)
         app.state.gateway = Gateway(s, e, clock=clock, transport=transport)
+        prune = asyncio.create_task(
+            _prune_daily(app.state.gateway, s.metrics_retention_days, clock)
+        )
         yield
+        prune.cancel()
         await app.state.gateway.aclose()
 
     app = FastAPI(title="inference-gateway", lifespan=lifespan)
@@ -114,5 +131,16 @@ def create_app(
             "requests": u.requests,
             "estimated": u.estimated,
         }
+
+    @app.get("/usage/calls", dependencies=[Depends(require_key)])
+    async def calls(
+        request: Request,
+        since: float = Query(default=0, ge=0),
+        after: int = Query(default=0, ge=0),
+        limit: int = Query(default=500, ge=1, le=1000),
+    ):
+        """Ledger rows in pages. `next_after` is the cursor of the next page, or null on the last."""
+        rows = request.app.state.gateway.ledger.calls_page(since, after, limit)
+        return {"calls": rows, "next_after": rows[-1]["id"] if len(rows) == limit else None}
 
     return app

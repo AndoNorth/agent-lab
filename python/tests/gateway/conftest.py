@@ -199,6 +199,7 @@ async def stack_of(tmp_path, up: Upstream, clock: Clock, **overrides):
             queue_wait_s=overrides.pop("queue_wait_s", 5.0),
             upstream_timeout_s=overrides.pop("upstream_timeout_s", 5.0),
             models={},
+            metrics_retention_days=overrides.pop("metrics_retention_days", 30),
         )
         env = {
             "SFCT_MOCK_LLM_URL": f"{up_url}/llm",
