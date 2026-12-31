@@ -14,6 +14,8 @@ def reset(request: Request):
     request.app.state.new_mr_pipeline = None
     request.app.state.gh_checks = {}
     request.app.state.gh_checks_forbidden = False
+    request.app.state.gh_actions = {}
+    request.app.state.gh_actions_forbidden = False
     request.app.state.gl_jobs = {}
     return {"status": "reset", "tickets": db.count(), "issues": db.count_issues()}
 

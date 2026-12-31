@@ -80,7 +80,7 @@ The agent runner has no route to n8n, the wrapper or Temporal: it sits on its ow
 The live profile writes to one repo, set by `SFCT_GITHUB_REPO` (default `AndoNorth/ai-atm-sandbox`).
 Create a fine-grained personal access token restricted to that repo with Issues, Pull requests and Contents (all read and write).
 Put it in `stacks/ticket-agent/.env` as `SFCT_GIT_TOKEN`, the only token to set.
-A fine-grained token cannot read a pull request's check runs, because GitHub gives it no Checks permission: the run then reads the pull request without its CI checks, and CI-fix feedback on GitHub needs a classic token with `repo` scope.
+A fine-grained token cannot read a pull request's check runs, because GitHub gives it no Checks permission. The pull request read then falls back to the head commit's GitHub Actions runs and their jobs, which a fine-grained token with Actions read may call, and maps each job to a check; a classic token with `repo` scope keeps the check runs read. A token with neither read gets the pull request without its CI checks.
 The deploy script fills `GITHUB_TOKEN` from it (see [Env names](#env-names)).
 That single value feeds n8n's `GitHub Token` credential (rewritten by `./scripts/deploy-workflows.sh` on every run, so a rotated token takes effect on the next deploy) and the runner's push.
 The runner passes it to git through a credential helper, so it is never in the harness environment or `.git/config`.
