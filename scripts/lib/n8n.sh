@@ -105,13 +105,22 @@ cancel_open_runs() {
 
 # Cancels one run and waits until it has ended, for a script that must leave open no run it started but must not touch
 # runs it did not start, such as those on a person's own stack. Like cancel_open_runs it needs the worker, keeps sending
-# the cancel until the run reads CANCELLED or COMPLETED, and warns and returns 1 when it is still open.
+# the cancel, and warns and returns 1 when the run is still open.
+# A run reads CANCELLED as soon as a cancel is taken, but it holds its ticket until it has written the ticket back to ready
+# and ended, which the run list shows: it gives an open run its start time as updated_at and an ended one its end time.
+# A cancel taken just as a step finishes can be lost, the run going on to its next gate, so the cancel is sent again
+# whenever the run reads neither CANCELLED nor COMPLETED.
 cancel_run() {
-  local id="$1" state _
+  local id="$1" run state _
   for _ in $(seq 1 60); do
-    state="$(curl -s -m 20 "$SFCT_N8N_URL/webhook/run?id=$id" | jq -r '.state // empty' 2>/dev/null || true)"
-    case "$state" in COMPLETED | CANCELLED) return 0 ;; esac
-    curl -s -m 20 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null || true
+    run="$(curl -s -m 20 "$SFCT_N8N_URL/webhook/runs" | jq -c --arg id "$id" 'first(.[]? | select(.run_id == $id)) // {}' 2>/dev/null || echo '{}')"
+    state="$(jq -r '.state // empty' <<<"$run")"
+    # Not listed: started a moment ago, or ended so long ago that newer runs pushed it out, so its own view says which.
+    [ -n "$state" ] || state="$(curl -s -m 20 "$SFCT_N8N_URL/webhook/run?id=$id" | jq -r '.state // empty' 2>/dev/null || true)"
+    case "$state" in
+      COMPLETED | CANCELLED) [ "$(jq -r 'has("started_at") and .updated_at == .started_at' <<<"$run")" = true ] || return 0 ;;
+      *) curl -s -m 20 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null || true ;;
+    esac
     sleep 1
   done
   echo "run $id is still open after cancelling it: ${state:-unreadable}" >&2
