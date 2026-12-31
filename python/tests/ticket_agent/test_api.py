@@ -1,4 +1,5 @@
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -748,13 +749,23 @@ def test_a_run_in_flight_answers_from_its_live_view(client, service, metrics):
 def test_a_metrics_group_outside_the_set_or_window_is_a_422_listing_the_allowed_values(
     client, metrics
 ):
-    group = client.get("/metrics/resources", headers=HEADERS)
+    group = client.get("/metrics/everything", headers=HEADERS)
     window = client.get("/metrics/summary?window=2d", headers=HEADERS)
 
     assert group.status_code == 422
     assert group.json() == {
         "error": "invalid_group",
-        "allowed": ["summary", "flow", "cost", "workspace", "projects", "loops", "tools", "report"],
+        "allowed": [
+            "summary",
+            "flow",
+            "cost",
+            "workspace",
+            "resources",
+            "projects",
+            "loops",
+            "tools",
+            "report",
+        ],
     }
     assert window.status_code == 422
     assert window.json()["error"] == "invalid_window"
@@ -816,3 +827,29 @@ async def test_the_loop_and_tool_endpoints_answer_for_a_project_and_refuse_an_un
     assert by_group.json() == by_path.json()
     assert no_project.status_code == 422
     assert client.get("/metrics/projects/nope/report", headers=HEADERS).status_code == 404
+
+
+def test_the_sampler_posts_a_report_and_the_resources_route_answers_it(client, metrics):
+    at = time.time()
+    body = {
+        "at": at,
+        "host": {"method": "proc", "cpu_pct": 25.0, "mem_bytes": 2**30, "mem_total_bytes": 2**33},
+        "scopes": [
+            {
+                "scope": "sfct-run-6-e5a58b29-plan-1-9f3e.scope",
+                "run_id": "run-6-e5a58b29",
+                "method": "scope",
+                "cpu_pct": 5.0,
+                "mem_bytes": 2**28,
+            }
+        ],
+    }
+
+    sent = client.post("/metrics/samples", json=body, headers=HEADERS)
+    answer = client.get("/metrics/resources?window=1h&by=run", headers=HEADERS)
+
+    assert sent.status_code == 200
+    assert answer.json()["runs"][0]["run_id"] == "run-6-e5a58b29"
+    assert answer.json()["factory"]["cpu_share"]["value"] == 0.2
+    assert client.post("/metrics/samples", json=body, headers={}).status_code == 403
+    assert client.get("/metrics/resources?by=pod", headers=HEADERS).status_code == 422

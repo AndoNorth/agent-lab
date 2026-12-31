@@ -18,7 +18,7 @@ from engine_version import engine_version
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
-from ticket_agent import loop_metrics
+from ticket_agent import loop_metrics, resource_metrics
 from ticket_agent import metrics as metrics_mod
 from ticket_agent.config import Settings
 from ticket_agent.metrics import GROUPS, InvalidQuery, MetricsStore, index_run, job_id_of
@@ -426,6 +426,15 @@ def create_app() -> FastAPI:
     @app.get("/metrics/cost", dependencies=[Depends(require_key)])
     async def metrics_cost(request: Request, window: str = "30d", by: str = "run"):
         return metrics_store(request).cost(window, by)
+
+    @app.post("/metrics/samples", dependencies=[Depends(require_key)])
+    async def metrics_samples(report: resource_metrics.Report, request: Request):
+        """Stores one report of the host sampler, which runs on the lab host."""
+        return resource_metrics.ingest(metrics_store(request), report)
+
+    @app.get("/metrics/resources", dependencies=[Depends(require_key)])
+    async def metrics_resources(request: Request, window: str = "1h", by: str = "host"):
+        return resource_metrics.resources(metrics_store(request), window, by)
 
     @app.get("/metrics/projects", dependencies=[Depends(require_key)])
     async def metrics_projects(request: Request, window: str = "30d"):

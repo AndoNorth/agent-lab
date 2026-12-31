@@ -111,11 +111,53 @@ CREATE TABLE workspace_builds (
 );
 """
 
+# Samples cannot be rebuilt from `run.json`, so they live outside TABLES and survive a schema change and a rebuild.
+SAMPLE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS samples (
+  ts REAL NOT NULL,
+  scope TEXT NOT NULL,
+  run_id TEXT,
+  method TEXT NOT NULL,
+  cpu_pct REAL NOT NULL,
+  mem_bytes INTEGER NOT NULL,
+  mem_total_bytes INTEGER,
+  claude_partial INTEGER,
+  PRIMARY KEY (ts, scope)
+);
+CREATE INDEX IF NOT EXISTS samples_run ON samples (run_id, ts);
+CREATE TABLE IF NOT EXISTS rollups (
+  hour_ts INTEGER NOT NULL,
+  scope TEXT NOT NULL,
+  run_id TEXT,
+  method TEXT NOT NULL,
+  samples INTEGER NOT NULL,
+  cpu_avg REAL NOT NULL,
+  cpu_max REAL NOT NULL,
+  mem_avg REAL NOT NULL,
+  mem_max INTEGER NOT NULL,
+  PRIMARY KEY (hour_ts, scope)
+);
+CREATE TABLE IF NOT EXISTS claude_other (
+  hour_ts INTEGER PRIMARY KEY,
+  tokens INTEGER NOT NULL
+);
+"""
+
 RUN_TABLES = ("runs", "steps", "workspace_events", "tool_use")
 TABLES = (*RUN_TABLES, "workspace_builds")
 WINDOWS = {"1h": 3600, "24h": 86_400, "7d": 7 * 86_400, "30d": 30 * 86_400, "90d": 90 * 86_400}
 COST_BY = ("run", "step")
-GROUPS = ("summary", "flow", "cost", "workspace", "projects", "loops", "tools", "report")
+GROUPS = (
+    "summary",
+    "flow",
+    "cost",
+    "workspace",
+    "resources",
+    "projects",
+    "loops",
+    "tools",
+    "report",
+)
 # Every gate is a row of its own, whose duration is the wait for a person.
 GATES = (
     "approve_investigation",
@@ -294,6 +336,7 @@ class MetricsStore:
 
     def _migrate(self) -> bool:
         with self._lock, self._db:
+            self._db.executescript(SAMPLE_SCHEMA)
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
             )
@@ -502,6 +545,12 @@ class MetricsStore:
 
     def now(self) -> float:
         return self._clock()
+
+    def write(self, statements: Iterable[tuple[str, tuple]]) -> None:
+        """Runs the statements in one transaction."""
+        with self._lock, self._db:
+            for sql, params in statements:
+                self._db.execute(sql, params)
 
     def known(self, run_id: str) -> bool:
         with self._lock:
