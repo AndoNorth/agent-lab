@@ -26,9 +26,10 @@ _UPSTREAM_TIMEOUT = "[gateway:upstream_timeout]"
 # The agent edits files and runs the tests, and nothing else: no git, no network, no other shell command.
 # `dontAsk` denies anything not listed, where the default `auto` mode adds a model-judged classifier request
 # of about 32k tokens to every tool call, which a small local model cannot afford.
-ALLOWED_TOOLS = (
-    "Read,Edit,Write,Glob,Grep,Bash(python -m pytest:*),Bash(python3 -m pytest:*),Bash(pytest:*)"
-)
+TEST_RULES = ("Bash(python -m pytest:*)", "Bash(python3 -m pytest:*)", "Bash(pytest:*)")
+ALLOWED_TOOLS = ",".join(("Read,Edit,Write,Glob,Grep", *TEST_RULES))
+# The command the prompt names, which TEST_RULES approves.
+TEST_COMMAND = "python -m pytest -q"
 READ_ONLY_TOOLS = "Read,Glob,Grep"
 # Six tools and no slash commands cut the first prompt from 17k to about 5k tokens.
 TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
@@ -49,7 +50,7 @@ _CATEGORY = {
 }
 
 
-def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
+def build_prompt(inp: AdapterInput, *, test_command: str | None = TEST_COMMAND) -> str:
     task = inp.task
     if task.prompt is not None:
         return task.prompt
@@ -71,9 +72,9 @@ def build_prompt(inp: AdapterInput, *, can_run_tests: bool = True) -> str:
     if task.answers:
         answered = format_answers(task.answers)
         parts.append(f"Answers to your earlier questions:\n{answered}")
-    if can_run_tests:
+    if test_command:
         parts.append(
-            "Run the tests with `python -m pytest -q` and fix any failure you caused. Do not run git. Make every test change the approved plan or the ticket asks for, "
+            f"Run the tests with `{test_command}` and fix any failure you caused. Do not run git. Make every test change the approved plan or the ticket asks for, "
             "and never weaken or delete a test only to hide a failure. Finish with a two or three sentence summary of what you changed."
         )
     else:

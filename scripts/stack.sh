@@ -42,7 +42,8 @@
 #   SFCT_MOCK_DISPATCH_KEY=path        mock, or live with SFCT_DISPATCH_CLAUDE=real: also start the stand-in dispatch host (the `dispatch` compose profile: sshd,
 #                                       git, hc and a fake claude, holding a throwaway git copy of workspace-template/ and a
 #                                       clone of this repo's HEAD, which each run builds its workspace from) and run the agent
-#                                       with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
+#                                       with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it, with
+#                                       SFCT_HC_BASH=1 unless set, so a writing session can run the repo's tests.
 #                                       The path is a private key (its .pub is the one the host accepts), which the runner
 #                                       mounts. On mock it needs no account and no Claude token. Unset, the profile is unchanged.
 #                                       On live the stand-in always runs the real claude (SFCT_DISPATCH_CLAUDE=real is required, so the
@@ -246,6 +247,9 @@ if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
   export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
   export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
   export SFCT_HC_SSH_KEY="$SFCT_MOCK_DISPATCH_KEY" SFCT_DISPATCH_AUTHORIZED_KEYS="$SFCT_MOCK_DISPATCH_KEY.pub"
+  # A writing session gets Bash for the repo's tests, as the runner's agent does. The stand-in has the bubblewrap that
+  # keeps the run token from those commands; a shell value of 0 turns it off.
+  export SFCT_HC_BASH="${SFCT_HC_BASH:-1}"
   # The stand-in's checkout of this repo, which each run's first job builds the workspace from. A bundle of HEAD, not a
   # mount: a worktree's .git points into another repository, which the container cannot read. Only committed work is in it.
   export SFCT_DISPATCH_BUNDLE="$SFCT_MOCK_DISPATCH_KEY.bundle"

@@ -99,10 +99,10 @@ It needs no account, no Claude token, no administrator step and no file outside 
 - The settings it makes (`SFCT_MOCK_DISPATCH_KEY` and `SFCT_DISPATCH_CLAUDE` for `stack.sh`, then the `SFCT_HC_*` names) are in [docs/guides/platform-provisioning.md](../../../docs/guides/platform-provisioning.md#trying-the-dispatch-path-with-no-lab-host).
 
 `launch.sh --dispatch --real-claude` builds the host with the runner image's own `claude` in place of the fake, so a run on it is a real Claude Code session that needs a person's own token.
-A switch between the two recreates the host and the runner, and `verify-sfct-dispatch` says how to run a real session.
+A switch between the two recreates the host and the runner, and `verify-sfct-dispatch` says how to run a real session, or a session's Bash with no token.
 
 `doctor.sh` names the stand-in's state when the copy has one: container health, which `claude` it runs, the commit its workspace copy started at, the sandboxes and snapshot commits it holds, the harness the product runs, and whether `hc` on the runner is paired.
-It is not a proof that a real lab host works: the fake `claude` has no model, and even the real one runs with no lab users, nix, bash permissions or firewall.
+It is not a proof that a real lab host works: the fake `claude` has no model, and even the real one runs with no lab users, nix or firewall.
 
 ## Doctor
 

@@ -30,7 +30,9 @@ act() { curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-T
 
 # Where Claude Code keeps its state for a session when nothing points it elsewhere: .claude.json and .claude in the home
 # folder and claude-<uid> in the temp folder. The fake claude writes there too unless the session points it into the sandbox.
-claude_state() { on_host sh -c 'find "$HOME" -maxdepth 1 -name ".claude*"; find /tmp -maxdepth 1 -name "claude-*"' | sort | tr '\n' ' '; }
+# A real session with Bash leaves .claude/bridge-spawn as an empty folder its bubblewrap sandbox mounts over, so in .claude
+# only files count.
+claude_state() { on_host sh -c 'find "$HOME" -maxdepth 1 -name ".claude*" ! -name .claude; find "$HOME/.claude" -type f 2>/dev/null; find /tmp -maxdepth 1 -name "claude-*"' | sort | tr '\n' ' '; }
 
 # What a finished run must leave on the stand-in: nothing of its own.
 host_is_clean() {

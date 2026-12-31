@@ -63,6 +63,8 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.
 5. Start `claude -p` through `hc run --bg`, which reads the file into the child environment and deletes it first.
    `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` point Claude Code's own state for the session (`.claude.json`, its backups, synced account settings, project memory, the session folders and its temp folder) at `.claude-session/` in the worktree, so none of it is left in the lab user's home or `/tmp`.
+   With Bash on, `TMPDIR` points there too, because the bubblewrap sandbox makes its sockets under it. That sandbox still leaves an empty file or folder in the lab user's home for each shell startup file and credential store it masks that was not there, such as `~/.bash_profile`, `~/.gitconfig`, `~/.npmrc` and `~/.config/gh`.
+   An empty `~/.bash_profile` stops a login shell of the lab user from reading `~/.profile`. `hc` runs its commands from its own server, which no login shell starts.
 6. Wait with a `timeout` wrapper and a `kill -0` liveness probe on a pid file.
 7. Tar the result back, skipping symlinks, and remove the worktree and any staged file.
 
@@ -94,7 +96,7 @@ The token is never in argv, logs, exceptions, results or Temporal history, and a
 | `SFCT_HC_WORKSPACE` | Template workspace the worktree is cut from | none |
 | `SFCT_HC_WORKSPACE_SOURCE` | Checkout of this repo on the core. When set, each run's first job builds `SFCT_HC_WORKSPACE` from it with its `scripts/build-workspace.sh` | none, no build |
 | `SFCT_HC_WORKSPACE_LAYER` | The layer under `workspaces/` that build lays over the template | `agent-lab` |
-| `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, which is off by default so a session cannot read `/proc/self/environ`. When on, the harness passes the `permissions.allow` entries of the workspace's `.claude/settings.json` as `--allowedTools`, because Claude Code ignores that list in a sandbox nobody has trusted. A listed command runs and any other is refused, except the commands Claude Code counts as read-only, such as `ls`, `cat` and `grep`, which run inside the sandbox only. An entry that is not a permission rule, or an Edit or Write entry, which would approve edits outside `./work/project`, fails the step | off |
+| `SFCT_HC_BASH` | `1` turns Bash on for writing sessions, and tells the session to run the repo's tests with `python -m pytest -q` in `./work/project`, which the pytest rules of the runner image's agent approve. The harness also passes the `permissions.allow` entries of the workspace's `.claude/settings.json` as `--allowedTools`, because Claude Code ignores that list in a sandbox nobody has trusted. A listed command runs and any other is refused, except the commands Claude Code counts as read-only, such as `ls`, `cat` and `grep`, which run inside the sandbox only. An entry that is not a permission rule, or an Edit or Write entry, which would approve edits outside `./work/project`, fails the step. Each command runs in Claude Code's own bubblewrap sandbox (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`), in a PID namespace of its own with no credentials in its environment, so it cannot read the token from the environment of `claude` under `/proc`. The core then needs `bwrap`, `socat` and unprivileged user namespaces: without `bwrap` the session does not start, and without `socat` or user namespaces every command fails. Claude Code also replaces `dontAsk` with its default permission mode, which in a `-p` session refuses the same calls. The session also sets `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`, so the shell goes back to the sandbox root after each command: Claude Code reads the `./work/project` of the Edit rule from the shell's current folder, and refuses every later edit once a command such as the test command's `cd work/project` has moved it. The stand-in dispatch host has all three and turns Bash on | off |
 | `SFCT_HC_NIX` | `1` runs `claude` inside the workspace flake's dev shell (profile `worker`, or `observer` for a read-only step) when the workspace has a `flake.nix`. A core without nix then fails the step with exit 96. Otherwise the host's tools are used | off |
 
 `factory()` raises `HarnessUnavailable` naming `SFCT_HC_MACHINE` or `SFCT_HC_WORKSPACE` when either is empty.
@@ -135,6 +137,7 @@ The handle is revoked when the run ends, so a completed run cannot be checked.
 - A workflow test for `api-secrets` that checks execution saving is off.
 - The leak check on an isolated mock copy (`SFCT_STACK_SUFFIX=-leak`), run in both directions.
 - The leak check's `--run` mode on a real session through `verify-sfct-dispatch --real-claude`.
+- A Bash command of a session cannot read the token, on the stand-in host with no token, through `verify-sfct-dispatch --bash-sandbox`.
 - A live smoke test: `E2E / Manual QA` below.
 
 ## Open Questions

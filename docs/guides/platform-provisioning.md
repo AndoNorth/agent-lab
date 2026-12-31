@@ -63,10 +63,12 @@ The runner then reaches the dispatch host over ssh, with `hc`, and starts `claud
 | `SFCT_HC_WORKSPACE` | Path of the workspace on the dispatch host, the template of each worktree | None, required |
 | `SFCT_HC_WORKSPACE_SOURCE` | Path of a checkout of this repo on the dispatch host. When set, each run's first job builds the workspace from it, see below | None, the workspace is deployed by hand |
 | `SFCT_HC_WORKSPACE_LAYER` | The layer under `workspaces/` the build lays over the template | `agent-lab` |
-| `SFCT_HC_NIX`, `SFCT_HC_BASH` | Run the session in the workspace's nix shell, or in bash | `0` |
+| `SFCT_HC_NIX` | Run the session in the workspace's nix shell | `0` |
+| `SFCT_HC_BASH` | Give a writing session Bash, to run the repo's tests and the commands the workspace's allow list names. Each command runs in Claude Code's bubblewrap sandbox, so the dispatch host needs `bwrap`, `socat` and unprivileged user namespaces ([per-run-token.md](../system-design/per-run-token.md#configuration)) | `0` |
 
 `SFCT_HC_MACHINE` and `SFCT_HC_WORKSPACE` have no default.
 The harness fails naming whichever one is unset.
+Before turning `SFCT_HC_BASH` on, give the lab user a `~/.bash_profile` that reads `~/.profile`, if it has none: the first session with Bash otherwise leaves an empty one, which a login shell of that user reads instead.
 
 ### Building the workspace at run start
 
@@ -98,16 +100,16 @@ The mock stack can stand in for the dispatch host, so the whole `hc_dispatch` pa
 
 | What | How the stand-in does it |
 | ---- | ------------------------ |
-| The host | A `dispatch-host` container on the runner's network: sshd, git, `hc`, and a fake `claude` that prints a stream-json result, edits `README.md` and writes Claude Code's own state where the real binary does. Its source is `python/dispatch_host/` and the `dispatch-host` target of `python/Dockerfile` |
+| The host | A `dispatch-host` container on the runner's network: sshd, git, `hc`, the runner image's pytest, bubblewrap and socat, and a fake `claude` that prints a stream-json result, edits `README.md` and writes Claude Code's own state where the real binary does. Its source is `python/dispatch_host/` and the `dispatch-host` target of `python/Dockerfile`. It runs without Docker's default seccomp profile, which refuses the namespaces bubblewrap creates |
 | The workspace | Built at start from a clone of this repo's HEAD, which `stack.sh` bundles and the host clones, when `SFCT_HC_WORKSPACE_SOURCE` names it, laid over the template copy the container makes at start. `hc_dispatch` commits a snapshot into the folder `SFCT_HC_WORKSPACE` names, so that folder is a copy and never the repo. The container has no volume, so removing it removes the copies |
 | The key | You give the private key file. The runner mounts it at `/run/hc/id` and the host accepts the `.pub` beside it. `launch.sh` makes one in the evidence directory |
-| The settings | `stack.sh` exports `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`, `SFCT_HC_MACHINE=dispatch-stand-in`, `SFCT_HC_SSH_TARGET=lab@dispatch-host` and `SFCT_HC_WORKSPACE=/home/lab/workspace`. They are shell variables, so they outrank `mock.env` |
+| The settings | `stack.sh` exports `SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory`, `SFCT_HC_MACHINE=dispatch-stand-in`, `SFCT_HC_SSH_TARGET=lab@dispatch-host`, `SFCT_HC_WORKSPACE=/home/lab/workspace` and, unless the shell sets it, `SFCT_HC_BASH=1`. They are shell variables, so they outrank `mock.env` |
 | The token | Any value. A run that has one passes Preflight first, then plan and implement each redeem the handle and stage it on the host. The fake `claude` only checks that one is set |
 | A real session | `SFCT_DISPATCH_CLAUDE=real` builds the host from the `dispatch-host-real` target instead, with the runner image's own `claude` in place of the fake. A run on it is a real Claude Code session, which needs a person's own token and reaches Anthropic over the container's network. Switching recreates the host, whose new host keys the runner then rejects until it is recreated too, which `launch.sh` does |
 
 What it proves: pairing over ssh, Preflight on a real checkout of the template, the copy in and back, the cleanup of the sandbox and session, and that the token is nowhere afterwards.
-With the real `claude`, it also proves a real session plans and edits through the dispatch path, and that a real token is nowhere afterwards.
-What it does not: a real lab host's users, nix, bash permissions or a firewall, and with the fake `claude` a real model.
+With the real `claude`, it also proves a real session plans, edits and runs the repo's tests through the dispatch path, and that a real token is nowhere afterwards.
+What it does not: a real lab host's users, nix or a firewall, and with the fake `claude` a real model or a real Bash command.
 Run `verify-sfct-dispatch` to check it, and `verify-sfct-shared`'s doctor to see its state.
 
 ## Bringing up a new platform

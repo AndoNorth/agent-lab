@@ -15,9 +15,13 @@
 #   - scripts/check-token-leak.sh passes with the hc harness
 # Usage: verify.sh                           the fake claude, with a dummy token
 #        verify.sh --real-claude [--run ID]  real-claude.sh: the runner image's claude, with your own token
+#        verify.sh --bash-sandbox            bash-sandbox.sh: the runner image's claude and a scripted API, with no token
 set -euo pipefail
-case " $* " in *" --real-claude "*) exec "$(dirname "${BASH_SOURCE[0]}")/real-claude.sh" "$@" ;; esac
-[ $# -eq 0 ] || { echo "verify: unknown arguments '$*' (the dispatch domain takes --real-claude [--run ID])" >&2; exit 2; }
+case " $* " in
+	*" --real-claude "*) exec "$(dirname "${BASH_SOURCE[0]}")/real-claude.sh" "$@" ;;
+	" --bash-sandbox ") exec "$(dirname "${BASH_SOURCE[0]}")/bash-sandbox.sh" ;;
+esac
+[ $# -eq 0 ] || { echo "verify: unknown arguments '$*' (the dispatch domain takes --real-claude [--run ID] or --bash-sandbox)" >&2; exit 2; }
 source "$(dirname "${BASH_SOURCE[0]}")/../verify-sfct-shared/scripts/env.sh"
 
 [ "$(verify_stack_dispatch)" = 1 ] || { echo "verify: the stack was not started with --dispatch, run launch.sh --dispatch (run.sh dispatch does)" >&2; exit 1; }

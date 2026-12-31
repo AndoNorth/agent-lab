@@ -11,7 +11,8 @@ user (the sandbox is a directory, not a jail). Its Read, Glob and Grep are refus
 the tokens are staged, the credential stores and the sessions' Claude Code state in DENIED_READS, so the rest of that
 user's home, other runs' sandboxes included, stays readable. Its Edit and Write reach only the sandbox's work/project
 (EDIT_RULE), but a command on the workspace's Bash allow list can write wherever the lab user can, and `git commit`
-adds to the template repository's objects, which the sandbox's worktree shares.
+adds to the template repository's objects, which the sandbox's worktree shares. A Bash command runs in Claude Code's
+own bubblewrap sandbox (SCRUB), which keeps the run token from it but not those writes.
 """
 
 import asyncio
@@ -30,7 +31,13 @@ from pathlib import Path
 from typing import Protocol
 
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
-from agent_runner.harness.claude_code import READ_ONLY_TOOLS, _Stream, build_prompt
+from agent_runner.harness.claude_code import (
+    READ_ONLY_TOOLS,
+    TEST_COMMAND,
+    TEST_RULES,
+    _Stream,
+    build_prompt,
+)
 from agent_runner.models import Failure, Usage
 from agent_runner.workspace import chown_tree
 
@@ -40,8 +47,8 @@ TOOLS = "Read,Glob,Grep,Edit,Write"
 # The only files a session's Edit and Write may change are under work/project, the folder copied back over the job
 # workspace. A bare Edit or Write approval would let them change any file the lab user can write, such as other runs'
 # sandboxes, the template workspace the next run is cut from and the sandbox's own AGENTS.md, and dontAsk refuses an
-# edit no rule approves. Claude Code applies an Edit rule to Write too, and takes a `./` path from the session's folder,
-# the sandbox root, so the rule needs no host path.
+# edit no rule approves. Claude Code applies an Edit rule to Write too, and takes a `./` path from the shell's current
+# folder, which is the sandbox root as long as no Bash command changes it (KEEP_CWD), so the rule needs no host path.
 EDIT_RULE = "Edit(./work/project/**)"
 FILE_EDIT_TOOLS = ("Edit", "Write")
 # Each job's sandbox is a folder of this one, under the lab user's home.
@@ -90,6 +97,19 @@ DENIED_READS = ",".join(
 # rm). Commands Claude Code counts as read-only, such as ls, cat and grep, still run without approval, but only inside
 # the working directory and under DENIED_READS.
 BASH_TOOL = "Bash"
+# A command the session runs, such as a test the agent wrote, could read the run token from the environment of claude
+# and of the `timeout` around it under /proc. With this set, claude 2.1.301 runs each Bash command in a bubblewrap sandbox
+# with its own PID namespace and no credentials in its environment, and refuses to start where bubblewrap is missing.
+# The sandbox also needs socat and unprivileged user namespaces. Without either every Bash command fails, and the token
+# stays unreadable.
+# claude then also overrides --permission-mode dontAsk with its default mode, which in a -p session refuses the same
+# unapproved calls.
+SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1"
+# After a Bash command that changes the shell's folder, such as the `cd work/project` of the test command the prompt
+# names, EDIT_RULE's `./` path no longer reaches work/project, and claude 2.1.301 refuses every later Edit and Write of
+# the session ("Claude requested permissions to write to ..."). With this set, the shell goes back to the sandbox root
+# after each command.
+KEEP_CWD = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"
 WORKSPACE_SETTINGS = ".claude/settings.json"
 # An allow entry is a tool name with an optional specifier in brackets. Anything else, a leading dash above all, would
 # reach claude's command line as a flag of its own.
@@ -478,10 +498,11 @@ class HcDispatchHarness:
             rules.append(f"Edit(./work/project/{inp.task.out_dir}/**)")
         available = f"{tools},{BASH_TOOL}" if bash else tools
         if bash:
-            rules += await self._workspace_allow(d)
+            # The prompt names TEST_COMMAND, so its rules are approved whatever the workspace's list holds.
+            rules += [*TEST_RULES, *await self._workspace_allow(d)]
         approved = shlex.join(rules)
 
-        prompt = _prompt(inp)
+        prompt = _prompt(inp, can_run_tests=bash)
         await self._rx(
             f'umask 077; cat > "$XDG_RUNTIME_DIR/{n}.prompt"',
             prompt.encode(),
@@ -515,6 +536,10 @@ class HcDispatchHarness:
         # The lab user's own ~/.claude settings, MCP servers and login must not shape or pay for the session: only
         # project and local settings load, the token is required (never a fallback to the user's login), and the
         # lab-side `timeout` ends a session the runner can no longer reach.
+        # With SCRUB, claude makes its sandbox's sockets and a claude-<uid> folder under TMPDIR rather than
+        # CLAUDE_CODE_TMPDIR, so TMPDIR points into the sandbox too, and so does the tests' own temp folder. It also
+        # leaves empty files and folders in the lab user's home for the credential stores its sandbox masks.
+        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$S/tmp"; ' if bash else ""
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; echo $$ > pid; '
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
@@ -522,6 +547,7 @@ class HcDispatchHarness:
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
             f'S="$PWD/{SESSION_STATE}"; (umask 077; mkdir -p "$S/config" "$S/tmp"); '
             'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$S/tmp"; '
+            f"{bash_env}"
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
             f'--disallowedTools "{DENIED_READS}" '
@@ -730,9 +756,10 @@ def _probe(d: str) -> str:
     return f'[ -f {pid} ] || {{ echo alive; exit 0; }}; if kill -0 "$(cat {pid})" 2>/dev/null; then echo alive; else echo dead; fi'
 
 
-def _prompt(inp: AdapterInput) -> str:
+def _prompt(inp: AdapterInput, *, can_run_tests: bool = False) -> str:
     # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
-    body = build_prompt(inp, can_run_tests=False).replace(
+    test_command = f"cd work/project && {TEST_COMMAND}" if can_run_tests else None
+    body = build_prompt(inp, test_command=test_command).replace(
         "in the current directory", "in ./work/project"
     )
     scope = ""
