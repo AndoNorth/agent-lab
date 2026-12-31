@@ -106,7 +106,7 @@ while [ $# -gt 0 ]; do
 done
 $DOGFOOD || { ! $REHEARSE && [ ${#HOLD_PLAN[@]} -eq 0 ] && [ -z "$WORKDIR" ]; } || { echo "--rehearse, --hold-plan and --workdir belong to --dogfood" >&2; exit 2; }
 if $DOGFOOD; then
-  $STAND_IN && { echo "--dogfood is the --stand-in route already: leave --stand-in out" >&2; exit 2; }
+  ! $STAND_IN || { echo "--dogfood is the --stand-in route already: leave --stand-in out" >&2; exit 2; }
   STAND_IN=true
   [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--dogfood takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
   if $REHEARSE; then
