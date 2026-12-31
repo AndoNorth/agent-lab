@@ -182,6 +182,14 @@ if [ -n "$BRANCH" ]; then
       mock github/actions-runs '{"runs":[{"name":"CI","status":"completed","conclusion":"failure","jobs":[{"name":"actions-only","status":"completed","conclusion":"failure"}]}]}'
       call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
       expect "a readable check-runs answer is used and the Actions runs, which would fail the Mr, do not change it" 200 '.checks == [{name:"classic",state:"passing"}] and .ci == "passing"'
+      # Each workflow run files its own check runs, so a title edit adds a second PR title run to the same commit.
+      # These are a real agent-lab commit's check runs, newest first as GitHub lists them: the older PR title run failed.
+      mock github/check-runs '{"runs":[{"name":"Main subjects","status":"completed","conclusion":"skipped"},{"name":"PR title","status":"completed","conclusion":"success"},{"name":"Main subjects","status":"completed","conclusion":"skipped"},{"name":"Python tests","status":"completed","conclusion":"success"},{"name":"Mock stack checks","status":"completed","conclusion":"success"},{"name":"Web tests, lint and build","status":"completed","conclusion":"success"},{"name":"Workspace template and agent-lab layer","status":"completed","conclusion":"success"},{"name":"PR title","status":"completed","conclusion":"failure"}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "of check runs sharing a name the newest answers, so a title fixed by an edit no longer fails the Mr" 200 '.ci == "passing" and (.checks | sort_by(.name)) == [{name:"Main subjects",state:"passing"},{name:"Mock stack checks",state:"passing"},{name:"PR title",state:"passing"},{name:"Python tests",state:"passing"},{name:"Web tests, lint and build",state:"passing"},{name:"Workspace template and agent-lab layer",state:"passing"}]'
+      mock github/check-runs '{"runs":[{"name":"PR title","status":"completed","conclusion":"failure"},{"name":"PR title","status":"completed","conclusion":"success"}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a newer failing check run fails the Mr over an older passing one of the same name" 200 '.ci == "failing" and .checks == [{name:"PR title",state:"failing"}]'
       mock github/check-runs '{"runs":[]}'
       mock github/actions-runs '{"runs":[]}'
     fi

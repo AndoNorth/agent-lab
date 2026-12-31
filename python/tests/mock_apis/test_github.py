@@ -393,6 +393,18 @@ def test_a_check_runs_summary_is_served_as_its_output(client):
     assert served["output"] == {"title": "lint", "summary": "E501"}
 
 
+def test_check_runs_are_listed_newest_first_as_github_lists_them(client):
+    """GitHub lists a commit's check runs newest first, and the get-mr workflow keeps the highest id of a name."""
+    pull = open_pull(client)
+    newer = {"name": "PR title", "status": "completed", "conclusion": "success"}
+    older = {"name": "PR title", "status": "completed", "conclusion": "failure"}
+    client.post("/_admin/github/check-runs", json={"runs": [newer, older]})
+    listed = get(client, f"/commits/{pull['head']['sha']}/check-runs").json()["check_runs"]
+
+    assert [r["conclusion"] for r in listed] == ["success", "failure"]
+    assert listed[0]["id"] > listed[1]["id"]
+
+
 def test_actions_runs_and_their_jobs_are_listed_for_the_head_commit(client):
     pull = open_pull(client)
     sha = pull["head"]["sha"]

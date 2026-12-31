@@ -512,18 +512,20 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
         return _forbidden_by_token()
     checks = getattr(request.app.state, "gh_checks", {})
     runs = checks.get(head, checks.get("", []))
+    # The runs were set newest first, as GitHub lists them, so ids count down along the list.
+    ids = [9000 + len(runs) - 1 - i for i in range(len(runs))]
     return {
         "total_count": len(runs),
         "check_runs": [
             {
-                "id": 9000 + i,
+                "id": run_id,
                 "name": run["name"],
                 "status": run["status"],
                 "conclusion": run["conclusion"],
-                "html_url": f"{WEB_BASE}/{owner}/{repo}/runs/{9000 + i}",
+                "html_url": f"{WEB_BASE}/{owner}/{repo}/runs/{run_id}",
                 "output": {"title": run["name"], "summary": run.get("summary")},
             }
-            for i, run in enumerate(runs)
+            for run_id, run in zip(ids, runs, strict=True)
         ],
     }
 
@@ -649,7 +651,8 @@ def set_actions_runs(request: Request, body: dict):
 def set_check_runs(request: Request, body: dict):
     """Mock-only: sets the check runs of one pull request's branch, or of every pull request when no branch is given.
 
-    Each run is `{name, status, conclusion, summary?}`. `/_admin/reset` clears them.
+    Each run is `{name, status, conclusion, summary?}`, listed newest first as GitHub lists a commit's check runs: the
+    first gets the highest id, so of two runs sharing a name the first is the newer. `/_admin/reset` clears them.
     `{"forbidden": true}` makes the read answer 403 as GitHub does for a fine-grained token, which has no Checks
     permission; `{"forbidden": false}` undoes it.
     """
