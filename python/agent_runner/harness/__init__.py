@@ -20,6 +20,9 @@ class Task:
     # When set it is the whole prompt, and `read_only` limits the session to the tools that cannot change a file.
     prompt: str | None = None
     read_only: bool = False
+    # A folder of the workspace a read only session may also write files into, and nowhere else. None leaves the session
+    # unable to write at all.
+    out_dir: str | None = None
     # Run the workspace's preflight script instead of a model session. Only a harness that sets `runs_preflight` honours it.
     preflight: bool = False
 

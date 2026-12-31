@@ -5,7 +5,7 @@ from agent_runner.harness import AdapterOutput
 from agent_runner.jobs import JobManager
 from agent_runner.models import Failure, JobRequest, Usage
 
-from .conftest import ScriptedHarness, finished, remote_branches, request, sh
+from .conftest import ScriptedHarness, finished, remote_branches, request, sh, write_out
 from .test_jobs import FakeSecrets
 
 TOKEN = "sk-ant-oat01-test"
@@ -35,6 +35,12 @@ def sha(remote) -> str:
     return sh("rev-parse", "main", cwd=remote).strip()
 
 
+def wrote(inp, text: str) -> AdapterOutput:
+    """The session writes investigation.md and says something that is not read."""
+    write_out(inp, {"investigation.md": text})
+    return AdapterOutput("done", "Wrote it.", usage=Usage(requests=1), turns=1)
+
+
 def manager_for(settings, store, script):
     harness = ScriptedHarness(script)
     return JobManager(settings, harness, secrets=FakeSecrets(TOKEN), artifacts=store), harness
@@ -45,7 +51,7 @@ async def test_a_valid_investigation_is_stored_as_a_session_artifact(settings, r
 
     async def script(inp):
         seen["context"] = (inp.workspace / ".factory" / "in-flight.json").read_text()
-        return AdapterOutput("done", investigation(sha), usage=Usage(requests=2), turns=3)
+        return wrote(inp, investigation(sha))
 
     manager, harness = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -58,7 +64,7 @@ async def test_a_valid_investigation_is_stored_as_a_session_artifact(settings, r
     assert "hooks.py:12" in content
     assert seen["context"] == '{"runs": []}'
     (inp,) = harness.inputs
-    assert inp.task.read_only and inp.run_token == TOKEN
+    assert inp.task.read_only and inp.task.out_dir == ".factory/out" and inp.run_token == TOKEN
     assert sha in inp.task.prompt
     assert remote_branches(remote) == ["main"]
 
@@ -74,7 +80,7 @@ async def test_the_session_works_at_the_pinned_commit(settings, remote, store, s
 
     async def script(inp):
         seen["later"] = (inp.workspace / "later.txt").exists()
-        return AdapterOutput("done", investigation(sha))
+        return wrote(inp, investigation(sha))
 
     manager, _ = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -83,25 +89,28 @@ async def test_the_session_works_at_the_pinned_commit(settings, remote, store, s
     assert result.outcome == "done" and seen["later"] is False
 
 
-async def test_an_invalid_reply_gets_one_repair_with_the_errors(settings, store, sha):
-    replies = iter(["no front matter here", investigation(sha)])
+async def test_an_invalid_file_gets_one_repair_with_the_errors(settings, store, sha):
+    texts = iter(["no front matter here", investigation(sha)])
 
     async def script(inp):
-        return AdapterOutput("done", next(replies), usage=Usage(requests=1), turns=1)
+        return wrote(inp, next(texts))
 
     manager, harness = manager_for(settings, store, script)
     await manager.start(job(sha))
     result = (await finished(manager, JOB)).result
 
     assert result.outcome == "done" and result.usage.requests == 2 and result.turns == 2
-    assert "front matter is missing" in harness.inputs[1].task.prompt
-    assert "no front matter here" in harness.inputs[1].task.prompt
+    repair = harness.inputs[1].task.prompt
+    assert "investigation.md: front matter is missing" in repair
+    assert "Rewrite only .factory/out/investigation.md." in repair
     assert store.get("run-2-aaaaaaaa", "investigation.md")[0].version == 1
 
 
-async def test_two_invalid_replies_fail_the_job_and_store_nothing(settings, store, sha):
+async def test_a_session_that_says_it_is_done_but_wrote_nothing_is_refused_twice(
+    settings, store, sha
+):
     async def script(inp):
-        return AdapterOutput("done", "still no front matter")
+        return AdapterOutput("done", "---\ntag: bug\n---\n\nThe findings, inline as before.")
 
     manager, harness = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -109,31 +118,44 @@ async def test_two_invalid_replies_fail_the_job_and_store_nothing(settings, stor
 
     assert result.outcome == "failed" and result.artifact is None
     assert "failed validation twice" in result.failure.message
+    assert "investigation.md: it was not written" in result.failure.message
     assert len(harness.inputs) == 2
     assert store.listing("run-2-aaaaaaaa") == []
-    # The last rejected reply stays on the job, so a person can see what the session said.
-    assert "still no front matter" in result.log_tail
 
 
-async def test_a_rejected_reply_kept_for_diagnosis_keeps_its_head_and_its_tail(
+async def test_two_invalid_files_fail_the_job_and_keep_the_errors_for_diagnosis(
     settings, store, sha
 ):
-    long_reply = "THE-START" + "x" * 5000 + "THE-END"
+    async def script(inp):
+        return wrote(inp, "still no front matter")
+
+    manager, harness = manager_for(settings, store, script)
+    await manager.start(job(sha))
+    result = (await finished(manager, JOB)).result
+
+    assert result.outcome == "failed" and result.artifact is None and len(harness.inputs) == 2
+    assert "front matter is missing" in result.log_tail
+    assert store.listing("run-2-aaaaaaaa") == []
+
+
+async def test_a_link_left_in_the_out_folder_is_never_read(settings, store, sha, tmp_path):
+    secret = tmp_path / "outside.md"
+    secret.write_text(investigation(sha))
 
     async def script(inp):
-        return AdapterOutput("done", long_reply)
+        (inp.workspace / inp.task.out_dir / "investigation.md").symlink_to(secret)
+        return AdapterOutput("done", "Wrote it.")
 
     manager, _ = manager_for(settings, store, script)
     await manager.start(job(sha))
     result = (await finished(manager, JOB)).result
 
-    assert result.log_tail.startswith("THE-START") and result.log_tail.endswith("THE-END")
-    assert len(result.log_tail) <= 2000
+    assert result.outcome == "failed" and store.listing("run-2-aaaaaaaa") == []
 
 
 async def test_an_investigation_that_names_another_commit_is_refused(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", investigation("deadbeefdeadbeef"))
+        return wrote(inp, investigation("deadbeefdeadbeef"))
 
     manager, _ = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -142,9 +164,9 @@ async def test_an_investigation_that_names_another_commit_is_refused(settings, s
     assert result.outcome == "failed" and f"base_sha must be {sha}" in result.failure.message
 
 
-async def test_a_fenced_reply_is_accepted(settings, store, sha):
+async def test_a_file_with_a_fence_around_it_is_accepted(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", f"```markdown\n{investigation(sha)}```")
+        return wrote(inp, f"```markdown\n{investigation(sha)}```")
 
     manager, _ = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -153,7 +175,7 @@ async def test_a_fenced_reply_is_accepted(settings, store, sha):
 
 async def test_the_run_token_is_redacted_before_it_is_stored(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", investigation(sha, f"Found {TOKEN} in the env."))
+        return wrote(inp, investigation(sha, f"Found {TOKEN} in the env."))
 
     manager, _ = manager_for(settings, store, script)
     await manager.start(job(sha))
@@ -177,7 +199,7 @@ async def test_a_failed_session_stores_nothing(settings, store, sha):
 
 async def test_feedback_reaches_the_prompt(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", investigation(sha))
+        return wrote(inp, investigation(sha))
 
     manager, harness = manager_for(settings, store, script)
     await manager.start(job(sha, feedback="Look at the retry path too."))

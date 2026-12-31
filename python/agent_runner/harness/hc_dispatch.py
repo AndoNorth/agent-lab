@@ -471,8 +471,12 @@ class HcDispatchHarness:
 
         tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
         bash = self._bash and not inp.task.read_only
-        available = f"{tools},{BASH_TOOL}" if bash else tools
         rules = [READ_ONLY_TOOLS] if inp.task.read_only else [READ_ONLY_TOOLS, EDIT_RULE]
+        if inp.task.read_only and inp.task.out_dir:
+            # The session's files come back with the rest of work/project, so Write reaches only that folder.
+            tools += ",Write"
+            rules.append(f"Edit(./work/project/{inp.task.out_dir}/**)")
+        available = f"{tools},{BASH_TOOL}" if bash else tools
         if bash:
             rules += await self._workspace_allow(d)
         approved = shlex.join(rules)

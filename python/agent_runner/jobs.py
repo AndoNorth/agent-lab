@@ -12,12 +12,14 @@ import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
 from agent_runner.artifacts import (
+    VISUAL,
     ArtifactError,
     ArtifactStore,
     Decisions,
+    FilesRefused,
     front_matter,
     shape_errors,
-    split_shape_reply,
+    unfence,
     validate,
 )
 from agent_runner.config import Settings
@@ -34,6 +36,10 @@ from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
 from providers.model import resolve_model
 
 log = logging.getLogger("agent_runner")
+
+# Where a shape or investigate session writes its files, relative to its workspace: the only place it may write.
+OUT_DIR = ".factory/out"
+_SESSION_FILES = ("investigation.md", "decisions.json", "spec.md")
 
 _SECRET_NAME = ("TOKEN", "KEY", "SECRET", "PASSWORD")
 
@@ -350,50 +356,69 @@ class JobManager:
         return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
 
     async def _investigate(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
-        """A read only session at the pinned commit. Its reply is `investigation.md`."""
+        """A session at the pinned commit that may change nothing but `.factory/out/investigation.md`."""
 
-        def prompt(sha, answered, previous, errors):
-            return build_investigate_prompt(req.ticket, sha, req.feedback, previous, errors)
+        def prompt(sha, answered, errors):
+            return build_investigate_prompt(req.ticket, sha, req.feedback, errors)
 
-        def produce(content, sha):
-            validate("investigation.md", content, base_sha=sha)
-            return [("investigation.md", content)]
+        def produce(files, sha):
+            refused = _refusals(files, ("investigation.md",))
+            if "investigation.md" not in refused:
+                try:
+                    validate("investigation.md", files["investigation.md"], base_sha=sha)
+                except ArtifactError as err:
+                    refused["investigation.md"] = err.detail or [err.reason]
+            if refused:
+                raise FilesRefused(refused)
+            return [("investigation.md", files["investigation.md"])]
 
         return await self._artifact_job(req, publish, workspace, "investigate", (), prompt, produce)
 
     async def _shape(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
-        """A read only session that answers with `decisions.json` and `spec.md`. A person's answers are staged for it,
-        and a reply that closes a decision nobody answered is refused."""
+        """A session that may change nothing but the files it writes under `.factory/out`: `decisions.json`, `spec.md`
+        and one `visual-<id>.html` per decision that names one. A person's answers are staged for it, and a file that
+        closes a decision nobody answered is refused."""
         store = self.artifacts
 
-        def prompt(sha, answered, previous, errors):
-            return build_shape_prompt(req.ticket, sha, answered, req.revise, previous, errors)
+        def prompt(sha, answered, errors):
+            return build_shape_prompt(req.ticket, sha, answered, req.revise, errors)
 
-        def produce(content, sha):
-            parts = split_shape_reply(content)
-            validate("decisions.json", parts["decisions.json"])
-            validate("spec.md", parts["spec.md"])
-            decisions = Decisions.model_validate_json(parts["decisions.json"])
-            answered = _answered(store, req.run_id)
-            last = answered[-1] if answered else set()
-            before = set().union(*answered) if answered else set()
-            if errors := shape_errors(decisions, before, last):
-                raise ArtifactError(422, "invalid_artifact", errors)
-            wanted = {d.visual.artifact for d in decisions.decisions if d.visual}
-            sent = {n for n in parts if n not in ("decisions.json", "spec.md")}
-            if wanted != sent:
-                raise ArtifactError(
-                    422,
-                    "invalid_artifact",
-                    [
-                        f"{n}: a decision names it but the reply has no such section"
-                        for n in sorted(wanted - sent)
+        def produce(files, sha):
+            refused = _refusals(files, ("decisions.json", "spec.md"))
+            for name in ("decisions.json", "spec.md"):
+                if name in refused:
+                    continue
+                try:
+                    validate(name, files[name])
+                except ArtifactError as err:
+                    refused[name] = err.detail or [err.reason]
+            sent = {n for n in files if VISUAL.fullmatch(n)}
+            if "decisions.json" not in refused:
+                decisions = Decisions.model_validate_json(files["decisions.json"])
+                answered = _answered(store, req.run_id)
+                last = answered[-1] if answered else set()
+                before = set().union(*answered) if answered else set()
+                if errors := shape_errors(decisions, before, last):
+                    refused["decisions.json"] = errors
+                wanted = {d.visual.artifact for d in decisions.decisions if d.visual}
+                for n in sorted(wanted - sent):
+                    refused[n] = ["a decision names this file but it was not written"]
+                if stray := sent - wanted:
+                    refused["decisions.json"] = refused.get("decisions.json", []) + [
+                        f"{n} was written but no decision names it: give its decision "
+                        f'`"visual": {{"artifact": "{n}"}}`'
+                        for n in sorted(stray)
                     ]
-                    + [f"{n}: no decision names this section" for n in sorted(sent - wanted)],
-                )
             for n in sorted(sent):
-                validate(n, parts[n])
-            return [(n, parts[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
+                if n in refused:
+                    continue
+                try:
+                    validate(n, files[n])
+                except ArtifactError as err:
+                    refused[n] = err.detail or [err.reason]
+            if refused:
+                raise FilesRefused(refused)
+            return [(n, files[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
 
         names = ("investigation.md", "decisions.json", "answers.json", "feedback.json")
         return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)
@@ -401,8 +426,9 @@ class JobManager:
     async def _artifact_job(
         self, req, publish, workspace, step, stage, prompt_for, produce
     ) -> JobResult:
-        """A read only session at the pinned commit whose reply is one or more artifacts. The reply is checked, the
-        session gets one repair attempt with the errors, and the artifacts are stored as session artifacts of the run."""
+        """A session at the pinned commit whose result is one or more files it writes under `.factory/out`. The files
+        are checked, the session gets one repair attempt naming only the files that failed (the others stay on disk as
+        they were), and the artifacts are stored as session artifacts of the run. What the session says is not read."""
         if self.artifacts is None:
             return self._failed(req, "harness_error", "the runner has no artifact store")
         try:
@@ -430,9 +456,11 @@ class JobManager:
                 continue
             (context / name).write_text(text)
             answered = answered or name == "answers.json"
-        usage, turns, calls, errors, previous = Usage(), 0, 0, None, None
+        out_dir = workspace / OUT_DIR
+        out_dir.mkdir()
+        usage, turns, calls, errors = Usage(), 0, 0, None
         for _ in range(2):
-            prompt = prompt_for(sha, answered, previous, errors)
+            prompt = prompt_for(sha, answered, errors)
             out, made = await self._run_harness(req, workspace, 0, prompt=prompt)
             usage, turns, calls = _add_usage(usage, out.usage), turns + out.turns, calls + made
             if out.outcome != "done":
@@ -444,11 +472,10 @@ class JobManager:
                     turns=turns,
                     tool_calls=calls,
                 )
-            content = _unfenced(out.summary)
             try:
-                produced = produce(content, sha)
-            except ArtifactError as err:
-                errors, previous = err.detail or [err.reason], content
+                produced = produce(_session_files(out_dir), sha)
+            except FilesRefused as err:
+                errors = err.files
                 continue
             refs = []
             try:
@@ -491,11 +518,12 @@ class JobManager:
         return self._failed(
             req,
             "harness_error",
-            "the session's reply failed validation twice: " + "; ".join(errors or []),
+            "the session's files failed validation twice: "
+            + "; ".join(f"{n}: {e}" for n, errs in (errors or {}).items() for e in errs),
             usage=usage,
             turns=turns,
             tool_calls=calls,
-            log_tail=_head_and_tail(previous or ""),
+            log_tail=_head_and_tail(json.dumps(errors or {}, indent=1)),
         )
 
     async def _preflight(self, req: JobRequest, workspace: Path) -> JobResult:
@@ -584,6 +612,7 @@ class JobManager:
                 if plan_job
                 else prompt,
                 read_only=plan_job or req.kind in ("investigate", "shape"),
+                out_dir=OUT_DIR if req.kind in ("investigate", "shape") else None,
                 preflight=req.kind == "preflight",
             ),
             limits=Limits(req.limits.max_tokens, req.limits.timeout_s, self._s.max_turns or None),
@@ -762,13 +791,20 @@ def _head_and_tail(text: str, limit: int = 2000) -> str:
     return text[:head] + mark + text[-(limit - head - len(mark)) :]
 
 
-def _unfenced(reply: str) -> str:
-    """The reply without a markdown code fence around all of it, which models add although they are told not to."""
-    text = reply.strip()
-    if text.startswith("```") and text.endswith("```"):
-        text = text.split("\n", 1)[1] if "\n" in text else ""
-        text = text.rsplit("```", 1)[0]
-    return text.strip()
+def _session_files(out_dir: Path) -> dict[str, str]:
+    """What the session wrote under `.factory/out`, by name. Only plain files with a name an artifact may have are read,
+    so a link the session left to a file outside the workspace is never followed."""
+    files = {}
+    for path in sorted(out_dir.iterdir()):
+        if path.is_symlink() or not path.is_file():
+            continue
+        if path.name in _SESSION_FILES or VISUAL.fullmatch(path.name):
+            files[path.name] = unfence(path.read_text(errors="replace"))
+    return files
+
+
+def _refusals(files: dict[str, str], required: tuple[str, ...]) -> dict[str, list[str]]:
+    return {n: [f"it was not written to {OUT_DIR}/{n}"] for n in required if n not in files}
 
 
 def _scrub_value(value, redact: Callable[[str], str]):

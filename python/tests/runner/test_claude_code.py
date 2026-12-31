@@ -195,6 +195,19 @@ async def test_the_command_is_headless_denies_by_default_and_names_the_bare_mode
     assert record["cwd"] == str(tmp_path / "ws")
 
 
+async def test_a_read_only_session_with_an_out_folder_may_write_only_there(tmp_path):
+    """Shape and investigate sessions write their artifacts as files, the design's piece 2."""
+    harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
+    inp, _, _ = make_input(tmp_path)
+    inp.task.read_only, inp.task.out_dir = True, ".factory/out"
+
+    await harness.run(inp)
+
+    argv = json.loads((tmp_path / "bin" / "record.json").read_text())["argv"]
+    assert argv[argv.index("--tools") + 1] == "Read,Glob,Grep,Write"
+    assert argv[argv.index("--allowedTools") + 1] == "Read,Glob,Grep,Edit(./.factory/out/**)"
+
+
 async def test_the_prompt_goes_through_stdin_and_carries_the_ticket_plan_and_feedback(tmp_path):
     harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
     inp, _, _ = make_input(tmp_path, feedback="missing tests", branch_commits=1)

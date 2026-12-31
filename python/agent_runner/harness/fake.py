@@ -78,8 +78,9 @@ class FakeHarness:
         )
 
     @staticmethod
-    def _shape_reply(inp: AdapterInput, label: str) -> str:
-        """Two decisions in the first round, and in a later round the ones a person answered are closed with their answer."""
+    def _shape_files(inp: AdapterInput, label: str) -> dict[str, str]:
+        """The files of a shape session: two decisions in the first round, and in a later round the ones a person answered
+        are closed with their answer."""
         staged = inp.workspace / ".factory" / "answers.json"
         answers = {}
         if staged.is_file():
@@ -116,10 +117,19 @@ class FakeHarness:
             "  sensitivity: normal\n  validation: unit tests\n---\n\n"
             f"## Spec\n\nFake spec for {label}, with {len(answers)} answered decision(s).\n"
         )
-        return (
-            f"=== decisions.json ===\n{json.dumps(body)}\n=== spec.md ===\n{spec}"
-            f"=== visual-sign.html ===\n{_FAKE_VISUAL}"
-        )
+        return {
+            "decisions.json": json.dumps(body),
+            "spec.md": spec,
+            "visual-sign.html": _FAKE_VISUAL,
+        }
+
+    def _write_all(self, inp: AdapterInput, files: dict[str, str]) -> None:
+        for name, text in files.items():
+            rel = Path(inp.task.out_dir) / name
+            self._write(inp.workspace / rel, text)
+            self._traced(
+                inp, "write_file", "write", f"Write {rel}", {"path": str(rel)}, f"wrote {rel}"
+            )
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
         out = await self._run(inp)
@@ -130,17 +140,24 @@ class FakeHarness:
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
         usage = Usage(requests=0, model="fake")
-        if task.read_only and task.prompt and "=== decisions.json ===" in task.prompt:
-            return AdapterOutput("done", self._shape_reply(inp, label), usage=usage, turns=1)
-        if task.read_only and task.prompt and ".factory/in-flight.json" in task.prompt:
+        if task.read_only and task.out_dir and task.prompt and "out/decisions.json" in task.prompt:
+            self._write_all(inp, self._shape_files(inp, label))
+            return AdapterOutput("done", "Wrote the spec files.", usage=usage, turns=1)
+        if (
+            task.read_only
+            and task.out_dir
+            and task.prompt
+            and "out/investigation.md" in task.prompt
+        ):
             sha = re.search(r"at commit ([0-9a-f]{7,64})", task.prompt)
-            return AdapterOutput(
-                "done",
-                f"---\ntag: fake\nsize: small\nbase_sha: {sha.group(1) if sha else 'unknown'}\n"
-                f"candidates: []\n---\n\n## Findings\n\nFake investigation of {label}.\n\n## Unknowns\n\nNone.\n",
-                usage=usage,
-                turns=1,
+            self._write_all(
+                inp,
+                {
+                    "investigation.md": f"---\ntag: fake\nsize: small\nbase_sha: {sha.group(1) if sha else 'unknown'}\n"
+                    f"candidates: []\n---\n\n## Findings\n\nFake investigation of {label}.\n\n## Unknowns\n\nNone.\n"
+                },
             )
+            return AdapterOutput("done", "Wrote the investigation.", usage=usage, turns=1)
         if task.read_only:
             plan = {
                 "outcome": "plan",
