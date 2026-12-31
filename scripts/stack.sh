@@ -26,6 +26,8 @@
 #                                       jira-tracker compose profile is added for you, and SFCT_JIRA_BASE_JQL (or a scope file, SFCT_JIRA_CONFIG_FILE) is required.
 #                                       The live profile mounts the login at SFCT_ACLI_CONFIG_DIR (default ~/.config/acli)
 #                                       read-only. The mock profile uses a fake acli over the mock JIRA, and never the login
+#   SFCT_LOCAL_GIT_SEED=head           local code host only: seed its repo from this checkout's HEAD (git archive) instead of the
+#                                       sample package, so a mock run edits this repo's own files. A new stack's first `up` seeds it
 #   SFCT_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
 #                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
 #                                       in seeds/file-tracker when missing). The extension picks the format,
@@ -242,6 +244,17 @@ SFCT_LOCAL_BACKEND_PORT="${SFCT_LOCAL_BACKEND_PORT:-8300}"
 PROFILES="$PROFILE_NAME"
 [ "$SFCT_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
+# SFCT_LOCAL_GIT_SEED=head seeds the local code host from this checkout's HEAD instead of the sample package, so a run on the
+# mock profile edits this repo's own files, the way a run on the repo's real code host would. Only committed work is in it.
+# local-git-init seeds a repo that has no base branch, so it takes effect on a stack whose local_repo volume is new.
+if [ "$ACTION" = up ] && [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "${SFCT_LOCAL_GIT_SEED:-}" = head ]; then
+  SFCT_LOCAL_SEED_DIR="$ROOT/stacks/ticket-agent/data/local-seed$SUFFIX"
+  rm -rf "$SFCT_LOCAL_SEED_DIR" && mkdir -p "$SFCT_LOCAL_SEED_DIR"
+  git -C "$ROOT" archive HEAD | tar -x -C "$SFCT_LOCAL_SEED_DIR" || { echo "refusing: could not export HEAD of $ROOT for SFCT_LOCAL_GIT_SEED=head" >&2; exit 1; }
+  export SFCT_LOCAL_SEED_DIR
+elif [ -n "${SFCT_LOCAL_GIT_SEED:-}" ] && [ "${SFCT_LOCAL_GIT_SEED:-}" != head ]; then
+  echo "refusing: SFCT_LOCAL_GIT_SEED=$SFCT_LOCAL_GIT_SEED, it takes head" >&2; exit 1
+fi
 
 # The stand-in dispatch host (mock, or live with the real claude). It sets the harness and the hc settings, which outrank mock.env because they
 # are shell variables, so the runner dispatches to the container instead of using canned patches.

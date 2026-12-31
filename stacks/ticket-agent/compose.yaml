@@ -477,13 +477,14 @@ services:
     volumes:
       - local_repo:/local-git/repo.git
       - local_mrs:/local-git/mrs
-      - ../../seeds:/seeds:ro
+      # The package the repo is seeded from: the sample one, or this checkout's HEAD (stack.sh with SFCT_LOCAL_GIT_SEED=head).
+      - ${SFCT_LOCAL_SEED_DIR:-../../seeds/sandbox-package}:/local-seed:ro
     command:
       - python
       - -m
       - local_backend.seed
       - --root=/local-git
-      - --sandbox=/seeds/sandbox-package
+      - --sandbox=/local-seed
       - --repo-uid=10001
       - --mrs-uid=${SFCT_LOCAL_UID:-10001}
 
