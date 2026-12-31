@@ -51,10 +51,10 @@ echo "$*" >>"$DOCKER_LOG"
 case "$*" in *" up "*) exit 1 ;; esac
 exit 0
 SH
-state="$root/stacks/.stack-state-ttgt"
-trap 'rm -rf "$work" "$state" "$root/stacks/ticket-agent/data/local-seed-ttgt"' EXIT
+state="$root/stacks/.stack-state-ttgt.seed"
+trap 'rm -rf "$work" "$state" "$root/stacks/.stack-state-ttgt" "$root/stacks/ticket-agent/data/local-seed-ttgt"' EXIT
 seeded() { # <seed the state records> <seed asked for>
-  printf 'profile=mock\ntracker=file\ncodehost=local\nseed=%s\n' "$1" >"$state"
+  printf '%s\n' "$1" >"$state"
   : >"$work/docker.log"
   SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local SFCT_LOCAL_GIT_SEED="$2" DOCKER_LOG="$work/docker.log" \
     SFCT_STACK_SUFFIX=-ttgt SFCT_N8N_ENV_FILE="$work/n8n.env" SFCT_AGENT_ENV_FILE="$work/agent.env" PATH="$work/bin:$PATH" \

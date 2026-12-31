@@ -423,8 +423,13 @@ active_runs() {
   echo "${n:-0}"
 }
 
-# The seed line says what the local code host's repo volume was seeded from, which the volume itself does not.
-remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\nseed=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" "${SFCT_LOCAL_GIT_SEED:-}" >"$STATE_FILE"; }
+# What the local code host's repo volume was seeded from, which the volume itself does not say. It has its own file because
+# the volume outlives starts on other backends: only a start that runs the local code host says anything about it.
+SEED_FILE="$STATE_FILE.seed"
+remember() {
+  printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" >"$STATE_FILE"
+  [ "$SFCT_CODEHOST_BACKEND" != local ] || printf '%s\n' "${SFCT_LOCAL_GIT_SEED:-}" >"$SEED_FILE"
+}
 
 # A fresh clone has no env files, and compose refuses to start without the secrets in them. Make them from the examples
 # with fresh random keys, once, so `./scripts/stack.sh mock up` works with nothing set up by hand. Files that exist are
@@ -478,7 +483,7 @@ case "$ACTION" in
     want="profile=$PROFILE_NAME
 tracker=$SFCT_TRACKER_BACKEND
 codehost=$SFCT_CODEHOST_BACKEND"
-    if [ -f "$STATE_FILE" ] && [ "$(sed -n 1,3p "$STATE_FILE")" != "$want" ]; then
+    if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" != "$want" ]; then
       echo "profile or backend changed since the last start: Temporal history will be reset"
       if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
         echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
@@ -490,7 +495,7 @@ codehost=$SFCT_CODEHOST_BACKEND"
 
     # A local code host repo is seeded once, when its volume is new, so a changed seed needs new volumes: the next run on the
     # sample package would otherwise find this checkout's files, or the reverse. Only those two volumes go; Temporal keeps its history.
-    if [ "$SFCT_CODEHOST_BACKEND" = local ] && [ -f "$STATE_FILE" ] && [ "$(sed -n 's/^seed=//p' "$STATE_FILE")" != "${SFCT_LOCAL_GIT_SEED:-}" ]; then
+    if [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "$(cat "$SEED_FILE" 2>/dev/null || true)" != "${SFCT_LOCAL_GIT_SEED:-}" ]; then
       echo "the local code host's seed changed (to '${SFCT_LOCAL_GIT_SEED:-the sample package}'): recreating its repo volumes"
       if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
         echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
