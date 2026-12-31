@@ -12,7 +12,6 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 import pytest
-from targets import load as load_targets
 
 from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task, hc_dispatch
 from agent_runner.harness.hc_dispatch import (
@@ -22,6 +21,7 @@ from agent_runner.harness.hc_dispatch import (
     _StepFailed,
     factory,
 )
+from targets import load as load_targets
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
