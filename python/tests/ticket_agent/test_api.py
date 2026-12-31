@@ -876,7 +876,6 @@ def test_the_latest_snapshot_answers_by_both_paths_and_is_a_404_before_one_exist
 
 
 def test_start_on_a_ticket_the_tracker_refuses_is_a_403_with_its_reason(client):
-    """Task goal: the run start refuses a ticket by a non-collaborator with the plain reason."""
     response = client.post(
         "/runs", json={"ticket_id": "stranger", "budget_preset": "200k"}, headers=HEADERS
     )

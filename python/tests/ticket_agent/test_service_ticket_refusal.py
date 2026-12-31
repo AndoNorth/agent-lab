@@ -1,5 +1,4 @@
-"""Task goal: a ticket the tracker marks `start_refusal` (an issue by someone who is not the repo's owner, a member or
-a collaborator) never starts a run, and a tracker that cannot be read here leaves the decision to the run's first step."""
+"""A tracker that cannot be read at start does not refuse: the run's first step reads the ticket again and decides."""
 
 import pytest
 

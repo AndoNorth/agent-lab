@@ -215,6 +215,7 @@ Ticket {
   acceptance_criteria: [string],
   type?, priority?, project?,   // optional. The UI hides what is absent.
   read_only?                    // true when the agent never writes to this tracker (JIRA)
+  start_refusal?                // why no run may start from this ticket (GitHub: its author is not the owner, a member or a collaborator)
 }
 TicketSummary = Ticket without body and acceptance_criteria
 
@@ -465,7 +466,7 @@ Every component implements against this section.
 | `GET /webhook/profile` | - | `200 {profile: "live"\|"mock", tracker, codehost, harness, model_plan, model_implement}`. `tracker` and `codehost` come from n8n env, and the rest from the wrapper's `GET /config`. |
 | `GET /webhook/tickets` | `?status=` (default `ready`) | `200 [TicketSummary]` |
 | `GET /webhook/rate` | - | `200 {used, cap, window_s: 3600, resets_in_s, llm_blocked_until, window_tokens, tpm_limit, degraded?}` |
-| `POST /webhook/runs` | `{ticket_id, budget_preset: "100k"\|"200k"\|"400k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `409 {error: "ticket_busy", run_id}` or `409 {error: "harness_refused", message}` (the runner's subscription guard, see "Subscription guard") or `400 {error}` or `503 {error: "worker_unavailable"}` |
+| `POST /webhook/runs` | `{ticket_id, budget_preset: "100k"\|"200k"\|"400k"}` | `202 {run_id}` or `429 {error: "rate_cap"\|"llm_limit", used, cap, retry_after_s}` or `409 {error: "ticket_busy", run_id}` or `409 {error: "harness_refused", message}` (the runner's subscription guard, see "Subscription guard") or `403 {error: "ticket_refused", message}` (the tracker's `start_refusal`) or `400 {error}` or `503 {error: "worker_unavailable"}` |
 | `GET /webhook/runs` | - | `200 [RunSummary]` (a row has `state: UNKNOWN` and null spend when the worker is offline) |
 | `GET /webhook/run?id=<run_id>` | - | `200 RunView` (with `degraded: true` when the worker is offline) or `404` |
 | `GET /webhook/run-trace?id=<run_id>&step=implement&iteration=1` | - | `200 {entries: [TraceEntry]}` (empty for a step with no agent job), or `404 {error: "not_found"}`, or `503 {error: "runner_unavailable"}`. The wrapper finds the step's `detail.job_id` and reads the runner's trace for it. The run page fetches it when the tool-call list is opened and follows it while the step runs. |

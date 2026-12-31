@@ -750,7 +750,6 @@ describe('StartPage targets', () => {
     })
 
     it('shows why a ticket cannot start, and does not let it be picked', async () => {
-      // Task goal: a GitHub issue by someone who is not the owner, a member or a collaborator is refused with a reason.
       const reason =
         'Opened by drive-by-dev, who is not the repository owner, a member or a collaborator, so the agent will not take its text as a prompt.'
       vi.mocked(api.tickets).mockResolvedValue([

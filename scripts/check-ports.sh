@@ -12,7 +12,8 @@
 #   --branch NAME       a branch that exists on the code host, for the pull request checks (default
 #                       agent/check-ports-<time> with --mock-admin, otherwise those checks are skipped)
 #   --mock-admin URL    the mock service's /_admin URL. Turns on the rate-limit mapping check, which uses
-#                       failure injection and so cannot run against a real service
+#                       failure injection and so cannot run against a real service. Also turns on the author checks,
+#                       which make issues by other authors on the mock GitHub
 #
 # Examples:
 #   ./scripts/check-ports.sh http://localhost:5678/webhook/int http://localhost:5678/webhook/int \

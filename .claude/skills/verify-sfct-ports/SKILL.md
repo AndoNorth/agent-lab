@@ -30,7 +30,7 @@ The check relabels that ticket and puts it back, and leaves one comment with a f
 
 ## What it covers
 
-Every port operation, as `check-ports.sh` runs it: list and read tickets, relabel, comment (and update in place), the error mapping (not found, rate limit), and the pull request operations (open, read, comment, list files).
+Every port operation, as `check-ports.sh` runs it: list and read tickets, relabel, comment (and update in place), the error mapping (not found, rate limit), the author check of the GitHub tracker (a stranger's ticket carries `start_refusal`, an owner's, member's and collaborator's does not), and the pull request operations (open, read, comment, list files).
 The rate-limit mapping uses failure injection, so it runs on the mock service only.
 On the GitLab code host it also runs `scripts/check-gitlab.sh`: the pipeline status as `ci`, the merge request states, notes updated in place (including two simultaneous first writes), the tree and raw file endpoints, and GitLab's errors, read back from the mock GitLab directly.
 The map is in [features/README.md](features/README.md).

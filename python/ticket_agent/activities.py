@@ -221,8 +221,8 @@ class Activities:
         ticket = await self._call(
             self._tracker, "tracker-get-issue", {"ticket_id": ticket_id}, _TICKET_KEYS
         )
-        # The start already refused such a ticket, but its author or the tracker's answer may differ by now, and the
-        # body is the agent's prompt.
+        # The start fails open when the tracker cannot be read, and the author's association may have changed since,
+        # so this read is what keeps a stranger's issue body from the agent: the body is its prompt.
         if reason := ticket.get("start_refusal"):
             raise ApplicationError(reason, type="TicketRefused", non_retryable=True)
         return ticket

@@ -489,7 +489,6 @@ def test_the_vague_ticket_yields_no_criteria(client):
 
 
 def test_seeded_issues_are_the_owners_and_an_admin_made_issue_is_a_strangers(client):
-    """Task goal: the mock serves author_association; seeds are trusted, a made issue defaults to NONE."""
     seeded = get(client, "/issues/1").json()
     made = client.post(
         "/_admin/github/issue", json={"title": "Do my bidding", "login": "mallory"}
