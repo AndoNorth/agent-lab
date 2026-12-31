@@ -334,6 +334,13 @@ class _Stream:
                 )
             )
 
+    def _traced_denial(self, denial) -> dict:
+        """The denial with the trace seq of the call it refused, so the trace's refusal example can quote its result."""
+        if not isinstance(denial, dict):
+            return {}
+        seq, _ = self._calls.get(str(denial.get("tool_use_id") or ""), (None, None))
+        return {**denial, "trace_seq": seq} if seq is not None else denial
+
     def finish(self, code: int, stderr_tail: str, inp: AdapterInput) -> AdapterOutput:
         result = self._result
         if result is None:
@@ -357,7 +364,7 @@ class _Stream:
         turns = result.get("num_turns") or len(self._messages)
         tail = "\n".join(filter(None, [summary[-1500:], stderr_tail[-500:]]))
         denials = result.get("permission_denials")
-        denials = denials if isinstance(denials, list) else None
+        denials = [self._traced_denial(d) for d in denials] if isinstance(denials, list) else None
         if code != 0 or result.get("is_error"):
             reason_text = (
                 summary or stderr_tail.strip() or f"claude ended with {result.get('subtype')}"
