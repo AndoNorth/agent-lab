@@ -57,6 +57,9 @@ case_ "a GitHub token file with no token line is refused" "has no SFCT_GIT_TOKEN
 case_ "a missing GitHub token file is refused" "no GitHub token file at" "no GitHub token file at" --dogfood --ticket 7 --claude-token-file "$T/good.env" --git-token-file "$T/none.env"
 case_ "--dogfood with --stand-in is refused" "is the --stand-in route already" "is the --stand-in route already" --dogfood --stand-in --ticket 7 --git-token-file "$T/git-good.env"
 case_ "--rehearse without --dogfood is refused" "belong to --dogfood" "belong to --dogfood" --rehearse
+case_ "--rehearse with a started run is refused" "--rehearse starts its own run" "--rehearse starts its own run" --dogfood --rehearse --run run-1-aaaaaaaa
+case_ "--rehearse with a token file others can read is refused" "must be mode 600" "must be mode 600" --dogfood --rehearse --claude-token-file "$T/open.env"
+case_ "--rehearse with a token file and no token line is refused" "has no CLAUDE_SUB_TOKEN= line" "has no CLAUDE_SUB_TOKEN= line" --dogfood --rehearse --claude-token-file "$T/blank.env"
 case_ "--rehearse with a ticket is refused" "has its own ticket" "has its own ticket" --dogfood --rehearse --ticket 7
 case_ "--hold-plan without --dogfood is refused" "belong to --dogfood" "belong to --dogfood" --hold-plan
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

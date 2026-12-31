@@ -62,7 +62,9 @@
 #   --rehearse     with --dogfood: the same pass on the mock profile, with no account, no token and no GitHub: the file tracker holds
 #                  one ready issue, the local code host is seeded from this checkout's HEAD (SFCT_LOCAL_GIT_SEED=head), the stand-in
 #                  runs the fake claude, and the registry is the agent-lab one with its project pointed at the mock repo. It checks
-#                  the run through the wrapper's API and the leak check, and reads no GitHub
+#                  the run through the wrapper's API and the leak check, and reads no GitHub. With --claude-token-file it runs the
+#                  real claude on Haiku 5.5 at low effort and the 200k preset instead, spends that token, and prints the tokens
+#                  the run spent, so the count is known before anything goes to the public repo
 #
 # An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/guides/dev-env-setup.md) is used as given:
 # set SFCT_N8N_URL and SFCT_WRAPPER_PORT to match. Exit status is 1 when a check failed.
@@ -111,7 +113,7 @@ if $DOGFOOD; then
   [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--dogfood takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
   if $REHEARSE; then
     [ ${#TICKETS[@]} -eq 0 ] || { echo "--rehearse has its own ticket: leave --ticket out" >&2; exit 2; }
-    [ -z "$TOKEN_FILE$RUN_ARG" ] || { echo "--rehearse spends no token: leave --claude-token-file and --run out" >&2; exit 2; }
+    [ -z "$RUN_ARG" ] || { echo "--rehearse starts its own run: leave --run out" >&2; exit 2; }
   else
     [ ${#TICKETS[@]} -eq 1 ] && [[ "${TICKETS[0]}" =~ ^[0-9]{1,10}$ ]] || { echo "--dogfood runs one issue, named by its number: --ticket NUMBER" >&2; exit 2; }
     [ -f "$GIT_TOKEN_FILE" ] || { echo "no GitHub token file at $GIT_TOKEN_FILE" >&2; exit 2; }
@@ -196,9 +198,15 @@ tickets:
     comments: []
 YAML
     TICKETS=(1)
-    # The fake claude needs a token in its environment, and takes any. This one is made for the pass and holds nothing real.
-    TOKEN_FILE="$rehearsal_dir/claude.env"
-    (umask 077; printf 'CLAUDE_SUB_TOKEN=sk-ant-oat01-REHEARSAL%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$TOKEN_FILE")
+    if [ -n "$TOKEN_FILE" ]; then
+      # With a Claude token of the person's own, the stand-in runs the real claude, so the rehearsal measures the tokens
+      # Haiku 5.5 at low effort spends on this repo before anything is written to GitHub. The plan is the mock profile's canned one.
+      export SFCT_DISPATCH_CLAUDE=real
+    else
+      # The fake claude needs a token in its environment, and takes any. This one is made for the pass and holds nothing real.
+      TOKEN_FILE="$rehearsal_dir/claude.env"
+      (umask 077; printf 'CLAUDE_SUB_TOKEN=sk-ant-oat01-REHEARSAL%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$TOKEN_FILE")
+    fi
   elif $DOGFOOD; then
     # The stand-in's real claude on Claude models, on this repo's own issues. The token never leaves this process but for the
     # containers stack.sh starts with it, and is not printed.

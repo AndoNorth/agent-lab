@@ -375,7 +375,7 @@ It resets and seeds nothing and leaves the pull request open for a person to mer
 ./scripts/create-agent-labels.sh                       # once; leaves labels that exist alone
 ./scripts/doctor-dogfood.sh --ticket N --claude-token-file ~/.config/agent-lab/claude.env
 ./scripts/live-pass.sh --dogfood --ticket N --claude-token-file ~/.config/agent-lab/claude.env --hold-plan --workdir python --down
-./scripts/live-pass.sh --dogfood --rehearse --down     # the same pass on the mock profile, no account and no token
+./scripts/live-pass.sh --dogfood --rehearse --down     # the same pass on the mock profile, no account and no token (add --claude-token-file for the real claude on Haiku)
 ```
 
 - The git token is a one-repo token in `~/.config/agent-lab/dogfood.env` (`SFCT_GIT_TOKEN=`, mode 600), or `--git-token-file`. It is read in the process and never printed. `create-agent-labels.sh` and `doctor-dogfood.sh` default to the same repo and file, so the commands above need no environment.
@@ -384,7 +384,7 @@ It resets and seeds nothing and leaves the pull request open for a person to mer
 - `--hold-plan` prints the plan and waits for a person to approve it, so the plan can be checked against the issue's acceptance criteria first.
 - The run keeps the engine's CI fix loop: a red check goes back to implement up to `SFCT_CI_FIX_ATTEMPTS` (2) times, each round another Haiku session, and `check-live.sh` waits long enough for those rounds.
 - After the run: the leak check also searches the pull request and the issue's comments, and `verify-dogfood.sh --wait-ci` reads the pull request's title and its Actions runs through the Actions API.
-- `--rehearse` seeds the local code host from this checkout's HEAD (`SFCT_LOCAL_GIT_SEED=head` on `stack.sh`) and runs one ticket on the file tracker with the fake claude.
+- `--rehearse` seeds the local code host from this checkout's HEAD (`SFCT_LOCAL_GIT_SEED=head` on `stack.sh`) and runs one ticket on the file tracker with the fake claude. With `--claude-token-file FILE` it runs the real claude on Haiku 5.5 at low effort and the 200k preset instead, spends that token once, and prints the tokens spent, so the count is known before the public run.
 
 An isolated copy (below) works with these scripts as given, after exporting the variables of that section.
 Its n8n has no owner at first: `stack.sh` creates one on the first `up` and keeps the API key in `stacks/.n8n-api-key<suffix>`, which the scripts read when `SFCT_STACK_SUFFIX` is set.

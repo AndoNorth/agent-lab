@@ -46,4 +46,5 @@ check "its body closes the issue" "$(jq -r '(.body // "") | startswith("Closes #
 python3 "$ROOT/python/title_check.py" title "$title" >/dev/null 2>&1 && ok=true || ok=false
 check "the title passes python/title_check.py" "$ok" "$title"
 check "the title names the issue" "$([[ "$title" == *"[#1]"* ]] && echo true || echo false)" "$title"
+echo "  spent: $(jq -c '.budget | {total: .spent_tokens, plan: .phases.plan.spent, implement: .phases.implement.spent}' <<<"$v")"
 [ "$FAILS" = 0 ] && echo "All checks passed." || { echo "$FAILS check(s) failed."; exit 1; }
