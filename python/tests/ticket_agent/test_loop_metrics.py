@@ -346,3 +346,23 @@ def test_the_report_flags_a_refusal_rule_and_lists_an_unused_tool(store):
 def test_the_report_of_an_unknown_project_lists_the_known_ones(store):
     with pytest.raises(loop_metrics.UnknownProject):
         loop_metrics.report(store, "24h", "nope")
+
+
+def test_a_retry_that_succeeded_counts_and_its_tokens_add_only_when_the_gateway_did_not_count_them():
+    """Metrics story 15 (#226): a row that returned on its second attempt is one retry. Tokens of the attempts before it add
+    unless the gateway's ledger total already put them on the row."""
+    run = copy.deepcopy(record("run-6-e5a58b29"))
+    rows = [r for r in run["steps"] if r["step"] == "implement"]
+    rows[0]["attempts"] = 3
+    rows[0]["detail"]["attempts_usage"] = [
+        {"attempt": 1, "tokens": 1_200, "error": "the runner restarted while the job ran"},
+        {"attempt": 2, "tokens": 500, "error": "x", "counted": True},
+    ]
+    filled = MetricsStore(clock=clock)
+    filled.index("run-6-e5a58b29", run, [])
+
+    answer = loop_metrics.loops(filled, "30d", None)
+
+    assert kinds(answer)["retry"]["loops"]["value"] == 2
+    assert answer["tokens_on_retried_attempts"]["value"] == 1_200
+    assert "note" not in kinds(answer)["retry"]

@@ -588,6 +588,51 @@ async def test_a_lost_runner_job_is_retried_as_a_new_attempt(skip_env, n8n_resul
     assert [j["job_id"] for j in runner.started] == [f"{RUN_ID}-implement-1"] * 2
 
 
+async def test_a_step_that_succeeded_on_a_retry_keeps_the_lost_attempts_tokens_and_error(
+    skip_env, n8n_results, job_result
+):
+    """Metrics story 15 (#226): the retry count and the tokens of an attempt that was lost before the one that returned."""
+    lost = {
+        "attempt": 1,
+        "tokens": 1_200,
+        "error": "the runner restarted while the job ran",
+    }
+
+    def make(job):
+        result = job_result(job)
+        return (
+            {**result, "attempts_usage": [lost]}
+            if job.get("kind", "implement") == "implement"
+            else result
+        )
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(make)
+    original_get = runner.get
+    first = {"yes": True}
+
+    async def get(job_id):
+        if first.pop("yes", False):
+            return {"state": "lost", "attempts": [lost]}
+        return await original_get(job_id)
+
+    runner.get = get
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        view = await approve_through(handle)
+        for _ in range(100):
+            if run_records(runner):
+                break
+            await asyncio.sleep(0.05)
+
+    row = next(r for r in view.steps if r.step == Step.implement)
+    assert row.attempts == 2
+    assert row.detail["attempts_usage"] == [lost]
+    record = next(r for r in run_records(runner)[-1]["steps"] if r["step"] == "implement")
+    assert record["attempts"] == 2
+    assert record["detail"]["attempts_usage"] == [lost]
+
+
 async def test_query_returns_the_same_view(skip_env, n8n_results, job_result):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)

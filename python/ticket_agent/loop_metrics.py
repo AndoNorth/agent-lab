@@ -175,22 +175,20 @@ def _kinds(runs: list[dict], keep=lambda row: True) -> list[dict]:
         answer.append(
             {
                 "kind": kind,
-                "loops": metric(
-                    total, "count", "down", "step_rows", partial=partial or kind == "retry"
-                ),
+                "loops": metric(total, "count", "down", "step_rows", partial=partial),
                 "loops_per_run": metric(
                     round(total / n, 4) if n else None,
                     "count",
                     "down",
                     "step_rows",
-                    partial=partial or kind == "retry",
+                    partial=partial,
                 ),
                 "share_of_runs": metric(
                     round(with_loop / n, 4) if n else None,
                     "share",
                     "down",
                     "step_rows",
-                    partial=partial or kind == "retry",
+                    partial=partial,
                 ),
                 "time_added_ms": metric(added_ms, "ms", "down", "step_rows", partial=partial),
                 "cost_added_usd": metric(
@@ -199,12 +197,6 @@ def _kinds(runs: list[dict], keep=lambda row: True) -> list[dict]:
                 "ceiling_hits": metric(ceiling_runs, "count", "down", "step_rows", partial=partial),
                 "causes": _causes(kind, hits),
                 "points_to": POINTS_TO[kind],
-                # A retry that succeeded leaves no row, so a retry count waits for the per-attempt rows.
-                **(
-                    {"note": "counts only attempts of rows that failed every attempt"}
-                    if kind == "retry"
-                    else {}
-                ),
             }
         )
     return answer
@@ -350,8 +342,14 @@ def loops(
         "send_back_rate_per_gate": _send_back_rates(runs),
         "lead_time_per_ticket": _lead_time(runs),
         **_completed(runs),
-        # Tokens spent on attempts that failed before the attempt that returned wait for the per-attempt rows.
-        "tokens_on_retried_attempts": metric(None, "tokens", "down", "run_json", partial=True),
+        # Attempts the gateway counted are in their row's tokens already, so only the other attempts add here.
+        "tokens_on_retried_attempts": metric(
+            sum(row["retry_tokens"] for run in runs for row in run["rows"]),
+            "tokens",
+            "down",
+            "run_json",
+            partial=partial,
+        ),
     }
     if by != "kind":
         groups = []

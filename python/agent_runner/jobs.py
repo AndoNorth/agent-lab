@@ -143,12 +143,24 @@ class JobManager:
             if state is None:
                 continue
             if state.state in ("queued", "running"):
-                state.state = "lost"
-                self._save(job_dir.name, state)
+                self._lose(job_dir.name, state, "the runner restarted while the job ran")
             elif now - state.updated_at > self._s.retention_s:
                 self._wipe(job_dir.name)
                 if state.state != "lost":
                     shutil.rmtree(job_dir, ignore_errors=True)
+
+    def _lose(self, job_id: str, state: JobState, why: str) -> None:
+        """Marks a job lost and keeps what that attempt spent and why it ended, since a retry wipes its work."""
+        state.attempts = [
+            *state.attempts,
+            {
+                "attempt": len(state.attempts) + 1,
+                "tokens": int((state.progress or {}).get("tokens_so_far") or 0),
+                "error": why,
+            },
+        ]
+        state.state = "lost"
+        self._save(job_id, state)
 
     # -- the job API -------------------------------------------------------------------------------
 
@@ -164,7 +176,7 @@ class JobManager:
             return existing
         # Unknown, or lost: start again from the branch tip.
         self._wipe(req.job_id)
-        state = JobState(state="queued")
+        state = JobState(state="queued", attempts=existing.attempts if existing else [])
         self._save(req.job_id, state)
         self._stop_reason.pop(req.job_id, None)
         self._tasks[req.job_id] = asyncio.create_task(self._run(req))
@@ -220,9 +232,10 @@ class JobManager:
 
     async def _run(self, req: JobRequest) -> None:
         job_id = req.job_id
+        attempts = (self._load(job_id) or JobState(state="queued")).attempts
         try:
             async with self._slots:
-                self._save(job_id, JobState(state="running"))
+                self._save(job_id, JobState(state="running", attempts=attempts))
                 try:
                     result, keep = await self._execute(req)
                 except asyncio.CancelledError:
@@ -245,14 +258,19 @@ class JobManager:
                         req, "harness_error", "the runner could not scrub the job result"
                     )
                     keep = False
-                self._save(job_id, JobState(state="done", result=result))
+                if attempts:
+                    result = result.model_copy(update={"attempts_usage": attempts})
+                self._save(job_id, JobState(state="done", result=result, attempts=attempts))
                 if not keep:
                     self._wipe(job_id)
         except asyncio.CancelledError:
             reason = self._stop_reason.get(job_id, "lost")
-            state = self._load(job_id) or JobState(state="lost")
-            state.state = "cancelled" if reason == "cancelled" else "lost"
-            self._save(job_id, state)
+            state = self._load(job_id) or JobState(state="lost", attempts=attempts)
+            if reason == "cancelled":
+                state.state = "cancelled"
+                self._save(job_id, state)
+            else:
+                self._lose(job_id, state, "the runner stopped hearing from the workflow")
             if reason == "cancelled":
                 self._wipe(job_id)
         finally:

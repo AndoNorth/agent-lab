@@ -94,7 +94,12 @@ def _session_failed(message: str, error_type: str, result: dict) -> ApplicationE
     """A failed session still spent what it used, so the usage rides along in the details for the workflow to count."""
     usage = result.get("usage") or {}
     spent = any(v for k, v in usage.items() if k.endswith("_tokens"))
-    details = [{"usage": usage, **_counts(result)}] if spent else []
+    lost = result.get("attempts_usage")
+    detail = {
+        **({"usage": usage, **_counts(result)} if spent else {}),
+        **({"attempts_usage": lost} if lost else {}),
+    }
+    details = [detail] if detail else []
     return ApplicationError(message, *details, type=error_type, non_retryable=True)
 
 
@@ -375,8 +380,11 @@ class Activities:
                         await self._record_refusals(run_id, job_id, examples)
                     return result
                 if state["state"] in ("lost", "cancelled"):
+                    # Retried by the activity's policy, so the workflow gets every lost attempt if none of the later ones returns.
                     raise ApplicationError(
-                        f"agent runner job {job_id} is {state['state']}", type="JobLost"
+                        f"agent runner job {job_id} is {state['state']}",
+                        {"attempts_usage": state.get("attempts") or []},
+                        type="JobLost",
                     )
                 await asyncio.sleep(self._poll_interval_s)
         except IntegrationError as err:
@@ -831,6 +839,10 @@ class Activities:
     async def _settled(self, run_id: str, job_id: str, result: dict) -> dict:
         """The job's result with the gateway's count of its tokens in place of the harness's own, when the gateway has one."""
         if (used := await self._ledger(run_id, job_id)) is not None:
+            # The ledger total covers every attempt of the job id, so the row already holds these attempts' tokens.
+            result["attempts_usage"] = [
+                {**a, "counted": True} for a in result.get("attempts_usage") or []
+            ] or None
             result["usage"] = {
                 **result.get("usage", {}),
                 **self._ledger_usage(used, (result.get("usage") or {}).get("model")),

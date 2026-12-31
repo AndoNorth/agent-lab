@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 # The tables are an index of `run.json`, so a change to them bumps this, drops them and rebuilds them from the
 # artifact store instead of migrating rows.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE runs (
@@ -76,6 +76,8 @@ CREATE TABLE steps (
   feedback TEXT,
   answers TEXT,
   cause TEXT,
+  retry_tokens INTEGER NOT NULL,
+  retry_errors TEXT,
   PRIMARY KEY (run_id, seq)
 );
 CREATE TABLE workspace_events (
@@ -413,6 +415,7 @@ class MetricsStore:
         prev: dict | None,
     ) -> tuple:
         detail = row.get("detail") or {}
+        lost = detail.get("attempts_usage") or []
         job_id = job_id_of(run_id, row)
         cause = _cause(kind, prev)
         used = ledger.get(job_id or "")
@@ -442,6 +445,9 @@ class MetricsStore:
             row.get("feedback"),
             json.dumps(row["answers"]) if row.get("answers") else None,
             json.dumps(cause) if cause else None,
+            # Attempts the gateway counted are already in the row's tokens, so only the others add to it.
+            sum(int(a.get("tokens") or 0) for a in lost if not a.get("counted")),
+            json.dumps([a.get("error") for a in lost]) if lost else None,
         )
 
     def _index_tool_use(self, run_id: str, rows: list[dict], ledger: dict[str, dict]) -> None:
