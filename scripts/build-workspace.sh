@@ -7,7 +7,7 @@
 #
 # A build owns only the files it laid down last time, listed in DEST/.git/sfct-managed. It replaces those, deletes the ones
 # the commit dropped, and commits just those paths in DEST. Everything else in DEST (artifacts, run records, worktrees,
-# a run's uncommitted edits) is never read or written. The hc harness runs it at each run start when
+# a run's uncommitted edits) is never read or written. The copy's .workspace-build.json names the layer, the commit and the inventory. The hc harness runs it at each run start when
 # SFCT_HC_WORKSPACE_SOURCE is set (hc_dispatch.py), and a run's later steps keep the commit their run started with.
 # It holds the dispatch lock while it writes, or uses the one its caller passes as fd 9.
 set -euo pipefail
@@ -54,6 +54,34 @@ if [ -f "$stage/layer/settings.add.json" ]; then
 		"$stage/out/.claude/settings.json" "$stage/layer/settings.add.json" >"$stage/settings.json"
 	mv "$stage/settings.json" "$stage/out/.claude/settings.json"
 fi
+
+# The build's identity, committed with the copy so every sandbox cut from it holds it: the layer, the source commit and
+# what the copy contains. It is written before the file list, so the build owns it like any other file and a run's
+# harness reads it from its own sandbox. The inventory is what a project's tool metrics read "unused" against.
+names() { # <dir> <find args...>: sorted base names, as a JSON array
+	local d="$1"; shift
+	if [ -d "$d" ]; then (cd "$d" && find . -maxdepth 1 "$@" -printf '%f\n' | LC_ALL=C sort) | jq -R . | jq -s .; else echo '[]'; fi
+}
+patterns=0
+for f in "$stage/out"/.claude/hooks/*patterns.txt; do
+	[ -f "$f" ] && patterns=$((patterns + $(grep -cEv '^[[:space:]]*(#|$)' "$f" || true)))
+done
+# Each pipeline with the agents its steps name, read from the files' `id:` and `agent:` lines.
+pipelines="$(for f in "$stage/out"/pipelines/*.yaml; do
+	[ -f "$f" ] || continue
+	awk '/^id:/ { sub(/^id:[ \t]*/, ""); id = $0 } /^[ \t]*(-[ \t]*)?agent:/ { a = $0; sub(/^[ \t]*(-[ \t]*)?agent:[ \t]*/, "", a); print "A " a } END { print "I " id }' "$f" \
+		| jq -R . | jq -s '{id: (map(select(startswith("I "))[2:]) | .[0]), agents: (map(select(startswith("A "))[2:]) | unique)}'
+done | jq -s 'sort_by(.id)')"
+# The target's verify commands: the list items under a `verify:` key in the layer's targets.yaml.
+verify="$(awk '/^[ \t]*verify:/ { on = 1; next } on && /^[ \t]*-[ \t]/ { sub(/^[ \t]*-[ \t]*/, ""); print; next } on { on = 0 }' "$stage/out/targets.yaml" 2>/dev/null | jq -R . | jq -s . || echo '[]')"
+jq -n --arg layer "$layer" --arg commit "$sha" --argjson patterns "$patterns" \
+	--argjson agents "$(names "$stage/out/.claude/agents" -type f -name '*.md' | jq 'map(sub("\\.md$"; ""))')" \
+	--argjson skills "$(names "$stage/out/.claude/skills" -mindepth 1 -type d)" \
+	--argjson hooks "$(names "$stage/out/.claude/hooks" -type f -name '*.sh')" \
+	--argjson scripts "$(names "$stage/out/.claude" -type f -name '*.sh')" \
+	--argjson pipelines "$pipelines" --argjson verify "$verify" \
+	'{layer: $layer, commit: $commit, inventory: {agents: $agents, skills: $skills, hook_scripts: $hooks, guard_patterns: $patterns, scripts: $scripts, pipelines: $pipelines, verify: $verify}}' \
+	>"$stage/out/.workspace-build.json"
 (cd "$stage/out" && find . -type f -o -type l | sed 's|^\./||' | LC_ALL=C sort) >"$stage/new-list"
 
 # hc dispatch takes this lock (hc_dispatch.py) around its snapshot and worktree add in the same folder, so a build
@@ -84,6 +112,6 @@ if ! git -C "$dest" rev-parse --verify -q HEAD >/dev/null; then
 elif ! xargs -d '\n' -a "$stage/touched" git -C "$dest" diff --cached --quiet --; then
 	git -C "$dest" "${ident[@]}" commit -q -m "$msg" --only --pathspec-from-file="$stage/touched"
 fi
-printf '%s\n' "$sha" >"$dest/.deployed-from"
+rm -f "$dest/.deployed-from"
 [ "$own_lock" = 0 ] || flock -u 9
 echo "built $dest from ${sha:0:12} (template + $layer)"
