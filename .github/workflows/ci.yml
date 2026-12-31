@@ -92,6 +92,9 @@ jobs:
       - name: stack.sh down removes the network its up created
         run: ./scripts/test-stack-network.sh
 
+      - name: prune-stale.sh removes only the stacks of deleted checkouts
+        run: ./scripts/test-prune-stale.sh
+
       # The env files are gitignored; make them from the examples with fresh random keys.
       - name: Create env files
         run: |
