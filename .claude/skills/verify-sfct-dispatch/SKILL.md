@@ -89,6 +89,7 @@ It does not judge the change against the ticket: a real session's diff differs e
 `bash-sandbox.sh`, through `verify.sh --bash-sandbox` on a stand-in with the real `claude`:
 
 - a job on the sandbox package, with one more test that looks for the job's dummy token in its own environment and in every process's under `/proc`: the session's one Bash call is the test command its prompt names, and every test passes
+- the same session's next call writes a new file under `work/project`, and is approved: the test command's `cd work/project` does not move the folder the session's edit rule is read from
 - the same job with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` taken out of the session script: that test finds the token in the environment of `claude` and of the `timeout` around it, so the check can fail
 - afterwards no sandbox, worktree, run branch, staged file or hc session on the host, and no Claude Code state in the lab user's home or `/tmp`
 
@@ -111,4 +112,5 @@ On a failure read the `dispatch-host` and `agent-runner` logs first: the runner 
 - `no terminal to paste a token into`: the journey reads the token from the terminal, never from a pipe. Start the run on the Start page and pass `--run`.
 - `is COMPLETED, not at its MR gate` or `has no use left to redeem` from the leak check: it reads the token through the run's handle, which the run revokes when it ends. Check a run with `--run` before you approve its merge request.
 - `the package's tests and the token probe all pass` fails with `Sandbox dependencies not available` or `No permissions to create a new namespace`: claude's bubblewrap sandbox cannot start on the stand-in. The image needs `bubblewrap` and `socat`, and the container runs without Docker's default seccomp profile. Run `cleanup.sh` so the next launch rebuilds the host.
+- `that write is approved, with the test command's cd behind it` fails with `Claude requested permissions to write to`: the session script no longer exports `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`, or the pinned `claude` stopped reading it, so a command's `cd` moves the folder the `./work/project` edit rule is read from.
 - A step fails only here: the stand-in is the thing that differs from a lab host, so compare what `python/dispatch_host/` gives the session with what the workspace needs.

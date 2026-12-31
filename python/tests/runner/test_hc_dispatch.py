@@ -724,6 +724,17 @@ def _staged_prompt(fake: FakeHc) -> str:
     return next(stdin for args, stdin in fake.calls if '.prompt"' in args[-1]).decode()
 
 
+def _exported_before_claude(script: str) -> list[str]:
+    """The assignments of the session script's `export` statements that run before claude starts."""
+    before = script[: script.index("claude -p")]
+    return [
+        w
+        for part in before.split("; ")
+        if part.startswith("export ")
+        for w in shlex.split(part)[1:]
+    ]
+
+
 async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_see_the_token(
     tmp_path,
 ):
@@ -744,8 +755,18 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
     assert "Run the tests with `cd work/project && python -m pytest -q`" in prompt
     assert "You cannot run commands" not in prompt
     assert "Bash(python -m pytest:*)" in approved
-    assert 'export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR="$S/tmp"; ' in script
-    assert script.index("SUBPROCESS_ENV_SCRUB=1") < script.index("claude -p")
+    exported = _exported_before_claude(script)
+    assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1" in exported
+    assert "TMPDIR=$S/tmp" in exported
+
+
+async def test_a_bash_session_returns_its_shell_to_the_sandbox_root_after_each_command(tmp_path):
+    """Intent: a session that ran the tests with the `cd work/project` its prompt names can still change the code. A
+    live run on the stand-in host ran them, then had both its edits to the source refused, because the edit rule's
+    `./work/project` path is read from the shell's current folder."""
+    script = await _session_script(tmp_path, bash=True)
+
+    assert "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1" in _exported_before_claude(script)
 
 
 @pytest.mark.parametrize("bash, read_only", [(False, False), (True, True)])

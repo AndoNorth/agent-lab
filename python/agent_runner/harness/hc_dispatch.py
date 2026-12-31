@@ -47,8 +47,8 @@ TOOLS = "Read,Glob,Grep,Edit,Write"
 # The only files a session's Edit and Write may change are under work/project, the folder copied back over the job
 # workspace. A bare Edit or Write approval would let them change any file the lab user can write, such as other runs'
 # sandboxes, the template workspace the next run is cut from and the sandbox's own AGENTS.md, and dontAsk refuses an
-# edit no rule approves. Claude Code applies an Edit rule to Write too, and takes a `./` path from the session's folder,
-# the sandbox root, so the rule needs no host path.
+# edit no rule approves. Claude Code applies an Edit rule to Write too, and takes a `./` path from the shell's current
+# folder, which is the sandbox root as long as no Bash command changes it (KEEP_CWD), so the rule needs no host path.
 EDIT_RULE = "Edit(./work/project/**)"
 FILE_EDIT_TOOLS = ("Edit", "Write")
 # Each job's sandbox is a folder of this one, under the lab user's home.
@@ -105,6 +105,11 @@ BASH_TOOL = "Bash"
 # claude then also overrides --permission-mode dontAsk with its default mode, which in a -p session refuses the same
 # unapproved calls.
 SCRUB = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1"
+# After a Bash command that changes the shell's folder, such as the `cd work/project` of the test command the prompt
+# names, EDIT_RULE's `./` path no longer reaches work/project, and claude 2.1.301 refuses every later Edit and Write of
+# the session ("Claude requested permissions to write to ..."). With this set, the shell goes back to the sandbox root
+# after each command.
+KEEP_CWD = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"
 WORKSPACE_SETTINGS = ".claude/settings.json"
 # An allow entry is a tool name with an optional specifier in brackets. Anything else, a leading dash above all, would
 # reach claude's command line as a flag of its own.
@@ -534,7 +539,7 @@ class HcDispatchHarness:
         # With SCRUB, claude makes its sandbox's sockets and a claude-<uid> folder under TMPDIR rather than
         # CLAUDE_CODE_TMPDIR, so TMPDIR points into the sandbox too, and so does the tests' own temp folder. It also
         # leaves empty files and folders in the lab user's home for the credential stores its sandbox masks.
-        scrub = f'export {SCRUB} TMPDIR="$S/tmp"; ' if bash else ""
+        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$S/tmp"; ' if bash else ""
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; echo $$ > pid; '
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
@@ -542,7 +547,7 @@ class HcDispatchHarness:
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
             f'S="$PWD/{SESSION_STATE}"; (umask 077; mkdir -p "$S/config" "$S/tmp"); '
             'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$S/tmp"; '
-            f"{scrub}"
+            f"{bash_env}"
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
             f'--disallowedTools "{DENIED_READS}" '

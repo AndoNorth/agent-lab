@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # A Bash command of a real Claude Code session on the stand-in runs the repo's tests and cannot read the run token, with
 # no account and no Claude token, on a stand-in that runs the runner image's own claude (launch.sh --dispatch --real-claude):
-#   - scripted-api.py on the stand-in plays the model: one Bash call, the test command the session's prompt names
+#   - scripted-api.py on the stand-in plays the model: one Bash call, the test command the session's prompt names, then
+#     one Write of a new file under work/project
 #   - bash-sandbox.py dispatches a job on the sandbox package through the runner's own HcDispatchHarness, with a dummy
 #     token and one more test, which looks for that token in its own environment and every process's under /proc
-#   - the session's Bash call runs the package's tests and that test, and they all pass
+#   - the session's Bash call runs the package's tests and that test, and they all pass, and the Write after it, once the
+#     command's `cd work/project` is behind it, is approved
 #   - the same job with claude's bubblewrap sandbox taken out of the session script fails that test, so it can fail
 #   - afterwards the stand-in holds no sandbox, worktree, run branch, staged file or session, and no Claude Code state
 # Usage: bash-sandbox.sh, or through verify.sh --bash-sandbox (run.sh dispatch script -- --bash-sandbox)
@@ -58,6 +60,9 @@ check "the session ran the test command the prompt names" "$(jq -r '[.calls[] | 
 result="$(bash_result <<<"$on")"
 printf 'the Bash call returned:\n%s\n' "$result"
 check "the package's tests and the token probe all pass" "$(grep -Eqx '[0-9]+ passed in [0-9.]+s' <<<"$result" && ! grep -q failed <<<"$result" && echo true || echo false)" "true"
+check "the session's next call writes a new file under work/project" \
+	"$(jq -r '.calls[1].summary // "no call" | test("^Write /.+/\\.lab/worktrees/[^/]+/work/project/written-after-the-tests\\.txt$")' <<<"$on")" "true"
+check "that write is approved, with the test command's cd behind it" "$(jq -r '.results[1] | if .ok then "written" else (.result // "no result") end' <<<"$on")" "written"
 
 echo "== the same job with claude's bubblewrap sandbox taken out of the session script"
 off="$(job off)"
