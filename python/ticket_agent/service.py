@@ -36,6 +36,8 @@ from ticket_agent.workflows import FINISHED, TicketToMrWorkflow
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 _TICKET_ID = re.compile(TICKET_ID)
+# Runs of one ticket read when looking for the spec a spec-only run saved.
+SAVED_SPEC_LOOKBACK = 20
 # The same shape the harness accepts for a model name, so a bad one is refused at start and not inside a job.
 _CLAUDE_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 # A short label: letters, digits and . _ - @ and spaces, so it is safe to show and never looks like markup.
@@ -238,6 +240,12 @@ class RunService:
                     "blocked_until": rate["llm_blocked_until"],
                 },
             )
+        # A spec-only run is how a spec gets written, so it never starts from another's.
+        spec_from = (
+            None
+            if (resolved_pipeline or {}).get("destination") == "spec-only"
+            else await self._saved_spec_run(ticket_id)
+        )
         run_id = f"run-{ticket_id}-{uuid.uuid4().hex[:8]}"
         try:
             await self._client.start_workflow(
@@ -272,6 +280,7 @@ class RunService:
                         and any(s["type"] == "shape" for s in resolved_pipeline["steps"])
                     ),
                     auto_spec=auto_spec,
+                    spec_from=spec_from,
                     mirror_max_age_h=self._mirror_max_age_h,
                 ),
                 id=run_id,
@@ -298,6 +307,7 @@ class RunService:
                     # The Start page offers a template and auto mode only for a pipeline that shapes.
                     "shapes": any(s.type == "shape" for s in p.steps),
                     "spec_template": p.spec_template,
+                    "destination": p.destination,
                 }
                 for p in offered
             ],
@@ -369,6 +379,26 @@ class RunService:
             if err.status == RPCStatusCode.UNAVAILABLE:
                 raise WorkerUnavailable() from err
             raise
+        return None
+
+    async def _saved_spec_run(self, ticket_id: str) -> str | None:
+        """The newest completed spec-only run of this ticket that saved its approved spec, which a later run starts from.
+
+        Only the runs the ticket's own id prefixes are read, newest first, so a ticket with a long history costs a few reads."""
+        query = f'WorkflowType="TicketToMrWorkflow" AND ExecutionStatus="Completed" AND WorkflowId STARTS_WITH "run-{ticket_id}-"'
+        ids: list[str] = []
+        try:
+            async for item in self._client.list_workflows(query, limit=SAVED_SPEC_LOOKBACK):
+                if re.fullmatch(rf"run-{re.escape(ticket_id)}-[0-9a-f]{{8}}", item.id):
+                    ids.append(item.id)
+        except RPCError as err:
+            if err.status == RPCStatusCode.UNAVAILABLE:
+                raise WorkerUnavailable() from err
+            raise
+        views = await asyncio.gather(*(self._safe_get(run_id) for run_id in ids))
+        for run_id, view in zip(ids, views, strict=True):
+            if view and view.state == RunState.COMPLETED and (view.result or {}).get("spec_saved"):
+                return run_id
         return None
 
     async def _worker_online(self) -> bool:

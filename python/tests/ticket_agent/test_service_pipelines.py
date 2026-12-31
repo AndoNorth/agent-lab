@@ -107,7 +107,10 @@ def test_the_targets_listing_offers_the_runnable_pipelines_and_the_default():
     ids = [p["id"] for p in listing["pipelines"]]
     assert listing["default_pipeline"] == "default"
     assert "default" in ids
-    assert all(set(p) == {"id", "name", "shapes", "spec_template"} for p in listing["pipelines"])
+    assert all(
+        set(p) == {"id", "name", "shapes", "spec_template", "destination"}
+        for p in listing["pipelines"]
+    )
     shaped = next(p for p in listing["pipelines"] if p["id"] == "shaped")
     assert (shaped["shapes"], shaped["spec_template"]) == (True, "decision-cards")
     assert next(p for p in listing["pipelines"] if p["id"] == "default")["shapes"] is False
@@ -179,3 +182,56 @@ def test_the_targets_listing_offers_both_templates_with_decision_cards_first():
         {"id": "decision-cards", "name": "Decision cards"},
         {"id": "superpowers", "name": "Superpowers spec"},
     ]
+
+
+# Interactive speccing, story 9: a run on a ticket starts from the spec a spec-only run saved there.
+class _Found:
+    def __init__(self, run_id):
+        self.id = run_id
+
+
+class _ListsRuns:
+    def __init__(self, ids):
+        self.ids = ids
+        self.queries = []
+
+    async def list_workflows(self, query, limit=None):
+        self.queries.append(query)
+        for run_id in self.ids:
+            yield _Found(run_id)
+
+
+async def test_a_later_run_starts_from_the_newest_completed_run_that_saved_a_spec(monkeypatch):
+    from ticket_agent.budget import new_budget
+    from ticket_agent.models import RunState, RunView
+
+    # HOOK-10's run shares the HOOK-1 prefix and is never read; the newest run saved nothing, the next one did.
+    client = _ListsRuns(
+        [
+            "run-HOOK-10-aaaaaaaa",
+            "run-HOOK-1-11111111",
+            "run-HOOK-1-22222222",
+            "run-HOOK-1-33333333",
+        ]
+    )
+    views = {
+        "run-HOOK-1-11111111": RunView(
+            "run-HOOK-1-11111111", RunState.COMPLETED, new_budget("200k"), result={"mr_url": "u"}
+        ),
+        "run-HOOK-1-22222222": RunView(
+            "run-HOOK-1-22222222",
+            RunState.COMPLETED,
+            new_budget("200k"),
+            result={"spec_saved": {"spec_md_version": 1, "comment_id": "c"}},
+        ),
+    }
+
+    svc = RunService(client, "q", check_worker=False)
+
+    async def get(run_id):
+        return views.get(run_id)
+
+    monkeypatch.setattr(svc, "_safe_get", get)
+
+    assert await svc._saved_spec_run("HOOK-1") == "run-HOOK-1-22222222"
+    assert 'ExecutionStatus="Completed"' in client.queries[0]

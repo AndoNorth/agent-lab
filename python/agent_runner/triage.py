@@ -69,6 +69,7 @@ def triage(
     pending: set[str] | None = None,
     given: dict[str, str] | None = None,
     template: str | None = None,
+    destination: str | None = None,
 ) -> tuple[Spec, Decisions]:
     """The spec of this round and the decisions view that matches it.
 
@@ -94,7 +95,7 @@ def triage(
             version=prior.version + 1 if prior else 1,
             parent=prior.version if prior else None,
             template=prior.template if prior else (template or "decision-cards"),
-            destination=prior.destination if prior else "pipeline",
+            destination=prior.destination if prior else (destination or "pipeline"),
             summary=body,
             factory=SpecFactory.model_validate(head["factory"]),
             figures=figures if figures is not None else (prior.figures if prior else []),

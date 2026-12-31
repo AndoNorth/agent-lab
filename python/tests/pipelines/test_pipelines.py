@@ -133,3 +133,38 @@ def test_a_pipeline_may_default_to_the_superpowers_template_and_an_unknown_one_i
     )
     with pytest.raises(PipelineError, match="spec_template"):
         pipelines.parse(GOOD.replace("name: Backend", "spec_template: wiki"), agents)
+
+
+# Interactive speccing, story 9: a spec-only pipeline ends at the approved spec.
+def test_the_template_spec_only_pipeline_is_runnable_and_names_its_destination():
+    reg = pipelines.load_dir(
+        TEMPLATE / "pipelines", agents={"worker", "observer", "shaper", "investigator"}
+    )
+    spec_only = reg.get("spec-only")
+
+    assert spec_only.runnable() and spec_only.plain()["destination"] == "spec-only"
+    assert [s.type for s in spec_only.steps] == [
+        "fetch_ticket",
+        "shape",
+        "answer_decisions",
+        "approve_spec",
+    ]
+    # The other pipelines still go on into the later steps.
+    assert reg.get("shaped").destination == "pipeline"
+
+
+def test_a_spec_only_pipeline_needs_a_shape_step_and_may_not_go_on_to_the_build():
+    agents = {"worker", "shaper"}
+    with pytest.raises(PipelineError, match="needs a shape step"):
+        pipelines.parse("id: x\ndestination: spec-only\nsteps:\n  - type: fetch_ticket\n", agents)
+    with pytest.raises(PipelineError, match="destination must be one of"):
+        pipelines.parse(
+            "id: x\ndestination: elsewhere\nsteps:\n  - type: fetch_ticket\n  - type: shape\n",
+            agents,
+        )
+    builds = pipelines.parse(
+        "id: x\ndestination: spec-only\nsteps:\n  - type: fetch_ticket\n  - type: shape\n"
+        "  - type: approve_spec\n  - type: implement\n  - type: open_mr\n",
+        agents,
+    )
+    assert not builds.runnable()

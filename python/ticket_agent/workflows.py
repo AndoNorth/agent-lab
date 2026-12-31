@@ -152,6 +152,11 @@ class TicketToMrWorkflow:
         self._auto: dict | None = None
         # Set once a spec is approved: the body that stands in for the plan.
         self._spec_plan: str | None = None
+        # The version of spec.md that was approved, and where a spec-only run saved it: {spec_md_version, comment_id}.
+        self._spec_version: int | None = None
+        self._spec_saved: dict | None = None
+        # The spec-only run this run's spec came from, when it skipped shaping.
+        self._spec_from: str | None = None
 
     @workflow.query
     def get_view(self) -> RunView:
@@ -328,6 +333,8 @@ class TicketToMrWorkflow:
             "investigation_reworks": self._investigation_reworks,
             "decision_answers": self._decision_answers,
             "decision_counts": self._spec_counts,
+            "spec_saved": self._spec_saved,
+            "spec_from": self._spec_from,
             "auto": self._auto,
             "recommendation_overrides": self._overrides,
             "gate_actions": self._gate_actions,
@@ -414,8 +421,17 @@ class TicketToMrWorkflow:
             if inp.investigate and workflow.patched("investigate-step"):
                 await self._investigate(ticket, inp)
 
-            if inp.shape and workflow.patched("shape-step"):
+            if inp.spec_from and workflow.patched("spec-only"):
+                await self._start_from_saved_spec(inp)
+            elif inp.shape and workflow.patched("shape-step"):
                 await self._shape(ticket, inp)
+
+            if (
+                self._spec_only(inp)
+                and self._spec_plan is not None
+                and workflow.patched("spec-only")
+            ):
+                return await self._end_spec_only(inp, ticket)
 
             feedback = None
             if self._spec_plan is not None:
@@ -519,6 +535,42 @@ class TicketToMrWorkflow:
         view.pause_requested = False
         view.current_step = None
         view.result = {"mr_url": mr["url"], "comment_id": comment.get("comment_id")}
+        return view
+
+    async def _start_from_saved_spec(self, inp: RunInput) -> None:
+        """Takes the spec a spec-only run saved on this ticket as this run's approved spec, so shaping and the plan are
+        skipped. A run that cannot read the saved spec fails, and does not shape again."""
+        checked = await self._step(
+            Step.approve_spec,
+            lambda: self._call("use_spec", self._view.run_id, inp.spec_from, inp.ticket_id),
+            check=lambda r: (
+                "the saved spec has problems: " + "; ".join(r["problems"])
+                if r["problems"]
+                else None
+            ),
+        )
+        self._spec_plan = checked["plan_md"]
+        self._spec_from = inp.spec_from
+
+    async def _end_spec_only(self, inp: RunInput, ticket: dict) -> RunView:
+        """Saves the approved spec on the ticket and ends the run. The ticket goes back to ready, because nothing was built."""
+        view = self._view
+        template = (inp.pipeline or {}).get("spec_template") or "decision-cards"
+        try:
+            self._spec_saved = await self._step(
+                Step.comment,
+                lambda: self._call(
+                    "save_spec", view.run_id, inp.ticket_id, self._spec_version, template
+                ),
+            )
+        except _StepFailed:
+            await self._sync(inp.ticket_id, "failed")
+            return view
+        await self._sync(inp.ticket_id, "ready")
+        view.state = RunState.COMPLETED
+        view.pause_requested = False
+        view.current_step = None
+        view.result = {"spec_saved": self._spec_saved, "spec_version": self._spec_version}
         return view
 
     async def _watch_ci(
@@ -715,7 +767,16 @@ class TicketToMrWorkflow:
     def _spec_template_arg(self, inp: RunInput) -> tuple:
         """The template the run's shaping session follows. Patched so a run already in flight replays its old call."""
         template = (inp.pipeline or {}).get("spec_template")
-        return (template,) if template and workflow.patched("spec-template") else ()
+        if not template or not workflow.patched("spec-template"):
+            return ()
+        # The destination follows the template, so a run that replays without it sends the call it always did.
+        if self._spec_only(inp) and workflow.patched("spec-only"):
+            return (template, "spec-only")
+        return (template,)
+
+    @staticmethod
+    def _spec_only(inp: RunInput) -> bool:
+        return (inp.pipeline or {}).get("destination") == "spec-only"
 
     async def _shape(self, ticket: dict, inp: RunInput) -> None:
         """Rounds of decisions for a person, then the spec for approval.
@@ -777,6 +838,7 @@ class TicketToMrWorkflow:
                         )
                         if not checked["problems"]:
                             self._spec_plan = checked["plan_md"]
+                            self._spec_version = refs["spec.md"]["version"]
                             return
                     elif review.get("answered"):
                         # The agent answered what it may; the next round folds the answers in and is reviewed again.
@@ -840,6 +902,7 @@ class TicketToMrWorkflow:
             if action == "approve_spec":
                 # The approved spec is the plan: the plan step and its gate are skipped.
                 self._spec_plan = checked["plan_md"]
+                self._spec_version = spec_version
                 return
             if action == "reopen_decisions":
                 await self._call("record_reopens", view.run_id, payload["decisions"])

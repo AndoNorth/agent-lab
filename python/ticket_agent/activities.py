@@ -16,6 +16,7 @@ from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
 from n8n_integration.temporal import to_application_error
+from ticket_agent import mr as mr_text
 from ticket_agent.registry import Registry, RegistryError, overlapping, spec_parts
 
 _TICKET_KEYS = ("id", "key", "title", "body", "labels", "acceptance_criteria")
@@ -485,6 +486,7 @@ class Activities:
         target: dict | None = None,
         claude_effort: str | None = None,
         spec_template: str | None = None,
+        spec_destination: str | None = None,
     ) -> dict:
         """A read only session that stores `decisions.json` and `spec.md`. The result names both."""
         try:
@@ -508,6 +510,8 @@ class Activities:
         }
         if spec_template:
             job["spec_template"] = spec_template
+        if spec_destination:
+            job["spec_destination"] = spec_destination
         result = await self._run_job(run_id, job_id, job)
         failure = result.get("failure") or {}
         if result.get("outcome") == "interrupted":
@@ -569,6 +573,72 @@ class Activities:
             "warnings": warnings,
             "overlaps": overlapping(factory.get("domains") or [], self._in_flight(run_id)),
         }
+
+    @activity.defn
+    async def save_spec(self, run_id: str, ticket_id: str, version: int, template: str) -> dict:
+        """Saves the approved spec of a spec-only run on the ticket as a comment, which names the run that keeps the whole
+        spec. A later run on the ticket reads it from the run, so the comment is for the people who read the ticket."""
+        checked = await self.check_spec(run_id, version)
+        if checked["problems"]:
+            raise ApplicationError(
+                "the spec has problems: " + "; ".join(checked["problems"]),
+                type="spec_invalid",
+                non_retryable=True,
+            )
+        sent = await self.comment_ticket(
+            ticket_id,
+            mr_text.spec_comment(run_id, template, checked["plan_md"]),
+            mr_text.marker(run_id, "spec"),
+        )
+        return {"spec_md_version": version, "comment_id": sent.get("comment_id")}
+
+    @activity.defn
+    async def use_spec(self, run_id: str, from_run: str, ticket_id: str) -> dict:
+        """Files the spec a spec-only run saved under this run, so the run starts from it, and reads it as `check_spec` does.
+
+        The spec is copied, never shared, so this run's record holds what it built from. The copy says it goes on into a pipeline."""
+        try:
+            pin = await self._runner.artifact(from_run, "run.json")
+            record = json.loads(pin["content"]) if pin else {}
+            saved = record.get("spec_saved")
+            if (
+                record.get("ticket_id") != ticket_id
+                or record.get("outcome") != "completed"
+                or not saved
+            ):
+                raise ApplicationError(
+                    f"run {from_run} saved no spec for ticket {ticket_id}",
+                    type="spec_not_saved",
+                    non_retryable=True,
+                )
+            md = await self._runner.artifact(from_run, "spec.md", saved["spec_md_version"])
+            contract = await self._runner.artifact(from_run, "spec.json", None)
+            if md is None or contract is None:
+                raise ApplicationError(
+                    f"run {from_run} no longer holds its spec",
+                    type="spec_missing",
+                    non_retryable=True,
+                )
+            spec = json.loads(contract["content"])
+            spec["destination"] = "pipeline"
+            stored = await self._runner.put_artifact(
+                run_id, "spec.md", md["content"], "shape", self._artifact_key
+            )
+            copies = [("spec.json", json.dumps(spec, indent=1))]
+            for name in ("decisions.json",):
+                other = await self._runner.artifact(from_run, name, None)
+                if other is not None:
+                    copies.append((name, other["content"]))
+            for fig in spec.get("figures", []):
+                for name in (fig.get("source"), fig.get("image")):
+                    other = await self._runner.artifact(from_run, name, None) if name else None
+                    if other is not None:
+                        copies.append((name, other["content"]))
+            for name, content in copies:
+                await self._runner.put_artifact(run_id, name, content, "shape", self._artifact_key)
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return {**(await self.check_spec(run_id, stored["version"])), "from_run": from_run}
 
     @activity.defn
     async def record_answers(
@@ -934,6 +1004,8 @@ class Activities:
             self.record_answers,
             self.auto_review,
             self.check_spec,
+            self.save_spec,
+            self.use_spec,
             self.record_feedback,
             self.record_reopens,
             self.record_run,
