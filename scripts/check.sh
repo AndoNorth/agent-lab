@@ -32,6 +32,9 @@ echo "== live pass cleanup"
 echo "== stack network"
 ./scripts/test-stack-network.sh | grep -E "^FAIL|^stack network"
 
+echo "== prune stale stacks"
+./scripts/test-prune-stale.sh | grep -E "^FAIL|failure"
+
 echo "== python: format, lint, tests"
 (
   cd python

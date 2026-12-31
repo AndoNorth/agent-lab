@@ -37,6 +37,8 @@ die() { echo "launch: $*" >&2; exit 1; }
 docker info >/dev/null 2>&1 || die "the docker daemon does not answer"
 command -v jq >/dev/null || die "jq is required"
 mkdir -p "$SFCT_VERIFY_STACK_DIR"
+# Stacks of checkouts that are gone hold Docker address-pool subnets, and enough of them stop this copy from starting.
+"$SFCT_VERIFY_SKILL_DIR/scripts/prune-stale.sh" || echo "launch: could not prune stale stacks, going on" >&2
 
 # A random value for a secret the stack needs. It stays in the gitignored evidence directory.
 make_env_files() {
