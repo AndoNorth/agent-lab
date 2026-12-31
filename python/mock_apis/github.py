@@ -92,6 +92,7 @@ CHECK_CONCLUSIONS = (
     "skipped",
     "timed_out",
     "action_required",
+    "startup_failure",
 )
 
 
@@ -484,6 +485,13 @@ def _head_sha(head: str) -> str:
     return hashlib.sha1(head.encode()).hexdigest()
 
 
+def _forbidden_by_token() -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"message": "Resource not accessible by personal access token"},
+    )
+
+
 def _pull_head(request: Request, ref: str) -> str | None:
     """The head branch of the pull request whose head commit is `ref` (the sha or the branch)."""
     with request.app.state.db.conn() as conn:
@@ -501,10 +509,7 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
     if head is None:
         return not_found()
     if getattr(request.app.state, "gh_checks_forbidden", False):
-        return JSONResponse(
-            status_code=403,
-            content={"message": "Resource not accessible by personal access token"},
-        )
+        return _forbidden_by_token()
     checks = getattr(request.app.state, "gh_checks", {})
     runs = checks.get(head, checks.get("", []))
     return {
@@ -521,13 +526,6 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
             for i, run in enumerate(runs)
         ],
     }
-
-
-def _forbidden_by_token() -> JSONResponse:
-    return JSONResponse(
-        status_code=403,
-        content={"message": "Resource not accessible by personal access token"},
-    )
 
 
 def _workflow_run(owner: str, repo: str, run: dict, head_sha: str) -> dict:
