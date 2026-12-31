@@ -26,6 +26,9 @@ echo "== verify-owed"
 echo "== verify run"
 ./scripts/test-verify-run.sh | tail -1
 
+echo "== live pass cleanup"
+./scripts/test-live-pass-cancel.sh | tail -1
+
 echo "== stack network"
 ./scripts/test-stack-network.sh | grep -E "^FAIL|^stack network"
 
