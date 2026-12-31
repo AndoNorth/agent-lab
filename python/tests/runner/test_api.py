@@ -136,7 +136,9 @@ def test_the_runner_starts_with_a_claude_model_and_no_key_behind_a_gateway(monke
     _start(monkeypatch, tmp_path, gateway=True)
 
 
-def test_the_runner_without_a_gateway_still_refuses_a_claude_model_it_holds_no_key_for(monkeypatch, tmp_path):
+def test_the_runner_without_a_gateway_still_refuses_a_claude_model_it_holds_no_key_for(
+    monkeypatch, tmp_path
+):
     from providers.model import ModelConfigError
 
     with pytest.raises(ModelConfigError, match="needs ANTHROPIC_API_KEY"):
