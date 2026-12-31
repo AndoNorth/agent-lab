@@ -120,6 +120,12 @@ class ClaudeCodeHarness:
 
     def command(self, inp: AdapterInput) -> list[str]:
         model = resolve_model(inp.model, {})
+        allowed = READ_ONLY_TOOLS if inp.task.read_only else ALLOWED_TOOLS
+        tools = READ_ONLY_TOOLS if inp.task.read_only else TOOLS
+        if inp.task.read_only and inp.task.out_dir:
+            # Claude Code applies an Edit rule to Write too. A `./` path is taken from the session's folder.
+            tools += ",Write"
+            allowed += f",Edit(./{inp.task.out_dir}/**)"
         cmd = [
             self._binary,
             "-p",
@@ -129,12 +135,12 @@ class ClaudeCodeHarness:
             "--model",
             self._model_name(inp),
             "--allowedTools",
-            READ_ONLY_TOOLS if inp.task.read_only else ALLOWED_TOOLS,
+            allowed,
             "--permission-mode",
             "dontAsk",
             "--disable-slash-commands",
             "--tools",
-            READ_ONLY_TOOLS if inp.task.read_only else TOOLS,
+            tools,
             "--no-session-persistence",
         ]
         if model.provider == "anthropic":

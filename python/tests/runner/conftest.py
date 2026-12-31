@@ -124,6 +124,12 @@ class ScriptedHarness:
         return await self.script(inp)
 
 
+def write_out(inp: AdapterInput, files: dict[str, str]) -> None:
+    """What a session does with the Write tool: puts files into the folder its task allows."""
+    for name, text in files.items():
+        (inp.workspace / inp.task.out_dir / name).write_text(text)
+
+
 @pytest.fixture
 def manager(settings) -> JobManager:
     return JobManager(settings, FakeHarness(PATCHES))

@@ -3,12 +3,12 @@ import json
 
 import pytest
 
-from agent_runner.artifacts import ArtifactError, ArtifactStore, split_shape_reply
+from agent_runner.artifacts import ArtifactStore
 from agent_runner.harness import AdapterOutput
 from agent_runner.jobs import JobManager
 from agent_runner.models import JobRequest
 
-from .conftest import ScriptedHarness, finished, request, sh
+from .conftest import ScriptedHarness, finished, request, sh, write_out
 from .test_jobs import FakeSecrets
 
 RUN = "run-2-aaaaaaaa"
@@ -30,9 +30,15 @@ def decision(did: str, status: str = "open", answer: str | None = None) -> dict:
     }
 
 
-def reply(*decisions: dict, spec: str = SPEC) -> str:
+def files(*decisions: dict, spec: str = SPEC) -> dict[str, str]:
     body = {"destination": "Ship it", "decisions": list(decisions)}
-    return f"=== decisions.json ===\n{json.dumps(body)}\n=== spec.md ===\n{spec}"
+    return {"decisions.json": json.dumps(body), "spec.md": spec}
+
+
+def wrote(inp, *decisions: dict, spec: str = SPEC, more: dict | None = None) -> AdapterOutput:
+    """The session writes its files and says something that is not read."""
+    write_out(inp, files(*decisions, spec=spec) | (more or {}))
+    return AdapterOutput("done", "Done, the files are written.")
 
 
 def job(sha: str, **over) -> JobRequest:
@@ -83,7 +89,7 @@ async def test_the_first_round_stores_decisions_and_a_spec_and_stages_the_invest
     async def script(inp):
         seen["investigation"] = (inp.workspace / ".factory" / "investigation.md").read_text()
         seen["answers"] = (inp.workspace / ".factory" / "answers.json").exists()
-        return AdapterOutput("done", reply(decision("d1"), decision("d2")))
+        return wrote(inp, decision("d1"), decision("d2"))
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -105,7 +111,7 @@ async def test_answers_are_staged_and_an_answered_decision_must_be_closed(settin
     store.put(
         RUN,
         "decisions.json",
-        reply(decision("d1"), decision("d2")).split("=== spec.md")[0].split("\n", 1)[1],
+        files(decision("d1"), decision("d2"))["decisions.json"],
         writer="session",
         step="shape",
     )
@@ -113,7 +119,7 @@ async def test_answers_are_staged_and_an_answered_decision_must_be_closed(settin
 
     async def script(inp):
         assert (inp.workspace / ".factory" / "answers.json").exists()
-        return AdapterOutput("done", reply(decision("d1", "closed", "b"), decision("d2")))
+        return wrote(inp, decision("d1", "closed", "b"), decision("d2"))
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -124,15 +130,15 @@ async def test_answers_are_staged_and_an_answered_decision_must_be_closed(settin
 
 async def test_a_reply_that_leaves_an_answered_decision_open_gets_one_repair(settings, store, sha):
     answer(store, 1, "d1")
-    replies = iter(
+    rounds = iter(
         [
-            reply(decision("d1"), decision("d2")),
-            reply(decision("d1", "closed", "b"), decision("d2")),
+            (decision("d1"), decision("d2")),
+            (decision("d1", "closed", "b"), decision("d2")),
         ]
     )
 
     async def script(inp):
-        return AdapterOutput("done", next(replies))
+        return wrote(inp, *next(rounds))
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -143,7 +149,7 @@ async def test_a_reply_that_leaves_an_answered_decision_open_gets_one_repair(set
 
 async def test_a_session_cannot_close_a_decision_nobody_answered(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", reply(decision("d1", "closed", "a"), decision("d2")))
+        return wrote(inp, decision("d1", "closed", "a"), decision("d2"))
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -153,20 +159,64 @@ async def test_a_session_cannot_close_a_decision_nobody_answered(settings, store
     assert store.listing(RUN) == []
 
 
-async def test_a_reply_without_its_sections_is_repaired_then_refused(settings, store, sha):
+async def test_a_reply_with_text_and_no_files_is_not_read_and_the_missing_files_are_refused(
+    settings, store, sha
+):
+    """The session's words used to have to start with a marker line; now only its files count."""
+
     async def script(inp):
-        return AdapterOutput("done", "here is a spec, no markers")
+        return AdapterOutput("done", "I have what I need. Here is the final reply, no markers.")
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
 
     assert result.outcome == "failed" and result.artifacts == []
-    assert "=== decisions.json ===" in harness.inputs[1].task.prompt
+    assert "decisions.json" in harness.inputs[1].task.prompt
+    assert "was not written" in result.failure.message
+
+
+async def test_words_before_any_marker_no_longer_fail_a_session_that_wrote_its_files(
+    settings, store, sha
+):
+    async def script(inp):
+        write_out(inp, files(decision("d1")))
+        return AdapterOutput(
+            "done", "I have what I need. Here is the final reply:\n\n=== spec.md ===\nnot the spec"
+        )
+
+    manager, harness = run_shape(settings, store, script, None)
+    result = await settle(manager, job(sha))
+
+    assert result.outcome == "done" and len(harness.inputs) == 1
+    assert "Sign the body." in store.get(RUN, "spec.md")[1]
+
+
+async def test_a_repair_turn_names_only_the_bad_file_and_keeps_the_good_one(settings, store, sha):
+    attempts = []
+
+    async def script(inp):
+        attempts.append(sorted(p.name for p in (inp.workspace / inp.task.out_dir).iterdir()))
+        if len(attempts) == 1:
+            return wrote(inp, decision("d1"), spec="no front matter")
+        write_out(inp, {"spec.md": SPEC})
+        return AdapterOutput("done", "Fixed the spec.")
+
+    manager, harness = run_shape(settings, store, script, None)
+    result = await settle(manager, job(sha))
+
+    assert result.outcome == "done"
+    repair = harness.inputs[1].task.prompt
+    assert "spec.md: front matter is missing" in repair
+    assert "Rewrite only .factory/out/spec.md." in repair
+    note = repair.split("Your earlier files were refused:")[1].split("\n\n")[0]
+    assert "decisions.json" not in note
+    assert attempts[1] == ["decisions.json", "spec.md"]
+    assert [a["version"] for a in result.artifacts] == [1, 1]
 
 
 async def test_a_bad_schema_in_either_section_is_refused(settings, store, sha):
     async def script(inp):
-        return AdapterOutput("done", reply(decision("d1"), spec="no front matter"))
+        return wrote(inp, decision("d1"), spec="no front matter")
 
     manager, _ = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -188,59 +238,13 @@ async def test_a_spec_gate_rework_tells_the_session_to_revise_and_open_nothing(
 
     async def script(inp):
         assert "Add rollback" in (inp.workspace / ".factory" / "feedback.json").read_text()
-        return AdapterOutput("done", reply(decision("d1")))
+        return wrote(inp, decision("d1"))
 
     manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha, revise=True))
 
     assert result.outcome == "done"
     assert "sent the spec back" in harness.inputs[0].task.prompt
-
-
-def test_split_shape_reply_needs_both_sections_in_order():
-    parts = split_shape_reply("=== decisions.json ===\n{}\n=== spec.md ===\nbody")
-    assert parts == {"decisions.json": "{}", "spec.md": "body"}
-    for bad in (
-        "",
-        "=== spec.md ===\nx\n=== decisions.json ===\n{}",
-        "no markers at all, only a spec",
-    ):
-        with pytest.raises(ArtifactError):
-            split_shape_reply(bad)
-
-
-def test_split_shape_reply_ignores_text_before_the_first_marker():
-    lead = "I have what I need. Here is the final reply:\n\n"
-    parts = split_shape_reply(lead + "=== decisions.json ===\n{}\n=== spec.md ===\nbody")
-    assert parts == {"decisions.json": "{}", "spec.md": "body"}
-
-
-def test_split_shape_reply_strips_a_fence_around_the_whole_reply_or_a_section():
-    whole = "```markdown\n=== decisions.json ===\n{}\n=== spec.md ===\nbody\n```"
-    assert split_shape_reply(whole) == {"decisions.json": "{}", "spec.md": "body"}
-    per_section = (
-        "=== decisions.json ===\n```json\n{}\n```\n=== spec.md ===\n```markdown\nbody\n```"
-    )
-    assert split_shape_reply(per_section) == {"decisions.json": "{}", "spec.md": "body"}
-
-
-def test_split_shape_reply_keeps_the_fences_a_spec_uses_itself():
-    spec = "Run:\n\n```sh\ngo test ./...\n```\n\nDone."
-    parts = split_shape_reply(f"=== decisions.json ===\n{{}}\n=== spec.md ===\n{spec}")
-    assert parts["spec.md"] == spec
-
-
-def test_split_shape_reply_says_why_an_out_of_order_reply_is_refused():
-    with pytest.raises(ArtifactError) as err:
-        split_shape_reply("=== spec.md ===\nx\n=== decisions.json ===\n{}")
-    assert any("in this order" in line for line in err.value.detail)
-
-
-def test_split_shape_reply_reads_visual_sections():
-    parts = split_shape_reply(
-        "=== decisions.json ===\n{}\n=== spec.md ===\nbody\n=== visual-a.html ===\n<p>hi</p>"
-    )
-    assert parts == {"decisions.json": "{}", "spec.md": "body", "visual-a.html": "<p>hi</p>"}
 
 
 def test_decision_visual_must_be_a_visual_name():
@@ -256,9 +260,7 @@ async def test_a_decision_visual_is_stored_beside_the_decisions(settings, store,
     with_visual = decision("d1") | {"visual": {"artifact": "visual-flow.html"}}
 
     async def script(inp):
-        return AdapterOutput(
-            "done", reply(with_visual, decision("d2")) + "\n=== visual-flow.html ===\n<p>flow</p>"
-        )
+        return wrote(inp, with_visual, decision("d2"), more={"visual-flow.html": "<p>flow</p>"})
 
     manager, _ = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
@@ -272,16 +274,17 @@ async def test_a_decision_visual_is_stored_beside_the_decisions(settings, store,
     assert store.get(RUN, "visual-flow.html")[1] == "<p>flow</p>"
 
 
-async def test_a_visual_without_its_section_is_refused(settings, store, sha):
+async def test_a_visual_without_its_file_is_refused_and_only_it_is_asked_for(settings, store, sha):
     with_visual = decision("d1") | {"visual": {"artifact": "visual-flow.html"}}
 
     async def script(inp):
-        return AdapterOutput("done", reply(with_visual, decision("d2")))
+        return wrote(inp, with_visual, decision("d2"))
 
-    manager, _ = run_shape(settings, store, script, None)
+    manager, harness = run_shape(settings, store, script, None)
     result = await settle(manager, job(sha))
 
-    assert result.outcome == "failed"
+    assert result.outcome == "failed" and len(harness.inputs) == 2
+    assert "Rewrite only .factory/out/visual-flow.html." in harness.inputs[1].task.prompt
 
 
 async def test_a_session_job_clones_a_remote_with_the_stack_credentials(
@@ -301,7 +304,7 @@ async def test_a_session_job_clones_a_remote_with_the_stack_credentials(
     settings = dataclasses.replace(settings, git_username="oauth2", git_token="tok-123")
 
     async def script(inp):
-        return AdapterOutput("done", reply(decision("d1")))
+        return wrote(inp, decision("d1"))
 
     manager, _ = run_shape(settings, store, script, None)
     await settle(manager, job(sha))

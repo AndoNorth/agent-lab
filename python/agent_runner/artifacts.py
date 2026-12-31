@@ -51,6 +51,16 @@ class ArtifactError(Exception):
         self.detail = detail or []
 
 
+class FilesRefused(ArtifactError):
+    """A session's files that failed a check, by file name, so a repair turn names only the files to rewrite."""
+
+    def __init__(self, files: dict[str, list[str]]) -> None:
+        super().__init__(
+            422, "invalid_artifact", [f"{n}: {e}" for n, errs in files.items() for e in errs]
+        )
+        self.files = files
+
+
 def writer_of(name: str) -> Writer | None:
     if name in WRITERS:
         return WRITERS[name]
@@ -244,13 +254,7 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
             raise ArtifactError(422, "invalid_artifact", ["the spec body is empty"])
 
 
-SHAPE_MARKERS = ("decisions.json", "spec.md")
-
-
-_VISUAL_MARKER = re.compile(r"^=== (visual-[a-z0-9][a-z0-9-]{0,39}\.html) ===[ \t]*$", re.M)
-
-
-def _unfence(text: str) -> str:
+def unfence(text: str) -> str:
     """The text without a code fence that a model put around it, or left open after it.
 
     A fence that opens and closes inside the text (a spec's own code block) is kept."""
@@ -267,38 +271,6 @@ def _unfence(text: str) -> str:
         if not any(line.lstrip().startswith("```") for line in inner):
             return "\n".join(inner).strip()
     return text
-
-
-def split_shape_reply(reply: str) -> dict[str, str]:
-    """The artifacts of a shape reply, each under a line `=== <name> ===`: decisions.json and spec.md in that order,
-    then any `visual-<id>.html` sections.
-
-    Text before the first marker is ignored, and a code fence around the reply or around a section is removed,
-    because models add both although they are told not to."""
-    parts: dict[str, str] = {}
-    rest = reply
-    for i, name in enumerate(SHAPE_MARKERS):
-        marker = f"=== {name} ==="
-        head, found, tail = rest.partition(marker)
-        if not found:
-            raise ArtifactError(
-                422,
-                "invalid_artifact",
-                [
-                    f'the reply must hold the sections "=== {n} ===" in this order'
-                    for n in SHAPE_MARKERS
-                ],
-            )
-        if i > 0:
-            parts[SHAPE_MARKERS[i - 1]] = _unfence(head)
-        rest = tail
-    pieces = _VISUAL_MARKER.split(rest)
-    parts[SHAPE_MARKERS[-1]] = _unfence(pieces[0])
-    for name, body in zip(pieces[1::2], pieces[2::2], strict=True):
-        if name in parts:
-            raise ArtifactError(422, "invalid_artifact", [f"{name} appears twice"])
-        parts[name] = _unfence(body)
-    return parts
 
 
 def shape_errors(

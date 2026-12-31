@@ -746,6 +746,23 @@ async def test_nix_on_uses_the_observer_profile_for_a_read_only_step(tmp_path):
     assert "#observer --command" in script and "#worker" not in script
 
 
+async def test_a_read_only_step_with_an_out_folder_may_write_only_there(tmp_path):
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"))
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.task.read_only, inp.task.out_dir = True, ".factory/out"
+    await h.run(inp)
+
+    words = shlex.split(next(a[-1] for a, _ in fake.calls if a[0] == "run"))
+    start = words.index("--allowedTools") + 1
+    assert words[start : words.index("--disallowedTools")] == [
+        "Read,Glob,Grep",
+        "Edit(./work/project/.factory/out/**)",
+    ]
+    assert words[words.index("--tools") + 1] == "Read,Glob,Grep,Write"
+
+
 def test_factory_turns_nix_on_only_when_asked(monkeypatch):
     monkeypatch.setenv("SFCT_HC_MACHINE", "lab")
     monkeypatch.setenv("SFCT_HC_WORKSPACE", "/srv/workspace")

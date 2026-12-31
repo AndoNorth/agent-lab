@@ -34,4 +34,4 @@ The factory does not write the ADR: a person does, once the spec is approved.
 ## Finished
 
 The tree is done when the frontier is empty: every branch visited, nothing assumed silently.
-The reply format, including `decisions.json`, comes with the task and is checked by the factory.
+The file format, including `decisions.json`, comes with the task and is checked by the factory.

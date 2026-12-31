@@ -66,7 +66,8 @@ Each step in a pipeline lists the artifacts it reads and writes, by the names in
 ```
 
 The validator checks that every `reads` name is written by an earlier step, that every `writes` name belongs to the step's phase or carries the team prefix, that a required artifact is written by exactly one step, and that no step writes a name another writer owns.
-A step whose agent cannot read an artifact it names, for example a read only session that must write a file, is refused at load.
+A step whose agent cannot read an artifact it names is refused at load.
+A shape or investigate session cannot change the checkout, but it writes its artifacts as files into `.factory/out/`, the one folder it may write, and the engine reads and checks them there. A repair turn names only the files that failed.
 
 ## The artifact store
 
