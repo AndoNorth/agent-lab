@@ -305,7 +305,7 @@ search_all() {
     true:github) place "ticket comments (GitHub issue $TICKET_ID)" "-" live_github "/issues/$TICKET_ID/comments" ;;
     true:*) UNCHECKED+=("ticket comments (live tracker backend $TRACKER is not read)") ;;
     false:github) place "ticket comments (mock github issue $TICKET_ID)" "-" curl -fsS -m 30 -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" "$MOCK/github/repos/mock/sandbox/issues/$TICKET_ID/comments?per_page=100" ;;
-    false:file) place "ticket file (file tracker, with the agent's comments)" "ticket-agent" docker exec "$LOCAL_BACKEND" sh -c 'cat /tickets/*' ;;
+    false:file) place "ticket file (file tracker, with the agent's comments)" "acceptance_criteria" docker exec "$LOCAL_BACKEND" sh -c 'cat /tickets/*' ;;
     *) UNCHECKED+=("ticket comments (tracker backend $TRACKER has no mock comments to read)") ;;
   esac
 }
