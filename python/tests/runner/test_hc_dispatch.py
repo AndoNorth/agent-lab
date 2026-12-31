@@ -1873,3 +1873,32 @@ async def test_the_dispatched_result_lines_permission_denials_reach_the_adapter_
     out = await harness(fake).run(adapter_input(tmp_path))
 
     assert out.permission_denials == [denial]
+
+
+@pytest.mark.asyncio
+async def test_the_copy_back_leaves_out_what_a_verify_command_builds(tmp_path):
+    """Dogfood run 282 failed at the mirror on python/.venv/lib64, the symlink `uv run` makes in the session's workspace."""
+    work = tmp_path / "w"
+    work.mkdir()
+    fake = FakeHc(back=tar_of({"a.txt": "two"}))
+    out = await harness(fake).run(adapter_input(work))
+    assert out.outcome == "done", out.failure
+    pack = next(a[-1] for a, _ in fake.calls if "tar czf" in a[-1] and ".transfer-out.tgz" in a[-1])
+
+    src = tmp_path / "host"
+    (src / "python" / ".venv" / "lib").mkdir(parents=True)
+    (src / "python" / ".venv" / "lib64").symlink_to("lib")
+    (src / "python" / ".venv" / "lib" / "x.py").write_text("x")
+    (src / "web" / "node_modules" / "p").mkdir(parents=True)
+    (src / "web" / "node_modules" / "p" / "i.js").write_text("i")
+    (src / "python" / "pkg" / "__pycache__").mkdir(parents=True)
+    (src / "python" / "pkg" / "__pycache__" / "m.pyc").write_text("c")
+    (src / "python" / "pkg" / "m.py").write_text("m")
+    (src / "README.md").write_text("r")
+    script = pack.replace(re.search(r"cd (\S+) &&", pack).group(1), str(src), 1)
+    archive = re.search(r"tar czf (\S+)", script).group(1)
+    script = script.replace(archive, str(tmp_path / "out.tgz"))
+    subprocess.run(["sh", "-c", script], check=True, capture_output=True)
+    with tarfile.open(tmp_path / "out.tgz") as tf:
+        names = sorted(m.name for m in tf.getmembers() if not m.isdir())
+    assert names == ["./README.md", "./python/pkg/m.py"]

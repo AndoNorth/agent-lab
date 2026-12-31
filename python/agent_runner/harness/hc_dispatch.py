@@ -160,6 +160,11 @@ SETTINGS_ENV = (
 )
 
 
+# What a session's own verify commands build inside the workspace: `uv run` makes .venv with a lib64 symlink, which the
+# workspace mirror refuses, and none of it is part of the change. Matched at any depth, as tar does.
+PULL_EXCLUDES = (".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache")
+
+
 class HcRunner(Protocol):
     async def exec(self, args: list[str], stdin: bytes | None = None) -> tuple[int, bytes]:
         """Runs `hc <args>` and returns its exit code and output. Output holds stderr too on a non-zero exit."""
@@ -384,8 +389,9 @@ class HcDispatchHarness:
         """Packs `src` on the host into `archive`, reads it back in pieces and checks size and checksum. A short or
         altered read is an error, because a truncated archive must never be unpacked over the job workspace."""
         a = shlex.quote(archive)
+        excludes = " ".join(f"--exclude={shlex.quote(name)}" for name in PULL_EXCLUDES)
         meta = await self._rx(
-            f"cd {shlex.quote(src)} && tar czf {a} --exclude=.git . && sha256sum < {a} && wc -c < {a}",
+            f"cd {shlex.quote(src)} && tar czf {a} {excludes} . && sha256sum < {a} && wc -c < {a}",
             step=f"{step} (pack)",
             timeout=COPY_TIMEOUT_S,
         )
