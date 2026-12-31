@@ -6,6 +6,7 @@
 #   - the run asks for the haiku alias, and its plan and implement steps record the model id the session reported, and
 #     the plan step its turns and the tool calls its trace holds
 #   - the first run's workspace build is pinned at the clone's HEAD it started from
+#   - the run's run.json names the layer and commit of its workspace build, and the agent of its plan and implement steps
 #   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and
 #     its build stay as they were
 #   - hc on the runner is paired with the stand-in, and after the runs the host holds no sandbox, branch, session or staged file,
@@ -88,6 +89,12 @@ act approve_mr
 wait_state COMPLETED 60 || fail "the run completes after the MR is approved"
 check "the run completed" "$(view | jq -r .state)" "COMPLETED"
 trap - EXIT
+# The run's end record names the workspace build its first job ran in and the agent each step's pipeline names.
+record="$(curl -fsS -m 30 "$SFCT_N8N_URL/webhook/run-artifact?id=$RUN_A&name=run.json" | jq -r '.content // empty')"
+check "run.json names the layer of the run's workspace" "$(jq -r '.workspace.layer' <<<"$record")" "agent-lab"
+check "run.json names the clone's HEAD the workspace was built from" "$(jq -r '.workspace.commit' <<<"$record")" "$HEAD_A"
+check "run.json holds the workspace's tool inventory" "$(jq -r '(.workspace.inventory.agents | index("worker")) != null and .workspace.inventory.guard_patterns > 0' <<<"$record")" "true"
+check "run.json gives the plan and implement steps the agent their pipeline names" "$(jq -r '[.steps[] | select(.step == "plan" or .step == "implement") | .agent] | unique | join(",")' <<<"$record")" "worker"
 
 echo "== the stand-in host after the first run"
 host_is_clean

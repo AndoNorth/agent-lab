@@ -72,6 +72,8 @@ class AdapterOutput:
     log_tail: str = ""
     # Model round trips the harness made, for the "7 turns" line on the run page.
     turns: int = 0
+    # The workspace build the job ran in (`.workspace-build.json`), for a harness that has an AI workspace. None otherwise.
+    workspace: dict | None = None
 
 
 class Harness(Protocol):

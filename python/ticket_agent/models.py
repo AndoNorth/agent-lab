@@ -119,6 +119,8 @@ class StepRow:
     # {job_id, turns, tool_calls}. The full tool-call trace stays on the runner and is fetched by job_id.
     detail: dict | None = None
     answers: list[dict] | None = None  # the {question, answer} pairs that caused this iteration
+    # The `agent:` the run's pipeline names for this step, empty when it names none.
+    agent: str = ""
 
 
 @dataclass

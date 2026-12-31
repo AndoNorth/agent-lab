@@ -218,3 +218,27 @@ async def test_a_large_ticket_reworked_after_review_takes_the_rework_path(tmp_pa
     )
 
     assert out.outcome == "done" and "more tests" in out.summary
+
+
+@pytest.mark.parametrize(
+    ("labels", "same_as_default"),
+    [([], True), (["sim:large"], True), (["sim:build-new"], False)],
+)
+async def test_fake_reports_a_fixture_build_that_a_sim_build_label_changes(
+    tmp_path, labels, same_as_default
+):
+    ticket = {
+        "id": "12",
+        "key": "#12",
+        "title": "BUG-403: Login page returns 500",
+        "labels": labels,
+    }
+    default = {"id": "12", "key": "#12", "title": "BUG-403: Login page returns 500"}
+
+    out = await FakeHarness(PATCHES).run(adapter_input(fresh_workspace(tmp_path / "a"), ticket))
+    base = await FakeHarness(PATCHES).run(adapter_input(fresh_workspace(tmp_path / "b"), default))
+
+    assert out.workspace["layer"] == "fixture" == base.workspace["layer"]
+    assert (out.workspace["commit"] == base.workspace["commit"]) is same_as_default
+    assert len(out.workspace["commit"]) == 40
+    assert "worker" in out.workspace["inventory"]["agents"]

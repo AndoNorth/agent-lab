@@ -21,7 +21,7 @@ Each script's header comment says what it needs and what it prints.
 | [release.sh](release.sh) | Computes the next engine version from the subjects since the last tag and publishes a GitHub Release with the generated notes (`--dry-run` tags nothing); run by the Release workflow |
 | [check-workspace-template.sh](check-workspace-template.sh) | Checks the AI workspace template in `workspace-template/` |
 | [build-workspace.sh](build-workspace.sh) | Builds a deployed AI workspace from `workspace-template/` plus a layer from `workspaces/` at a commit, leaving the copy's run state alone |
-| [test-build-workspace.sh](test-build-workspace.sh) | Tests that build keeps a copy's run records, artifacts, worktrees and uncommitted work |
+| [test-build-workspace.sh](test-build-workspace.sh) | Tests that build records its commit, layer and inventory in .workspace-build.json and keeps a copy's run records, artifacts, worktrees and uncommitted work |
 | [test-stack-network.sh](test-stack-network.sh) | Tests that `stack.sh down` removes the network `up` created only once no container, running or stopped, is on it, on the real Docker daemon with a stack suffix of its own |
 | [export-diagrams.sh](export-diagrams.sh) | Regenerates the stale `.drawio.svg` exports, or with `--check` tells you one is stale or an embed names a missing export |
 

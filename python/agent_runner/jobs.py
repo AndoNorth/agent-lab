@@ -79,6 +79,8 @@ class JobManager:
         )
         # The token redeemed for each running job, so its result can be scrubbed whatever path built it.
         self._job_tokens: dict[str, str] = {}
+        # The workspace build each running job's harness reported, put on the job's result when it ends.
+        self._job_builds: dict[str, dict] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_poll: dict[str, float] = {}
         self._stop_reason: dict[str, str] = {}
@@ -215,6 +217,8 @@ class JobManager:
                         self._failed(req, "harness_error", f"the runner failed: {err}"),
                         False,
                     )
+                if (build := self._job_builds.get(job_id)) and result.workspace is None:
+                    result = result.model_copy(update={"workspace": build})
                 try:
                     result = self._scrubbed(result, self._job_tokens.get(job_id))
                 except Exception as err:  # never log or store the unscrubbed result
@@ -236,6 +240,7 @@ class JobManager:
         finally:
             # Cancel, reap and shutdown also end here, so the token never outlives the job in memory.
             self._job_tokens.pop(job_id, None)
+            self._job_builds.pop(job_id, None)
 
     def _scrubbed(self, result: JobResult, run_token: str | None) -> JobResult:
         """Everything a job result carries, agent-chosen paths and error texts included, is redacted once here."""
@@ -614,6 +619,8 @@ class JobManager:
                 "failed",
                 failure=Failure(reason="harness_error", message=f"the harness crashed: {err}"),
             )
+        if out.workspace:
+            self._job_builds[req.job_id] = out.workspace
         return out, sink.tool_calls
 
     @staticmethod

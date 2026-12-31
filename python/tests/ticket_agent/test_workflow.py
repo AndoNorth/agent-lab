@@ -2223,6 +2223,82 @@ async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions
     assert record["tokens"] > 0
 
 
+BUILD_A = {"layer": "agent-lab", "commit": "a" * 40, "inventory": {"agents": ["worker"]}}
+BUILD_B = {"layer": "agent-lab", "commit": "b" * 40, "inventory": {"agents": ["worker"]}}
+
+
+async def test_a_run_record_names_the_workspace_of_the_first_job_and_each_steps_agent(
+    skip_env, n8n_results, job_result
+):
+    """The ask: loops and tool use grouped per project workspace, so a run records its layer and commit."""
+    pipeline = {
+        "id": "default",
+        "name": "Ticket to merge request",
+        "steps": [
+            {"type": "fetch_ticket", "agent": ""},
+            {"type": "plan", "agent": "worker"},
+            {"type": "approve_plan", "agent": ""},
+            {"type": "implement", "agent": "worker"},
+        ],
+    }
+
+    def result(job):
+        return {**job_result(job), "workspace": BUILD_A}
+
+    runner = FakeRunner(result)
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", pipeline=pipeline),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    record = run_records(runner)[-1]
+    assert record["workspace"] == BUILD_A
+    agents = {s["step"]: s["agent"] for s in record["steps"]}
+    assert agents["implement"] == "worker"
+    assert agents["approve_plan"] is None
+
+
+async def test_a_later_job_in_another_build_keeps_its_build_on_its_own_row_only(
+    skip_env, n8n_results, job_result
+):
+    def result(job):
+        return {**job_result(job), "workspace": BUILD_B if job["feedback"] else BUILD_A}
+
+    runner = FakeRunner(result)
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "request_changes", {"feedback": "missing tests"})
+        view = await at_state(handle, MR_GATE)
+        await handle.cancel()
+
+    implements = [s for s in view.steps if s.step == Step.implement]
+    assert [(s.detail or {}).get("workspace") for s in implements] == [None, BUILD_B]
+
+
+async def test_a_run_whose_jobs_report_no_build_records_none(skip_env, n8n_results, job_result):
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    assert run_records(runner)[-1]["workspace"] is None
+
+
 async def test_a_cancelled_run_writes_its_record(skip_env, n8n_results, job_result):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(job_result)

@@ -73,6 +73,7 @@ class FakeHc:
         self.outgoing = b""
         self.cut_pull_short = False
         self.settings = b""
+        self.build = b""
 
     async def exec(self, args, stdin=None):
         """Applies the limits the real `hc exec` has: 8 MiB piped in is an error, 8 MiB of output is cut silently."""
@@ -113,6 +114,8 @@ class FakeHc:
             return 0, (b"alive" if self.alive else b"dead")
         if "echo $HOME" in script:
             return 0, (self.base or BASE).encode() + b"\n"
+        if ".workspace-build.json" in script:
+            return 0, self.build
         if hc_dispatch.WORKSPACE_SETTINGS in script:
             return 0, self.settings
         if "worktree add" in script:
@@ -1620,3 +1623,46 @@ async def test_a_session_leaves_no_claude_code_state_in_the_lab_users_home_or_te
     )
     assert left == [".lab", ".lab/worktrees"]
     assert list(host.temp.iterdir()) == []
+
+
+BUILD = {
+    "layer": "agent-lab",
+    "commit": "55146f5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "inventory": {"agents": ["worker"], "guard_patterns": 12},
+}
+
+
+async def test_the_job_reports_the_workspace_build_its_sandbox_holds(tmp_path):
+    fake = FakeHc(result=RESULT)
+    fake.build = json.dumps(BUILD).encode()
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    assert out.outcome == "done"
+    assert out.workspace == BUILD
+    assert f"{BASE}/" in next(a[-1] for a, _ in fake.calls if ".workspace-build.json" in a[-1])
+
+
+async def test_a_failed_job_still_reports_the_build_it_ran_in(tmp_path):
+    fake = FakeHc(result=RESULT, exit_code="1")
+    fake.build = json.dumps(BUILD).encode()
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    assert out.outcome == "failed"
+    assert out.workspace == BUILD
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"not json", b"[1]", b'{"layer":"agent-lab"}', b'{"commit":"abc"}'],
+    ids=["no file", "not json", "not an object", "no commit", "no layer"],
+)
+async def test_a_copy_with_no_usable_build_file_has_no_workspace(tmp_path, content):
+    fake = FakeHc(result=RESULT)
+    fake.build = content
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    assert out.outcome == "done"
+    assert out.workspace is None

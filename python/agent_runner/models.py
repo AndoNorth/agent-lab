@@ -129,6 +129,8 @@ class JobResult(BaseModel):
     # What the run page shows about the step without fetching the trace: model round trips and tool calls.
     turns: int = 0
     tool_calls: int = 0
+    # The AI workspace build the job ran in: layer, source commit and inventory. Absent when the harness has no workspace.
+    workspace: dict | None = None
     # A plan job's parsed reply, see `agent_runner.plan_prompt.parse_plan_reply`.
     plan: dict | None = None
     # The artifact an investigate job stored: name, version and sha256, never the content.
