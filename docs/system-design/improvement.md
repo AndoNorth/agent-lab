@@ -19,7 +19,7 @@ The AI workspace decides how every run behaves: which agents exist, what the com
 Today nobody can see it from the web app, and nothing connects what runs keep hitting to the files that would stop them hitting it.
 
 - A person has to open `workspace-template/` and `workspaces/agent-lab/` in an editor to learn what tools a run has.
-- Whether the deployed copy matches the repo is a file to read (`.deployed-from`) and a git log to compare. A copy that has fallen behind makes a run use rules the repo has already changed.
+- Whether the deployed copy matches the repo is a file to read (`.workspace-build.json`) and a git log to compare. A copy that has fallen behind makes a run use rules the repo has already changed.
 - A run that fails the same CI check, hits the same guard denial, asks the same question or is sent back for the same reason leaves that fact in its own record only. The next run meets it again.
 - When someone does change the workspace, nothing shows whether the change helped.
 
@@ -54,7 +54,7 @@ Read from the files at this commit.
 | Repo cards, domains, locks | `repos/`, `domains.yaml`, `locks.yaml`; the layer's own `repos/ai-atm-n8n.md` | What an agent reads about a repo, including the layer card's "Check before handing back" and "Never" sections. |
 | Run target and `verify` list | `workspaces/agent-lab/targets.yaml` | The commands a run should execute before it hands back. The engine records the list and does not run it yet. |
 | Prompt packs | None as workspace files | The plan and investigation prompts are Python modules in the runner (`plan_prompt.py`, `investigate_prompt.py`). The toolset epic is where they would move into the workspace. |
-| The deployed copy | A folder outside the repo, built by `build-workspace.sh` | `.deployed-from` holds the 40-character commit the build used. `.git/sfct-managed` lists the files the build owns. The build commits only those, with the message `build: workspace-template and <layer> layer at <12 characters>`. Metrics story 10 replaces `.deployed-from` with a committed `.workspace-build.json` holding the layer, the commit and the tool inventory. |
+| The deployed copy | A folder outside the repo, built by `build-workspace.sh` | `.workspace-build.json`, committed with the copy, holds the layer, the 40-character commit the build used and the tool inventory. `.git/sfct-managed` lists the files the build owns. The build commits only those, with the message `build: workspace-template and <layer> layer at <12 characters>`. |
 | Preflight | The `preflight` step | A runner job with no model. Its step row's `last_error` carries the `FAIL` lines when it fails (metrics story 1 records that field in `run.json`). |
 
 What the runs record that a lesson can use (details in [metrics.md](metrics.md)):
