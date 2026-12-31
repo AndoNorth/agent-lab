@@ -1,6 +1,8 @@
 import asyncio
+import hashlib
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 from agent_runner.gitops import GitError, git
@@ -120,6 +122,10 @@ class FakeHarness:
         )
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
+        out = await self._run(inp)
+        return replace(out, workspace=fixture_build(inp.task.ticket))
+
+    async def _run(self, inp: AdapterInput) -> AdapterOutput:
         await asyncio.sleep(0)
         ticket, task = inp.task.ticket, inp.task
         label = ticket.get("key") or ticket.get("id") or "ticket"
@@ -291,6 +297,32 @@ class FakeHarness:
     def _write(path: Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+
+_BUILD_LABEL = re.compile(r"sim:build-([a-z0-9][a-z0-9-]{0,39})")
+
+
+def fixture_build(ticket: dict) -> dict:
+    """The workspace build a fake job reports, so a mock-stack run has a project. A ticket label `sim:build-<name>`
+    picks the build, and two names give two commits of the one project `fixture`, which seeds use to compare builds."""
+    name = "default"
+    for label in ticket.get("labels") or []:
+        if match := _BUILD_LABEL.fullmatch(str(label)):
+            name = match.group(1)
+            break
+    return {
+        "layer": "fixture",
+        "commit": hashlib.sha1(f"fixture-build-{name}".encode()).hexdigest(),
+        "inventory": {
+            "agents": ["observer", "worker"],
+            "skills": [],
+            "hook_scripts": ["deny-dangerous.sh"],
+            "guard_patterns": 12,
+            "scripts": ["preflight.sh"],
+            "pipelines": [{"id": "default", "agents": ["worker"]}],
+            "verify": ["npm test"],
+        },
+    }
 
 
 def _is_large(ticket: dict) -> bool:

@@ -76,8 +76,9 @@ def rate_limited(blocked_until: str) -> ApplicationError:
 
 
 def _counts(result: dict) -> dict:
-    """The model turns and tool calls a runner job reports, which the workflow puts on the step's row."""
-    return {k: result[k] for k in ("turns", "tool_calls") if k in result}
+    """The model turns and tool calls a runner job reports, which the workflow puts on the step's row, and the workspace
+    build it ran in, which the workflow records once per run."""
+    return {k: result[k] for k in ("turns", "tool_calls", "workspace") if result.get(k) is not None}
 
 
 def _session_failed(message: str, error_type: str, result: dict) -> ApplicationError:

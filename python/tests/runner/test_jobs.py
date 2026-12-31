@@ -989,3 +989,16 @@ async def test_a_job_with_a_token_and_clean_content_still_pushes(settings, remot
     result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
 
     assert result.outcome == "done" and remote_branches(remote) == ["agent/2-aaaaaaaa", "main"]
+
+
+async def test_the_build_the_harness_reports_is_on_the_job_result(settings, remote):
+    build = {"layer": "agent-lab", "commit": "c" * 40, "inventory": {}}
+
+    async def script(inp):
+        return AdapterOutput("done", "did nothing", workspace=build)
+
+    manager = JobManager(settings, ScriptedHarness(script))
+    await manager.start(request())
+    state = await finished(manager, "run-2-aaaaaaaa-implement-1")
+
+    assert state.result.workspace == build

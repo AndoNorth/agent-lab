@@ -136,6 +136,8 @@ class TicketToMrWorkflow:
         self._answers: dict[str, list[dict]] = {"plan": [], "implement": []}
         self._investigation_reworks = 0
         self._spec_revisions = 0
+        # The AI workspace build of the first job that reported one, written to run.json.
+        self._workspace: dict | None = None
         # What the run record keeps for learning: each gate action with its time, and the decision answers that
         # departed from the recommendation.
         self._gate_actions: list[dict] = []
@@ -281,9 +283,11 @@ class TicketToMrWorkflow:
             # The ticket as the run saw it, kept so a past run can be reviewed after the ticket has changed or left the tracker.
             "ticket": view.ticket,
             "pipeline": (view.pipeline or {}).get("id"),
+            "workspace": self._workspace,
             "steps": [
                 {
                     "step": r.step.value,
+                    "agent": r.agent or None,
                     "iteration": r.iteration,
                     "status": r.status.value,
                     "attempts": r.attempts,
@@ -884,6 +888,14 @@ class TicketToMrWorkflow:
             started_at=workflow.now().isoformat(),
             feedback=feedback,
             answers=answers,
+            agent=next(
+                (
+                    s.get("agent") or ""
+                    for s in (view.pipeline or {}).get("steps", ())
+                    if s.get("type") == step.value
+                ),
+                "",
+            ),
         )
         view.steps.append(row)
         view.current_step = step
@@ -947,6 +959,7 @@ class TicketToMrWorkflow:
                         self._spend(phase, spent, row)
             else:
                 row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
+                self._note_workspace(row, result)
                 if phase is not None:
                     self._spend(phase, result, row)
                 if self._guardrails and (reason := _stop_reason(result)):
@@ -1059,6 +1072,20 @@ class TicketToMrWorkflow:
         return default_extend_tokens(
             self._view.budget.preset, phase, before_plan_sessions=self._before_plan_sessions
         )
+
+    def _note_workspace(self, row: StepRow, result: dict) -> None:
+        """The first job's build is the run's. A later job that ran in another build keeps it on its own row, which
+        happens when a gate waits past the harness's pin and the next job gets a fresh build."""
+        build = result.get("workspace") if isinstance(result, dict) else None
+        if not build:
+            return
+        if self._workspace is None:
+            self._workspace = build
+        elif (build.get("layer"), build.get("commit")) != (
+            self._workspace.get("layer"),
+            self._workspace.get("commit"),
+        ):
+            row.detail = {**(row.detail or {}), "workspace": build}
 
     def _spend(self, phase: str, result: dict, row: StepRow) -> None:
         usage = result["usage"]

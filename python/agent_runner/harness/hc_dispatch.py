@@ -25,6 +25,7 @@ import re
 import shlex
 import tarfile
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
 
@@ -399,15 +400,16 @@ class HcDispatchHarness:
         name = "j" + uuid.uuid4().hex[:12]
         sandbox = _Sandbox(name)
         try:
-            return await self._dispatch(inp, sandbox, started)
+            out = await self._dispatch(inp, sandbox, started)
         except _StepFailed as err:
-            return _failed("harness_error", str(err))
+            out = _failed("harness_error", str(err))
         except tarfile.TarError as err:
-            return _failed("harness_error", f"the sandbox returned an unusable archive: {err}")
+            out = _failed("harness_error", f"the sandbox returned an unusable archive: {err}")
         except TimeoutError:
-            return _failed("harness_error", "an hc call did not answer in time")
+            out = _failed("harness_error", "an hc call did not answer in time")
         finally:
             await self._cleanup(sandbox)
+        return replace(out, workspace=sandbox.build)
 
     async def _dispatch(self, inp: AdapterInput, sb: "_Sandbox", started: float) -> AdapterOutput:
         base = (
@@ -451,6 +453,11 @@ class HcDispatchHarness:
             step="create the sandbox",
             timeout=timeout,
         )
+        # A copy cut from a build holds the file the build committed. A hand-edited copy has none, and its runs have no project.
+        raw = await self._rx(
+            f"cat {d}/.workspace-build.json 2>/dev/null || true", step="read the workspace build"
+        )
+        sb.build = _build(raw)
         if inp.task.preflight:
             return await self._preflight(inp, sb, started)
         archive = await asyncio.to_thread(_pack, inp.workspace)
@@ -695,6 +702,19 @@ class _Sandbox:
         self.name = name
         self.dir = ""
         self.started = False
+        # `.workspace-build.json` read from the sandbox once it is cut, None when the copy holds none.
+        self.build: dict | None = None
+
+
+def _build(raw: bytes) -> dict | None:
+    """The build file's content, or None when it is missing or not an object with a layer and a commit."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or not data.get("layer") or not data.get("commit"):
+        return None
+    return data
 
 
 def _probe(d: str) -> str:
