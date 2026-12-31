@@ -665,10 +665,16 @@ def _count(m: dict) -> int | float:
     return m["value"] or 0
 
 
-def report(store: MetricsStore, window: str, project: str, now: float | None = None) -> dict:
+def report(
+    store: MetricsStore,
+    window: str,
+    project: str,
+    now: float | None = None,
+    period: str | None = None,
+) -> dict:
     """A markdown report of one project's loops and tool findings, each with its numbers, counted causes and the
     workspace file or factory setting it points to. It reads only the loop and tool answers, so it holds no number
-    the endpoints do not."""
+    the endpoints do not. `period` names a past month the window stands for, as a snapshot reports one."""
     check_project(store, project)
     loop = loops(store, window, project, "kind", now)
     tool = tools(store, window, project, "tool", now)
@@ -676,7 +682,7 @@ def report(store: MetricsStore, window: str, project: str, now: float | None = N
     lines = [
         f"# Loops and tools: {project}",
         "",
-        f"{ended} ended runs in the last {window}. Builds: {', '.join(b['build'] for b in loop['builds']) or 'none'}.",
+        f"{ended} ended runs in {period or 'the last ' + window}. Builds: {', '.join(b['build'] for b in loop['builds']) or 'none'}.",
     ]
     if loop["ended_runs"]["partial"] or tool["ended_runs"]["partial"]:
         lines += ["", "Some runs lack step rows or tool use, so counts here can be low."]

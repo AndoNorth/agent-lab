@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,12 @@ class Settings:
             metrics_db_path=os.environ.get("SFCT_METRICS_DB_PATH", ""),
             metrics_retention_days=int(os.environ.get("SFCT_METRICS_RETENTION_DAYS", "30")),
         )
+
+    @property
+    def metrics_snapshot_dir(self) -> str:
+        """The fixed folder of monthly snapshots, beside the metrics database on the data volume. Empty without a
+        database file, since a snapshot kept only in memory would not outlive the month."""
+        return str(Path(self.metrics_db_path).parent / "snapshots") if self.metrics_db_path else ""
 
     @property
     def llm_base_url(self) -> str:

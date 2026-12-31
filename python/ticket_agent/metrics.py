@@ -158,6 +158,7 @@ GROUPS = (
     "loops",
     "tools",
     "report",
+    "snapshot",
 )
 # Every gate is a row of its own, whose duration is the wait for a person.
 GATES = (
@@ -524,8 +525,10 @@ class MetricsStore:
             ),
         )
 
-    def prune(self, retention_days: int) -> dict[str, int]:
+    def prune(self, retention_days: int, keep_from: float | None = None) -> dict[str, int]:
         """Deletes what is older than `retention_days` and returns the deleted count per table.
+
+        `keep_from` holds the run rows and rollups back from that time on, for a month whose snapshot is not yet written.
 
         A run's rows go with the run, by its `recorded_ts`. Raw samples keep the smaller of the setting and 14 days
         because they are the largest table. A workspace build stays while a run row names it, and the newest build of
@@ -533,6 +536,8 @@ class MetricsStore:
         """
         now = self._clock()
         cutoff = now - retention_days * DAY_S
+        if keep_from is not None:
+            cutoff = min(cutoff, keep_from)
         sample_cutoff = now - min(retention_days, SAMPLE_DAYS) * DAY_S
         hour_cutoff = int(cutoff // 3600 * 3600)
         deleted: dict[str, int] = {}
@@ -561,6 +566,26 @@ class MetricsStore:
                 "DELETE FROM claude_other WHERE hour_ts < ?", (hour_cutoff,)
             ).rowcount
         return deleted
+
+    def slice(self, start: float, end: float) -> "MetricsStore":
+        """An in-memory copy holding only the runs recorded in [start, end) and the rollups of those hours, with its clock
+        at `end`, so the readers answer for a past period through a window as long as the period."""
+        copy = MetricsStore(clock=lambda: end)
+        with self._lock:
+            self._db.backup(copy._db)
+        with copy._lock, copy._db:
+            gone = "(SELECT run_id FROM runs WHERE recorded_ts < ? OR recorded_ts >= ?)"
+            for table in ("steps", "workspace_events", "tool_use"):
+                copy._db.execute(f"DELETE FROM {table} WHERE run_id IN {gone}", (start, end))
+            copy._db.execute(
+                "DELETE FROM runs WHERE recorded_ts < ? OR recorded_ts >= ?", (start, end)
+            )
+            for table in ("rollups", "claude_other"):
+                copy._db.execute(
+                    f"DELETE FROM {table} WHERE hour_ts < ? OR hour_ts >= ?", (start, end)
+                )
+            copy._db.execute("DELETE FROM samples WHERE ts < ? OR ts >= ?", (start, end))
+        return copy
 
     # -- reading -----------------------------------------------------------------------------------
 
