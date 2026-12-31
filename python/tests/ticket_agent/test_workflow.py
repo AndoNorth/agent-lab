@@ -2223,6 +2223,80 @@ async def test_a_completed_run_writes_its_record_with_the_steps_and_gate_actions
     assert record["tokens"] > 0
 
 
+def causes(record):
+    """The rerun rows of a record: the rows a person's text, the engine's CI text or answers started."""
+    return [
+        (r["step"], r["feedback"], r["answers"])
+        for r in record["steps"]
+        if r["feedback"] or r["answers"]
+    ]
+
+
+async def test_a_run_record_keeps_a_plan_send_backs_text_and_a_question_rounds_answers(
+    skip_env, n8n_results, job_result
+):
+    """Metrics story 11: run.json is the lasting copy of what started each loop."""
+    asking_model(n8n_results, rounds=1)
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        first = await at_state(handle, ANSWER_GATE)
+        await act(handle, "answer", answers_for(first, "eur"))
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "reject_plan", {"feedback": "Split the work in two steps."})
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    found = causes(run_records(runner)[-1])
+    plan_answers = [a for step, _, a in found if step == "plan" and a]
+    assert plan_answers
+    assert [a["answer"] for a in plan_answers[0]] == ["eur q1", "eur q2"]
+    assert ("plan", "Split the work in two steps.") in [(s, f) for s, f, _ in found]
+
+
+async def test_a_run_record_keeps_the_ci_text_that_started_a_fix(skip_env, n8n_results, job_result):
+    n8n_results["codehost-get-mr"] = sequence(
+        {
+            "state": "open",
+            "ci": "failing",
+            "checks": [{"name": "lint", "state": "failing", "summary": "E501 line too long"}],
+        },
+        {"state": "open", "ci": "passing"},
+    )
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await start_with_ci(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    (_, feedback, _) = [c for c in causes(run_records(runner)[-1]) if c[0] == "implement"][0]
+    assert "CI failed on lint" in feedback and "lint: E501 line too long" in feedback
+
+
+async def test_a_spec_send_back_puts_its_feedback_on_the_rerun_shape_row(
+    skip_env, n8n_results, job_result
+):
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    async with worker(skip_env, FakeIntegrationClient(results=n8n_results), runner):
+        handle = await start_shaping(skip_env)
+        await reach(handle, SPEC_GATE, 1)
+        await act(handle, "request_changes", {"feedback": "Add a rollback section."})
+        view = await reach(handle, SPEC_GATE, 2)
+        await handle.cancel()
+
+    shapes = [s for s in view.steps if s.step == Step.shape]
+    assert [s.feedback for s in shapes] == [None, "Add a rollback section."]
+
+
 BUILD_A = {"layer": "agent-lab", "commit": "a" * 40, "inventory": {"agents": ["worker"]}}
 BUILD_B = {"layer": "agent-lab", "commit": "b" * 40, "inventory": {"agents": ["worker"]}}
 
