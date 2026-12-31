@@ -1,6 +1,7 @@
 # The contexts a PR title or commit subject may name, one per line: type(context): ...
 # python/title_check.py reads this file and .claude/rules/git-conventions.md points here.
 # Add a line in the PR that first needs a context, so the list stays the reviewed set.
+# Add the same line to mr.contexts in workspaces/agent-lab/targets.yaml: the factory's copy, which a test holds equal to this file.
 n8n
 temporal
 python

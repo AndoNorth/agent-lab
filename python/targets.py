@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import string
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,26 @@ KINDS = ("sandbox", "real")
 
 class TargetError(ValueError):
     """An unknown target, an invalid working directory, or a registry file that is not valid."""
+
+
+MR_PLACEHOLDERS = ("key", "number", "title", "type", "context")
+
+
+@dataclass(frozen=True)
+class MrFormat:
+    """How a target's merge request title and the start of its body are written."""
+
+    title: str
+    body_prefix: str = ""
+    # Used when neither the approved plan nor the issue's labels name a type or a context.
+    default_type: str = ""
+    default_context: str = ""
+    # Issue label to type, for example bug to fix.
+    label_types: tuple[tuple[str, str], ...] = ()
+    # The contexts and types a title may name, copied from the target repo's own rule (agent-lab: .github/title-contexts.txt).
+    # They live here, not in a file beside the registry, because a deployment mounts the registry alone. Empty means any.
+    contexts: tuple[str, ...] = ()
+    types: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +67,8 @@ class Target:
     pipeline: str = ""
     # Shell commands for a run to execute from the repo root before it hands back, in order. Recorded only: nothing runs them yet.
     verify: tuple[str, ...] = ()
+    # Absent means the engine's own merge request title and body.
+    mr: MrFormat | None = None
 
     def public(self) -> dict:
         """What the Start page needs. No project path or mirror name leaves the server."""
@@ -96,6 +119,65 @@ def resolve_workdir(root: Path, workdir: str | None) -> Path:
     return path
 
 
+def _check_template(tid: str, name: str, template: str) -> str:
+    """The template itself, refused when it names anything but the known placeholders (no attributes, indexes or format specs)."""
+    try:
+        fields = list(string.Formatter().parse(template))
+    except ValueError as err:
+        raise TargetError(f"target {tid}: mr.{name} is not a valid template: {err}") from err
+    for _, field_name, spec, conv in fields:
+        if field_name is None:
+            continue
+        if field_name not in MR_PLACEHOLDERS or spec or conv:
+            raise TargetError(
+                f"target {tid}: mr.{name} uses {{{field_name}}}; "
+                f"the placeholders are {', '.join('{' + p + '}' for p in MR_PLACEHOLDERS)}"
+            )
+    return template
+
+
+def _mr(tid: str, raw: object) -> MrFormat | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw.get("title"):
+        raise TargetError(f"target {tid}: mr needs a title template")
+    title = _check_template(tid, "title", str(raw["title"]))
+    body_prefix = _check_template(tid, "body_prefix", str(raw.get("body_prefix") or ""))
+    contexts = tuple(str(c) for c in raw.get("contexts") or ())
+    types = tuple(str(t) for t in raw.get("types") or ())
+    default_type = str(raw.get("default_type") or "")
+    default_context = str(raw.get("default_context") or "")
+    if "{type}" in title and not default_type:
+        raise TargetError(
+            f"target {tid}: mr.default_type is needed because the title uses {{type}}"
+        )
+    if "{context}" in title and not default_context:
+        raise TargetError(
+            f"target {tid}: mr.default_context is needed because the title uses {{context}}"
+        )
+    if contexts and default_context and default_context not in contexts:
+        raise TargetError(
+            f"target {tid}: mr.default_context {default_context!r} is not in mr.contexts"
+        )
+    label_types = raw.get("label_types") or {}
+    if not isinstance(label_types, dict):
+        raise TargetError(f"target {tid}: mr.label_types must map a label to a type")
+    label_types = {str(k).lower(): str(v) for k, v in label_types.items()}
+    if types:
+        for named in (default_type, *label_types.values()):
+            if named and named not in types:
+                raise TargetError(f"target {tid}: mr type {named!r} is not in mr.types")
+    return MrFormat(
+        title=title,
+        body_prefix=body_prefix,
+        default_type=default_type,
+        default_context=default_context,
+        label_types=tuple(label_types.items()),
+        contexts=contexts,
+        types=types,
+    )
+
+
 def _target(raw: dict) -> Target:
     tid = str(raw.get("id", ""))
     if not TARGET_ID.fullmatch(tid):
@@ -126,6 +208,7 @@ def _target(raw: dict) -> Target:
         write=bool(raw.get("write", True)),
         pipeline=pipeline,
         verify=tuple(str(c) for c in raw.get("verify") or ()),
+        mr=_mr(tid, raw.get("mr")),
     )
 
 

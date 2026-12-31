@@ -72,3 +72,55 @@ def test_targets_listing_has_no_project_or_mirror():
     assert listing["default"] == "sandbox"
     assert {t["id"] for t in listing["targets"]} == {"sandbox", "example-code", "example-deploy"}
     assert all(set(t) == {"id", "name", "kind", "workdirs", "write"} for t in listing["targets"])
+
+
+# Intent: GitHub issue #176 and the captain's answer on the review: a run that names no target takes the default target's mr block.
+MR_REGISTRY = targets.parse(
+    """
+default: a
+targets:
+  - {id: a, project: g/p, mr: {title: '{type}: {title}', default_type: fix, label_types: {Bug: fix}}}
+  - {id: b, project: g/q}
+"""
+)
+
+
+def test_a_target_with_an_mr_block_gives_it_as_plain_values():
+    mr = service(MR_REGISTRY)._mr_format("a")
+
+    assert mr["title"] == "{type}: {title}"
+    assert mr["label_types"] == (("bug", "fix"),)
+
+
+def test_a_run_that_names_no_target_takes_the_default_targets_mr_block():
+    assert service(MR_REGISTRY)._mr_format(None)["title"] == "{type}: {title}"
+    assert service(MR_REGISTRY)._resolve_target(None, None) is None
+
+
+def test_a_target_without_an_mr_block_gives_none():
+    assert service(MR_REGISTRY)._mr_format("b") is None
+    assert service()._mr_format(None) is None
+
+
+async def test_start_puts_the_default_targets_mr_block_in_the_run_input_when_no_target_is_named():
+    from types import SimpleNamespace
+
+    started = []
+
+    class Client:
+        async def list_workflows(self, *args, **kwargs):
+            return
+            yield
+
+        async def count_workflows(self, *args, **kwargs):
+            return SimpleNamespace(count=0)
+
+        async def start_workflow(self, workflow, run_input, **kwargs):
+            started.append(run_input)
+
+    await RunService(Client(), "q", check_worker=False, registry=MR_REGISTRY).start(
+        "HOOK-1", "200k"
+    )
+
+    assert started[0].target is None
+    assert started[0].mr_format["title"] == "{type}: {title}"

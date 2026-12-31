@@ -11,6 +11,17 @@ targets:
     workdirs: [".", "python", "web", "workflows", "scripts", "stacks", "docs", "workspace-template", "workspaces"]
     context: ["AGENTS.md", "README.md", "ARCHITECTURE.md"]
     write: true
+    # A factory pull request follows this repo's title rule (python/title_check.py) and closes its issue.
+    # The plan may name a type and a context; else a bug label gives fix, an enhancement gives feat, else these defaults.
+    mr:
+      title: "{type}({context}): [#{number}] {title}"
+      body_prefix: "Closes #{number}."
+      default_type: chore
+      default_context: factory
+      label_types: {bug: fix, enhancement: feat}
+      # Copies of this repo's rule: the registry is deployed without the repo. A test holds the contexts equal to .github/title-contexts.txt and the types equal to python/title_check.py's.
+      types: [feat, fix, perf, refactor, docs, test, chore]
+      contexts: [n8n, temporal, python, web, mcp, skills, docs, infra, ci, tooling, runner, wrapper, workspace, pipelines, ticket-agent, harness, stack, verify, secrets, usage, factory, design, compose, workflow, docker]
     verify:
       - cd python && uv run --frozen ruff format --check
       - cd python && uv run --frozen ruff check
