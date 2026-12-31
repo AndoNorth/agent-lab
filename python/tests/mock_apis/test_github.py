@@ -396,7 +396,10 @@ def test_a_check_runs_summary_is_served_as_its_output(client):
 def test_actions_runs_and_their_jobs_are_listed_for_the_head_commit(client):
     pull = open_pull(client)
     sha = pull["head"]["sha"]
-    assert get(client, "/actions/runs", head_sha=sha).json() == {"total_count": 0, "workflow_runs": []}
+    assert get(client, "/actions/runs", head_sha=sha).json() == {
+        "total_count": 0,
+        "workflow_runs": [],
+    }
 
     job = {
         "name": "build",
@@ -428,7 +431,9 @@ def test_forbidden_actions_reads_answer_403_until_reset_and_bad_runs_are_refused
 
     client.post("/_admin/reset")
     assert get(client, "/actions/runs", head_sha=sha).status_code == 200
-    bad = client.post("/_admin/github/actions-runs", json={"runs": [{"name": "CI", "status": "done"}]})
+    bad = client.post(
+        "/_admin/github/actions-runs", json={"runs": [{"name": "CI", "status": "done"}]}
+    )
     assert bad.status_code == 400
 
 
