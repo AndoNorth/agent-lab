@@ -43,6 +43,7 @@ $S/run.sh <domain> [script|playwright|axi|both] [-- <arguments for the domain>]
 ```
 
 `run.sh` starts what the domain needs (`prepare.sh` of the domain, which calls `launch.sh` and the doctor), runs the drivers, writes the evidence and exits 1 on any failure.
+A domain's `prepare.sh`, `verify.sh` or `drive.sh` that is not executable stops it before anything runs, naming the file, with exit 2.
 `script` wraps the repository's own check scripts, `playwright` runs `verify.spec.ts`, `axi` runs `drive.sh` through chrome-devtools-axi, and `both` is the last two.
 With no driver every driver the domain ships runs.
 The result is one line, `run: <domain> PASS|FAIL - evidence in <dir>`.

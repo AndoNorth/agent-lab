@@ -23,6 +23,9 @@ trap 'rm -rf "$deployed"' EXIT
 echo "== verify-owed"
 ./scripts/test-verify-owed.sh | tail -1
 
+echo "== verify run"
+./scripts/test-verify-run.sh | tail -1
+
 echo "== stack network"
 ./scripts/test-stack-network.sh | grep -E "^FAIL|^stack network"
 

@@ -6,7 +6,8 @@
 #   axi         <skill>/drive.sh, the same journey through chrome-devtools-axi in a separate real Chrome
 #   both        playwright, then axi
 # With no driver, every driver the domain ships runs. Whatever follows `--` goes to prepare.sh and the driver script.
-# The run fails when any driver fails, and when a secret value is found in the evidence.
+# The run fails when any driver fails, and when a secret value is found in the evidence. It stops before anything
+# runs, naming the file, when the domain's prepare.sh, verify.sh or drive.sh is not executable.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
@@ -21,10 +22,22 @@ if [ "$domain" = shared ] || [ ! -d "$skill_dir" ] || ! grep -q "^$domain " <<<"
 	exit 2
 fi
 
+# Stop on a domain script that lost its executable bit rather than skip it: without prepare.sh the drivers run against
+# nothing it started, and without a driver the run can still record a PASS.
+unrunnable=0
+for f in prepare.sh verify.sh drive.sh; do
+	if [ -f "$skill_dir/$f" ] && [ ! -x "$skill_dir/$f" ]; then
+		rel="${skill_dir#"$SFCT_VERIFY_REPO_ROOT"/}/$f"
+		echo "run: $rel is not executable, so the run stops instead of skipping it: chmod +x $rel and commit the mode change" >&2
+		unrunnable=1
+	fi
+done
+[ "$unrunnable" = 0 ] || exit 2
+
 available=()
-[ -x "$skill_dir/verify.sh" ] && available+=(script)
+[ -f "$skill_dir/verify.sh" ] && available+=(script)
 [ -f "$skill_dir/verify.spec.ts" ] && available+=(playwright)
-[ -x "$skill_dir/drive.sh" ] && available+=(axi)
+[ -f "$skill_dir/drive.sh" ] && available+=(axi)
 driver=""
 if [ $# -gt 0 ] && [ "$1" != -- ]; then driver="$1"; shift; fi
 [ "${1:-}" != -- ] || shift
@@ -65,7 +78,7 @@ step() { # <label> <command...>
 
 status=0
 declare -A results
-if [ -x "$skill_dir/prepare.sh" ]; then
+if [ -f "$skill_dir/prepare.sh" ]; then
 	step "prepare" "$skill_dir/prepare.sh" "${args[@]}" || { status=1; for d in "${drivers[@]}"; do results[$d]=skipped; done; drivers=(); }
 fi
 for d in "${drivers[@]}"; do
