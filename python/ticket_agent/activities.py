@@ -469,6 +469,7 @@ class Activities:
         claude_model: str | None = None,
         target: dict | None = None,
         claude_effort: str | None = None,
+        spec_template: str | None = None,
     ) -> dict:
         """A read only session that stores `decisions.json` and `spec.md`. The result names both."""
         try:
@@ -490,6 +491,8 @@ class Activities:
             "claude_effort": claude_effort,
             "limits": {"max_tokens": max(max_tokens, 1), "timeout_s": self._harness_timeout_s},
         }
+        if spec_template:
+            job["spec_template"] = spec_template
         result = await self._run_job(run_id, job_id, job)
         failure = result.get("failure") or {}
         if result.get("outcome") == "interrupted":

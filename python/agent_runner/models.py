@@ -81,6 +81,8 @@ class JobRequest(BaseModel):
     base_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,64}$")
     # A shape job after the spec gate sent the spec back: revise the spec and open no new decisions.
     revise: bool = False
+    # The spec template a shape job follows. The wrapper validates the choice; the runner accepts only the ids it has prompts for.
+    spec_template: Literal["decision-cards", "superpowers"] | None = None
 
     @field_validator("job_id")
     @classmethod

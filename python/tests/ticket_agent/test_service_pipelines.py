@@ -107,7 +107,10 @@ def test_the_targets_listing_offers_the_runnable_pipelines_and_the_default():
     ids = [p["id"] for p in listing["pipelines"]]
     assert listing["default_pipeline"] == "default"
     assert "default" in ids
-    assert all(set(p) == {"id", "name"} for p in listing["pipelines"])
+    assert all(set(p) == {"id", "name", "shapes", "spec_template"} for p in listing["pipelines"])
+    shaped = next(p for p in listing["pipelines"] if p["id"] == "shaped")
+    assert (shaped["shapes"], shaped["spec_template"]) == (True, "decision-cards")
+    assert next(p for p in listing["pipelines"] if p["id"] == "default")["shapes"] is False
 
 
 def test_the_targets_listing_has_no_pipelines_when_none_are_configured():
@@ -136,3 +139,43 @@ def test_a_run_without_a_named_pipeline_uses_its_targets_default():
     assert svc._target_pipeline("b") is None
     assert svc._target_pipeline("nope") is None
     assert svc._resolve_pipeline(svc._target_pipeline("a"))["id"] == "shaped"
+
+
+# Interactive speccing, piece 4: the Start choices of template and auto mode.
+def shaped_pipeline():
+    return service(pipelines.load_dir(TEMPLATE))._resolve_pipeline("shaped")
+
+
+def test_a_start_choice_of_template_overrides_the_pipelines_own_default():
+    chosen = RunService._apply_spec_choices(shaped_pipeline(), "superpowers", False)
+
+    assert shaped_pipeline()["spec_template"] == "decision-cards"
+    assert chosen["spec_template"] == "superpowers"
+
+
+def test_no_start_choice_leaves_the_pipeline_as_it_is():
+    plain = service(pipelines.load_dir(TEMPLATE))._resolve_pipeline("default")
+
+    assert RunService._apply_spec_choices(plain, None, False) is plain
+
+
+@pytest.mark.parametrize("template,auto", [("superpowers", False), (None, True)])
+def test_a_template_or_auto_mode_on_a_pipeline_that_does_not_shape_is_refused(template, auto):
+    plain = service(pipelines.load_dir(TEMPLATE))._resolve_pipeline("default")
+
+    with pytest.raises(InvalidRequest, match="shape step"):
+        RunService._apply_spec_choices(plain, template, auto)
+
+
+def test_an_unknown_template_is_an_invalid_request():
+    with pytest.raises(InvalidRequest, match="invalid spec_template"):
+        RunService._apply_spec_choices(shaped_pipeline(), "wiki", False)
+
+
+def test_the_targets_listing_offers_both_templates_with_decision_cards_first():
+    listing = service(pipelines.load_dir(TEMPLATE)).targets()
+
+    assert listing["spec_templates"] == [
+        {"id": "decision-cards", "name": "Decision cards"},
+        {"id": "superpowers", "name": "Superpowers spec"},
+    ]

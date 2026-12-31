@@ -43,6 +43,8 @@ class StartRequest(BaseModel):
     claude_effort: str | None = None
     owner: str | None = None
     pipeline: str | None = None
+    spec_template: str | None = None
+    auto_spec: bool = False
 
 
 class SecretBody(BaseModel):
@@ -215,6 +217,8 @@ def create_app() -> FastAPI:
             body.claude_effort,
             body.owner,
             body.pipeline,
+            body.spec_template,
+            body.auto_spec,
         )
         return {"run_id": run_id}
 

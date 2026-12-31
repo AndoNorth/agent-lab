@@ -161,6 +161,8 @@ export function StartPage() {
   const [targetId, setTargetId] = useState<string | null>(null)
   const [workdir, setWorkdir] = useState('.')
   const [pipelineId, setPipelineId] = useState<string | null>(null)
+  const [specTemplateId, setSpecTemplateId] = useState<string | null>(null)
+  const [autoSpec, setAutoSpec] = useState(false)
   const [tokenError, setTokenError] = useState<string | null>(null)
   // The handle of a token that was stored for a start the server then refused, kept so a retry reuses it and never stores a second.
   const [held, setHeld] = useState<{ handle: string; ticketId: string } | null>(null)
@@ -202,9 +204,21 @@ export function StartPage() {
     pipelineList?.find(
       (p) => p.id === (pipelineId ?? targetPipeline ?? targets?.default_pipeline),
     ) ?? null
+  // A speccing session's choices show for the pipeline the run will use, even when it is the only one: a lone shaping
+  // pipeline still has a template and an auto mode to choose.
+  const effective =
+    targets?.pipelines?.find(
+      (p) => p.id === (pipelineId ?? targetPipeline ?? targets?.default_pipeline),
+    ) ?? null
+  const templateList = effective?.shapes ? (targets?.spec_templates ?? null) : null
+  const specTemplate =
+    templateList?.find((t) => t.id === (specTemplateId ?? effective?.spec_template)) ?? null
   const where = {
     ...(target ? { target: target.id, workdir } : {}),
     ...(pipelineId !== null && pipeline ? { pipeline: pipeline.id } : {}),
+    // An untouched template select sends none, so the pipeline's own default applies.
+    ...(specTemplateId !== null && specTemplate ? { specTemplate: specTemplate.id } : {}),
+    ...(effective?.shapes && autoSpec ? { autoSpec: true } : {}),
   }
   const pickedTicket = ready.find((r) => r.ticket.id === selected)?.ticket
   const pickedWarning =
@@ -551,6 +565,48 @@ export function StartPage() {
                   </option>
                 ))}
               </select>
+            </div>
+          ) : null}
+          {templateList && specTemplate ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="label" htmlFor="run-spec-template">
+                Spec template
+              </label>
+              <select
+                id="run-spec-template"
+                value={specTemplate.id}
+                disabled={start.isPending || storing}
+                onChange={(e) => {
+                  setSpecTemplateId(e.target.value)
+                  start.reset()
+                }}
+                className={FIELD}
+              >
+                {templateList.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <label className="flex cursor-pointer items-start gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={autoSpec}
+                  disabled={start.isPending || storing}
+                  onChange={(e) => {
+                    setAutoSpec(e.target.checked)
+                    start.reset()
+                  }}
+                  className="mt-0.5 accent-primary"
+                />
+                <span>
+                  Auto mode
+                  <span className="block text-[11px] text-muted-foreground">
+                    The agent answers the decisions and accepts the spec once its confidence is high
+                    enough. If it cannot, it stops and asks you.
+                  </span>
+                </span>
+              </label>
             </div>
           ) : null}
           <fieldset aria-label="Budget preset" className="flex flex-col gap-1.5">

@@ -382,7 +382,9 @@ class JobManager:
         store = self.artifacts
 
         def prompt(sha, answered, errors):
-            return build_shape_prompt(req.ticket, sha, answered, req.revise, errors)
+            return build_shape_prompt(
+                req.ticket, sha, answered, req.revise, errors, req.spec_template
+            )
 
         def produce(files, sha):
             refused = _refusals(files, ("decisions.json", "spec.md"))

@@ -287,6 +287,10 @@ class TicketToMrWorkflow:
             # The ticket as the run saw it, kept so a past run can be reviewed after the ticket has changed or left the tracker.
             "ticket": view.ticket,
             "pipeline": (view.pipeline or {}).get("id"),
+            # A run keeps the template it started with; only a pipeline that shapes has one.
+            "spec_template": (view.pipeline or {}).get("spec_template")
+            if any(s["type"] == "shape" for s in (view.pipeline or {}).get("steps", ()))
+            else None,
             "workspace": self._workspace,
             "steps": [
                 {
@@ -693,6 +697,11 @@ class TicketToMrWorkflow:
             self._investigation_reworks += 1
             await self._call("record_feedback", view.run_id, "investigation", feedback, size)
 
+    def _spec_template_arg(self, inp: RunInput) -> tuple:
+        """The template the run's shaping session follows. Patched so a run already in flight replays its old call."""
+        template = (inp.pipeline or {}).get("spec_template")
+        return (template,) if template and workflow.patched("spec-template") else ()
+
     async def _shape(self, ticket: dict, inp: RunInput) -> None:
         """Rounds of decisions for a person, then the spec for approval.
 
@@ -715,6 +724,7 @@ class TicketToMrWorkflow:
                     inp.claude_model,
                     self._target,
                     inp.claude_effort,
+                    *self._spec_template_arg(inp),
                     kind="implement",
                 ),
                 phase="plan",

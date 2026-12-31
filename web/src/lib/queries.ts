@@ -105,6 +105,8 @@ export function useStartRun() {
       workdir,
       owner,
       pipeline,
+      specTemplate,
+      autoSpec,
     }: {
       ticketId: string
       preset: Preset
@@ -115,6 +117,8 @@ export function useStartRun() {
       workdir?: string
       owner?: string
       pipeline?: string
+      specTemplate?: string
+      autoSpec?: boolean
     }) => {
       const opts = {
         ...(secretHandle === undefined
@@ -123,6 +127,8 @@ export function useStartRun() {
         ...(target === undefined ? {} : { target, workdir }),
         ...(owner === undefined ? {} : { owner }),
         ...(pipeline === undefined ? {} : { pipeline }),
+        ...(specTemplate === undefined ? {} : { specTemplate }),
+        ...(autoSpec ? { autoSpec } : {}),
       }
       return Object.keys(opts).length === 0
         ? api.startRun(ticketId, preset)

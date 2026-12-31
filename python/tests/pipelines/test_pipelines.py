@@ -109,3 +109,27 @@ def test_a_shaped_pipeline_that_keeps_the_plan_steps_is_not_runnable():
     assert not pipelines.parse(
         text, agents={"worker", "observer", "shaper", "investigator"}
     ).runnable()
+
+
+# Interactive speccing, piece 4: a pipeline names the spec template its shaping session follows.
+def test_the_template_shaped_pipeline_defaults_to_decision_cards_and_names_it():
+    reg = pipelines.load_dir(
+        TEMPLATE / "pipelines", agents={"worker", "observer", "shaper", "investigator"}
+    )
+
+    assert reg.get("shaped").spec_template == "decision-cards"
+    assert reg.get("shaped").plain()["spec_template"] == "decision-cards"
+    assert set(pipelines.SPEC_TEMPLATES) == {"decision-cards", "superpowers"}
+
+
+def test_a_pipeline_may_default_to_the_superpowers_template_and_an_unknown_one_is_refused():
+    agents = {"worker", "observer", "shaper", "investigator"}
+
+    assert (
+        pipelines.parse(
+            GOOD.replace("name: Backend", "spec_template: superpowers"), agents
+        ).spec_template
+        == "superpowers"
+    )
+    with pytest.raises(PipelineError, match="spec_template"):
+        pipelines.parse(GOOD.replace("name: Backend", "spec_template: wiki"), agents)

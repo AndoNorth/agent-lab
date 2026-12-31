@@ -66,6 +66,15 @@ OPTIONAL_STEPS = {
 }
 
 
+# The spec templates a shaping pipeline may name. Both write the same `spec.json`, so only the shaping session reads the
+# template, and the steps after it never branch on it. The first is the default.
+SPEC_TEMPLATES: dict[str, str] = {
+    "decision-cards": "Decision cards",
+    "superpowers": "Superpowers spec",
+}
+DEFAULT_SPEC_TEMPLATE = "decision-cards"
+
+
 class PipelineError(ValueError):
     """A pipeline file that is not valid, or a pipeline name that is not defined."""
 
@@ -84,6 +93,8 @@ class Pipeline:
     id: str
     name: str
     steps: tuple[PipelineStep, ...]
+    # The template a shaping session follows when the person picks none at Start. Only a pipeline with a `shape` step uses it.
+    spec_template: str = DEFAULT_SPEC_TEMPLATE
 
     def runnable(self) -> bool:
         flow = tuple(s.type for s in self.steps if s.type not in OPTIONAL_STEPS)
@@ -96,6 +107,7 @@ class Pipeline:
         return {
             "id": self.id,
             "name": self.name,
+            "spec_template": self.spec_template,
             "steps": [
                 {
                     "type": s.type,
@@ -160,7 +172,12 @@ def parse(text: str, agents: set[str] | None = None) -> Pipeline:
     steps = tuple(_step(s, pid, agents) for s in data.get("steps") or ())
     if not steps:
         raise PipelineError(f"pipeline {pid} has no steps")
-    return Pipeline(pid, str(data.get("name") or pid), steps)
+    template = str(data.get("spec_template") or DEFAULT_SPEC_TEMPLATE)
+    if template not in SPEC_TEMPLATES:
+        raise PipelineError(
+            f"pipeline {pid}: spec_template must be one of {', '.join(SPEC_TEMPLATES)}"
+        )
+    return Pipeline(pid, str(data.get("name") or pid), steps, template)
 
 
 def load_dir(

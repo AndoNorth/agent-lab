@@ -183,6 +183,8 @@ class RunService:
         claude_effort: str | None = None,
         owner: str | None = None,
         pipeline: str | None = None,
+        spec_template: str | None = None,
+        auto_spec: bool = False,
     ) -> str:
         if not _TICKET_ID.fullmatch(ticket_id):
             raise InvalidRequest("invalid ticket_id")
@@ -197,6 +199,7 @@ class RunService:
         if claude_effort is not None and claude_effort not in EFFORTS:
             raise InvalidRequest("invalid claude_effort")
         resolved_pipeline = self._resolve_pipeline(pipeline or self._target_pipeline(target))
+        resolved_pipeline = self._apply_spec_choices(resolved_pipeline, spec_template, auto_spec)
         # Only checks the handle exists; the runner redeems it when the harness job starts.
         if secret_handle is not None and (
             self._secrets is None or self._secrets.expires_in(secret_handle) is None
@@ -267,6 +270,7 @@ class RunService:
                         resolved_pipeline
                         and any(s["type"] == "shape" for s in resolved_pipeline["steps"])
                     ),
+                    auto_spec=auto_spec,
                     mirror_max_age_h=self._mirror_max_age_h,
                 ),
                 id=run_id,
@@ -286,9 +290,37 @@ class RunService:
         return {
             "default": reg.default,
             "targets": [t.public() for t in reg.targets],
-            "pipelines": [{"id": p.id, "name": p.name} for p in offered],
+            "pipelines": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    # The Start page offers a template and auto mode only for a pipeline that shapes.
+                    "shapes": any(s.type == "shape" for s in p.steps),
+                    "spec_template": p.spec_template,
+                }
+                for p in offered
+            ],
             "default_pipeline": self._pipelines.default if self._pipelines else None,
+            "spec_templates": [
+                {"id": i, "name": n} for i, n in pipelines_mod.SPEC_TEMPLATES.items()
+            ],
         }
+
+    @staticmethod
+    def _apply_spec_choices(
+        pipeline: dict | None, spec_template: str | None, auto_spec: bool
+    ) -> dict | None:
+        """The Start choices of a speccing session: the template overrides the pipeline's own, and both apply only to
+        a pipeline that shapes. Asking for either on another pipeline is refused, never silently dropped."""
+        if spec_template is None and not auto_spec:
+            return pipeline
+        if not pipeline or not any(s["type"] == "shape" for s in pipeline["steps"]):
+            raise InvalidRequest("spec_template and auto_spec need a pipeline with a shape step")
+        if spec_template is not None:
+            if spec_template not in pipelines_mod.SPEC_TEMPLATES:
+                raise InvalidRequest("invalid spec_template")
+            pipeline = {**pipeline, "spec_template": spec_template}
+        return pipeline
 
     def _resolve_pipeline(self, name: str | None) -> dict | None:
         """The run's pipeline as plain values. None keeps the built-in flow, as before pipelines existed."""

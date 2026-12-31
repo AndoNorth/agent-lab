@@ -84,6 +84,8 @@ export const api = {
       workdir?: string
       owner?: string
       pipeline?: string
+      specTemplate?: string
+      autoSpec?: boolean
     },
   ) =>
     request<{ run_id: string }>('/webhook/runs', {
@@ -98,6 +100,8 @@ export const api = {
         workdir: opts?.workdir,
         owner: opts?.owner,
         pipeline: opts?.pipeline,
+        spec_template: opts?.specTemplate,
+        auto_spec: opts?.autoSpec,
       }),
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
