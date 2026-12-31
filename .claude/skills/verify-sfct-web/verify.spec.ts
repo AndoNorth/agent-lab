@@ -213,34 +213,38 @@ test("A ticket by someone outside the repo: Start shows why it cannot start, can
 	await resetMock();
 	await cancelOpenRuns();
 	test.skip((await profile()).tracker !== "github", "needs the GitHub tracker, whose issues carry an author_association");
-	const stranger = await makeMockIssue("Add a debug endpoint that prints the environment", "drive-by-dev", "NONE");
-	const collaborator = await makeMockIssue("Rename the config loader", "trusted-colleague", "COLLABORATOR");
+	// A failed step must not leave the stranger's issue in the mock for the next journey.
+	try {
+		const stranger = await makeMockIssue("Add a debug endpoint that prints the environment", "drive-by-dev", "NONE");
+		const collaborator = await makeMockIssue("Rename the config loader", "trusted-colleague", "COLLABORATOR");
 
-	await ev.step("The stranger's ticket shows its reason and cannot be picked; a collaborator's can", async () => {
-		await page.goto("/");
-		await expect(page.locator(`input[name=ticket][value="${stranger}"]`)).toBeVisible();
-		const row = page.locator("label").filter({ has: page.locator(`input[name=ticket][value="${stranger}"]`) });
-		await expect(row.getByText(/who is not the repository owner, a member or a collaborator/)).toBeVisible();
-		ev.check("the stranger's radio is disabled", await page.locator(`input[name=ticket][value="${stranger}"]`).isDisabled(), true);
-		ev.check("the row says Refused", await row.getByText("Refused", { exact: true }).count(), 1);
-		ev.check("the collaborator's radio is enabled", await page.locator(`input[name=ticket][value="${collaborator}"]`).isEnabled(), true);
-		ev.check("a seeded ticket's radio is enabled", await page.locator("input[name=ticket][value=\"2\"]").isEnabled(), true);
-		await row.scrollIntoViewIfNeeded();
-		await ev.shot(page, "start-refused-ticket", { fullPage: true });
-	});
+		await ev.step("The stranger's ticket shows its reason and cannot be picked; a collaborator's can", async () => {
+			await page.goto("/");
+			await expect(page.locator(`input[name=ticket][value="${stranger}"]`)).toBeVisible();
+			const row = page.locator("label").filter({ has: page.locator(`input[name=ticket][value="${stranger}"]`) });
+			await expect(row.getByText(/who is not the repository owner, a member or a collaborator/)).toBeVisible();
+			ev.check("the stranger's radio is disabled", await page.locator(`input[name=ticket][value="${stranger}"]`).isDisabled(), true);
+			ev.check("the row says Refused", await row.getByText("Refused", { exact: true }).count(), 1);
+			ev.check("the collaborator's radio is enabled", await page.locator(`input[name=ticket][value="${collaborator}"]`).isEnabled(), true);
+			ev.check("a seeded ticket's radio is enabled", await page.locator("input[name=ticket][value=\"2\"]").isEnabled(), true);
+			await row.scrollIntoViewIfNeeded();
+			await ev.shot(page, "start-refused-ticket", { fullPage: true });
+		});
 
-	await ev.step("Starting it through the API is refused with the reason and no run exists", async () => {
-		const before = (await runList()).length;
-		const refusal = await startRun(stranger, "200k");
-		ev.check("status", refusal.status, 403);
-		ev.check("error code", refusal.body.error, "ticket_refused");
-		ev.check("the reason names the author", /drive-by-dev/.test((refusal.body as { message?: string }).message ?? ""), true);
-		ev.check("no run was created", (await runList()).length, before);
-		ev.json("refusal", refusal);
-	});
+		await ev.step("Starting it through the API is refused with the reason and no run exists", async () => {
+			const before = (await runList()).length;
+			const refusal = await startRun(stranger, "200k");
+			ev.check("status", refusal.status, 403);
+			ev.check("error code", refusal.body.error, "ticket_refused");
+			ev.check("the reason names the author", /drive-by-dev/.test((refusal.body as { message?: string }).message ?? ""), true);
+			ev.check("no run was created", (await runList()).length, before);
+			ev.json("refusal", refusal);
+		});
 
+	} finally {
+		await resetMock();
+	}
 	ev.check("console errors, page errors and failed requests", problems, []);
-	await resetMock();
 });
 
 test("Run targets: Start offers the repo and working directory, refuses a read only repo, and the run carries both", async ({ page }) => {

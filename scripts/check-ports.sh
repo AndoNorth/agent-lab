@@ -113,8 +113,9 @@ if [ -n "$MOCK_ADMIN" ]; then
     fi
   done
   call "$TRACKER" tracker-list-issues '{"status":"ready","limit":100}'
-  expect "tracker-list-issues marks only the stranger's ticket with a start_refusal" 200 \
-    "[.[] | select(has(\"start_refusal\")) | .id] == [\"${made[0]}\"]"
+  # Only the tickets made here are judged, so an issue left in a kept mock by another check does not count.
+  expect "tracker-list-issues marks the stranger's ticket with a start_refusal and not the member's or collaborator's" 200 \
+    "[.[] | select(.id == \"${made[0]}\" or .id == \"${made[1]}\" or .id == \"${made[2]}\") | {id, refused: has(\"start_refusal\")}] == [{id: \"${made[0]}\", refused: true}, {id: \"${made[1]}\", refused: false}, {id: \"${made[2]}\", refused: false}]"
   for n in "${made[@]}"; do curl -s -X DELETE "$MOCK_ADMIN/github/issue/$n" >/dev/null; done
 else
   skip "the author checks need --mock-admin (a mock GitHub that can make issues by other authors)"
