@@ -71,6 +71,17 @@ _TEMPLATES = {
     ),
 }
 
+_FIGURES = (
+    "A figure is a draw.io diagram you write as .factory/out/figure-<id>.drawio (draw.io XML, `<mxfile>` with "
+    "`mxCell` elements, as the drawio skill in the AI workspace directs), with <id> in lowercase letters, digits "
+    'and dashes. List each in decisions.json as `"figures": [{"id": "<id>", "title": "..."}]` and '
+    "write one file for each figure you list, always the whole of the spec's figures: copy the ones you keep "
+    "unchanged from .factory/, where the figures of the last version are. Draw a figure for a part of the design "
+    "that has a flow, a state or a layout, and none otherwise. The engine exports each to an image, so you never "
+    "write one, and an image over 256 KiB is refused, so keep a figure to what a person reads at a glance. "
+    "When .factory/answers.json has `figure_notes`, a person wrote those words on the figure named, and "
+    "you redraw that figure to match them and keep it listed."
+)
 _ANSWERS = (
     "A person answered some decisions in .factory/answers.json (the newest round is the last version) or, "
     "in auto mode, the agent's review did. Close every answered decision (status closed, with its answer), fold the "
@@ -96,6 +107,7 @@ def build_shape_prompt(
     revise: bool,
     errors: dict[str, list[str]] | None,
     spec_template: str | None = None,
+    figures: bool = False,
 ) -> str:
     parts = [
         "You are shaping a ticket into a spec, from the investigation in .factory/investigation.md, against the "
@@ -115,6 +127,8 @@ def build_shape_prompt(
     parts.append(_REOPENED)
     if spec_template:
         parts.append(_TEMPLATES[spec_template])
+    if figures:
+        parts.append(_FIGURES)
     if errors:
         parts.append(refusal_note(errors))
     parts.append(_FORMAT)

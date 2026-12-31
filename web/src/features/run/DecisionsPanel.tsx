@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { actionError } from '@/lib/actions'
+import { figureNotesFrom } from '@/lib/figures'
 import { useAct, useArtifact } from '@/lib/queries'
 import type { Decision, DecisionsFile, RunView } from '@/lib/types'
 import { SpecDecisions } from './SpecDecisions'
+import { SpecFigures } from './SpecFigures'
 import { SpecView } from './SpecView'
 import { VisualFrame } from './VisualFrame'
 
@@ -93,6 +95,7 @@ export function DecisionsPanel({ view }: { view: RunView }) {
   )
   const act = useAct(view.run_id)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [notes, setNotes] = useState<Record<string, string>>({})
   if (!gate || !decisionsRef) return null
 
   let file: DecisionsFile | null = null
@@ -131,6 +134,12 @@ export function DecisionsPanel({ view }: { view: RunView }) {
                   onChange={(draft) => setDrafts((all) => ({ ...all, [decision.id]: draft }))}
                 />
               ))}
+              <SpecFigures
+                runId={view.run_id}
+                specRef={specJsonRef}
+                notes={notes}
+                onNotes={setNotes}
+              />
               <SpecDecisions runId={view.run_id} specRef={specJsonRef} />
             </div>
             <SpecView view={view} artifacts={gate.artifacts} />
@@ -141,16 +150,35 @@ export function DecisionsPanel({ view }: { view: RunView }) {
             {actionError(act.error)}
           </p>
         ) : null}
-        <div>
+        <div className="flex flex-wrap gap-2">
           <Button
             autoFocus
             disabled={act.isPending || open.length === 0}
             onClick={() =>
-              act.mutate({ action: 'answer_decisions', decisions: answersFrom(open, drafts) })
+              act.mutate({
+                action: 'answer_decisions',
+                decisions: answersFrom(open, drafts),
+                figureNotes: figureNotesFrom(notes),
+              })
             }
           >
             Send answers
           </Button>
+          {figureNotesFrom(notes).length > 0 ? (
+            <Button
+              variant="outline"
+              disabled={act.isPending}
+              onClick={() =>
+                act.mutate({
+                  action: 'answer_decisions',
+                  decisions: [],
+                  figureNotes: figureNotesFrom(notes),
+                })
+              }
+            >
+              Redraw figures only
+            </Button>
+          ) : null}
         </div>
       </CardContent>
     </Card>

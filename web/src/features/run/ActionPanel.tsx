@@ -11,6 +11,7 @@ import { FeedbackDialog } from './FeedbackDialog'
 import { DecisionsPanel } from './DecisionsPanel'
 import { PromptBox } from './PromptBox'
 import { SpecDecisions } from './SpecDecisions'
+import { SpecFigures } from './SpecFigures'
 import { SpecView } from './SpecView'
 
 const SIZES: Size[] = ['small', 'medium', 'large']
@@ -151,6 +152,10 @@ function GateContent({
           </div>
         ) : null}
         <SpecView view={view} artifacts={gate.artifacts} />
+        <SpecFigures
+          runId={view.run_id}
+          specRef={gate.artifacts.find((a) => a.name === 'spec.json')}
+        />
         <SpecDecisions
           runId={view.run_id}
           specRef={gate.artifacts.find((a) => a.name === 'spec.json')}

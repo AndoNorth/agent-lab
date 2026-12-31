@@ -35,6 +35,8 @@ class Settings:
     artifacts_dir: Path = Path("/artifacts")
     artifact_key: str = ""
     artifact_warn_days: float = 90.0
+    # How the engine exports a figure's draw.io source to an image: docker, fake or a program (agent_runner/figures.py).
+    drawio_export: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -60,6 +62,7 @@ class Settings:
             artifacts_dir=Path(os.environ.get("SFCT_ARTIFACTS_DIR", "/artifacts")),
             artifact_key=os.environ.get("SFCT_ARTIFACT_KEY", ""),
             artifact_warn_days=float(os.environ.get("SFCT_ARTIFACT_WARN_DAYS", "90")),
+            drawio_export=os.environ.get("SFCT_DRAWIO_EXPORT", ""),
             harness_uid=int(os.environ["SFCT_HARNESS_UID"])
             if os.environ.get("SFCT_HARNESS_UID")
             else None,

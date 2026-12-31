@@ -12,6 +12,7 @@ import targets
 from agent_runner import guard
 from agent_runner import workspace as ws
 from agent_runner.artifacts import (
+    FIGURE_SOURCE,
     VISUAL,
     ArtifactError,
     ArtifactStore,
@@ -24,6 +25,7 @@ from agent_runner.artifacts import (
 )
 from agent_runner.config import Settings
 from agent_runner.env import harness_env
+from agent_runner.figures import Exporter, FigureError
 from agent_runner.gitops import Credentials, GitError, git
 from agent_runner.harness import AdapterInput, AdapterOutput, Harness, Limits, Task
 from agent_runner.investigate_prompt import build_investigate_prompt
@@ -31,7 +33,7 @@ from agent_runner.models import Failure, FileChange, JobRequest, JobResult, JobS
 from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.shape_prompt import build_shape_prompt
-from agent_runner.spec import Spec
+from agent_runner.spec import Figure, Spec
 from agent_runner.trace import (
     EXAMPLES_PER_RULE,
     Redactor,
@@ -105,6 +107,7 @@ class JobManager:
             Credentials(settings.git_username, settings.git_token) if settings.git_token else None
         )
         self._model = resolve_model(settings.model_implement)
+        self._exporter = Exporter(settings.drawio_export)
 
     # -- storage -----------------------------------------------------------------------------------
 
@@ -413,7 +416,13 @@ class JobManager:
 
         def prompt(sha, answered, errors):
             return build_shape_prompt(
-                req.ticket, sha, answered, req.revise, errors, req.spec_template
+                req.ticket,
+                sha,
+                answered,
+                req.revise,
+                errors,
+                req.spec_template,
+                figures=self._exporter.enabled,
             )
 
         def produce(files, sha):
@@ -451,9 +460,15 @@ class JobManager:
                     validate(n, files[n])
                 except ArtifactError as err:
                     refused[n] = err.detail or [err.reason]
+            figures, drawn = [], []
+            if "decisions.json" not in refused:
+                figures, drawn = self._figures(
+                    decisions, files, refused, _latest_spec(store, req.run_id), req.run_id
+                )
             if refused:
                 raise FilesRefused(refused)
             stored = [(n, files[n]) for n in ("decisions.json", "spec.md", *sorted(sent))]
+            stored += drawn
             if not is_rated(decisions):
                 return stored
             # Rated decisions are triaged by the engine: the cut sets which a person is asked, the agent decides
@@ -467,6 +482,7 @@ class JobManager:
                     reopens=reopens,
                     pending=pending,
                     given=_given(store, req.run_id),
+                    figures=figures,
                 )
             except TriageError as err:
                 raise FilesRefused({"decisions.json": [str(err)]}) from err
@@ -482,8 +498,63 @@ class JobManager:
             "answers.json",
             "feedback.json",
             "reopens.json",
+            *(f.source for f in (_latest_spec(store, req.run_id) or _NO_SPEC).figures),
         )
         return await self._artifact_job(req, publish, workspace, "shape", names, prompt, produce)
+
+    def _figures(
+        self,
+        decisions: Decisions,
+        files: dict[str, str],
+        refused: dict[str, list[str]],
+        prior: Spec | None,
+        run_id: str,
+    ) -> tuple[list[Figure], list[tuple]]:
+        """The spec's figures and the files to store for them. A figure the session drew is stored with the image the
+        engine exported from it, and only when its source differs from the stored one, so a round that leaves a figure
+        alone stores nothing and a figure that was drawn again is marked changed. A figure a person wrote a note on
+        must have been redrawn."""
+        store = self.artifacts
+        wanted = {f"figure-{f.id}.drawio" for f in decisions.figures}
+        sent = {n for n in files if FIGURE_SOURCE.fullmatch(n)}
+        for n in sorted(wanted - sent):
+            refused[n] = ["a figure is listed in decisions.json but it was not written"]
+        for n in sorted(sent - wanted):
+            refused[n] = [
+                "it was written but decisions.json does not list it: add it to `figures` "
+                f'as `{{"id": "{n.removeprefix("figure-").removesuffix(".drawio")}", "title": "..."}}`'
+            ]
+        noted = _noted(store, run_id)
+        figures, drawn = [], []
+        for f in decisions.figures:
+            source = f"figure-{f.id}.drawio"
+            if source in refused or source not in files:
+                continue
+            image = source + ".svg"
+            try:
+                record, was = store.get(run_id, source)
+            except ArtifactError:
+                record, was = None, None
+            if was == files[source]:
+                # A note counts only while the figure is older than it: a later round that left the redrawn figure
+                # alone, such as sending the spec back, must not ask for another redraw.
+                if f.id in noted and noted[f.id][1] > record.at:
+                    refused[source] = [
+                        f"a person wrote a note on this figure ({noted[f.id][0]!r}) and it was not redrawn"
+                    ]
+                    continue
+                figures.append(Figure(id=f.id, title=f.title, source=source, image=image))
+                continue
+            try:
+                svg = self._exporter.export(files[source])
+            except FigureError as err:
+                refused[source] = [str(err)]
+                continue
+            figures.append(
+                Figure(id=f.id, title=f.title, source=source, image=image, changed=was is not None)
+            )
+            drawn += [(source, files[source]), (image, svg, "engine")]
+        return figures, drawn
 
     async def _artifact_job(
         self, req, publish, workspace, step, stage, prompt_for, produce
@@ -538,7 +609,7 @@ class JobManager:
                     tool_use=tool_use,
                 )
             try:
-                produced = produce(_session_files(out_dir), sha)
+                produced = await asyncio.to_thread(produce, _session_files(out_dir), sha)
             except FilesRefused as err:
                 errors = err.files
                 continue
@@ -834,11 +905,28 @@ def _head(name: str, content: str) -> dict:
             "version": spec.version,
             "counts": spec.counts.model_dump(),
             "held": [d.id for d in spec.decisions if d.status == "held"],
+            "figures": [f.id for f in spec.figures],
             "reopenable": [
                 d.id for d in spec.decisions if d.tier != "fact" and d.status == "closed"
             ],
         }
     return {}
+
+
+_NO_SPEC = Spec.model_construct(figures=[])
+
+
+def _noted(store: ArtifactStore | None, run_id: str) -> dict[str, tuple[str, float]]:
+    """The notes a person wrote on figures in the newest round of answers, by figure id, with when it was stored."""
+    if store is None:
+        return {}
+    try:
+        record, text = store.get(run_id, "answers.json")
+    except ArtifactError:
+        return {}
+    return {
+        n["figure_id"]: (n["text"], record.at) for n in json.loads(text).get("figure_notes", [])
+    }
 
 
 def _latest_spec(store: ArtifactStore | None, run_id: str) -> Spec | None:
@@ -949,7 +1037,11 @@ def _session_files(out_dir: Path) -> dict[str, str]:
     for path in sorted(out_dir.iterdir()):
         if path.is_symlink() or not path.is_file():
             continue
-        if path.name in _SESSION_FILES or VISUAL.fullmatch(path.name):
+        if (
+            path.name in _SESSION_FILES
+            or VISUAL.fullmatch(path.name)
+            or FIGURE_SOURCE.fullmatch(path.name)
+        ):
             files[path.name] = unfence(path.read_text(errors="replace"))
     return files
 

@@ -220,11 +220,28 @@ export interface SpecDecision {
   approaches?: boolean
 }
 
-/** The engine's `spec.json`, of which the web app reads the decisions. Every round stores a version. */
+/** One figure of the spec: the draw.io source the shaper drew and the image the engine exported from it. */
+export interface SpecFigure {
+  id: string
+  title: string
+  source: string
+  image: string
+  /** The source differs from the parent version's, so it was redrawn in this round. */
+  changed?: boolean
+}
+
+/** What a person wrote on a selected figure, which the shaper answers by redrawing it. */
+export interface FigureNote {
+  figure_id: string
+  text: string
+}
+
+/** The engine's `spec.json`, of which the web app reads the decisions and figures. Every round stores a version. */
 export interface SpecFile {
   version: number
   parent?: number | null
   decisions: SpecDecision[]
+  figures?: SpecFigure[]
 }
 
 export interface DecisionsFile {

@@ -41,6 +41,8 @@ SFCT_VERIFY_WEB_URL="${SFCT_VERIFY_WEB_URL:-http://localhost:$SFCT_VERIFY_WEB_PO
 
 # The check scripts start more runs an hour than the default run-start cap allows (docs/guides/ci.md).
 export SFCT_RATE_CAP_PER_HOUR="${SFCT_RATE_CAP_PER_HOUR:-50}"
+# The mock stack has no Docker in the runner, so the engine draws figures with the plain stand-in exporter.
+export SFCT_DRAWIO_EXPORT="${SFCT_DRAWIO_EXPORT:-fake}"
 
 # The mock profile runs on env files this skill makes, with fresh random keys, so it needs nothing from the owner's
 # checkout and never reads a real token. The live profile has no stand-in: it needs the owner's own env files.
