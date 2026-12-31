@@ -27,7 +27,7 @@
 #                                       The live profile mounts the login at SFCT_ACLI_CONFIG_DIR (default ~/.config/acli)
 #                                       read-only. The mock profile uses a fake acli over the mock JIRA, and never the login
 #   SFCT_LOCAL_GIT_SEED=head           local code host only: seed its repo from this checkout's HEAD (git archive) instead of the
-#                                       sample package, so a mock run edits this repo's own files. A new stack's first `up` seeds it
+#                                       sample package, so a mock run edits this repo's own files. An `up` whose seed differs from the last local one recreates the repo volumes
 #   SFCT_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
 #                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
 #                                       in seeds/file-tracker when missing). The extension picks the format,
@@ -252,7 +252,7 @@ PROFILES="$PROFILE_NAME"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
 # SFCT_LOCAL_GIT_SEED=head seeds the local code host from this checkout's HEAD instead of the sample package, so a run on the
 # mock profile edits this repo's own files, the way a run on the repo's real code host would. Only committed work is in it.
-# local-git-init seeds a repo that has no base branch, so `up` recreates the local volumes when this setting changes (see the seed line of the state file).
+# local-git-init seeds a repo that has no base branch, so `up` recreates the local volumes when this setting changes (see $STATE_FILE.seed).
 if [ "$ACTION" = up ] && [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "${SFCT_LOCAL_GIT_SEED:-}" = head ]; then
   SFCT_LOCAL_SEED_DIR="$ROOT/stacks/ticket-agent/data/local-seed$SUFFIX"
   rm -rf "$SFCT_LOCAL_SEED_DIR" && mkdir -p "$SFCT_LOCAL_SEED_DIR"

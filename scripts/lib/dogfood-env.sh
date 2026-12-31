@@ -10,5 +10,6 @@ if [ -z "${SFCT_GIT_TOKEN:-}" ]; then
     SFCT_GIT_TOKEN="$(grep -m1 '^SFCT_GIT_TOKEN=' "$_tf" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\1\$/\2/")"
     export SFCT_GIT_TOKEN
   fi
+  [ -n "${SFCT_GIT_TOKEN:-}" ] || { echo "refusing: no dogfood token: SFCT_GIT_TOKEN is unset and $_tf is missing or has no SFCT_GIT_TOKEN= line (the stack .env files hold the sandbox's token, which this repo must not get)" >&2; exit 1; }
   unset _tf
 fi

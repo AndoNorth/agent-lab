@@ -61,4 +61,8 @@ printf 'SFCT_GIT_TOKEN=file-token\n' >"$work/home/.config/agent-lab/dogfood.env"
 chmod 600 "$work/home/.config/agent-lab/dogfood.env"
 out="$(env -u SFCT_GITHUB_REPO -u SFCT_GIT_TOKEN HOME="$work/home" GITHUB_API_URL="http://127.0.0.1:$port" "$root/scripts/create-agent-labels.sh" --dry-run 2>&1)"
 check "with nothing set it reads AndoNorth/agent-lab with the token in dogfood.env" "$(tail -1 <<<"$out")" "AndoNorth/agent-lab: would create 0 label(s), 6 already there"
+# With no token in the environment and no dogfood.env, it must not fall back to the sandbox token of a stack .env.
+mkdir -p "$work/empty"
+out="$(env -u SFCT_GITHUB_REPO -u SFCT_GIT_TOKEN HOME="$work/empty" GITHUB_API_URL="http://127.0.0.1:$port" "$root/scripts/create-agent-labels.sh" --dry-run 2>&1)" && rc=0 || rc=$?
+check "with no dogfood token it refuses, naming the file" "$rc $(grep -c 'no dogfood token' <<<"$out")" "1 1"
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
