@@ -194,7 +194,7 @@ def test_one_runs_metrics_carry_its_steps_gate_waits_and_ledger_total(store):
     assert store.run("run-9-aaaaaaaa") is None
 
 
-def test_workspace_serves_a_seeded_refusals_example_texts_and_leaves_its_count_a_gap():
+def test_workspace_serves_a_seeded_refusals_example_texts_and_counts_it_from_tool_use():
     store = MetricsStore(clock=lambda: after_last_record(60))
     store.index("run-6-e5a58b29", record("run-6-e5a58b29"), events("run-6-e5a58b29"))
 
@@ -210,8 +210,8 @@ def test_workspace_serves_a_seeded_refusals_example_texts_and_leaves_its_count_a
             GUARD_MESSAGE,
         )
     ]
-    # Story 13 counts refusals from the tool_use table; until then the count is a gap, never zero.
-    assert guard["count"]["value"] is None and guard["count"]["partial"] is True
+    # The count is the one in the job's tool_use map, not the number of example texts.
+    assert guard["count"]["value"] == 1 and guard["count"]["source"] == "tool_use"
 
 
 @pytest.mark.parametrize(

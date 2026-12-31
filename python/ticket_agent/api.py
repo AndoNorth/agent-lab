@@ -18,6 +18,7 @@ from engine_version import engine_version
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
+from ticket_agent import loop_metrics
 from ticket_agent import metrics as metrics_mod
 from ticket_agent.config import Settings
 from ticket_agent.metrics import GROUPS, InvalidQuery, MetricsStore, index_run, job_id_of
@@ -266,6 +267,12 @@ def create_app() -> FastAPI:
     async def invalid_query(request: Request, exc: InvalidQuery):
         return JSONResponse(status_code=422, content={"error": exc.error, "allowed": exc.allowed})
 
+    @app.exception_handler(loop_metrics.UnknownProject)
+    async def unknown_project(request: Request, exc: loop_metrics.UnknownProject):
+        return JSONResponse(
+            status_code=404, content={"error": "unknown_project", "known": exc.known}
+        )
+
     @app.get("/healthz")
     async def healthz():
         return {"status": "ok", "engine_version": engine_version()}
@@ -419,6 +426,22 @@ def create_app() -> FastAPI:
     @app.get("/metrics/cost", dependencies=[Depends(require_key)])
     async def metrics_cost(request: Request, window: str = "30d", by: str = "run"):
         return metrics_store(request).cost(window, by)
+
+    @app.get("/metrics/projects", dependencies=[Depends(require_key)])
+    async def metrics_projects(request: Request, window: str = "30d"):
+        return loop_metrics.projects(metrics_store(request), window)
+
+    @app.get("/metrics/loops", dependencies=[Depends(require_key)])
+    async def metrics_loops(
+        request: Request, window: str = "30d", project: str | None = None, by: str = "kind"
+    ):
+        return loop_metrics.loops(metrics_store(request), window, project, by)
+
+    @app.get("/metrics/tools", dependencies=[Depends(require_key)])
+    async def metrics_tools(
+        request: Request, window: str = "30d", project: str | None = None, by: str = "tool"
+    ):
+        return loop_metrics.tools(metrics_store(request), window, project, by)
 
     @app.get("/metrics/workspace", dependencies=[Depends(require_key)])
     async def metrics_workspace(request: Request, window: str = "30d"):

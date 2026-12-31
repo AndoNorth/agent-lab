@@ -754,7 +754,7 @@ def test_a_metrics_group_outside_the_set_or_window_is_a_422_listing_the_allowed_
     assert group.status_code == 422
     assert group.json() == {
         "error": "invalid_group",
-        "allowed": ["summary", "flow", "cost", "workspace"],
+        "allowed": ["summary", "flow", "cost", "workspace", "projects", "loops", "tools"],
     }
     assert window.status_code == 422
     assert window.json()["error"] == "invalid_window"
@@ -786,3 +786,25 @@ async def test_the_summary_names_its_window_and_leaves_runs_in_flight_a_gap_when
     }
     in_flight = summary["flow"]["runs_in_flight"]
     assert in_flight["value"] is None and in_flight["partial"] is True
+
+
+async def test_the_loop_and_tool_endpoints_answer_for_a_project_and_refuse_an_unknown_one(
+    client, metrics
+):
+    await metrics.put_artifact(SEEDED_RUN, "run.json", SEEDED_RECORD, "end", "k")
+    recorded = datetime.fromisoformat(json.loads(SEEDED_RECORD)["recorded_at"]).timestamp()
+    client.app.state.metrics = MetricsStore(clock=lambda: recorded + 60)
+    client.post(f"/metrics/runs/{SEEDED_RUN}", headers=HEADERS)
+
+    loops = client.get("/metrics/loops?project=fixture&by=build&window=90d", headers=HEADERS)
+    tools = client.get("/metrics/tools?project=fixture&window=90d", headers=HEADERS)
+    projects = client.get("/metrics/projects?window=90d", headers=HEADERS)
+    unknown = client.get("/metrics/loops?project=nope", headers=HEADERS)
+    bad_by = client.get("/metrics/tools?by=kind", headers=HEADERS)
+
+    assert loops.status_code == 200 and loops.json()["groups"][0]["too_few"] is True
+    assert tools.status_code == 200 and tools.json()["refusals"]
+    assert [p["project"] for p in projects.json()["projects"]] == ["fixture"]
+    assert unknown.status_code == 404
+    assert unknown.json() == {"error": "unknown_project", "known": ["fixture"]}
+    assert bad_by.status_code == 422 and bad_by.json()["allowed"] == ["tool", "build"]

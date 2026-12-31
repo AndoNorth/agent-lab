@@ -30,7 +30,7 @@
       "onError": "continueRegularOutput",
       "parameters": {
         "method": "GET",
-        "url": "={{ $env.SFCT_WRAPPER_URL }}/metrics/{{ String($json.query.group || 'summary').replace(/[^a-z_]/g, '') || 'invalid' }}?{{ ['window', 'by'].filter(k => $json.query[k]).map(k => k + '=' + encodeURIComponent($json.query[k])).join('&') }}",
+        "url": "={{ $env.SFCT_WRAPPER_URL }}/metrics/{{ String($json.query.group || 'summary').replace(/[^a-z_]/g, '') || 'invalid' }}?{{ ['window', 'by', 'project'].filter(k => $json.query[k]).map(k => k + '=' + encodeURIComponent($json.query[k])).join('&') }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {

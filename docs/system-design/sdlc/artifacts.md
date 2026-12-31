@@ -49,7 +49,7 @@ A team may add artifacts under its own prefix, such as `team-frontend/visual-dif
 | `validation.md` | close | session | proposed | The test plan if any, and the results. |
 | `review.md` | close | session | proposed | The findings of a review, when one ran. |
 | `summary.md` | close | session | proposed | Intent, validation and risk. It becomes the merge request description. |
-| `run.json` | close | engine | designed | Base SHA, engine version, the workspace build (layer, source commit, tool inventory), steps with the agent each names, their start, duration, attempts, tokens, cost and error, the feedback or answers that started each rerun, rounds, gate actions and who took them, tokens, outcome, and when the record was written. Indexed by the metrics database. |
+| `run.json` | close | engine | designed | Base SHA, engine version, the workspace build (layer, source commit, tool inventory), the target id, steps with the agent each names, their start, duration, attempts, tokens, cost and error, the feedback or answers that started each rerun, rounds, gate actions and who took them, tokens, outcome, and when the record was written. Indexed by the metrics database. |
 | `workspace-events.json` | execute | engine | built | Example refusals of the run, the first three per rule from each harness job, each with the job, step, the refused input and the refusal's text. The worker writes a new version after each job that met a refusal. It counts none: refusals are counted in each job's `tool_use` map. Read by the metrics API. |
 
 ## Declaring inputs and outputs in a pipeline
