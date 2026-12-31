@@ -184,7 +184,7 @@ run_case "--run --finish on a clean run searches again after it completes, exit 
 run_case "--run --finish checks the handle is revoked" 0 "the handle is revoked now the run has completed" RUN_MODE=1 ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish: a leak only after completion exits 1 naming the phase" 1 "LEAK: after the run completed: ticket comments (mock github issue 2): 1" RUN_MODE=1 LEAK_IN=comments-after ARGS="--run run-2-aaaaaaaa --finish"
 run_case "--run --finish: a handle that still answers after completion exits 1" 1 "LEAK: the run's handle still answers (200)" RUN_MODE=1 HANDLE_LIVE=1 SFCT_HANDLE_WAIT_S=2 ARGS="--run run-2-aaaaaaaa --finish"
-# Seen on the live pass: the run was COMPLETED a moment before its workflow revoked the handle.
+# The workflow marks a run COMPLETED a moment before it revokes the handle.
 run_case "--run --finish: a handle revoked a moment after completion is not a leak" 0 "the handle is revoked now the run has completed" RUN_MODE=1 HANDLE_REVOKED_LATE=1 ARGS="--run run-2-aaaaaaaa --finish"
 
 # The live profile reads the real repo's pull requests and ticket comments, with the sandbox token, instead of the mock's.
