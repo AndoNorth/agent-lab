@@ -8,7 +8,9 @@
 #   4. for each ticket: what GitHub holds before, then scripts/check-live.sh, which starts the run through the
 #      product's own API, answers questions only with --answer (otherwise a person answers on the run page),
 #      approves both gates and compares each step with GitHub, then what GitHub holds after (scripts/verify-sandbox.sh)
-#   5. scripts/reset-sandbox.sh again, unless --keep, and the private Ollama is stopped if this script started it
+#   5. unless --keep: each run of this pass that is not finished, such as one a failed check left at a gate, is cancelled,
+#      so the next pass on its ticket is not refused as ticket_busy, then scripts/reset-sandbox.sh again. The private
+#      Ollama is stopped if this script started it
 # It spends only local inference and writes only to the sandbox repo named by SFCT_GITHUB_REPO. With --stand-in it spends
 # a person's own Claude token instead, which is the one thing a script cannot supply (see below).
 #
@@ -19,7 +21,8 @@
 #   --ticket       a ticket to run, by key (BUG-403) or issue number, repeatable, in order. Default BUG-403.
 #                  BUG-404 is the vague one that asks questions: add --answer, or answer on its run page
 #   --answer       answer clarifying questions with SFCT_ANSWER_TEXT (see check-live.sh)
-#   --keep         leave the sandbox as the pass ended, to look at it, instead of resetting it
+#   --keep         leave the sandbox and an unfinished run as the pass ended, to look at them, instead of cancelling the run
+#                  and resetting the sandbox
 #   --down         stop the three stacks at the end
 #   --host-ollama  use the host's Ollama on SFCT_OLLAMA_HOST_PORT (default 11434) instead of a private one. It is
 #                  not touched, so it needs OLLAMA_CONTEXT_LENGTH=32768 itself
@@ -89,8 +92,27 @@ else
 fi
 
 OLLAMA_STARTED=false
+# The run ids listed once the stack is up, as a JSON array: runs of earlier passes stay listed (stack.sh live down keeps the
+# Temporal history), so a run missing from it is this pass's. Empty until then, and when the list could not be read.
+RUNS_BEFORE=""
+runs_of_this_pass() { curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c --argjson b "$RUNS_BEFORE" '[.[] | select(.run_id | IN($b[]) | not)]'; }
+
+# A run of this pass that is not finished holds its ticket, so the next pass on it is refused as ticket_busy, and the reset
+# that follows closes its pull request anyway. So it is cancelled, and waited for until it has ended, before that reset.
+cancel_unfinished_runs() {
+  [ -n "$RUNS_BEFORE" ] || return 0
+  local runs id rc=0
+  runs="$(runs_of_this_pass)" || { echo "could not read the run list, so a run this pass left unfinished may still hold its ticket" >&2; return 1; }
+  for id in $(jq -r '.[] | select(.state | IN("COMPLETED", "CANCELLED") | not) | .run_id' <<<"$runs"); do
+    echo "cancelling run $id, which this pass left $(jq -r --arg id "$id" '.[] | select(.run_id == $id) | .state' <<<"$runs")"
+    cancel_run "$id" || rc=1
+  done
+  return "$rc"
+}
+
 cleanup() {
   local rc=$?
+  $KEEP || cancel_unfinished_runs || rc=1
   $KEEP || "$ROOT/scripts/reset-sandbox.sh" || rc=1
   if $OLLAMA_STARTED; then "$ROOT/scripts/ollama-private.sh" stop || true; fi
   $DOWN && "$ROOT/scripts/stack.sh" live down || true
@@ -129,6 +151,8 @@ step "reset the sandbox"
 step "live stack up"
 "$ROOT/scripts/stack.sh" live up
 n8n_load_config
+RUNS_BEFORE="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[].run_id]')" || RUNS_BEFORE=""
+[ -n "$RUNS_BEFORE" ] || echo "could not read the run list, so a run this pass leaves unfinished is not cancelled at the end" >&2
 # What starts the web app that serves the Start page, once the stack is up (the sandbox skill sets it: the web app proxies to this copy's n8n).
 [ -z "${SFCT_LIVE_PASS_AFTER_UP:-}" ] || [ -n "$TOKEN_FILE" ] || "$SFCT_LIVE_PASS_AFTER_UP"
 
@@ -152,8 +176,8 @@ for want in "${TICKETS[@]}"; do
       [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id: $(cat "${TMPDIR:-/tmp}/live-pass-start.$$" 2>/dev/null)" >&2; rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"; exit 2; }
       rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"
     elif [ -z "$run" ]; then
-      # Runs of earlier passes are still listed (stack.sh live down keeps the Temporal history), so only a run not in this list is the person's new one.
-      before="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[]?.run_id]' 2>/dev/null || echo '[]')"
+      # Only a run not listed once the stack was up is the person's new one.
+      before="${RUNS_BEFORE:-[]}"
       if [ -n "${SFCT_START_PAGE_URL:-}" ]; then
         echo "Open the Start page ($SFCT_START_PAGE_URL), paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
       else
@@ -170,7 +194,8 @@ for want in "${TICKETS[@]}"; do
     [ -n "$run" ] || { echo "no run on #$id started in time" >&2; exit 2; }
     echo "run $run"
     "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
-    # check-token-leak.sh approves the merge request itself, so a failed run is left at its gate and the sandbox reset cancels nothing it must not.
+    # check-token-leak.sh approves the merge request itself, once it has searched every place at the gate. A run a failed check
+    # leaves at a gate is cancelled when the pass ends (cleanup).
     "$ROOT/scripts/check-token-leak.sh" --run "$run" --finish || FAILED=1
     "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
   else
@@ -187,5 +212,5 @@ fi
 
 step "result"
 if [ "$FAILED" = 0 ]; then echo "live pass: all checks passed"; else echo "live pass: a check failed"; fi
-$KEEP && echo "the sandbox is left as the pass ended (--keep): ./scripts/reset-sandbox.sh puts it back"
+$KEEP && echo "the sandbox and any unfinished run are left as the pass ended (--keep): cancel the run on its run page, then ./scripts/reset-sandbox.sh puts the sandbox back"
 exit "$FAILED"

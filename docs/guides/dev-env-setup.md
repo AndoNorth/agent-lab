@@ -332,7 +332,8 @@ Each writes only to the repo named by `SFCT_GITHUB_REPO`, reads the token from t
   Compare it with the run page and with `gh-axi issue view 6 --comments -R AndoNorth/ai-atm-sandbox` and `gh-axi pr view <n> -R AndoNorth/ai-atm-sandbox`.
 - **Live pass.**
   `live-pass.sh` starts a private Ollama, resets, brings the live stacks up, runs `check-live.sh` on each ticket (it starts the run through the product's API, approves both gates, and at each gate compares the label, the pull request, its files and the result comment with GitHub), prints GitHub before and after, and resets again.
-  `--keep` leaves the sandbox as it ended, to look at it, and `--down` stops the stacks.
+  A run of the pass that is not finished, such as one a failed check left at a gate, is cancelled before that reset, so the next pass on its ticket is not refused as `ticket_busy`.
+  `--keep` leaves the sandbox and such a run as they ended, to look at them, and `--down` stops the stacks.
   A ticket that makes the agent ask questions (BUG-404) waits for a person to answer on the run page, or with `--answer` the script answers every question with `SFCT_ANSWER_TEXT` and checks the plan mentions `SFCT_ANSWER_KEYWORD`.
   A run takes several minutes, and BUG-404 with its second plan call takes a few more.
 - **The private Ollama.**

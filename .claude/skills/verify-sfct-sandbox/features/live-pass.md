@@ -6,7 +6,7 @@
 - The live stack: n8n, Temporal and the worker on the live profile, with a private Ollama unless `--host-ollama`.
 - Per ticket: the run starts through the product's own API, clarifying questions are answered only with `--answer`, both gates are approved, and each step is compared with GitHub.
 - The independent view: `verify-sandbox.sh` reads the ticket's state, labels, agent comments and pull requests straight from the GitHub API before and after.
-- A clean end: a reset again, unless `--keep` is passed to the script.
+- A clean end: a run of the pass that a failed check left unfinished is cancelled, so the next pass on its ticket can start, then a reset again, unless `--keep` is passed to the script, which leaves both as they ended.
 - The cancel path with `--cancel`.
 - The stand-in route with `--stand-in` (no GPU, no Ollama): the stand-in dispatch host runs the real claude on Claude models, a person pastes their own token on the Start page and starts the run (or `--claude-token-file` starts it with a token read from a private file), and the pass runs `check-live.sh --run`, `check-token-leak.sh --run --finish` (which also searches the real pull requests and ticket comments) and `check-live.sh --run` again.
 

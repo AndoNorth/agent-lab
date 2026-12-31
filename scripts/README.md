@@ -42,6 +42,7 @@ These need the stacks up on the mock profile unless noted.
 | [check-token-leak.sh](check-token-leak.sh) | Fails if a per-run token appears where it must not: a fake token on a run it starts, or with `--run <id> [--finish]` the real token of a run at its merge request gate |
 | [test-check-token-leak.sh](test-check-token-leak.sh) | Tests the logic of the leak check with shims, no stack needed |
 | [test-live-pass-args.sh](test-live-pass-args.sh) | Tests the refusals of `live-pass.sh --claude-token-file` on a copy beside stubs, no stack and no sandbox needed |
+| [test-live-pass-cancel.sh](test-live-pass-cancel.sh) | Tests that a failed live pass cancels the run it started before the reset, and nothing else, on a copy beside stubs and a curl shim, no stack and no sandbox needed |
 | [smoke-test-n8n.sh](smoke-test-n8n.sh) | Creates a throwaway webhook workflow in n8n, calls it and removes it |
 
 ## Live profile and sandbox
