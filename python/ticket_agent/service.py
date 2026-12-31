@@ -59,6 +59,7 @@ _ACTIVITY_STEP = {
     "shape": Step.shape,
     "record_answers": Step.answer_decisions,
     "check_spec": Step.approve_spec,
+    "auto_review": Step.approve_spec,
     "get_digest": Step.plan,
     "llm_plan": Step.plan,
     "plan_session": Step.plan,

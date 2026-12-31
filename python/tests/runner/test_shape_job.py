@@ -8,7 +8,7 @@ from agent_runner.harness import AdapterOutput
 from agent_runner.jobs import JobManager
 from agent_runner.models import JobRequest
 
-from .conftest import ScriptedHarness, finished, request, sh, write_out
+from .conftest import ScriptedHarness, finished, request, write_out
 from .test_jobs import FakeSecrets
 
 RUN = "run-2-aaaaaaaa"
@@ -46,16 +46,6 @@ def job(sha: str, **over) -> JobRequest:
     return JobRequest.model_validate(
         base.model_dump() | {"kind": "shape", "plan_md": "", "base_sha": sha} | over
     )
-
-
-@pytest.fixture
-def store(tmp_path) -> ArtifactStore:
-    return ArtifactStore(tmp_path / "artifacts")
-
-
-@pytest.fixture
-def sha(remote) -> str:
-    return sh("rev-parse", "main", cwd=remote).strip()
 
 
 def answer(store: ArtifactStore, round_no: int, *ids: str) -> None:

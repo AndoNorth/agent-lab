@@ -12,7 +12,12 @@ _FORMAT = """Write these files into .factory/out/ with the Write tool, and write
 {{"destination": "<what the change is for, one sentence>",
   "decisions": [{{"id": "d1", "title": "...", "why": "...",
                   "options": [{{"id": "a", "label": "...", "tradeoff": "..."}}, {{"id": "b", "label": "..."}}],
-                  "recommended": "a", "status": "open | closed", "answer": null}}],
+                  "recommended": "a", "reason": "<one line why>",
+                  "ratings": {{"impact": 1-5, "undo_cost": 1-5, "uncertainty": 1-5}},
+                  "reverses": false, "touches": false, "ticket_asks": false, "approaches": false,
+                  "status": "open | closed", "answer": null}},
+                 {{"id": "d2", "title": "...", "fact": true, "citation": "path/file.py:12 | ADR-3 | ticket",
+                  "ratings": {{"impact": 1, "undo_cost": 1, "uncertainty": 1}}, "status": "closed", "answer": "..."}}],
   "decided": [{{"title": "...", "gist": "..."}}],
   "fog": ["<a question not yet sharp enough to decide>"],
   "adr_candidates": []}}
@@ -34,15 +39,23 @@ a person choose (a diagram or a mock). If it does, also write .factory/out/visua
 holding the whole document. It is shown in a frame with no scripts and no network: use inline CSS and inline
 SVG only. Leave `visual` out when words are enough.
 
-Rules for decisions.json: at most ten decisions are open, every decision has at least two options, and `recommended`
-names one of them. The recommendation is only a proposal: you never answer a decision yourself.
+Rules for decisions.json: list every decision the build depends on, small ones too. Rate each from 1 to 5: impact
+(how much of the build depends on it), undo_cost (how costly it is to change after the build starts) and uncertainty
+(how little the ticket and the code settle it). The engine scores them and decides which a person is asked and which
+the agent settles by its recommendation, so you never choose that. Set `reverses` when it reverses an ADR or an
+intent entry, `touches` for credentials or security, `ticket_asks` when the ticket itself asks it, and `approaches`
+for the superpowers template's approaches decision. A decision that a citation settles is a `fact`: give it the
+citation and its answer, and no options. Every other decision has at least two options, `recommended` names one of
+them and `reason` says why in one line, citing a file line, an ADR or the ticket where you can. The recommendation is
+only a proposal: you never answer a decision yourself.
 
 When the files are written, reply with one short sentence. Only the files are read, never your reply."""
 
 _ANSWERS = (
-    "A person answered some decisions in .factory/answers.json (the newest round is the last version). Close every "
-    "answered decision (status closed, with its answer), fold the answers into the spec, and keep every decision "
-    "nobody answered open. You may promote fog entries that the answers made sharp into new open decisions. "
+    "A person answered some decisions in .factory/answers.json (the newest round is the last version) or, "
+    "in auto mode, the agent's review did. Close every answered decision (status closed, with its answer), fold the "
+    "answers into the spec, and keep every decision nobody answered open. Keep every decision you listed before, "
+    "rated again if the answers changed what is at stake. You may promote fog entries that the answers made sharp into new open decisions. "
     "Never close a decision that has no answer."
 )
 _REVISE = (

@@ -87,6 +87,8 @@ class FakeHarness:
             for a in json.loads(staged.read_text())["answers"]:
                 answers[a["decision_id"]] = a.get("option_id") or a.get("text")
         decisions = []
+        # Rated so the engine's cut asks both: scores 40 and 12, and 12 is the floor.
+        rated = {"d1": (5, 4, 4), "d2": (3, 2, 2)}
         for did, title in (("d1", "Where to sign"), ("d2", "Which header name")):
             option = {
                 "id": did,
@@ -97,6 +99,10 @@ class FakeHarness:
                     {"id": "b", "label": "Option B", "tradeoff": "More flexible"},
                 ],
                 "recommended": "a",
+                "reason": "The signature is part of the public contract.",
+                "ratings": dict(
+                    zip(("impact", "undo_cost", "uncertainty"), rated[did], strict=True)
+                ),
             }
             if did == "d1":
                 option["visual"] = {"artifact": "visual-sign.html"}

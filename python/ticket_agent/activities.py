@@ -7,7 +7,8 @@ import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from agent_runner.spec import check_spec_json, render_md
+from agent_runner import confidence as auto_confidence
+from agent_runner.spec import AUTO_THRESHOLD, check_spec_json, render_md
 from engine_version import engine_version
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
@@ -564,6 +565,7 @@ class Activities:
                     "option_id": a.get("option_id") or None,
                     "text": a.get("text") or None,
                     "kept_recommendation": bool(a.get("kept_recommendation")),
+                    "answered_by": a.get("answered_by", "person"),
                 }
                 for a in answers
             ],
@@ -575,6 +577,63 @@ class Activities:
         except IntegrationError as err:
             raise to_application_error(err) from err
         return {"recorded": True}
+
+    @activity.defn
+    async def auto_review(self, run_id: str, turn: int, threshold: float = AUTO_THRESHOLD) -> dict:
+        """One auto mode review of the newest `spec.json`: the engine derives its confidence from the decisions'
+        evidence. At or above `threshold` the agent accepts the spec, answering each waiting `ask` decision with its
+        recommendation, must-ask ones included, as a new version. Below it only the decisions no must-ask mark
+        reserves for a person are answered, so the next round folds them in and the gaps are named."""
+        if not self._artifact_key:
+            return {"skipped": "no artifact key"}
+        try:
+            stored = await self._runner.artifact(run_id, "spec.json", None)
+            if stored is None:
+                return {"skipped": "no spec.json"}
+            spec = check_spec_json(stored["content"])
+            result = auto_confidence.review(spec, threshold)
+            waiting = [d for d in spec.decisions if d.tier == "ask" and d.status != "closed"]
+            if result.accepted:
+                accepted = auto_confidence.accept(spec, result, turn, threshold)
+                answering = waiting
+            else:
+                accepted = None
+                answering = [d for d in waiting if not d.must_ask]
+            if answering:
+                body = {
+                    "round": turn,
+                    "answers": [
+                        {
+                            "decision_id": d.id,
+                            "option_id": d.recommended,
+                            "text": None,
+                            "kept_recommendation": True,
+                            "answered_by": "agent",
+                        }
+                        for d in answering
+                    ],
+                }
+                await self._runner.put_artifact(
+                    run_id, "answers.json", json.dumps(body), "auto_review", self._artifact_key
+                )
+            if accepted is not None:
+                await self._runner.put_artifact(
+                    run_id,
+                    "spec.json",
+                    accepted.model_dump_json(indent=1, exclude_none=True),
+                    "auto_review",
+                    self._artifact_key,
+                )
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        except ValueError as err:
+            return {"skipped": f"spec.json: {err}"}
+        return {
+            "accepted": result.accepted,
+            "confidence": result.confidence,
+            "gaps": result.gaps,
+            "answered": [d.id for d in answering],
+        }
 
     @activity.defn
     async def record_run(self, run_id: str, record: dict) -> dict:
@@ -759,6 +818,7 @@ class Activities:
             self.investigate,
             self.shape,
             self.record_answers,
+            self.auto_review,
             self.check_spec,
             self.record_feedback,
             self.record_run,

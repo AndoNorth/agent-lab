@@ -129,3 +129,40 @@ def eventually():
             await asyncio.sleep(0.2)
 
     return wait
+
+
+@pytest.fixture
+def auto_contract():
+    """Builds a spec for an invented retry-budget ticket: a must-ask decision and another, both rated 5, 4, 4, whose
+    reasons cite a file line or only give an opinion."""
+
+    def build(*, cites: bool) -> str:
+        from agent_runner.spec import Option, Proposed, Ratings, SpecFactory
+        from agent_runner.spec import build as build_spec
+
+        def decision(did: str, reason: str, **kw) -> Proposed:
+            return Proposed(
+                id=did,
+                title=f"Decision {did}",
+                ratings=Ratings(impact=5, undo_cost=4, uncertainty=4),
+                options=[Option(id="a", label="A"), Option(id="b", label="B")],
+                recommended="a",
+                reason=reason,
+                **kw,
+            )
+
+        evidence = "Matches python/ticket_agent/workflows.py:41" if cites else "Seems nicer"
+        spec = build_spec(
+            [decision("d1", evidence, touches=True), decision("d2", evidence)],
+            version=1,
+            parent=None,
+            template="decision-cards",
+            destination="pipeline",
+            summary="Add a retry budget.",
+            factory=SpecFactory(
+                domains=["ticket-agent"], profile="backend", validation="unit tests"
+            ),
+        )
+        return spec.model_dump_json(exclude_none=True)
+
+    return build

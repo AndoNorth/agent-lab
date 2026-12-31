@@ -12,6 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ASK_CAP = 10
 ASK_FLOOR = 12
+# Auto mode: the least confidence at which the agent may accept the spec, and the review turns it gets to reach it.
+AUTO_THRESHOLD = 0.8
+AUTO_TURNS = 3
 MARKS = ("reverses", "touches", "ticket_asks", "approaches")
 
 
@@ -92,8 +95,6 @@ class Decision(_Strict):
         elif self.status == "closed":
             if not self.answer or self.answered_by is None:
                 raise ValueError(f"{who}: a closed ask decision needs its answer and who gave it")
-            if self.must_ask and self.answered_by != "person":
-                raise ValueError(f"{who}: a must-ask decision is closed only by a person's answer")
         elif self.answer is not None:
             raise ValueError(f"{who}: an unanswered decision has no answer")
         if self.status == "held" and self.tier != "ask":
@@ -133,6 +134,14 @@ def counts_of(decisions: list[Decision]) -> Counts:
     )
 
 
+class Auto(_Strict):
+    """What let the agent accept the spec itself: the confidence the engine derived, the bar and the turns used."""
+
+    confidence: float = Field(ge=0, le=1)
+    threshold: float = Field(ge=0, le=1)
+    turns: int = Field(ge=0)
+
+
 class Spec(_Strict):
     version: int = Field(ge=1)
     parent: int | None = Field(default=None, ge=1)
@@ -145,6 +154,7 @@ class Spec(_Strict):
     scope: list[str] = []
     factory: SpecFactory
     counts: Counts
+    auto: Auto | None = None
 
     @model_validator(mode="after")
     def _rules(self) -> "Spec":
@@ -162,6 +172,13 @@ class Spec(_Strict):
             raise ValueError(f"at most {ASK_CAP} ask decisions may be open")
         if self.counts != counts_of(self.decisions):
             raise ValueError("counts do not match the decisions")
+        for d in self.decisions:
+            if d.must_ask and d.status == "closed" and d.answered_by == "agent":
+                if self.auto is None or self.auto.confidence < self.auto.threshold:
+                    raise ValueError(
+                        f"decision {d.id}: a must-ask decision is closed by the agent only in auto mode, "
+                        "with the spec's confidence at or above the threshold"
+                    )
         return self
 
     def blocking(self) -> list[str]:
@@ -202,7 +219,8 @@ def cut(
 ) -> list[Decision]:
     """Scores, ranks and tiers the shaper's decisions.
 
-    Facts sit outside the cut. A decision a person already answered stays `ask` and closed. The rest are ordered with
+    Facts sit outside the cut. A decision someone already answered (a person, or the agent in auto mode) stays `ask`
+    and closed. The rest are ordered with
     the must-ask decisions first (`approaches` ahead of the other marks), then by score, ties by id; those must-ask or
     at or above `ask_floor` take the open places up to `ask_cap`, the ones that qualify but do not fit are `held`, and
     every other decision is an `agent` call that takes its recommendation."""
@@ -245,9 +263,9 @@ def cut(
             "approaches": p.approaches,
             "reopens": p.reopens,
         }
-        if p.answer is not None and p.answered_by == "person":
+        if p.answer is not None and p.answered_by is not None:
             out[p.id] = Decision(
-                **shared, tier="ask", status="closed", answer=p.answer, answered_by="person"
+                **shared, tier="ask", status="closed", answer=p.answer, answered_by=p.answered_by
             )
         elif p.must_ask or p.ratings.score >= ask_floor:
             status = "open" if free > 0 else "held"
@@ -274,6 +292,7 @@ def build(
     scope: list[str] | None = None,
     ask_cap: int = ASK_CAP,
     ask_floor: int = ASK_FLOOR,
+    auto: Auto | None = None,
 ) -> Spec:
     """The spec of one round: the cut applied, the counts written by the engine."""
     decisions = cut(proposed, ask_cap, ask_floor)
@@ -289,6 +308,7 @@ def build(
         scope=scope or [],
         factory=factory,
         counts=counts_of(decisions),
+        auto=auto,
     )
 
 

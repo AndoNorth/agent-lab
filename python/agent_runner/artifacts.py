@@ -99,8 +99,8 @@ class Decision(_Strict):
     id: str = Field(min_length=1, max_length=40)
     title: str = Field(min_length=1)
     why: str = ""
-    options: list[Option] = Field(min_length=2)
-    recommended: str
+    options: list[Option] = []
+    recommended: str | None = None
     status: Literal["open", "held", "closed"] = "open"
     answer: str | None = None
     visual: VisualRef | None = None
@@ -111,9 +111,20 @@ class Decision(_Strict):
     rank: int | None = None
     reason: str = ""
     citation: str | None = None
+    # What the shaper reports and the engine's triage reads: a fact settled by a citation, and the must-ask marks.
+    fact: bool = False
+    reverses: bool = False
+    touches: bool = False
+    ticket_asks: bool = False
+    approaches: bool = False
+    reopens: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _recommended_is_an_option(self) -> "Decision":
+        if self.fact:
+            return self
+        if len(self.options) < 2:
+            raise ValueError(f"decision {self.id}: needs at least two options")
         if self.recommended not in {o.id for o in self.options}:
             raise ValueError(f"decision {self.id}: recommended is not one of its options")
         return self
@@ -136,7 +147,11 @@ class Decisions(_Strict):
         ids = [d.id for d in self.decisions]
         if len(ids) != len(set(ids)):
             raise ValueError("decision ids must be unique")
-        if sum(d.status == "open" for d in self.decisions) > 10:
+        # Rated decisions are cut by the engine, which holds the open ones to its cap; the shaper lists them all.
+        rated = any(d.ratings for d in self.decisions)
+        if not rated and sum(d.status == "open" for d in self.decisions) > 10:
+            raise ValueError("at most ten decisions may be open in a round")
+        if rated and sum(d.status == "open" for d in self.decisions if d.tier) > 10:
             raise ValueError("at most ten decisions may be open in a round")
         return self
 
@@ -146,6 +161,8 @@ class Answer(_Strict):
     option_id: str | None = None
     text: str | None = None
     kept_recommendation: bool = False
+    # Who gave it: the agent's review in auto mode records its answers here as it records a person's.
+    answered_by: Literal["person", "agent"] = "person"
 
     @model_validator(mode="after")
     def _chose_something(self) -> "Answer":
@@ -274,15 +291,23 @@ def unfence(text: str) -> str:
 
 
 def shape_errors(
-    decisions: Decisions, answered_before: set[str], answered_last: set[str]
+    decisions: Decisions,
+    answered_before: set[str],
+    answered_last: set[str],
+    engine_closed: set[str] = frozenset(),
 ) -> list[str]:
     """What a person's answers require of the next round: an answered decision is closed with its answer, and a
-    session never closes a decision nobody answered."""
+    session never closes a decision nobody answered. A fact, and a decision the engine closed in an earlier round
+    (`engine_closed`), may stay closed."""
     errors = []
     for d in decisions.decisions:
         if d.id in answered_last and d.status != "closed":
             errors.append(f"decision {d.id} was answered and must be closed")
-        if d.status == "closed" and d.id not in answered_before | answered_last:
+        if (
+            d.status == "closed"
+            and not d.fact
+            and d.id not in answered_before | answered_last | engine_closed
+        ):
             errors.append(f"decision {d.id} is closed but no person answered it")
     return errors
 

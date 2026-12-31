@@ -9,6 +9,7 @@ from temporalio.exceptions import ActivityError, ApplicationError, RetryState
 from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
+    from agent_runner.spec import AUTO_THRESHOLD, AUTO_TURNS
     from ticket_agent import mr as mr_text
     from ticket_agent.budget import cost_usd, counted_tokens, default_extend_tokens, new_budget
     from ticket_agent.models import RunInput, RunState, RunView, Step, StepRow, StepStatus
@@ -143,6 +144,9 @@ class TicketToMrWorkflow:
         self._gate_actions: list[dict] = []
         self._overrides = 0
         self._decision_answers = 0
+        # Of the newest spec.json: its decision counts, and what auto mode did with it.
+        self._spec_counts: dict | None = None
+        self._auto: dict | None = None
         # Set once a spec is approved: the body that stands in for the plan.
         self._spec_plan: str | None = None
 
@@ -306,6 +310,8 @@ class TicketToMrWorkflow:
             "spec_revisions": self._spec_revisions,
             "investigation_reworks": self._investigation_reworks,
             "decision_answers": self._decision_answers,
+            "decision_counts": self._spec_counts,
+            "auto": self._auto,
             "recommendation_overrides": self._overrides,
             "gate_actions": self._gate_actions,
             "tokens": view.budget.spent_tokens,
@@ -693,7 +699,7 @@ class TicketToMrWorkflow:
         A round is a read only session that stores the decisions and the spec. Answers are stored by the engine, and
         the next session reads them. After the round cap, or once the spec has been sent back, no new round opens."""
         view = self._view
-        rounds, revise = 0, False
+        rounds, revise, auto_turns = 0, False, 0
         feedback = None
         while True:
             found = await self._step(
@@ -716,11 +722,46 @@ class TicketToMrWorkflow:
             )
             refs = {a["name"]: a for a in found["artifacts"]}
             open_ids = refs["decisions.json"]["head"]["open"]
+            spec_head = refs["spec.json"]["head"] if "spec.json" in refs else None
+            must_ask_open: list[str] = []
+            if spec_head:
+                open_ids = spec_head["open"]
+                self._spec_counts = spec_head["counts"]
+                must_ask_open = [i for i in spec_head["blocking"] if i in open_ids]
+                if (
+                    inp.auto_spec
+                    and not revise
+                    and auto_turns < AUTO_TURNS
+                    and workflow.patched("auto-spec")
+                ):
+                    auto_turns += 1
+                    review = await self._call("auto_review", view.run_id, auto_turns)
+                    self._auto = {
+                        "confidence": review.get("confidence"),
+                        "threshold": AUTO_THRESHOLD,
+                        "turns": auto_turns,
+                        "accepted": bool(review.get("accepted")),
+                        "handed_off": False,
+                    }
+                    if review.get("accepted"):
+                        checked = await self._call(
+                            "check_spec", view.run_id, refs["spec.md"]["version"]
+                        )
+                        if not checked["problems"]:
+                            self._spec_plan = checked["plan_md"]
+                            return
+                    elif review.get("answered"):
+                        # The agent answered what it may; the next round folds the answers in and is reviewed again.
+                        continue
+                if inp.auto_spec and self._auto is not None:
+                    self._auto["handed_off"] = True
             artifacts = [
                 {k: a[k] for k in ("name", "version", "sha256")} for a in found["artifacts"]
             ]
             await self._sync(inp.ticket_id, "needs-input")
-            if open_ids and not revise and rounds < MAX_DECISION_ROUNDS:
+            # A must-ask decision is asked again past the round cap, which bounds the shaper's re-ranking and not
+            # a person's answers to what the spec cannot be approved without.
+            if open_ids and not revise and (rounds < MAX_DECISION_ROUNDS or must_ask_open):
                 _, payload = await self._gate(
                     RunState.AWAITING_DECISIONS,
                     Step.answer_decisions,
