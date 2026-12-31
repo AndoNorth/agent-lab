@@ -1,6 +1,7 @@
 # The run target for this repo, in the format of python/targets.yaml. Point SFCT_TARGETS_FILE at it in a deployment.
 # `verify` lists what a run should execute before it hands back: the CI commands, in CI's order, each from the repo root.
-# The engine records it and does not run it yet.
+# A session dispatched to a lab host (hc_dispatch with SFCT_HC_BASH=1) is told to run the ones that cover what it changed, and its
+# command sandbox may run each. Only a plain command, optionally after cd, can be approved for it: no pipe, redirect or quote.
 default: agent-lab
 targets:
   - id: agent-lab

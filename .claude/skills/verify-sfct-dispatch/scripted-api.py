@@ -1,5 +1,6 @@
 """A scripted Anthropic Messages API that bash-sandbox.sh starts on the stand-in, so a real claude runs a session with no
-account. A session's first turn gets one Bash call, the test command its prompt names (`Run the tests with `...``), its
+account. A session's first turn gets one Bash call, the test command its prompt names (`Run the tests with `...``, or the
+first of the commands it lists as `- `...``), its
 second one Write of a new file under work/project, and every later turn ends the session. A prompt that names no test
 command gets a reply saying so, and no call.
 Usage: python3 scripted-api.py <port>, on 127.0.0.1. It serves one session and is restarted for the next."""
@@ -10,7 +11,8 @@ import sys
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TEST_COMMAND = re.compile(r"Run the tests with `([^`]+)`")
+# The prompt names one test command, or lists the target's verify commands, and the session runs the first.
+TEST_COMMAND = re.compile(r"Run the tests with `([^`]+)`|^- `([^`]+)`$", re.M)
 # Write takes an absolute path, and the session's folder is named only in claude's own system prompt.
 WORKING_DIRECTORY = re.compile(r"[Ww]orking directory: (\S+)")
 WRITTEN = "work/project/written-after-the-tests.txt"
@@ -63,7 +65,7 @@ def turn(body: dict) -> tuple[list[dict], str]:
     if not found:
         return [{"type": "text", "text": "The prompt names no test command."}], "end_turn"
     calls = 1
-    return tool_use("Bash", {"command": found.group(1), "description": "Run the tests"})
+    return tool_use("Bash", {"command": found.group(1) or found.group(2), "description": "Run the tests"})
 
 
 def events(body: dict, blocks: list[dict], stop: str):

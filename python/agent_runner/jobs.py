@@ -292,6 +292,11 @@ class JobManager:
         """The files the target says to read first."""
         return targets.load().get(req.repo.target).context if req.repo.target else ()
 
+    @staticmethod
+    def _target_verify(req: JobRequest) -> tuple[str, ...]:
+        """The commands the target says to run before handing back."""
+        return targets.load().get(req.repo.target).verify if req.repo.target else ()
+
     def _clone_source(self, req: JobRequest) -> tuple[str, str | None]:
         """Where to clone from and the real remote to push to. A target with a mirror clones from the mirror and
         pushes to its project on the code host. With no target the stack's own clone URL is both."""
@@ -768,6 +773,7 @@ class JobManager:
             claude_effort=req.claude_effort,
             workdir=req.repo.workdir,
             context=self._target_context(req),
+            verify=self._target_verify(req),
             run_id=req.run_id,
         )
         try:

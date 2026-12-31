@@ -114,6 +114,9 @@ WORKSPACE_SETTINGS = ".claude/settings.json"
 # An allow entry is a tool name with an optional specifier in brackets. Anything else, a leading dash above all, would
 # reach claude's command line as a flag of its own.
 _ALLOW_RULE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(\(.*\))?")
+# What a target's verify command may hold to become an allow rule: words, paths and flags. A pipe, redirect, quote or
+# substitution would make the rule mean more than its text, so a command with one is refused, not approved.
+_VERIFY_WORDS = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/=:@+,-]*")
 STEP_TIMEOUT_S = 60.0
 # Copying the workspace in and out moves a whole tree, so it is not held to the short step limit.
 COPY_TIMEOUT_S = 600.0
@@ -275,6 +278,25 @@ class SubprocessHc:
 
 def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
     return AdapterOutput("failed", failure=Failure(reason=reason, message=message), **kwargs)
+
+
+def verify_rules(commands: tuple[str, ...]) -> list[str]:
+    """The Bash allow rules for a target's verify commands, one per command that follows its `cd`s.
+
+    `cd work/project && cd python && uv run --frozen pytest` is approved by `Bash(uv run --frozen pytest:*)`: Claude Code
+    checks each part of a command joined by `&&` on its own, and a `cd` inside the working directory needs no rule.
+    """
+    rules: list[str] = []
+    for command in commands:
+        parts = [p.strip() for p in command.split("&&")]
+        runs = [p for p in parts if p != "cd" and not p.startswith("cd ")]
+        if not runs or any(not _VERIFY_WORDS.fullmatch(p) for p in runs):
+            raise _StepFailed(
+                f"the target's verify command {command!r} cannot be approved for a session: "
+                "it must be plain words, optionally after `cd <dir> &&`"
+            )
+        rules += [f"Bash({p}:*)" for p in runs]
+    return rules
 
 
 class HcDispatchHarness:
@@ -498,8 +520,12 @@ class HcDispatchHarness:
             rules.append(f"Edit(./work/project/{inp.task.out_dir}/**)")
         available = f"{tools},{BASH_TOOL}" if bash else tools
         if bash:
-            # The prompt names TEST_COMMAND, so its rules are approved whatever the workspace's list holds.
-            rules += [*TEST_RULES, *await self._workspace_allow(d)]
+            # The prompt names the target's verify commands, or else TEST_COMMAND, so their rules are approved whatever the
+            # workspace's list holds.
+            rules += [
+                *(verify_rules(inp.verify) if inp.verify else TEST_RULES),
+                *await self._workspace_allow(d),
+            ]
         approved = shlex.join(rules)
 
         prompt = _prompt(inp, can_run_tests=bash)
@@ -759,7 +785,8 @@ def _probe(d: str) -> str:
 def _prompt(inp: AdapterInput, *, can_run_tests: bool = False) -> str:
     # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
     test_command = f"cd work/project && {TEST_COMMAND}" if can_run_tests else None
-    body = build_prompt(inp, test_command=test_command).replace(
+    verify = tuple(f"cd work/project && {c}" for c in inp.verify) if can_run_tests else ()
+    body = build_prompt(inp, test_command=test_command, verify=verify).replace(
         "in the current directory", "in ./work/project"
     )
     scope = ""

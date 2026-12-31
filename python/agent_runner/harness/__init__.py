@@ -60,6 +60,9 @@ class AdapterInput:
     # The directory inside the repo the run is scoped to (empty means the whole repo), and the repo files to read first.
     workdir: str = ""
     context: tuple[str, ...] = ()
+    # The target's own check commands, each run from the repo root. A harness that lets the session run commands offers these
+    # in place of its fixed test command.
+    verify: tuple[str, ...] = ()
     # Every job of one run carries the same id, so a harness can tell a run's first job from its later ones.
     run_id: str = ""
 

@@ -4,7 +4,10 @@ The job's workspace is the sandbox package with one more test, which looks for t
 environment and in every process's under /proc. The session's claude is pointed at the scripted API on the stand-in,
 which answers with one Bash call, the test command the prompt names. `off` drops claude's bubblewrap sandbox from the
 session script, so the same test can be seen to find the token. Prints the outcome and the trace as one JSON object.
-Usage: python - <port> on|off < bash-sandbox.py"""
+`uv` runs the target's own test command, `cd python && uv run --frozen pytest`, on a copy of this repo's python/ that
+bash-sandbox.sh unpacked in the runner at /tmp/uv-proof, with the same token probe added, offered to the session through
+the job's verify commands as a target's registry does.
+Usage: python - <port> on|off|uv < bash-sandbox.py"""
 
 import asyncio
 import json
@@ -16,7 +19,12 @@ from pathlib import Path
 
 from agent_runner.harness import AdapterInput, Limits, Task, hc_dispatch
 
-PORT, SCRUB_ON = int(sys.argv[1]), sys.argv[2] == "on"
+PORT, MODE = int(sys.argv[1]), sys.argv[2]
+SCRUB_ON = MODE != "off"
+UV_PROOF = Path("/tmp/uv-proof")
+# The target's own line, narrowed to the folders this journey needs: the probe, and tests that need nothing but the
+# interpreter, so what it proves is that uv installs and pytest runs in the command sandbox, not how long the suite is.
+UV_VERIFY = "cd python && uv run --frozen pytest tests/test_run_token_probe.py tests/targets -q"
 # The test looks for this part of the token, so its own file never holds the whole token.
 MARK = "BASHSANDBOX" + secrets.token_hex(8)
 TOKEN = f"sk-ant-oat01-{MARK}"
@@ -66,8 +74,12 @@ async def main() -> None:
     entries = []
     work = Path(tempfile.mkdtemp(prefix="bash-sandbox-"))
     try:
-        shutil.copytree("/seeds/sandbox-package", work, dirs_exist_ok=True)
-        (work / "tests" / "test_run_token_probe.py").write_text(PROBE)
+        if MODE == "uv":
+            shutil.copytree(UV_PROOF, work, dirs_exist_ok=True)
+            (work / "python" / "tests" / "test_run_token_probe.py").write_text(PROBE)
+        else:
+            shutil.copytree("/seeds/sandbox-package", work, dirs_exist_ok=True)
+            (work / "tests" / "test_run_token_probe.py").write_text(PROBE)
         ticket = {
             "id": "probe",
             "key": "PROBE-1",
@@ -84,6 +96,7 @@ async def main() -> None:
             trace=lambda entry: entries.append(entry) or len(entries),
             run_token=TOKEN,
             claude_model="claude-haiku-5-5",
+            verify=(UV_VERIFY,) if MODE == "uv" else (),
             run_id=f"bash-sandbox-{secrets.token_hex(4)}",
         )
         out = await harness.run(inp)

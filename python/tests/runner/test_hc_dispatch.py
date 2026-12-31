@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path, PurePosixPath
 
 import pytest
+from targets import load as load_targets
 
 from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task, hc_dispatch
 from agent_runner.harness.hc_dispatch import (
@@ -758,6 +759,83 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
     exported = _exported_before_claude(script)
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1" in exported
     assert "TMPDIR=$S/tmp" in exported
+
+
+def _agent_lab_verify() -> tuple[str, ...]:
+    """The verify list of this repo's own target, as the engine reads it for a run on it."""
+    path = Path(__file__).resolve().parents[3] / "workspaces/agent-lab/targets.yaml"
+    return load_targets(path).get("agent-lab").verify
+
+
+async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the_fixed_test_line(
+    tmp_path,
+):
+    """Intent (the dogfood pass): a session on a target whose tests are `uv run --frozen pytest` is told to run that, and
+    may, not the fixed `python -m pytest -q` that fails on a repo with no pytest in its Python. Its prompt and its allow
+    list both carry the target's commands, each after the `cd` into the checkout."""
+    verify = _agent_lab_verify()
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = verify
+
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    words = shlex.split(script)
+    approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
+    prompt = _staged_prompt(fake)
+    assert "- `cd work/project && cd python && uv run --frozen pytest`" in prompt
+    assert "- `cd work/project && cd web && npm run build`" in prompt
+    assert "python -m pytest" not in prompt and "You cannot run commands" not in prompt
+    assert "Bash(uv run --frozen pytest:*)" in approved
+    assert "Bash(uv run --frozen ruff format --check:*)" in approved
+    assert "Bash(npm run build:*)" in approved
+    assert "Bash(python -m pytest:*)" not in approved
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd python && uv run --frozen pytest | tail -n 5",
+        "cd python && uv run pytest > out.txt",
+        "cd python",
+        "uv run $(whoami)",
+        "uv run pytest ; rm -rf x",
+    ],
+)
+async def test_a_verify_command_that_cannot_be_approved_as_a_rule_fails_the_job_before_a_session_starts(
+    tmp_path, command
+):
+    """Intent: an allow rule means what its text says. A verify command with a pipe, redirect, substitution or no command
+    after its `cd` would be approved as something else than it is, so the job stops and names the command."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = (command,)
+
+    out = await h.run(inp)
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert f"verify command {command!r} cannot be approved" in out.failure.message
+    assert not [a for a, _ in fake.calls if a[0] == "run"]
+    assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
+
+
+async def test_a_session_that_cannot_run_commands_is_not_given_the_verify_commands(tmp_path):
+    """Intent: a session with no Bash, as in a read-only step, is told it cannot run commands, whatever the target lists."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=False)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = _agent_lab_verify()
+
+    await h.run(inp)
+
+    assert "You cannot run commands" in _staged_prompt(fake)
+    assert "uv run" not in _staged_prompt(fake)
 
 
 async def test_a_bash_session_returns_its_shell_to_the_sandbox_root_after_each_command(tmp_path):
