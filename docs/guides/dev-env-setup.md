@@ -243,7 +243,7 @@ If `docker0` has another address, set `SFCT_OLLAMA_RELAY_BIND` to it.
 
 ### Live runs
 
-`./scripts/check-live.sh` starts a run on the first ready ticket of the sandbox repo (or `--ticket ID`), approves the plan, and checks the pull request, the model shown on each step, the tool-call trace, the budget count and what GitHub holds (see [The live pass loop](#the-live-pass-loop-reset-run-verify)).
+`./scripts/check-live.sh` starts a run on the first ready ticket of the sandbox repo (or `--ticket ID`), approves the plan, and checks the pull request, the model shown on each step, the tool-call trace, that no Edit or Write of the implement step was refused, the budget count and what GitHub holds (see [The live pass loop](#the-live-pass-loop-reset-run-verify)).
 `--cancel` also cancels a second run while the agent is working, and checks that the harness process is gone within 10 seconds.
 It needs a GPU and the sandbox token, and spends only local inference.
 A run takes a few minutes on an RTX 5060 Ti with `gemma4:latest`.

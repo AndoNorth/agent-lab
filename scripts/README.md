@@ -44,6 +44,7 @@ These need the stacks up on the mock profile unless noted.
 | [test-check-token-leak.sh](test-check-token-leak.sh) | Tests the logic of the leak check with shims, no stack needed |
 | [test-live-pass-args.sh](test-live-pass-args.sh) | Tests the refusals of `live-pass.sh --claude-token-file` on a copy beside stubs, no stack and no sandbox needed |
 | [test-live-pass-cancel.sh](test-live-pass-cancel.sh) | Tests that a failed live pass cancels the run it started before the reset, and nothing else, on a copy beside stubs and a curl shim, no stack and no sandbox needed |
+| [test-check-live.sh](test-check-live.sh) | Tests that `check-live.sh --run` fails a run whose implement step had an Edit or Write refused, or whose refusals are not known, and passes one whose only refusal was a Bash command, on a copy beside a stub and a curl shim serving two recorded live runs, no stack and no sandbox needed |
 | [smoke-test-n8n.sh](smoke-test-n8n.sh) | Creates a throwaway webhook workflow in n8n, calls it and removes it |
 | [seed-runs.sh](seed-runs.sh) | Starts a fixed set of twelve runs and drives each to its end, so the run list and the metrics have data (needs `SFCT_RATE_CAP_PER_HOUR=50`) |
 
