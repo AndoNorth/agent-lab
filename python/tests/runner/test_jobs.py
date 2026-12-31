@@ -7,7 +7,12 @@ import pytest
 
 from agent_runner import workspace as ws
 from agent_runner.harness import AdapterOutput
-from agent_runner.harness.fake import FakeHarness
+from agent_runner.harness.fake import (
+    GUARD_MESSAGE,
+    GUARDED_COMMAND,
+    UNLISTED_COMMAND,
+    FakeHarness,
+)
 from agent_runner.jobs import HarnessRefused, JobManager
 from agent_runner.models import Failure, JobState
 from agent_runner.trace import TraceEntry
@@ -1003,3 +1008,25 @@ async def test_the_build_the_harness_reports_is_on_the_job_result(settings, remo
     state = await finished(manager, "run-2-aaaaaaaa-implement-1")
 
     assert state.result.workspace == build
+
+
+async def test_a_refused_job_returns_each_rules_command_and_message_with_its_result(manager):
+    """Story #194: the workspace events log needs each refusal's rule, command and message from the job."""
+    ticket = {"id": "2", "key": "#2", "title": "HOOK-102", "labels": ["sim:refusal"]}
+    await manager.start(request(ticket=ticket))
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert result.refusal_examples == [
+        {
+            "rule": "guard:--no-preserve-root",
+            "input": GUARDED_COMMAND,
+            "message": GUARD_MESSAGE,
+        },
+        {
+            "rule": "allow:Bash(npm)",
+            "input": UNLISTED_COMMAND,
+            "message": "Permission to use Bash has been denied.",
+        },
+    ]
+    assert result.tool_use["refused"] == {"guard:--no-preserve-root": 1, "allow:Bash(npm)": 1}

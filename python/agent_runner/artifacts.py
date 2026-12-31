@@ -34,6 +34,7 @@ WRITERS: dict[str, Writer] = {
     "answers.json": "engine",
     "feedback.json": "engine",
     "run.json": "engine",
+    "workspace-events.json": "engine",
 }
 
 MAX_BYTES = 256 * 1024
@@ -407,6 +408,12 @@ class ArtifactStore:
             tmp.write_text(json.dumps(manifest, indent=1))
             os.replace(tmp, run_dir / "manifest.json")
         return record
+
+    def runs(self) -> list[str]:
+        """The ids of the runs that have stored anything, for a reader that rebuilds an index of them."""
+        if not self._root.is_dir():
+            return []
+        return sorted(d.name for d in self._root.iterdir() if (d / "manifest.json").is_file())
 
     def listing(self, run_id: str) -> list[dict]:
         manifest = self._manifest(self._dir(run_id))

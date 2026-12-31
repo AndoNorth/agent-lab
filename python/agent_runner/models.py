@@ -135,6 +135,9 @@ class JobResult(BaseModel):
     tool_use: dict | None = None
     # The AI workspace build the job ran in: layer, source commit and inventory. Absent when the harness has no workspace.
     workspace: dict | None = None
+    # The first few refusals of each rule the job's sessions met, as {rule, input, message}. The worker stores them as
+    # the run's workspace events and keeps them off the result it hands the workflow.
+    refusal_examples: list[dict] | None = None
     # A plan job's parsed reply, see `agent_runner.plan_prompt.parse_plan_reply`.
     plan: dict | None = None
     # The artifact an investigate job stored: name, version and sha256, never the content.

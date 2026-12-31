@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 from temporalio import activity
@@ -24,6 +25,8 @@ _PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",), "b
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
 # The preflight script only inspects the host, so it gets far less than a model session.
 PREFLIGHT_TIMEOUT_S = 120
+# A run's workspace events keep the newest this many, well under the artifact store's size limit at 500 characters a text.
+MAX_WORKSPACE_EVENTS = 100
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
 # Paths a ticket body names, so the plan prompt gets those files and not only the tree.
 _PATH = re.compile(
@@ -366,7 +369,11 @@ class Activities:
                 activity.heartbeat(job_id)
                 state = await self._runner.get(job_id)
                 if state["state"] == "done":
-                    return await self._settled(run_id, job_id, self._checked(state["result"]))
+                    result = await self._settled(run_id, job_id, self._checked(state["result"]))
+                    # The texts stay out of the workflow's history: only the run's workspace events keep them.
+                    if examples := result.pop("refusal_examples", None):
+                        await self._record_refusals(run_id, job_id, examples)
+                    return result
                 if state["state"] in ("lost", "cancelled"):
                     raise ApplicationError(
                         f"agent runner job {job_id} is {state['state']}", type="JobLost"
@@ -646,13 +653,79 @@ class Activities:
         try:
             existing = await self._runner.artifact(run_id, "run.json")
             pinned = json.loads(existing["content"]) if existing else {}
-            body = {**pinned, "run_id": run_id, "engine_version": engine_version(), **record}
+            body = {
+                **pinned,
+                "run_id": run_id,
+                "engine_version": engine_version(),
+                # When the record was written, which the metrics database files the run under.
+                "recorded_at": datetime.now(UTC).isoformat(),
+                **record,
+            }
             await self._runner.put_artifact(
                 run_id, "run.json", json.dumps(body), "end", self._artifact_key
             )
         except IntegrationError as err:
             raise to_application_error(err) from err
+        await self._index_metrics(run_id)
         return {"recorded": True}
+
+    async def _record_refusals(self, run_id: str, job_id: str, examples: list[dict]) -> None:
+        """Adds a job's example refusals to the run's `workspace-events.json`, replacing any an earlier attempt of the
+        activity stored for the same job. Best effort: a refused write is a warning, never a failed step."""
+        if not self._artifact_key:
+            return
+        step = job_id.removeprefix(f"{run_id}-").rsplit("-", 1)[0]
+        at = datetime.now(UTC).isoformat()
+        try:
+            existing = await self._runner.artifact(run_id, "workspace-events.json")
+            events = [
+                e
+                for e in (json.loads(existing["content"]) if existing else {}).get("events", [])
+                if e.get("job_id") != job_id
+            ]
+            events += [
+                {
+                    "rule": e.get("rule"),
+                    "job_id": job_id,
+                    "step": step,
+                    "input": e.get("input"),
+                    "message": e.get("message"),
+                    "at": at,
+                }
+                for e in examples
+                if e.get("rule")
+            ]
+            await self._runner.put_artifact(
+                run_id,
+                "workspace-events.json",
+                json.dumps({"events": events[-MAX_WORKSPACE_EVENTS:]}),
+                step,
+                self._artifact_key,
+                job_id,
+            )
+        except (IntegrationError, ValueError) as err:
+            activity.logger.warning("workspace events of %s not stored: %s", job_id, err)
+            return
+        await self._index_metrics(run_id)
+
+    async def _index_metrics(self, run_id: str) -> None:
+        """Asks the wrapper to index the run's artifacts in its metrics database. Best effort: the rebuild command
+        catches up on a run whose nudge was lost, so a wrapper that is down never fails the activity."""
+        if not self._wrapper_url:
+            return
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as http:
+                response = await http.post(
+                    f"{self._wrapper_url}/metrics/runs/{run_id}",
+                    headers={"X-Integration-Key": self._wrapper_key},
+                )
+        except httpx.HTTPError as err:
+            activity.logger.warning("could not index %s in the metrics database: %s", run_id, err)
+            return
+        if response.status_code >= 300:
+            activity.logger.warning(
+                "the wrapper answered %s to indexing %s", response.status_code, run_id
+            )
 
     @activity.defn
     async def record_feedback(

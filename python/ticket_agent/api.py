@@ -1,5 +1,7 @@
+import asyncio
 import hmac
 import json
+import logging
 import os
 import time
 from collections import defaultdict, deque
@@ -13,11 +15,16 @@ from temporalio.client import Client
 
 import pipelines as pipelines_mod
 from engine_version import engine_version
+from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayClient
 from n8n_integration.runner import RunnerClient
+from ticket_agent import metrics as metrics_mod
 from ticket_agent.config import Settings
+from ticket_agent.metrics import GROUPS, InvalidQuery, MetricsStore, index_run, job_id_of
+from ticket_agent.models import RunView
 from ticket_agent.secrets import MAX_TTL_S, MAX_USES, SecretStore
 from ticket_agent.service import (
+    RUN_ID,
     HarnessRefused,
     InvalidRequest,
     InvalidState,
@@ -31,6 +38,11 @@ from ticket_agent.service import (
 
 # An action payload is a feedback text, a few answers or a token count, so this is generous.
 MAX_PAYLOAD_CHARS = 20_000
+# A fresh metrics database is filled from the artifact store at startup, and the runner may start after the wrapper.
+REBUILD_TRIES = 6
+REBUILD_WAIT_S = 10
+
+log = logging.getLogger(__name__)
 
 
 class StartRequest(BaseModel):
@@ -100,6 +112,54 @@ def require_redeem_access(
     require_key(request, x_integration_key)
 
 
+async def _fill_metrics(store: MetricsStore, runner, gateway) -> None:
+    """Fills a database that was made just now from every run the artifact store holds. Best effort: the rebuild
+    command does the same by hand."""
+    for _ in range(REBUILD_TRIES):
+        try:
+            count = await metrics_mod.rebuild(store, runner, gateway)
+        except IntegrationError as err:
+            log.warning("metrics rebuild waits for the runner: %s", err)
+            await asyncio.sleep(REBUILD_WAIT_S)
+            continue
+        log.info("metrics database filled with %d runs", count)
+        return
+    log.warning("metrics database left empty: run python -m ticket_agent.metrics rebuild")
+
+
+def _live_answer(view: RunView, indexed: dict | None) -> dict:
+    """One run's metrics from its live view, with the ledger totals the index holds for its rows."""
+    ledger = {(r["step"], r["iteration"]): r for r in (indexed or {}).get("steps", [])}
+    rows = []
+    for r in view.steps:
+        plain = {
+            "step": r.step.value,
+            "iteration": r.iteration,
+            "status": r.status.value,
+            "attempts": r.attempts,
+            "started_at": r.started_at,
+            "duration_ms": r.duration_ms,
+            "tokens": r.tokens,
+            "cost_usd": r.cost_usd,
+            "last_error": r.last_error,
+            "detail": r.detail,
+        }
+        known = ledger.get((plain["step"], plain["iteration"])) or {}
+        plain["job_id"] = job_id_of(view.run_id, plain)
+        plain["ledger_input_tokens"] = known.get("ledger_input_tokens")
+        plain["ledger_output_tokens"] = known.get("ledger_output_tokens")
+        del plain["detail"]
+        rows.append(plain)
+    return metrics_mod.run_answer(
+        view.run_id,
+        view.state.value,
+        "step_rows",
+        rows,
+        view.budget.spent_tokens,
+        view.budget.cost_usd,
+    )
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -107,12 +167,22 @@ def create_app() -> FastAPI:
         if not settings.integration_key:
             raise RuntimeError("SFCT_INTEGRATION_KEY must be set")
         client = await Client.connect(settings.temporal_address)
+        runner = RunnerClient(settings.runner_url)
+        gateway = GatewayClient(settings.inference_url, settings.integration_key)
+        app.state.runner = runner
+        app.state.gateway = gateway
+        app.state.metrics = MetricsStore(settings.metrics_db_path or ":memory:")
+        filling = (
+            asyncio.ensure_future(_fill_metrics(app.state.metrics, runner, gateway))
+            if app.state.metrics.fresh
+            else None
+        )
         app.state.service = RunService(
             client,
             settings.task_queue,
             harness_timeout_s=int(settings.harness_timeout_s),
-            runner=RunnerClient(settings.runner_url),
-            gateway=GatewayClient(settings.inference_url, settings.integration_key),
+            runner=runner,
+            gateway=gateway,
             rate_cap=settings.rate_cap_per_hour,
             min_llm_tokens=settings.min_llm_tokens,
             ci_poll_s=settings.ci_poll_s,
@@ -129,11 +199,17 @@ def create_app() -> FastAPI:
         app.state.key = settings.integration_key
         app.state.redeem_key = settings.redeem_key
         yield
+        if filling is not None:
+            filling.cancel()
+        app.state.metrics.close()
 
     app = FastAPI(title="ticket-agent wrapper", lifespan=lifespan)
     app.state.secrets = SecretStore()
     app.state.limiter = ClientLimiter(int(os.environ.get("SFCT_CLIENT_RATE_PER_MIN", "30")))
     app.state.redeem_key = ""
+    app.state.metrics = None
+    app.state.runner = None
+    app.state.gateway = None
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request: Request, exc: RequestValidationError):
@@ -185,6 +261,10 @@ def create_app() -> FastAPI:
     @app.exception_handler(RunnerUnavailable)
     async def runner_down(request: Request, exc: RunnerUnavailable):
         return JSONResponse(status_code=503, content={"error": "runner_unavailable"})
+
+    @app.exception_handler(InvalidQuery)
+    async def invalid_query(request: Request, exc: InvalidQuery):
+        return JSONResponse(status_code=422, content={"error": exc.error, "allowed": exc.allowed})
 
     @app.get("/healthz")
     async def healthz():
@@ -293,6 +373,79 @@ def create_app() -> FastAPI:
         if found is None:
             return JSONResponse(status_code=404, content={"error": "not_found"})
         return found
+
+    def metrics_store(request: Request) -> MetricsStore:
+        store = request.app.state.metrics
+        if store is None:
+            raise HTTPException(status_code=503, detail={"error": "metrics_unavailable"})
+        return store
+
+    async def live_states(request: Request) -> list[tuple[str, str]] | None:
+        """Each listed run's id and state, for the runs in flight. None when Temporal cannot be read."""
+        try:
+            return [(s.run_id, s.state.value) for s in await request.app.state.service.list()]
+        except Exception as err:
+            log.warning("runs in flight unread: %s", err)
+            return None
+
+    @app.post("/metrics/runs/{run_id}", dependencies=[Depends(require_key)])
+    async def index_metrics(run_id: str, request: Request):
+        """Indexes a run's record and workspace events. The worker calls it each time it writes the record."""
+        store = metrics_store(request)
+        if not RUN_ID.fullmatch(run_id) or request.app.state.runner is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        try:
+            found = await index_run(
+                store, request.app.state.runner, request.app.state.gateway, run_id
+            )
+        except IntegrationError as err:
+            raise RunnerUnavailable() from err
+        if found is None:
+            return JSONResponse(status_code=404, content={"error": "not_found"})
+        return found
+
+    @app.get("/metrics/summary", dependencies=[Depends(require_key)])
+    async def metrics_summary(request: Request, window: str = "24h"):
+        store = metrics_store(request)
+        metrics_mod.window_s(window)
+        return store.summary(window, await live_states(request))
+
+    @app.get("/metrics/flow", dependencies=[Depends(require_key)])
+    async def metrics_flow(request: Request, window: str = "7d"):
+        store = metrics_store(request)
+        metrics_mod.window_s(window)
+        return store.flow(window, await live_states(request))
+
+    @app.get("/metrics/cost", dependencies=[Depends(require_key)])
+    async def metrics_cost(request: Request, window: str = "30d", by: str = "run"):
+        return metrics_store(request).cost(window, by)
+
+    @app.get("/metrics/workspace", dependencies=[Depends(require_key)])
+    async def metrics_workspace(request: Request, window: str = "30d"):
+        return metrics_store(request).workspace(window)
+
+    @app.get("/metrics/{group}", dependencies=[Depends(require_key)])
+    async def metrics_unknown(group: str):
+        raise InvalidQuery("invalid_group", GROUPS)
+
+    @app.get("/runs/{run_id}/metrics", dependencies=[Depends(require_key)])
+    async def run_metrics(run_id: str, request: Request):
+        """An ended run from the index, and a run in flight from its live view, which is fresher."""
+        store = metrics_store(request)
+        indexed = store.run(run_id) if RUN_ID.fullmatch(run_id) else None
+        if indexed is not None and indexed["outcome"] in metrics_mod.ENDED:
+            return indexed
+        try:
+            view = await request.app.state.service.get(run_id)
+        except WorkerUnavailable:
+            if indexed is None:
+                raise
+            return indexed
+        if view is not None and not view.degraded:
+            return _live_answer(view, indexed)
+        if indexed is not None:
+            return indexed
+        return JSONResponse(status_code=404, content={"error": "not_found"})
 
     @app.post(
         "/runs/{run_id}/actions/{action}", status_code=202, dependencies=[Depends(require_key)]

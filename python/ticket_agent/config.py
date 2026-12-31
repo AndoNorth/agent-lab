@@ -34,6 +34,8 @@ class Settings:
     mirror_max_age_h: float = 24.0
     # Writes the engine's artifacts on the runner. Empty means the pinned commit is not recorded in run.json.
     artifact_key: str = ""
+    # The wrapper's metrics database, on its data volume. Empty keeps it in memory, so it is lost on a restart.
+    metrics_db_path: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,6 +67,7 @@ class Settings:
             ci_fix_attempts=int(os.environ.get("SFCT_CI_FIX_ATTEMPTS", "2")),
             mirror_max_age_h=float(os.environ.get("SFCT_MIRROR_MAX_AGE_H", "24")),
             artifact_key=os.environ.get("SFCT_ARTIFACT_KEY", ""),
+            metrics_db_path=os.environ.get("SFCT_METRICS_DB_PATH", ""),
         )
 
     @property

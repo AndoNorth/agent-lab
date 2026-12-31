@@ -80,6 +80,9 @@ def _bound_args(args: dict, redact: Callable[[str], str]) -> dict:
 
 MAX_TOOL_USE_KEYS = 50
 _KEY_CHARS = 80
+# The example refusals a job keeps for the workspace events: the first few per rule, each text cut short.
+EXAMPLES_PER_RULE = 3
+EXAMPLE_CHARS = 500
 GROUPS = ("calls", "errors", "refused", "skills", "agents", "scripts")
 _GUARD = re.compile(r"Matched pattern: (.+?)\. Do not retry", re.S)
 _SCRIPT = re.compile(r"(?:^|[\s;&|(])((?:\./)?\.claude/[\w./-]+\.sh)\b")
@@ -122,13 +125,34 @@ class ToolUse:
         self._counts: dict[str, dict[str, int]] = {g: {} for g in GROUPS}
         # Stays true until the session's result line says what the allow list refused.
         self.refused_partial = True
+        # Each call's input and each failed result's text by trace seq, so a refusal's example can name both.
+        self._inputs: dict[int, str] = {}
+        self._errors: dict[int, str] = {}
+        self._examples: dict[str, list[dict]] = {}
 
-    def _add(self, group: str, key: str) -> None:
-        key = truncate(self._redact(" ".join(key.split())), _KEY_CHARS)
+    def _key(self, key: str) -> str:
+        return truncate(self._redact(" ".join(key.split())), _KEY_CHARS)
+
+    def _text(self, text: str | None) -> str | None:
+        return None if text is None else truncate(self._redact(text.strip()), EXAMPLE_CHARS)
+
+    def _add(self, group: str, key: str) -> str:
+        key = self._key(key)
         self._counts[group][key] = self._counts[group].get(key, 0) + 1
+        return key
 
-    def call(self, tool: str, args: dict) -> None:
+    def _example(self, rule: str, input_text: str | None, message: str | None) -> None:
+        kept = self._examples.setdefault(rule, [])
+        if len(kept) < EXAMPLES_PER_RULE and len(self._examples) <= MAX_TOOL_USE_KEYS:
+            kept.append({"rule": rule, "input": input_text, "message": message})
+
+    def call(self, tool: str, args: dict, seq: int | None = None) -> None:
         self._add("calls", tool)
+        if seq is not None:
+            command = args.get("command") if tool == "Bash" else None
+            self._inputs[seq] = self._text(
+                command if isinstance(command, str) else json.dumps(args, default=str)
+            )
         if tool == "Skill" and args.get("skill"):
             self._add("skills", str(args["skill"]))
         elif tool in _AGENT_TOOLS and args.get("subagent_type"):
@@ -138,23 +162,47 @@ class ToolUse:
             if match:
                 self._add("scripts", match.group(1).removeprefix("./"))
 
-    def result(self, tool: str | None, ok: bool | None, text: str | None) -> None:
+    def result(
+        self, tool: str | None, ok: bool | None, text: str | None, ref: int | None = None
+    ) -> None:
         if ok is False:
             self._add("errors", tool or "tool")
+            if ref is not None:
+                self._errors[ref] = self._text(text)
         match = _GUARD.search(text or "")
         if match:
-            self._add("refused", f"guard:{match.group(1).strip()}")
+            rule = self._add("refused", f"guard:{match.group(1).strip()}")
+            self._example(
+                rule, self._inputs.get(ref) if ref is not None else None, self._text(text)
+            )
 
     def allow_refused(self, denials: list[dict] | None) -> None:
-        """Counts the allow list's refusals from the result line's `permission_denials`. None: the line had no such field."""
+        """Counts the allow list's refusals from the result line's `permission_denials`. None: the line had no such field.
+
+        A denial that names its call's trace seq (`trace_seq`) takes the refused call's result text as its example message.
+        """
         if denials is None:
             return
         self.refused_partial = False
         for denial in denials:
-            tool = str((denial or {}).get("tool_name") or "tool")
-            command = str(((denial or {}).get("tool_input") or {}).get("command") or "").split()
+            denial = denial or {}
+            tool = str(denial.get("tool_name") or "tool")
+            tool_input = denial.get("tool_input") or {}
+            command = str(tool_input.get("command") or "").split()
             rule = f"allow:{tool}({command[0]})" if tool == "Bash" and command else f"allow:{tool}"
-            self._add("refused", rule)
+            rule = self._add("refused", rule)
+            shown = tool_input.get("command") if tool == "Bash" else None
+            self._example(
+                rule,
+                self._text(
+                    shown if isinstance(shown, str) else json.dumps(tool_input, default=str)
+                ),
+                self._errors.get(denial.get("trace_seq")),
+            )
+
+    def examples(self) -> list[dict]:
+        """The first few refusals of each rule, as {rule, input, message}, redacted and cut short."""
+        return [e for kept in self._examples.values() for e in kept]
 
     def snapshot(self) -> dict:
         out: dict = {g: _cap(dict(c)) for g, c in self._counts.items()}
@@ -186,9 +234,9 @@ class TraceSink:
         seq = self._seen
         self.tool_calls += entry.kind == "tool_call"
         if entry.kind == "tool_call":
-            self.tool_use.call(entry.tool or "tool", entry.args or {})
+            self.tool_use.call(entry.tool or "tool", entry.args or {}, seq)
         elif entry.kind == "tool_result":
-            self.tool_use.result(entry.tool, entry.ok, entry.result)
+            self.tool_use.result(entry.tool, entry.ok, entry.result, entry.ref)
         if seq > MAX_ENTRIES:
             return seq
         clean = entry.model_copy(

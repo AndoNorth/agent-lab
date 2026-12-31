@@ -12,6 +12,7 @@ class JobRunner(Protocol):
     async def ready(self) -> str | None: ...
     async def trace(self, job_id: str) -> list[dict]: ...
     async def prepare(self, run_id: str, target: str, max_age_h: float) -> dict: ...
+    async def runs(self) -> list[str]: ...
     async def artifacts(self, run_id: str) -> list[dict]: ...
     async def artifact(self, run_id: str, name: str, version: int | None = None) -> dict | None: ...
     async def put_artifact(
@@ -99,6 +100,13 @@ class RunnerClient:
         if not response.is_success:
             raise self._fail(response)
         return response.json()
+
+    async def runs(self) -> list[str]:
+        """The ids of the runs the artifact store holds anything for."""
+        response = await self._send("GET", "/artifacts")
+        if not response.is_success:
+            raise self._fail(response)
+        return response.json()["runs"]
 
     async def artifacts(self, run_id: str) -> list[dict]:
         response = await self._send("GET", f"/artifacts/{run_id}")

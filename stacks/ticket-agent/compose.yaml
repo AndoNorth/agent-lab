@@ -51,7 +51,11 @@ services:
       - SFCT_TARGETS_FILE=${SFCT_TARGETS_FILE:-}
       # Empty runs every ticket on the built-in flow. The mock profile reads the workspace template's pipelines.
       - SFCT_PIPELINES_DIR=${SFCT_PIPELINES_DIR:-}
+      # An index of each run's run.json for the metrics routes. A lost or outdated file is refilled from the artifact
+      # store at startup, or by hand with `python -m ticket_agent.metrics rebuild`.
+      - SFCT_METRICS_DB_PATH=/data/metrics.db
     volumes:
+      - wrapper_data:/data
       - ../../seeds:/seeds:ro
       # A deployment's own run targets (SFCT_TARGETS_HOST_FILE on the host, SFCT_TARGETS_FILE=/config/targets.yaml here).
       # Unset, it mounts an empty file and the shipped registry is used.
@@ -481,6 +485,7 @@ networks:
 
 volumes:
   gateway_data:
+  wrapper_data:
   mock_data:
   runner_jobs:
   runner_artifacts:

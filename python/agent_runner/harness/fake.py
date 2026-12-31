@@ -23,6 +23,16 @@ _FAKE_VISUAL = (
 )
 
 
+# What a `sim:refusal` ticket's jobs try. The guard's text is deny-dangerous.sh's, naming a line of the workspace
+# template's dangerous-patterns.txt.
+GUARDED_COMMAND = "rm -rf --no-preserve-root build"
+GUARD_MESSAGE = (
+    "Blocked by the workspace dangerous-command guard (.claude/hooks/dangerous-patterns.txt). Matched pattern: "
+    "--no-preserve-root. Do not retry it or try to work around the guard; explain the block to the user instead."
+)
+UNLISTED_COMMAND = "npm publish"
+
+
 class FakeHarness:
     """Applies the canned patch for the ticket, with no model.
 
@@ -33,6 +43,9 @@ class FakeHarness:
     A ticket labelled `sim:large` stands in for work that outgrows its budget. Its first job commits half of the
     work as work in progress and stops with `interrupted` and `reason: budget` having used its whole allowance, the
     result a gateway refusal gives a real harness. The next job on the branch (after Extend) commits the rest.
+
+    A ticket labelled `sim:refusal` meets two refusals in each implement job, as Claude Code reports them: the
+    workspace's dangerous-command guard blocks one command and the session's allow list refuses another.
     """
 
     def __init__(self, patch_dir: Path) -> None:
@@ -60,8 +73,8 @@ class FakeHarness:
         args: dict,
         result: str,
         ok: bool = True,
-    ) -> None:
-        """One tool call and its result, in the same neutral trace a real harness produces."""
+    ) -> int:
+        """One tool call and its result, in the same neutral trace a real harness produces. Returns the call's seq."""
         seq = inp.trace(
             TraceEntry(kind="tool_call", tool=tool, category=category, summary=summary, args=args)
         )
@@ -76,6 +89,7 @@ class FakeHarness:
                 ref=seq,
             )
         )
+        return seq
 
     @staticmethod
     def _shape_files(inp: AdapterInput, label: str) -> dict[str, str]:
@@ -138,8 +152,42 @@ class FakeHarness:
             )
 
     async def run(self, inp: AdapterInput) -> AdapterOutput:
+        denials = (
+            self._refusals(inp)
+            if "sim:refusal" in _labels(inp.task.ticket) and not inp.task.read_only
+            else None
+        )
         out = await self._run(inp)
-        return replace(out, workspace=fixture_build(inp.task.ticket))
+        return replace(
+            out,
+            workspace=fixture_build(inp.task.ticket),
+            permission_denials=denials if denials is not None else out.permission_denials,
+        )
+
+    def _refusals(self, inp: AdapterInput) -> list[dict]:
+        """Traces a guard block and an allow-list refusal, and returns the result line's `permission_denials`."""
+        self._traced(
+            inp,
+            "Bash",
+            "bash",
+            f"Run {GUARDED_COMMAND}",
+            {"command": GUARDED_COMMAND},
+            GUARD_MESSAGE,
+            ok=False,
+        )
+        seq = self._traced(
+            inp,
+            "Bash",
+            "bash",
+            f"Run {UNLISTED_COMMAND}",
+            {"command": UNLISTED_COMMAND},
+            "Permission to use Bash has been denied.",
+            ok=False,
+        )
+        # Claude Code's denial names the call by its tool_use_id, which the claude adapter turns into the trace seq.
+        return [
+            {"tool_name": "Bash", "tool_input": {"command": UNLISTED_COMMAND}, "trace_seq": seq}
+        ]
 
     async def _run(self, inp: AdapterInput) -> AdapterOutput:
         await asyncio.sleep(0)
@@ -348,8 +396,12 @@ def fixture_build(ticket: dict) -> dict:
     }
 
 
+def _labels(ticket: dict) -> list[str]:
+    return [str(label) for label in ticket.get("labels") or []]
+
+
 def _is_large(ticket: dict) -> bool:
-    return "sim:large" in [str(label) for label in ticket.get("labels") or []]
+    return "sim:large" in _labels(ticket)
 
 
 def _patch_paths(patch: Path) -> list[str]:

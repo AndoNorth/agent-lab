@@ -533,6 +533,51 @@ async def test_tool_use_counts_a_guard_block_an_allow_list_refusal_and_the_named
     }
 
 
+async def test_a_guard_block_and_an_allow_list_refusal_keep_their_input_and_message_as_examples(
+    tmp_path,
+):
+    """Metrics story 6 (#194): the example refusals a job keeps for the run's workspace events."""
+    scenario = [
+        ASSISTANT(
+            "m1",
+            _tool("t1", "Bash", command="rm -rf build"),
+            _tool("t2", "Bash", command="npm install left-pad"),
+        ),
+        USER(
+            {"type": "tool_result", "tool_use_id": "t1", "content": GUARD_BLOCK, "is_error": True},
+            {
+                "type": "tool_result",
+                "tool_use_id": "t2",
+                "content": "Permission to use Bash has been denied.",
+                "is_error": True,
+            },
+        ),
+        RESULT(
+            permission_denials=[
+                {
+                    "tool_name": "Bash",
+                    "tool_use_id": "t2",
+                    "tool_input": {"command": "npm install left-pad"},
+                }
+            ]
+        ),
+    ]
+    harness = ClaudeCodeHarness(install(tmp_path, scenario))
+    inp, sink, _ = make_input(tmp_path)
+
+    out = await harness.run(inp)
+    sink.tool_use.allow_refused(out.permission_denials)
+
+    assert sink.tool_use.examples() == [
+        {"rule": "guard:rm -rf", "input": "rm -rf build", "message": GUARD_BLOCK},
+        {
+            "rule": "allow:Bash(npm)",
+            "input": "npm install left-pad",
+            "message": "Permission to use Bash has been denied.",
+        },
+    ]
+
+
 async def test_a_session_past_the_trace_cap_still_counts_every_call(tmp_path):
     reads = [
         ASSISTANT(f"m{i}", _tool(f"t{i}", "Read", file_path=f"src/f{i}.py")) for i in range(300)

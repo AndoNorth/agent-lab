@@ -134,3 +134,41 @@ def test_a_secret_in_a_script_name_never_reaches_the_tool_use_keys():
     )
 
     assert sink.tool_use.snapshot()["scripts"] == {".claude/run-***.sh": 1}
+
+
+def guard_block(sink: TraceSink, command: str, secret: str = "") -> None:
+    seq = sink(TraceEntry(kind="tool_call", tool="Bash", args={"command": command}))
+    sink(
+        TraceEntry(
+            kind="tool_result",
+            tool="Bash",
+            ok=False,
+            ref=seq,
+            result="Blocked by the workspace dangerous-command guard (.claude/hooks/dangerous-patterns.txt). "
+            f"Matched pattern: --no-preserve-root. Do not retry it or try to work around the guard{secret}.",
+        )
+    )
+
+
+def test_a_job_keeps_the_first_three_refusals_of_each_rule_as_examples_and_counts_them_all():
+    """Metrics story 6 (#194): workspace events keep the first three examples per rule from each job."""
+    sink = TraceSink()
+    for n in range(5):
+        guard_block(sink, f"rm -rf --no-preserve-root build{n}")
+
+    examples = sink.tool_use.examples()
+
+    assert [e["input"] for e in examples] == [
+        f"rm -rf --no-preserve-root build{n}" for n in range(3)
+    ]
+    assert sink.tool_use.snapshot()["refused"] == {"guard:--no-preserve-root": 5}
+
+
+def test_a_secret_in_a_refused_command_or_its_message_never_reaches_the_examples():
+    sink = TraceSink(redact=Redactor(["hunter2-secret"]))
+
+    guard_block(sink, "rm -rf --no-preserve-root /srv/hunter2-secret", secret=" hunter2-secret")
+
+    (example,) = sink.tool_use.examples()
+    assert "hunter2-secret" not in json.dumps(example)
+    assert example["input"] == "rm -rf --no-preserve-root /srv/***"

@@ -44,6 +44,7 @@ These need the stacks up on the mock profile unless noted.
 | [test-live-pass-args.sh](test-live-pass-args.sh) | Tests the refusals of `live-pass.sh --claude-token-file` on a copy beside stubs, no stack and no sandbox needed |
 | [test-live-pass-cancel.sh](test-live-pass-cancel.sh) | Tests that a failed live pass cancels the run it started before the reset, and nothing else, on a copy beside stubs and a curl shim, no stack and no sandbox needed |
 | [smoke-test-n8n.sh](smoke-test-n8n.sh) | Creates a throwaway webhook workflow in n8n, calls it and removes it |
+| [seed-runs.sh](seed-runs.sh) | Starts a fixed set of twelve runs and drives each to its end, so the run list and the metrics have data (needs `SFCT_RATE_CAP_PER_HOUR=50`) |
 
 ## Live profile and sandbox
 

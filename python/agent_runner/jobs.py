@@ -32,7 +32,14 @@ from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.shape_prompt import build_shape_prompt
 from agent_runner.spec import Spec
-from agent_runner.trace import Redactor, TraceEntry, TraceSink, merge_tool_use, read_trace
+from agent_runner.trace import (
+    EXAMPLES_PER_RULE,
+    Redactor,
+    TraceEntry,
+    TraceSink,
+    merge_tool_use,
+    read_trace,
+)
 from agent_runner.triage import TriageError, is_rated, settled_ids, triage
 from providers.model import resolve_model
 
@@ -88,6 +95,8 @@ class JobManager:
         self._job_tokens: dict[str, str] = {}
         # The workspace build each running job's harness reported, put on the job's result when it ends.
         self._job_builds: dict[str, dict] = {}
+        # The example refusals each running job's sessions met, put on the job's result when it ends.
+        self._job_refusals: dict[str, list[dict]] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._last_poll: dict[str, float] = {}
         self._stop_reason: dict[str, str] = {}
@@ -226,6 +235,8 @@ class JobManager:
                     )
                 if (build := self._job_builds.get(job_id)) and result.workspace is None:
                     result = result.model_copy(update={"workspace": build})
+                if refusals := self._job_refusals.get(job_id):
+                    result = result.model_copy(update={"refusal_examples": refusals})
                 try:
                     result = self._scrubbed(result, self._job_tokens.get(job_id))
                 except Exception as err:  # never log or store the unscrubbed result
@@ -248,6 +259,7 @@ class JobManager:
             # Cancel, reap and shutdown also end here, so the token never outlives the job in memory.
             self._job_tokens.pop(job_id, None)
             self._job_builds.pop(job_id, None)
+            self._job_refusals.pop(job_id, None)
 
     def _scrubbed(self, result: JobResult, run_token: str | None) -> JobResult:
         """Everything a job result carries, agent-chosen paths and error texts included, is redacted once here."""
@@ -679,7 +691,15 @@ class JobManager:
             self._job_builds[req.job_id] = out.workspace
         sink.tool_use.allow_refused(out.permission_denials)
         out.tool_use = sink.tool_use.snapshot()
+        self._keep_refusals(req.job_id, sink.tool_use.examples())
         return out, sink.tool_calls
+
+    def _keep_refusals(self, job_id: str, examples: list[dict]) -> None:
+        """Adds one session's examples to the job's, still the first few per rule when a job runs two sessions."""
+        kept = self._job_refusals.setdefault(job_id, [])
+        for example in examples:
+            if sum(e["rule"] == example["rule"] for e in kept) < EXAMPLES_PER_RULE:
+                kept.append(example)
 
     @staticmethod
     def _plan_result(req: JobRequest, out: AdapterOutput, tool_calls: int) -> JobResult:
