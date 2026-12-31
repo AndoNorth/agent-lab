@@ -429,6 +429,9 @@ test("Spec templates: Start offers a template and auto mode for a shaping pipeli
 		ev.check("the draft spec of decision cards is not shown", await page.getByLabel("Draft spec").count(), 0);
 		ev.check("the run has no plan step", (await runView(runId)).steps?.some((st: { step: string }) => st.step === "plan") ?? false, false);
 		await ev.shot(page, "superpowers-spec-gate", { fullPage: true });
+		await page.getByRole("button", { name: "Approve spec" }).click();
+		const approved = await apiReaches(runId, "AWAITING_MR_REVIEW");
+		ev.check("approving the superpowers spec goes on to implement with no plan step", (approved.steps as { step: string }[]).map((st) => st.step).filter((n) => n === "plan" || n === "implement"), ["implement"]);
 		await cancelOpenRuns();
 	});
 
