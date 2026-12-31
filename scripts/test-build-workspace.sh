@@ -21,6 +21,17 @@ git -C "$root" archive HEAD workspace-template workspaces | tar -x -C "$src"
 # A layer file named like a top-level layer file, deeper down, replaces the template's file and is not mistaken for the layer README.
 mkdir -p "$src/workspaces/agent-lab/adr"
 echo 'the layer adr index' >"$src/workspaces/agent-lab/adr/README.md"
+# A target file of known shape, so the inventory's verify list has a typed expectation.
+cat >"$src/workspaces/agent-lab/targets.yaml" <<'YAML'
+default: app
+targets:
+  - id: app
+    kind: real
+    verify:
+      - cd python && uv run --frozen pytest
+      - cd web && npm test
+    write: true
+YAML
 git -C "$src" init -q && git -C "$src" add -A && git -C "$src" commit -q -m first
 c1="$(git -C "$src" rev-parse HEAD)"
 built() { jq -r .commit "$1/.workspace-build.json"; }
@@ -39,8 +50,7 @@ same "the guard's pattern count is the non-comment lines of both pattern files" 
 	"$(cat "$dest"/.claude/hooks/*patterns.txt | grep -cEv '^[[:space:]]*(#|$)')" "$(jq .inventory.guard_patterns "$dest/.workspace-build.json")"
 same "each pipeline lists the agents its steps name" '[{"id":"default","agents":["worker"]},{"id":"investigate-first","agents":["investigator","worker"]},{"id":"shaped","agents":["shaper","worker"]}]' \
 	"$(jq -c .inventory.pipelines "$dest/.workspace-build.json")"
-same "the target's verify commands are listed" "$(yq '.targets[0].verify | length' "$dest/targets.yaml")" "$(jq '.inventory.verify | length' "$dest/.workspace-build.json")"
-same "the first verify command is read whole" "$(yq -r '.targets[0].verify[0]' "$dest/targets.yaml")" "$(jq -r '.inventory.verify[0]' "$dest/.workspace-build.json")"
+same "the target's verify commands are listed whole, in order" '["cd python && uv run --frozen pytest","cd web && npm test"]' "$(jq -c .inventory.verify "$dest/.workspace-build.json")"
 [ -f "$dest/repos/agent-lab.md" ] && grep -q 'agent-lab engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"
 jq -e '.permissions.deny | index("Bash(git push:*)")' "$dest/.claude/settings.json" >/dev/null \
 	&& jq -e '.permissions.allow | index("Bash(npm run build:*)")' "$dest/.claude/settings.json" >/dev/null \
