@@ -344,7 +344,7 @@ Each writes only to the repo named by `SFCT_GITHUB_REPO`, reads the token from t
 ### Live runs with no GPU: the stand-in dispatch host and your Claude token
 
 The live profile also runs on a machine with no GPU, with the real `claude` of the runner image on the stand-in dispatch host (the same host as `SFCT_MOCK_DISPATCH_KEY` starts on the mock profile) and a Claude model.
-It spends the Claude token of the person who starts the run, pasted on the Start page, and never an API key or a subscription token in an env file.
+It spends the Claude token of the person who starts the run, pasted on the Start page or read by `--claude-token-file` from a private file of its own, and never an API key or a subscription token in a stack's env file.
 
 ```bash
 ./scripts/live-pass.sh --stand-in --ticket BUG-403 --down     # SFCT_MODEL_PLAN and SFCT_MODEL_IMPLEMENT default to anthropic/claude-haiku-5-5
