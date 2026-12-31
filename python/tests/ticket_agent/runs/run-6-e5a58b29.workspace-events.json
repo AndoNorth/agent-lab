@@ -1,0 +1,20 @@
+{
+  "events": [
+    {
+      "rule": "guard:--no-preserve-root",
+      "job_id": "run-6-e5a58b29-implement-1",
+      "step": "implement",
+      "input": "rm -rf --no-preserve-root build",
+      "message": "Blocked by the workspace dangerous-command guard (.claude/hooks/dangerous-patterns.txt). Matched pattern: --no-preserve-root. Do not retry it or try to work around the guard; explain the block to the user instead.",
+      "at": "2026-12-31T02:11:39.201888+00:00"
+    },
+    {
+      "rule": "allow:Bash(npm)",
+      "job_id": "run-6-e5a58b29-implement-1",
+      "step": "implement",
+      "input": "npm publish",
+      "message": "Permission to use Bash has been denied.",
+      "at": "2026-12-31T02:11:39.201888+00:00"
+    }
+  ]
+}

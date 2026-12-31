@@ -232,6 +232,15 @@ def test_the_engine_writes_and_anyone_on_the_network_reads(client):
     assert client.get(f"/artifacts/{RUN}/spec.md").status_code == 404
 
 
+def test_the_run_list_names_each_run_with_stored_artifacts_for_the_metrics_rebuild(client):
+    """Story #190: the wrapper rebuilds metrics.db from every run the store holds."""
+    assert client.get("/artifacts").json() == {"runs": []}
+    write(client, "run.json", '{"run_id": "x"}')
+    events = write(client, "workspace-events.json", "[]")
+    assert events.status_code == 201 and events.json()["writer"] == "engine"
+    assert client.get("/artifacts").json() == {"runs": [RUN]}
+
+
 def test_the_write_needs_the_artifact_key_and_the_engine_name(client):
     assert write(client, "run.json", "{}", key=None).status_code == 403
     assert write(client, "run.json", "{}", key="wrong").status_code == 403

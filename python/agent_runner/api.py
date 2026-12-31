@@ -149,6 +149,10 @@ def create_app(
             raise ArtifactError(503, "artifact_store_unavailable")
         return found
 
+    @app.get("/artifacts")
+    def list_runs(request: Request):
+        return {"runs": store(request).runs()}
+
     @app.get("/artifacts/{run_id}")
     def list_artifacts(run_id: str, request: Request):
         return {"run_id": run_id, "artifacts": store(request).listing(run_id)}

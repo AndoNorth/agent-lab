@@ -1,0 +1,276 @@
+{
+  "run_id": "run-16-66d5cabf",
+  "engine_version": "0.0.0+g33d7ddb",
+  "recorded_at": "2026-12-31T02:11:32.802539+00:00",
+  "cost_usd": 0.0,
+  "decision_answers": 0,
+  "error": null,
+  "gate_actions": [
+    {
+      "action": "answer",
+      "at": "2026-12-31T02:11:26.423163+00:00",
+      "by": null
+    },
+    {
+      "action": "approve_plan",
+      "at": "2026-12-31T02:11:27.630104+00:00",
+      "by": null
+    },
+    {
+      "action": "approve_mr",
+      "at": "2026-12-31T02:11:32.015547+00:00",
+      "by": null
+    }
+  ],
+  "investigation_reworks": 0,
+  "outcome": "COMPLETED",
+  "owner": null,
+  "pipeline": "default",
+  "recommendation_overrides": 0,
+  "rounds": {
+    "implement": 0,
+    "plan": 1
+  },
+  "spec_revisions": 0,
+  "steps": [
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 312,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:24.087661+00:00",
+      "status": "done",
+      "step": "fetch_ticket",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 314,
+        "model": "mock/fixed",
+        "output_tokens": 50
+      },
+      "duration_ms": 512,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:24.743883+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 364,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 921,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:25.501909+00:00",
+      "status": "done",
+      "step": "answer",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": [
+        {
+          "answer": "The payment step, on every retry.",
+          "question": "Which part of checkout fails: the payment, the address or the confirmation?"
+        },
+        {
+          "answer": "The payment step, on every retry.",
+          "question": "How often does it fail, and what error does the customer see?"
+        },
+        {
+          "answer": "The payment step, on every retry.",
+          "question": "May the failed step be retried automatically?"
+        }
+      ],
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 445,
+        "model": "mock/fixed",
+        "output_tokens": 53
+      },
+      "duration_ms": 200,
+      "feedback": null,
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:26.696962+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 498,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 435,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:27.194223+00:00",
+      "status": "done",
+      "step": "approve_plan",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 0,
+        "job_id": "run-16-66d5cabf-implement-1",
+        "model": "fake",
+        "output_tokens": 0,
+        "tool_calls": 1,
+        "tool_use": {
+          "agents": {},
+          "calls": {
+            "write_file": 1
+          },
+          "errors": {},
+          "refused": {},
+          "refused_partial": true,
+          "scripts": {},
+          "skills": {}
+        },
+        "turns": 1
+      },
+      "duration_ms": 3185,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:27.950190+00:00",
+      "status": "done",
+      "step": "implement",
+      "tokens": 0,
+      "tool_use": {
+        "agents": {},
+        "calls": {
+          "write_file": 1
+        },
+        "errors": {},
+        "refused": {},
+        "refused_partial": true,
+        "scripts": {},
+        "skills": {}
+      }
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 332,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:31.135819+00:00",
+      "status": "done",
+      "step": "open_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 218,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:31.796847+00:00",
+      "status": "done",
+      "step": "review_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 361,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:32.015547+00:00",
+      "status": "done",
+      "step": "comment",
+      "tokens": 0,
+      "tool_use": null
+    }
+  ],
+  "ticket": {
+    "id": "16",
+    "key": "#16",
+    "labels": [
+      "sim:ambiguous",
+      "checkout",
+      "bug"
+    ],
+    "priority": "Low",
+    "project": "BUG",
+    "status": "ready",
+    "title": "BUG-404: Fix the flaky thing in checkout",
+    "type": "Bug",
+    "url": "http://mock-github.test/mock/sandbox/issues/16"
+  },
+  "ticket_id": "16",
+  "tokens": 862,
+  "workspace": {
+    "commit": "10f8e009a06ef1e6b55ff21dface072f3397c60a",
+    "inventory": {
+      "agents": [
+        "observer",
+        "worker"
+      ],
+      "guard_patterns": 12,
+      "hook_scripts": [
+        "deny-dangerous.sh"
+      ],
+      "pipelines": [
+        {
+          "agents": [
+            "worker"
+          ],
+          "id": "default"
+        }
+      ],
+      "scripts": [
+        "preflight.sh"
+      ],
+      "skills": [],
+      "verify": [
+        "npm test"
+      ]
+    },
+    "layer": "fixture"
+  }
+}

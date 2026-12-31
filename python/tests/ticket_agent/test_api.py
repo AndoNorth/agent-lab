@@ -1,10 +1,16 @@
+import json
+from datetime import datetime
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
+from n8n_integration.testing import FakeGateway, FakeRunner
 from ticket_agent.api import create_app
 from ticket_agent.budget import PRESETS, new_budget
 from ticket_agent.config import Settings
-from ticket_agent.models import ACTIONS, RunState, RunSummary, RunView
+from ticket_agent.metrics import MetricsStore
+from ticket_agent.models import ACTIONS, RunState, RunSummary, RunView, Step, StepRow, StepStatus
 from ticket_agent.service import (
     HarnessRefused,
     InvalidRequest,
@@ -688,3 +694,95 @@ def test_post_secrets_is_rate_limited_per_client(client):
     assert codes == [201, 201, 429]
     other = {**HEADERS, "X-Client-Id": "5.6.7.8"}
     assert client.post("/secrets", json={"value": "v"}, headers=other).status_code == 201
+
+
+# Metrics story 2 (#190): the wrapper's metrics routes, answered from the metrics database or a run's live view. The
+# record is a real run.json of a seeded mock-stack run, as in test_metrics.py.
+SEEDED_RUN = "run-6-e5a58b29"
+SEEDED_RECORD = (Path(__file__).parent / "runs" / f"{SEEDED_RUN}.json").read_text()
+
+
+@pytest.fixture
+def metrics(client) -> FakeRunner:
+    runner = FakeRunner()
+    client.app.state.metrics = MetricsStore()
+    client.app.state.runner = runner
+    client.app.state.gateway = FakeGateway()
+    return runner
+
+
+async def test_the_worker_indexes_a_run_and_its_metrics_then_answer_from_the_index(client, metrics):
+    await metrics.put_artifact(SEEDED_RUN, "run.json", SEEDED_RECORD, "end", "k")
+
+    indexed = client.post(f"/metrics/runs/{SEEDED_RUN}", headers=HEADERS)
+    run = client.get(f"/runs/{SEEDED_RUN}/metrics", headers=HEADERS)
+
+    assert indexed.status_code == 200 and indexed.json()["steps"] == 7
+    assert run.status_code == 200
+    assert (run.json()["outcome"], run.json()["source"]) == ("COMPLETED", "run_json")
+    assert client.post("/metrics/runs/run-9-aaaaaaaa", headers=HEADERS).status_code == 404
+
+
+def test_a_run_in_flight_answers_from_its_live_view(client, service, metrics):
+    view = RunView(RUN, RunState.AWAITING_PLAN_APPROVAL, new_budget("200k"))
+    view.steps = [
+        StepRow(Step.fetch_ticket, status=StepStatus.done, attempts=1, duration_ms=208),
+        StepRow(Step.plan, status=StepStatus.done, attempts=1, duration_ms=491, tokens=443),
+        StepRow(Step.approve_plan, status=StepStatus.waiting),
+    ]
+    view.budget.spent_tokens = 443
+    service.views[RUN] = view
+
+    body = client.get(f"/runs/{RUN}/metrics", headers=HEADERS).json()
+
+    assert (body["outcome"], body["source"]) == ("AWAITING_PLAN_APPROVAL", "step_rows")
+    assert [(s["step"], s["status"], s["job_id"]) for s in body["steps"]] == [
+        ("fetch_ticket", "done", None),
+        ("plan", "done", f"{RUN}-plan-1"),
+        ("approve_plan", "waiting", None),
+    ]
+    assert body["tokens"]["value"] == 443
+    assert client.get("/runs/run-NOPE-1-aaaaaaaa/metrics", headers=HEADERS).status_code == 404
+
+
+def test_a_metrics_group_outside_the_set_or_window_is_a_422_listing_the_allowed_values(
+    client, metrics
+):
+    group = client.get("/metrics/resources", headers=HEADERS)
+    window = client.get("/metrics/summary?window=2d", headers=HEADERS)
+
+    assert group.status_code == 422
+    assert group.json() == {
+        "error": "invalid_group",
+        "allowed": ["summary", "flow", "cost", "workspace"],
+    }
+    assert window.status_code == 422
+    assert window.json()["error"] == "invalid_window"
+    assert client.get("/metrics/flow", headers={}).status_code == 403
+
+
+async def test_the_summary_names_its_window_and_leaves_runs_in_flight_a_gap_when_unlisted(
+    client, service, metrics, monkeypatch
+):
+    recorded = datetime.fromisoformat(json.loads(SEEDED_RECORD)["recorded_at"]).timestamp()
+    client.app.state.metrics = MetricsStore(clock=lambda: recorded + 60)
+    await metrics.put_artifact(SEEDED_RUN, "run.json", SEEDED_RECORD, "end", "k")
+    client.post(f"/metrics/runs/{SEEDED_RUN}", headers=HEADERS)
+
+    async def temporal_down():
+        raise WorkerUnavailable()
+
+    monkeypatch.setattr(service, "list", temporal_down)
+    summary = client.get("/metrics/summary?window=1h", headers=HEADERS).json()
+
+    assert summary["window"] == "1h"
+    assert summary["cost"]["tokens"] == {
+        "value": 409,
+        "unit": "tokens",
+        "better": "down",
+        "source": "run_json",
+        "partial": False,
+        "window": "1h",
+    }
+    in_flight = summary["flow"]["runs_in_flight"]
+    assert in_flight["value"] is None and in_flight["partial"] is True

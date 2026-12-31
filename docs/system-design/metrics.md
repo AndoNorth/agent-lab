@@ -1,7 +1,7 @@
 ---
 status: draft
 date: 2026-12-30
-updated: 2026-12-30
+updated: 2026-12-31
 issues: [182]
 scope: [metrics, web, runner, gateway, workflow, workspace]
 ---
@@ -261,6 +261,11 @@ The newest kit adds a learning loop (`improve.py`, `flow_model.py`) and a guard 
 
 Recommendation: one SQLite file, `metrics.db`, written by the wrapper. The wrapper has no writable volume today (its compose service mounts only read-only seeds and pipelines, and the artifacts volume is the runner's), so story 2 adds a wrapper data volume.
 
+Built with story 2: the wrapper keeps `metrics.db` at `SFCT_METRICS_DB_PATH` on its `wrapper_data` volume (`python/ticket_agent/metrics.py`).
+The worker asks the wrapper to index a run each time it writes the run's `run.json` or `workspace-events.json`, and the wrapper reads both from the runner, so a lost request is caught up by the next one or by a rebuild.
+A new or outdated file is filled from every `run.json` in the artifact store when the wrapper starts, and `python -m ticket_agent.metrics rebuild` does the same by hand.
+A step's failure is counted under a fixed error kind matched on its `last_error`, such as `timeout`, `budget` or `git`, and `other` when none matches.
+
 | Table | One row per | Filled from |
 | ----- | ----------- | ----------- |
 | `runs` | Run | `run.json` when it is written, plus the live view while the run is in flight |
@@ -380,6 +385,8 @@ The captain answered all three: flow and cost first, 30 days with monthly snapsh
 ## Build stories
 
 Each is one pull request and works alone, in this order.
+Stories 1, 2, 6 and 7 are built, and shipped as one pull request: story 2 reads what story 1 records, and story 6's proof is a seeded run of story 7.
+Their values already carry `unit` and `better`, which story 13 asks of every endpoint.
 
 1. **Record the missing fields.** Step `cost_usd`, `started_at`, `last_error` and `detail` in `run.json`. Proof: a mock-stack run's `run.json` holds them.
 2. **Metrics database and flow and cost endpoints.** `metrics.db`, the writer, the rebuild command, `/metrics/flow`, `/metrics/cost`, `/runs/{run_id}/metrics` and `/metrics/summary` for those two groups, the `ledger_input_tokens` and `ledger_output_tokens` step columns, the wrapper data volume, and the n8n webhook for them. Proof: the endpoints answer on the mock stack after a run.

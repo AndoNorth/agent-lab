@@ -56,6 +56,11 @@ class FakeRunner:
         self.puts.append({"run_id": run_id, **version})
         return version
 
+    async def runs(self) -> list[str]:
+        if self.error is not None:
+            raise self.error
+        return sorted(self.stored)
+
     async def artifacts(self, run_id: str) -> list[dict]:
         if self.error is not None:
             raise self.error

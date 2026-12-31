@@ -1,0 +1,344 @@
+{
+  "run_id": "run-1-4cb56394",
+  "engine_version": "0.0.0+g33d7ddb",
+  "recorded_at": "2026-12-31T02:11:23.640907+00:00",
+  "cost_usd": 0.0,
+  "decision_answers": 0,
+  "error": null,
+  "gate_actions": [
+    {
+      "action": "reject_plan",
+      "at": "2026-12-31T02:11:11.643403+00:00",
+      "by": null
+    },
+    {
+      "action": "approve_plan",
+      "at": "2026-12-31T02:11:12.896835+00:00",
+      "by": null
+    },
+    {
+      "action": "request_changes",
+      "at": "2026-12-31T02:11:17.266145+00:00",
+      "by": null
+    },
+    {
+      "action": "approve_mr",
+      "at": "2026-12-31T02:11:22.691837+00:00",
+      "by": null
+    }
+  ],
+  "investigation_reworks": 0,
+  "outcome": "COMPLETED",
+  "owner": null,
+  "pipeline": "default",
+  "recommendation_overrides": 0,
+  "rounds": {
+    "implement": 0,
+    "plan": 0
+  },
+  "spec_revisions": 0,
+  "steps": [
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 208,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:09.389108+00:00",
+      "status": "done",
+      "step": "fetch_ticket",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 423,
+        "model": "mock/fixed",
+        "output_tokens": 20
+      },
+      "duration_ms": 491,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:09.854212+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 443,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 943,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:10.700109+00:00",
+      "status": "done",
+      "step": "approve_plan",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 451,
+        "model": "mock/fixed",
+        "output_tokens": 35
+      },
+      "duration_ms": 252,
+      "feedback": "Name the files the change touches.",
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:11.989058+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 486,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 264,
+      "feedback": null,
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:12.632183+00:00",
+      "status": "done",
+      "step": "approve_plan",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 0,
+        "job_id": "run-1-4cb56394-implement-1",
+        "model": "fake",
+        "output_tokens": 0,
+        "tool_calls": 1,
+        "tool_use": {
+          "agents": {},
+          "calls": {
+            "write_file": 1
+          },
+          "errors": {},
+          "refused": {},
+          "refused_partial": true,
+          "scripts": {},
+          "skills": {}
+        },
+        "turns": 1
+      },
+      "duration_ms": 3178,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:13.174177+00:00",
+      "status": "done",
+      "step": "implement",
+      "tokens": 0,
+      "tool_use": {
+        "agents": {},
+        "calls": {
+          "write_file": 1
+        },
+        "errors": {},
+        "refused": {},
+        "refused_partial": true,
+        "scripts": {},
+        "skills": {}
+      }
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 448,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:16.352890+00:00",
+      "status": "done",
+      "step": "open_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 126,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:17.139708+00:00",
+      "status": "done",
+      "step": "review_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 0,
+        "job_id": "run-1-4cb56394-implement-2",
+        "model": "fake",
+        "output_tokens": 0,
+        "tool_calls": 1,
+        "tool_use": {
+          "agents": {},
+          "calls": {
+            "write_file": 1
+          },
+          "errors": {},
+          "refused": {},
+          "refused_partial": true,
+          "scripts": {},
+          "skills": {}
+        },
+        "turns": 1
+      },
+      "duration_ms": 3163,
+      "feedback": "Add a test for the failure path.",
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:17.503510+00:00",
+      "status": "done",
+      "step": "implement",
+      "tokens": 0,
+      "tool_use": {
+        "agents": {},
+        "calls": {
+          "write_file": 1
+        },
+        "errors": {},
+        "refused": {},
+        "refused_partial": true,
+        "scripts": {},
+        "skills": {}
+      }
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 355,
+      "feedback": null,
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:20.667338+00:00",
+      "status": "done",
+      "step": "open_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 909,
+      "feedback": null,
+      "iteration": 2,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:21.782452+00:00",
+      "status": "done",
+      "step": "review_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 459,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:22.691837+00:00",
+      "status": "done",
+      "step": "comment",
+      "tokens": 0,
+      "tool_use": null
+    }
+  ],
+  "ticket": {
+    "id": "1",
+    "key": "#1",
+    "labels": [
+      "sim:medium",
+      "webhooks",
+      "reliability"
+    ],
+    "priority": "Medium",
+    "project": "HOOK",
+    "status": "ready",
+    "title": "HOOK-101: Add exponential backoff to outbound webhook delivery",
+    "type": "Story",
+    "url": "http://mock-github.test/mock/sandbox/issues/1"
+  },
+  "ticket_id": "1",
+  "tokens": 929,
+  "workspace": {
+    "commit": "10f8e009a06ef1e6b55ff21dface072f3397c60a",
+    "inventory": {
+      "agents": [
+        "observer",
+        "worker"
+      ],
+      "guard_patterns": 12,
+      "hook_scripts": [
+        "deny-dangerous.sh"
+      ],
+      "pipelines": [
+        {
+          "agents": [
+            "worker"
+          ],
+          "id": "default"
+        }
+      ],
+      "scripts": [
+        "preflight.sh"
+      ],
+      "skills": [],
+      "verify": [
+        "npm test"
+      ]
+    },
+    "layer": "fixture"
+  }
+}

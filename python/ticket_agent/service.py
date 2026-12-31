@@ -40,7 +40,7 @@ _TICKET_ID = re.compile(TICKET_ID)
 _CLAUDE_MODEL = re.compile(r"[A-Za-z0-9._:/][A-Za-z0-9._:/-]{0,63}")
 # A short label: letters, digits and . _ - @ and spaces, so it is safe to show and never looks like markup.
 _OWNER = re.compile(r"[A-Za-z0-9._@ -]{1,40}")
-_RUN_ID = re.compile(rf"run-{TICKET_ID}-[0-9a-f]{{8}}")
+RUN_ID = re.compile(rf"run-{TICKET_ID}-[0-9a-f]{{8}}")
 # A run list shows the most recent runs, and every run that is still going even when it is older.
 LIST_RECENT = 50
 LIST_RUNNING_MAX = 50
@@ -456,7 +456,7 @@ class RunService:
             return False
 
     async def get(self, run_id: str) -> RunView | None:
-        if not _RUN_ID.fullmatch(run_id):
+        if not RUN_ID.fullmatch(run_id):
             return None
         handle = self._client.get_workflow_handle(run_id)
         try:
@@ -566,7 +566,7 @@ class RunService:
 
     async def artifacts(self, run_id: str) -> list[dict] | None:
         """The artifacts a run has, from the runner. None means the run does not exist."""
-        if not _RUN_ID.fullmatch(run_id) or await self.get(run_id) is None:
+        if not RUN_ID.fullmatch(run_id) or await self.get(run_id) is None:
             return None
         if self._runner is None:
             return []
@@ -577,7 +577,7 @@ class RunService:
 
     async def artifact(self, run_id: str, name: str, version: int | None) -> dict | None:
         """One artifact version with its content. None means the run or the artifact does not exist."""
-        if not _RUN_ID.fullmatch(run_id) or await self.get(run_id) is None or self._runner is None:
+        if not RUN_ID.fullmatch(run_id) or await self.get(run_id) is None or self._runner is None:
             return None
         try:
             return await self._runner.artifact(run_id, name, version)
@@ -588,7 +588,7 @@ class RunService:
         """Applies an action through the workflow's `act` update. None means the run does not exist."""
         if action not in ACTIONS:
             raise InvalidRequest("unknown_action")
-        if not _RUN_ID.fullmatch(run_id):
+        if not RUN_ID.fullmatch(run_id):
             return None
         # An update to a run nobody is polling for would wait for a worker that is not there.
         if self._check_worker and not await self._worker_online():

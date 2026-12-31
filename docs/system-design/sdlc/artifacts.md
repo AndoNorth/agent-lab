@@ -1,8 +1,8 @@
 ---
 status: draft
 date: 2026-11-28
-updated: 2026-12-30
-issues: [68, 73]
+updated: 2026-12-31
+issues: [68, 73, 194]
 scope: [artifacts, runner, workflow]
 ---
 
@@ -19,7 +19,7 @@ The framework is in [README.md](README.md), and a pipeline links here for the in
 | Preflight | the ticket from the tracker (not a store artifact) | `preflight.json` |
 | Investigate | `preflight.json`; `feedback.vN.json` on a rerun | `investigation.md` |
 | Shape | `investigation.md`, `preflight.json`; `answers.vN.json`, `decisions.json` and `feedback.vN.json` on later rounds; `.factory/in-flight.json` (staged, read only) | `decisions.json`, `spec.json` and `figures/` (proposed), `spec.md`, `plan.md` when a plan is written |
-| Execute | `spec.json` when written, else `spec.md` (its `factory` block), `plan.md` when written, `preflight.json` for the base commit | the change (a branch in git, not a store artifact), `execution.md`, the trace |
+| Execute | `spec.json` when written, else `spec.md` (its `factory` block), `plan.md` when written, `preflight.json` for the base commit | the change (a branch in git, not a store artifact), `execution.md`, the trace, `workspace-events.json` when a job met a refusal |
 | Close | `spec.md`, `execution.md`, the branch | `validation.md`, `review.md` when a review ran, `summary.md`, `run.json` |
 
 A phase may not start until the artifacts it reads exist, and the engine checks that at run time as well as at load.
@@ -49,8 +49,8 @@ A team may add artifacts under its own prefix, such as `team-frontend/visual-dif
 | `validation.md` | close | session | proposed | The test plan if any, and the results. |
 | `review.md` | close | session | proposed | The findings of a review, when one ran. |
 | `summary.md` | close | session | proposed | Intent, validation and risk. It becomes the merge request description. |
-| `run.json` | close | engine | designed | Base SHA, engine version, the workspace build (layer, source commit, tool inventory), steps with the agent each names, their durations and the feedback or answers that started each rerun, rounds, gate actions and who took them, tokens, outcome. |
-| `workspace-events.json` | close | engine | proposed | Example refusals of the run, the first three per rule from each job, built from the job traces before they expire. It counts none: refusals are counted in each job's `tool_use` map. Read by the metrics API. |
+| `run.json` | close | engine | designed | Base SHA, engine version, the workspace build (layer, source commit, tool inventory), steps with the agent each names, their start, duration, attempts, tokens, cost and error, the feedback or answers that started each rerun, rounds, gate actions and who took them, tokens, outcome, and when the record was written. Indexed by the metrics database. |
+| `workspace-events.json` | execute | engine | built | Example refusals of the run, the first three per rule from each harness job, each with the job, step, the refused input and the refusal's text. The worker writes a new version after each job that met a refusal. It counts none: refusals are counted in each job's `tool_use` map. Read by the metrics API. |
 
 ## Declaring inputs and outputs in a pipeline
 

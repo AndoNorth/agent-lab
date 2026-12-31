@@ -1,0 +1,796 @@
+"""The metrics database: one SQLite file the wrapper keeps as an index of each run's `run.json`.
+
+`run.json` is the record and this file is an index of it. The worker asks the wrapper to index a run each time it
+writes the run's record, and `python -m ticket_agent.metrics rebuild` refills the file from the runner's artifact
+store. A run still in flight is read from its live view. The metric groups, their sources and the rules every value
+follows are in docs/system-design/metrics.md.
+"""
+
+import argparse
+import asyncio
+import json
+import logging
+import math
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+
+from n8n_integration.errors import IntegrationError
+from n8n_integration.gateway import GatewayCaller
+from n8n_integration.runner import JobRunner
+
+log = logging.getLogger(__name__)
+
+# The tables are an index of `run.json`, so a change to them bumps this, drops them and rebuilds them from the
+# artifact store instead of migrating rows.
+SCHEMA_VERSION = 1
+
+SCHEMA = """
+CREATE TABLE runs (
+  run_id TEXT PRIMARY KEY,
+  ticket_id TEXT,
+  ticket_key TEXT,
+  owner TEXT,
+  pipeline TEXT,
+  outcome TEXT NOT NULL,
+  started_at TEXT,
+  recorded_at TEXT NOT NULL,
+  recorded_ts REAL NOT NULL,
+  tokens INTEGER NOT NULL,
+  cost_usd REAL NOT NULL,
+  send_backs INTEGER NOT NULL,
+  question_rounds INTEGER NOT NULL,
+  retried INTEGER NOT NULL,
+  steps_complete INTEGER NOT NULL
+);
+CREATE INDEX runs_recorded ON runs (recorded_ts);
+CREATE TABLE steps (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  step TEXT NOT NULL,
+  iteration INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  attempts INTEGER NOT NULL,
+  started_at TEXT,
+  duration_ms INTEGER,
+  tokens INTEGER NOT NULL,
+  cost_usd REAL,
+  last_error TEXT,
+  error_kind TEXT,
+  job_id TEXT,
+  model TEXT,
+  input_tokens INTEGER,
+  output_tokens INTEGER,
+  ledger_input_tokens INTEGER,
+  ledger_output_tokens INTEGER,
+  PRIMARY KEY (run_id, seq)
+);
+CREATE TABLE workspace_events (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  rule TEXT NOT NULL,
+  job_id TEXT,
+  step TEXT,
+  input TEXT,
+  message TEXT,
+  at TEXT,
+  PRIMARY KEY (run_id, seq)
+);
+"""
+
+WINDOWS = {"1h": 3600, "24h": 86_400, "7d": 7 * 86_400, "30d": 30 * 86_400, "90d": 90 * 86_400}
+COST_BY = ("run", "step")
+GROUPS = ("summary", "flow", "cost", "workspace")
+# Every gate is a row of its own, whose duration is the wait for a person.
+GATES = (
+    "approve_investigation",
+    "answer_decisions",
+    "approve_spec",
+    "approve_plan",
+    "answer",
+    "review_mr",
+)
+STEP_ORDER = (
+    "fetch_ticket",
+    "preflight",
+    "prepare",
+    "investigate",
+    "approve_investigation",
+    "shape",
+    "answer_decisions",
+    "approve_spec",
+    "plan",
+    "answer",
+    "approve_plan",
+    "implement",
+    "open_mr",
+    "watch_ci",
+    "review_mr",
+    "comment",
+)
+SEND_BACKS = ("reject_plan", "request_changes")
+ENDED = ("COMPLETED", "CANCELLED")
+# The steps whose job may call a model through the gateway, so their ledger total is looked up.
+MODEL_STEPS = ("plan", "investigate", "shape", "implement")
+# Every open state not named here waits on a person: the gates, a pause, an exceeded budget and a failed run.
+IN_FLIGHT = {"RUNNING": "running", "AWAITING_MR_REVIEW": "in_review", "UNKNOWN": "unknown"}
+# The error kinds a failed row is counted under, matched in order on its `last_error`, which holds the workflow's or the
+# runner's own message. Free text is never grouped.
+ERROR_KINDS = (
+    ("cancelled", re.compile(r"^Cancelled$")),
+    ("budget", re.compile(r"^Stopped: budget|token allowance is spent")),
+    ("rate_limit", re.compile(r"shared inference limit")),
+    ("timeout", re.compile(r"timed out|did not finish within|timeout", re.I)),
+    ("job_lost", re.compile(r"job \S+ is (lost|cancelled)")),
+    ("no_changes", re.compile(r"without changing any file")),
+    ("questions", re.compile(r"asked for input")),
+    ("git", re.compile(r"\bgit\b", re.I)),
+    ("validation", re.compile(r"failed validation|invalid|refused", re.I)),
+)
+RECENT_RUNS = 100
+LATEST = 10
+
+
+class InvalidQuery(ValueError):
+    """A query value outside its allowed set, answered as a 422 that lists the allowed values."""
+
+    def __init__(self, error: str, allowed: Iterable[str]) -> None:
+        super().__init__(error)
+        self.error = error
+        self.allowed = list(allowed)
+
+
+def window_s(window: str) -> int:
+    if window not in WINDOWS:
+        raise InvalidQuery("invalid_window", WINDOWS)
+    return WINDOWS[window]
+
+
+def metric(value, unit: str, better: str, source: str, partial: bool = False, **extra) -> dict:
+    """One number as every endpoint answers it: its unit, which way is better, where it came from, and whether part
+    of the window had no data for it, so a gap reads as a gap and never as zero."""
+    return {
+        "value": value,
+        "unit": unit,
+        "better": better,
+        "source": source,
+        "partial": partial,
+        **extra,
+    }
+
+
+def error_kind(step: str, status: str, last_error: str | None) -> str | None:
+    if status != "failed":
+        return None
+    if step == "preflight":
+        return "preflight"
+    for kind, pattern in ERROR_KINDS:
+        if last_error and pattern.search(last_error):
+            return kind
+    return "other"
+
+
+def job_id_of(run_id: str, row: dict) -> str | None:
+    """The row's job id: the one its detail names, or for a model step the `<run_id>-<step>-<n>` the workflow gives
+    every model-backed row, `n` counting the step's rows up to and including this one, which is its iteration."""
+    named = (row.get("detail") or {}).get("job_id")
+    if named:
+        return named
+    if row.get("step") in MODEL_STEPS:
+        return f"{run_id}-{row['step']}-{row.get('iteration', 1)}"
+    return None
+
+
+def _percentile(values: list[int], share: float) -> int | None:
+    """Nearest rank: the smallest value at or above `share` of the values."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+def _ts(value) -> float | None:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
+
+
+def _order(step: str) -> int:
+    return STEP_ORDER.index(step) if step in STEP_ORDER else len(STEP_ORDER)
+
+
+class MetricsStore:
+    """The runs, their step rows and their example refusals, in SQLite on the wrapper's data volume."""
+
+    def __init__(self, path: str = ":memory:", clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        # True when the tables were made just now, so the wrapper fills them from the artifact store.
+        self.fresh = self._migrate()
+
+    def _migrate(self) -> bool:
+        with self._lock, self._db:
+            self._db.execute(
+                "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            row = self._db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
+            if row and row[0] == str(SCHEMA_VERSION):
+                return False
+            for table in ("runs", "steps", "workspace_events"):
+                self._db.execute(f"DROP TABLE IF EXISTS {table}")
+            self._db.executescript(SCHEMA)
+            self._db.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+        return True
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    def clear(self) -> None:
+        with self._lock, self._db:
+            for table in ("runs", "steps", "workspace_events"):
+                self._db.execute(f"DELETE FROM {table}")
+
+    # -- writing -----------------------------------------------------------------------------------
+
+    def index(
+        self,
+        run_id: str,
+        record: dict | None,
+        events: list[dict],
+        ledger: dict[str, dict] | None = None,
+        recorded_ts: float | None = None,
+    ) -> dict:
+        """Replaces what the database holds for one run with its `run.json` and its workspace events.
+
+        `ledger` maps a job id to the gateway's totals for it, for the rows of gateway-routed jobs.
+        """
+        ledger = ledger or {}
+        rows = list((record or {}).get("steps") or [])
+        with self._lock, self._db:
+            for table in ("runs", "steps", "workspace_events"):
+                self._db.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
+            if record is not None:
+                self._db.execute(
+                    "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    self._run_row(run_id, record, rows, recorded_ts),
+                )
+                self._db.executemany(
+                    "INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [self._step_row(run_id, seq, r, ledger) for seq, r in enumerate(rows)],
+                )
+            self._db.executemany(
+                "INSERT INTO workspace_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        run_id,
+                        seq,
+                        str(e.get("rule") or ""),
+                        e.get("job_id"),
+                        e.get("step"),
+                        e.get("input")
+                        if isinstance(e.get("input"), str)
+                        else json.dumps(e.get("input")),
+                        e.get("message"),
+                        e.get("at"),
+                    )
+                    for seq, e in enumerate(events)
+                    if e.get("rule")
+                ],
+            )
+        return {"run_id": run_id, "steps": len(rows) if record else 0, "events": len(events)}
+
+    def _run_row(
+        self, run_id: str, record: dict, rows: list[dict], recorded_ts: float | None
+    ) -> tuple:
+        ts = _ts(record.get("recorded_at")) or recorded_ts or self._clock()
+        ticket = record.get("ticket") or {}
+        actions = [g.get("action") for g in record.get("gate_actions") or []]
+        return (
+            run_id,
+            record.get("ticket_id"),
+            ticket.get("key") or record.get("ticket_id"),
+            record.get("owner"),
+            record.get("pipeline"),
+            str(record.get("outcome") or "UNKNOWN"),
+            rows[0].get("started_at") if rows else None,
+            _iso(ts),
+            ts,
+            int(record.get("tokens") or 0),
+            float(record.get("cost_usd") or 0.0),
+            sum(a in SEND_BACKS for a in actions),
+            sum(int(n or 0) for n in (record.get("rounds") or {}).values()),
+            int(any(int(r.get("attempts") or 0) > 1 for r in rows)),
+            # Records from before story 1 carry no step cost, start time or error, so their values are partial.
+            int(bool(rows) and all("cost_usd" in r for r in rows)),
+        )
+
+    @staticmethod
+    def _step_row(run_id: str, seq: int, row: dict, ledger: dict[str, dict]) -> tuple:
+        detail = row.get("detail") or {}
+        job_id = job_id_of(run_id, row)
+        used = ledger.get(job_id or "")
+        step, status = str(row.get("step")), str(row.get("status"))
+        return (
+            run_id,
+            seq,
+            step,
+            int(row.get("iteration") or 1),
+            status,
+            int(row.get("attempts") or 0),
+            row.get("started_at"),
+            row.get("duration_ms"),
+            int(row.get("tokens") or 0),
+            row.get("cost_usd"),
+            row.get("last_error"),
+            error_kind(step, status, row.get("last_error")),
+            job_id,
+            detail.get("model"),
+            detail.get("input_tokens"),
+            detail.get("output_tokens"),
+            used["input_tokens"] if used else None,
+            used["output_tokens"] if used else None,
+        )
+
+    # -- reading -----------------------------------------------------------------------------------
+
+    def _since(self, window: str, now: float | None) -> float:
+        return (now if now is not None else self._clock()) - window_s(window)
+
+    def _runs(self, since: float) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(
+                "SELECT * FROM runs WHERE recorded_ts >= ? ORDER BY recorded_ts DESC", (since,)
+            ).fetchall()
+
+    def _steps(self, since: float) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(
+                "SELECT s.*, r.steps_complete FROM steps s JOIN runs r USING (run_id)"
+                " WHERE r.recorded_ts >= ? ORDER BY r.recorded_ts, s.seq",
+                (since,),
+            ).fetchall()
+
+    def known(self, run_id: str) -> bool:
+        with self._lock:
+            return bool(
+                self._db.execute("SELECT 1 FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            )
+
+    def flow(
+        self, window: str, live: list[tuple[str, str]] | None, now: float | None = None
+    ) -> dict:
+        """Runs in flight from the live view, and step times, gate waits, loops and first-pass success from the
+        records written in the window. `live` is each listed run's id and state, None when they could not be read."""
+        runs = self._runs(self._since(window, now))
+        steps = self._steps(self._since(window, now))
+        ended = [r for r in runs if r["outcome"] in ENDED]
+        first_pass = [
+            r
+            for r in ended
+            if r["outcome"] == "COMPLETED" and not r["send_backs"] and not r["retried"]
+        ]
+        ci_fixes = sum(1 for s in steps if s["step"] == "watch_ci" and s["iteration"] > 1)
+        return {
+            "window": window,
+            "runs": metric(len(runs), "count", "neither", "run_json"),
+            "runs_in_flight": _in_flight(live),
+            # A retry that succeeded leaves no trace until per-attempt rows exist (story 15), so the share counts
+            # only the retries that failed every attempt and is partial.
+            "first_pass_success": metric(
+                round(len(first_pass) / len(ended), 4) if ended else None,
+                "share",
+                "up",
+                "run_json",
+                partial=True,
+                ended_runs=len(ended),
+            ),
+            "send_backs": _loop_totals(sum(r["send_backs"] for r in runs), len(runs)),
+            "question_rounds": _loop_totals(sum(r["question_rounds"] for r in runs), len(runs)),
+            "ci_fix_attempts": _loop_totals(ci_fixes, len(runs)),
+            "step_time": _durations(steps, gates=False),
+            "gate_waits": _durations(steps, gates=True),
+        }
+
+    def cost(self, window: str, by: str = "run", now: float | None = None) -> dict:
+        if by not in COST_BY:
+            raise InvalidQuery("invalid_by", COST_BY)
+        since = self._since(window, now)
+        runs = self._runs(since)
+        steps = self._steps(since)
+        cost = round(sum(r["cost_usd"] for r in runs), 6)
+        answer = {
+            "window": window,
+            "by": by,
+            "runs": metric(len(runs), "count", "neither", "run_json"),
+            "tokens": metric(sum(r["tokens"] for r in runs), "tokens", "down", "run_json"),
+            "cost_usd": metric(cost, "usd", "down", "run_json"),
+            "cost_per_run": metric(
+                round(cost / len(runs), 6) if runs else None, "usd", "down", "run_json"
+            ),
+        }
+        if by == "run":
+            by_run: dict[str, list[sqlite3.Row]] = {}
+            for s in steps:
+                by_run.setdefault(s["run_id"], []).append(s)
+            answer["per_run"] = [
+                {
+                    "run_id": r["run_id"],
+                    "ticket_key": r["ticket_key"],
+                    "outcome": r["outcome"],
+                    "recorded_at": r["recorded_at"],
+                    "tokens": metric(r["tokens"], "tokens", "down", "run_json"),
+                    "cost_usd": metric(round(r["cost_usd"], 6), "usd", "down", "run_json"),
+                    "ledger_tokens": metric(
+                        _ledger_total(by_run.get(r["run_id"], [])), "tokens", "down", "ledger"
+                    ),
+                }
+                for r in runs[:RECENT_RUNS]
+            ]
+        else:
+            answer["per_step"] = _per_step(steps)
+        return answer
+
+    def summary(
+        self, window: str, live: list[tuple[str, str]] | None, now: float | None = None
+    ) -> dict:
+        """The headline numbers of the flow and cost groups, each naming its window."""
+        flow = self.flow(window, live, now)
+        cost = self.cost(window, "run", now)
+
+        def windowed(value: dict) -> dict:
+            return {**value, "window": window}
+
+        return {
+            "window": window,
+            "flow": {
+                "runs_in_flight": windowed(flow["runs_in_flight"]["total"]),
+                "first_pass_success": windowed(flow["first_pass_success"]),
+                "send_backs_per_run": windowed(flow["send_backs"]["per_run"]),
+            },
+            "cost": {
+                "tokens": windowed(cost["tokens"]),
+                "cost_usd": windowed(cost["cost_usd"]),
+                "cost_per_run": windowed(cost["cost_per_run"]),
+            },
+        }
+
+    def run(self, run_id: str) -> dict | None:
+        """One indexed run with its steps, or None when the run is not in the database."""
+        with self._lock:
+            run = self._db.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+            steps = self._db.execute(
+                "SELECT * FROM steps WHERE run_id = ? ORDER BY seq", (run_id,)
+            ).fetchall()
+        if run is None:
+            return None
+        rows = [
+            {
+                k: s[k]
+                for k in (
+                    "step",
+                    "iteration",
+                    "status",
+                    "attempts",
+                    "started_at",
+                    "duration_ms",
+                    "tokens",
+                    "cost_usd",
+                    "last_error",
+                    "job_id",
+                    "ledger_input_tokens",
+                    "ledger_output_tokens",
+                )
+            }
+            for s in steps
+        ]
+        return run_answer(
+            run_id,
+            run["outcome"],
+            "run_json",
+            rows,
+            run["tokens"],
+            run["cost_usd"],
+            partial=not run["steps_complete"],
+            recorded_at=run["recorded_at"],
+        )
+
+    def workspace(self, window: str, now: float | None = None) -> dict:
+        """Pipeline use, example refusals by rule, preflight failures and failure reasons by step."""
+        since = self._since(window, now)
+        runs = self._runs(since)
+        steps = self._steps(since)
+        with self._lock:
+            events = self._db.execute(
+                "SELECT e.* FROM workspace_events e LEFT JOIN runs r USING (run_id)"
+                " WHERE COALESCE(r.recorded_ts, ?) >= ? ORDER BY e.at DESC, e.run_id, e.seq",
+                (self._clock(), since),
+            ).fetchall()
+        partial = any(not r["steps_complete"] for r in runs)
+        pipelines: dict[str, int] = {}
+        for r in runs:
+            name = r["pipeline"] or "built-in"
+            pipelines[name] = pipelines.get(name, 0) + 1
+        rules: dict[str, list[dict]] = {}
+        for e in events:
+            rules.setdefault(e["rule"], []).append(
+                {k: e[k] for k in ("run_id", "job_id", "step", "input", "message", "at")}
+            )
+        preflight = [s for s in steps if s["error_kind"] == "preflight"]
+        reasons: dict[tuple[str, str], int] = {}
+        for s in steps:
+            if s["error_kind"] and s["error_kind"] != "cancelled":
+                reasons[(s["step"], s["error_kind"])] = (
+                    reasons.get((s["step"], s["error_kind"]), 0) + 1
+                )
+        return {
+            "window": window,
+            "pipelines": [
+                {"pipeline": name, "runs": metric(n, "count", "neither", "run_json")}
+                for name, n in sorted(pipelines.items(), key=lambda kv: (-kv[1], kv[0]))
+            ],
+            # Refusals are counted once, in each job's `tool_use` map. Story 13 reads the counts from its table, and
+            # until then a rule's count is a gap and only its example texts are served.
+            "refusals": [
+                {
+                    "rule": rule,
+                    "count": metric(None, "count", "down", "tool_use", partial=True),
+                    "examples": examples[:LATEST],
+                }
+                for rule, examples in sorted(rules.items())
+            ],
+            "preflight_failures": {
+                "count": metric(len(preflight), "count", "down", "run_json", partial=partial),
+                "latest": [
+                    {
+                        "run_id": s["run_id"],
+                        "started_at": s["started_at"],
+                        "last_error": s["last_error"],
+                    }
+                    for s in reversed(preflight[-LATEST:])
+                ],
+            },
+            "failure_reasons": [
+                {
+                    "step": step,
+                    "kind": kind,
+                    "rows": metric(n, "count", "down", "run_json", partial=partial),
+                }
+                for (step, kind), n in sorted(
+                    reasons.items(), key=lambda kv: (_order(kv[0][0]), -kv[1], kv[0][1])
+                )
+            ],
+        }
+
+
+def run_answer(
+    run_id: str,
+    outcome: str,
+    source: str,
+    rows: list[dict],
+    tokens: int,
+    cost_usd: float,
+    *,
+    partial: bool = False,
+    recorded_at: str | None = None,
+) -> dict:
+    """One run's metrics, from the index or from its live view: its steps, gate waits, totals and ledger total."""
+    ledger_in = [r["ledger_input_tokens"] for r in rows if r.get("ledger_input_tokens") is not None]
+    ledger_out = [
+        r["ledger_output_tokens"] for r in rows if r.get("ledger_output_tokens") is not None
+    ]
+    return {
+        "run_id": run_id,
+        "outcome": outcome,
+        "source": source,
+        "recorded_at": recorded_at,
+        "steps": rows,
+        "gate_waits": [
+            {"step": r["step"], "iteration": r["iteration"], "duration_ms": r["duration_ms"]}
+            for r in rows
+            if r["step"] in GATES and r.get("duration_ms") is not None
+        ],
+        "tokens": metric(tokens, "tokens", "down", source),
+        "cost_usd": metric(round(cost_usd, 6), "usd", "down", source, partial=partial),
+        "ledger": {
+            "input_tokens": metric(sum(ledger_in), "tokens", "down", "ledger"),
+            "output_tokens": metric(sum(ledger_out), "tokens", "down", "ledger"),
+        }
+        if ledger_in or ledger_out
+        else None,
+        # The host sampler is a later story: until it reports, a run has no resource peak.
+        "resource_peak": None,
+        "sampler": "offline",
+    }
+
+
+def _in_flight(live: list[tuple[str, str]] | None) -> dict:
+    buckets = {"running": 0, "waiting_on_you": 0, "in_review": 0, "unknown": 0}
+    for _, state in live or []:
+        if state in ENDED:
+            continue
+        buckets[IN_FLIGHT.get(state, "waiting_on_you")] += 1
+    unread = live is None
+    answer = {
+        name: metric(None if unread else n, "count", "neither", "step_rows", partial=unread)
+        for name, n in buckets.items()
+    }
+    answer["total"] = metric(
+        None if unread else sum(buckets.values()), "count", "neither", "step_rows", partial=unread
+    )
+    return answer
+
+
+def _loop_totals(total: int, runs: int) -> dict:
+    return {
+        "total": metric(total, "count", "down", "run_json"),
+        "per_run": metric(round(total / runs, 4) if runs else None, "count", "down", "run_json"),
+    }
+
+
+def _durations(steps: list[sqlite3.Row], *, gates: bool) -> list[dict]:
+    found: dict[str, list[int]] = {}
+    for s in steps:
+        if (s["step"] in GATES) == gates and s["duration_ms"] is not None:
+            found.setdefault(s["step"], []).append(s["duration_ms"])
+    answer = []
+    for step in sorted(found, key=_order):
+        values = found[step]
+        entry = {
+            "step": step,
+            "rows": len(values),
+            "p50_ms": metric(_percentile(values, 0.5), "ms", "down", "run_json"),
+            "p90_ms": metric(_percentile(values, 0.9), "ms", "down", "run_json"),
+        }
+        if gates:
+            entry["total_ms"] = metric(sum(values), "ms", "down", "run_json")
+        answer.append(entry)
+    return answer
+
+
+def _ledger_total(steps: list[sqlite3.Row]) -> int | None:
+    found = [
+        (s["ledger_input_tokens"] or 0) + (s["ledger_output_tokens"] or 0)
+        for s in steps
+        if s["ledger_input_tokens"] is not None
+    ]
+    return sum(found) if found else None
+
+
+def _per_step(steps: list[sqlite3.Row]) -> list[dict]:
+    grouped: dict[str, list[sqlite3.Row]] = {}
+    for s in steps:
+        grouped.setdefault(s["step"], []).append(s)
+    answer = []
+    for step in sorted(grouped, key=_order):
+        rows = grouped[step]
+        ledger = [s for s in rows if s["ledger_input_tokens"] is not None]
+        answer.append(
+            {
+                "step": step,
+                "rows": len(rows),
+                "tokens": metric(sum(s["tokens"] for s in rows), "tokens", "down", "run_json"),
+                "cost_usd": metric(
+                    round(sum(s["cost_usd"] or 0.0 for s in rows), 6),
+                    "usd",
+                    "down",
+                    "run_json",
+                    partial=any(not s["steps_complete"] for s in rows),
+                ),
+                "ledger_input_tokens": metric(
+                    sum(s["ledger_input_tokens"] for s in ledger) if ledger else None,
+                    "tokens",
+                    "down",
+                    "ledger",
+                ),
+                "ledger_output_tokens": metric(
+                    sum(s["ledger_output_tokens"] for s in ledger) if ledger else None,
+                    "tokens",
+                    "down",
+                    "ledger",
+                ),
+            }
+        )
+    return answer
+
+
+# -- filling the database ------------------------------------------------------------------------
+
+
+async def _content(runner: JobRunner, run_id: str, name: str) -> tuple[dict | None, float | None]:
+    found = await runner.artifact(run_id, name)
+    if not found:
+        return None, None
+    return json.loads(found["content"]), found.get("at")
+
+
+async def index_run(
+    store: MetricsStore, runner: JobRunner, gateway: GatewayCaller | None, run_id: str
+) -> dict | None:
+    """Reads a run's `run.json` and `workspace-events.json` from the runner and indexes them. The gateway's totals
+    are copied onto the rows of the jobs it counted. None when the runner holds neither artifact for the run."""
+    record, recorded_ts = await _content(runner, run_id, "run.json")
+    if record is not None and "outcome" not in record:
+        # Only what the prepare step pinned: the run has not written its record yet.
+        record = None
+    events_body, _ = await _content(runner, run_id, "workspace-events.json")
+    events = list((events_body or {}).get("events") or [])
+    if record is None and not events:
+        return None
+    ledger: dict[str, dict] = {}
+    if gateway is not None and record is not None:
+        jobs = {
+            job_id_of(run_id, r) for r in record.get("steps") or [] if r.get("step") in MODEL_STEPS
+        }
+        for job_id in sorted(j for j in jobs if j):
+            try:
+                used = await gateway.usage(run_id, job_id)
+            except IntegrationError as err:
+                log.warning("no ledger total for %s: %s", job_id, err)
+                continue
+            if used.get("requests"):
+                ledger[job_id] = used
+    return store.index(run_id, record, events, ledger, recorded_ts)
+
+
+async def rebuild(store: MetricsStore, runner: JobRunner, gateway: GatewayCaller | None) -> int:
+    """Indexes every run the artifact store holds, and only those. Returns how many runs were indexed."""
+    run_ids = await runner.runs()
+    # Cleared only once the list is read, so an unreachable runner leaves the index as it was.
+    store.clear()
+    count = 0
+    for run_id in run_ids:
+        try:
+            if await index_run(store, runner, gateway, run_id):
+                count += 1
+        except (IntegrationError, ValueError) as err:
+            log.warning("could not index %s: %s", run_id, err)
+    return count
+
+
+async def _rebuild_from_env() -> int:
+    from n8n_integration.gateway import GatewayClient
+    from n8n_integration.runner import RunnerClient
+    from ticket_agent.config import Settings
+
+    settings = Settings.from_env()
+    store = MetricsStore(settings.metrics_db_path or ":memory:")
+    gateway = (
+        GatewayClient(settings.inference_url, settings.integration_key)
+        if settings.integration_key
+        else None
+    )
+    try:
+        return await rebuild(store, RunnerClient(settings.runner_url), gateway)
+    finally:
+        store.close()
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m ticket_agent.metrics")
+    parser.add_argument("command", choices=["rebuild"], help="rebuild: index every run.json again")
+    parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+    print(f"indexed {asyncio.run(_rebuild_from_env())} runs")
+
+
+if __name__ == "__main__":
+    main()

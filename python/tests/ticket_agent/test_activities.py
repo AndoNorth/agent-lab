@@ -5,6 +5,7 @@ import pytest
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
+from agent_runner.harness.fake import GUARD_MESSAGE, GUARDED_COMMAND, UNLISTED_COMMAND
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeGateway, FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities, hint_paths
@@ -255,6 +256,55 @@ async def test_implement_returns_a_failed_job_as_a_result_not_an_exception():
     result = await run(acts(FakeIntegrationClient(), FakeRunner(failed)).implement, *job_args())
 
     assert result["failure"]["reason"] == "timeout"
+
+
+# What the runner puts on a `sim:refusal` ticket's implement job, see agent_runner.harness.fake.
+REFUSALS = [
+    {"rule": "guard:--no-preserve-root", "input": GUARDED_COMMAND, "message": GUARD_MESSAGE},
+    {
+        "rule": "allow:Bash(npm)",
+        "input": UNLISTED_COMMAND,
+        "message": "Permission to use Bash has been denied.",
+    },
+]
+
+
+def stored_events(runner: FakeRunner) -> list[tuple]:
+    body = json.loads(runner.stored["run-HOOK-102-aaaaaaaa"]["workspace-events.json"]["content"])
+    return [(e["rule"], e["job_id"], e["step"], e["input"], e["message"]) for e in body["events"]]
+
+
+async def test_a_jobs_example_refusals_go_to_the_runs_workspace_events_and_not_to_the_workflow(
+    job_result,
+):
+    """Metrics story 6 (#194): the worker stores each job's example refusals, and the workflow never holds the texts."""
+    runner = FakeRunner(lambda job: {**job_result(job), "refusal_examples": REFUSALS})
+
+    result = await run(
+        acts(FakeIntegrationClient(), runner, artifact_key="k").implement, *job_args()
+    )
+
+    assert "refusal_examples" not in result
+    job = "run-HOOK-102-aaaaaaaa-implement-1"
+    assert stored_events(runner) == [
+        ("guard:--no-preserve-root", job, "implement", GUARDED_COMMAND, GUARD_MESSAGE),
+        ("allow:Bash(npm)", job, "implement", UNLISTED_COMMAND, REFUSALS[1]["message"]),
+    ]
+
+
+async def test_a_retried_job_replaces_its_own_workspace_events_and_keeps_the_other_jobs(
+    job_result,
+):
+    runner = FakeRunner(lambda job: {**job_result(job), "refusal_examples": REFUSALS[:1]})
+    implement = acts(FakeIntegrationClient(), runner, artifact_key="k").implement
+
+    for job_id in ("implement-1", "implement-2", "implement-2"):
+        await run(implement, *job_args(job_id=f"run-HOOK-102-aaaaaaaa-{job_id}"))
+
+    assert [(rule, job) for rule, job, *_ in stored_events(runner)] == [
+        ("guard:--no-preserve-root", "run-HOOK-102-aaaaaaaa-implement-1"),
+        ("guard:--no-preserve-root", "run-HOOK-102-aaaaaaaa-implement-2"),
+    ]
 
 
 @pytest.mark.parametrize("state", ["lost", "cancelled"])

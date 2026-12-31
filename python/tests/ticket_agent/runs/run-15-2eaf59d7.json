@@ -1,0 +1,91 @@
+{
+  "run_id": "run-15-2eaf59d7",
+  "engine_version": "0.0.0+g33d7ddb",
+  "recorded_at": "2026-12-31T02:11:44.849909+00:00",
+  "cost_usd": 0.0,
+  "decision_answers": 0,
+  "error": null,
+  "gate_actions": [],
+  "investigation_reworks": 0,
+  "outcome": "CANCELLED",
+  "owner": null,
+  "pipeline": "default",
+  "recommendation_overrides": 0,
+  "rounds": {
+    "implement": 0,
+    "plan": 0
+  },
+  "spec_revisions": 0,
+  "steps": [
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 438,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:41.482875+00:00",
+      "status": "done",
+      "step": "fetch_ticket",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 373,
+        "model": "mock/fixed",
+        "output_tokens": 20
+      },
+      "duration_ms": 847,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:42.360388+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 393,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": null,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": "Cancelled",
+      "started_at": "2026-12-31T02:11:43.669280+00:00",
+      "status": "failed",
+      "step": "approve_plan",
+      "tokens": 0,
+      "tool_use": null
+    }
+  ],
+  "ticket": {
+    "id": "15",
+    "key": "#15",
+    "labels": [
+      "sim:small",
+      "auth",
+      "bug"
+    ],
+    "priority": "High",
+    "project": "BUG",
+    "status": "ready",
+    "title": "BUG-403: Login page returns 500 when the email contains a plus sign",
+    "type": "Bug",
+    "url": "http://mock-github.test/mock/sandbox/issues/15"
+  },
+  "ticket_id": "15",
+  "tokens": 393,
+  "workspace": null
+}

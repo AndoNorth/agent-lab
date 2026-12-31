@@ -1,0 +1,233 @@
+{
+  "run_id": "run-6-e5a58b29",
+  "engine_version": "0.0.0+g33d7ddb",
+  "recorded_at": "2026-12-31T02:11:40.931918+00:00",
+  "cost_usd": 0.0,
+  "decision_answers": 0,
+  "error": null,
+  "gate_actions": [
+    {
+      "action": "approve_plan",
+      "at": "2026-12-31T02:11:35.661224+00:00",
+      "by": null
+    },
+    {
+      "action": "approve_mr",
+      "at": "2026-12-31T02:11:40.029802+00:00",
+      "by": null
+    }
+  ],
+  "investigation_reworks": 0,
+  "outcome": "COMPLETED",
+  "owner": null,
+  "pipeline": "default",
+  "recommendation_overrides": 0,
+  "rounds": {
+    "implement": 0,
+    "plan": 0
+  },
+  "spec_revisions": 0,
+  "steps": [
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 308,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:33.337826+00:00",
+      "status": "done",
+      "step": "fetch_ticket",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 389,
+        "model": "mock/fixed",
+        "output_tokens": 20
+      },
+      "duration_ms": 531,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:33.901079+00:00",
+      "status": "done",
+      "step": "plan",
+      "tokens": 409,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 844,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:34.816999+00:00",
+      "status": "done",
+      "step": "approve_plan",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": "worker",
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": {
+        "input_tokens": 0,
+        "job_id": "run-6-e5a58b29-implement-1",
+        "model": "fake",
+        "output_tokens": 0,
+        "tool_calls": 3,
+        "tool_use": {
+          "agents": {},
+          "calls": {
+            "Bash": 2,
+            "write_file": 1
+          },
+          "errors": {
+            "Bash": 2
+          },
+          "refused": {
+            "allow:Bash(npm)": 1,
+            "guard:--no-preserve-root": 1
+          },
+          "scripts": {},
+          "skills": {}
+        },
+        "turns": 1
+      },
+      "duration_ms": 3279,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:36.003789+00:00",
+      "status": "done",
+      "step": "implement",
+      "tokens": 0,
+      "tool_use": {
+        "agents": {},
+        "calls": {
+          "Bash": 2,
+          "write_file": 1
+        },
+        "errors": {
+          "Bash": 2
+        },
+        "refused": {
+          "allow:Bash(npm)": 1,
+          "guard:--no-preserve-root": 1
+        },
+        "scripts": {},
+        "skills": {}
+      }
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 288,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:39.283247+00:00",
+      "status": "done",
+      "step": "open_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 179,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:39.850134+00:00",
+      "status": "done",
+      "step": "review_mr",
+      "tokens": 0,
+      "tool_use": null
+    },
+    {
+      "agent": null,
+      "answers": null,
+      "attempts": 1,
+      "cost_usd": 0.0,
+      "detail": null,
+      "duration_ms": 406,
+      "feedback": null,
+      "iteration": 1,
+      "last_error": null,
+      "started_at": "2026-12-31T02:11:40.029802+00:00",
+      "status": "done",
+      "step": "comment",
+      "tokens": 0,
+      "tool_use": null
+    }
+  ],
+  "ticket": {
+    "id": "6",
+    "key": "#6",
+    "labels": [
+      "sim:medium",
+      "billing",
+      "invoices",
+      "sim:refusal"
+    ],
+    "priority": "Low",
+    "project": "BILL",
+    "status": "ready",
+    "title": "BILL-202: Let customers download invoices as PDF",
+    "type": "Story",
+    "url": "http://mock-github.test/mock/sandbox/issues/6"
+  },
+  "ticket_id": "6",
+  "tokens": 409,
+  "workspace": {
+    "commit": "10f8e009a06ef1e6b55ff21dface072f3397c60a",
+    "inventory": {
+      "agents": [
+        "observer",
+        "worker"
+      ],
+      "guard_patterns": 12,
+      "hook_scripts": [
+        "deny-dangerous.sh"
+      ],
+      "pipelines": [
+        {
+          "agents": [
+            "worker"
+          ],
+          "id": "default"
+        }
+      ],
+      "scripts": [
+        "preflight.sh"
+      ],
+      "skills": [],
+      "verify": [
+        "npm test"
+      ]
+    },
+    "layer": "fixture"
+  }
+}
