@@ -1683,3 +1683,14 @@ async def test_a_copy_with_no_usable_build_file_has_no_workspace(tmp_path, conte
 
     assert out.outcome == "done"
     assert out.workspace is None
+
+
+async def test_the_dispatched_result_lines_permission_denials_reach_the_adapter_output(tmp_path):
+    """Issue #225: the dispatch harness reads the same result line, so its allow-list refusals are counted too."""
+    fake = FakeHc()
+    denial = {"tool_name": "Bash", "tool_use_id": "t1", "tool_input": {"command": "npm install"}}
+    fake.result = {**fake.result, "permission_denials": [denial]}
+
+    out = await harness(fake).run(adapter_input(tmp_path))
+
+    assert out.permission_denials == [denial]

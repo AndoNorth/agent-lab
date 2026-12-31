@@ -77,6 +77,10 @@ class AdapterOutput:
     turns: int = 0
     # The workspace build the job ran in (`.workspace-build.json`), for a harness that has an AI workspace. None otherwise.
     workspace: dict | None = None
+    # The tool calls the allow list refused, from the session's result line. None when the line had no such field.
+    permission_denials: list[dict] | None = None
+    # The job's tool use, filled by the runner from the trace sink after the harness returns.
+    tool_use: dict | None = None
 
 
 class Harness(Protocol):

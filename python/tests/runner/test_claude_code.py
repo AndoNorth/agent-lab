@@ -471,3 +471,101 @@ def test_answers_render_from_the_stored_question_and_answer_shape():
     prompt = build_prompt(inp)
 
     assert "- Which hash?: sha256" in prompt and "- only this" in prompt and "None" not in prompt
+
+
+GUARD_BLOCK = (
+    "Blocked by the workspace dangerous-command guard (.claude/hooks/dangerous-patterns.txt). "
+    "Matched pattern: rm -rf. Do not retry it or try to work around the guard; explain the block "
+    "to the user instead."
+)
+
+
+def _tool(call_id: str, name: str, **args) -> dict:
+    return {"type": "tool_use", "id": call_id, "name": name, "input": args}
+
+
+async def test_tool_use_counts_a_guard_block_an_allow_list_refusal_and_the_named_tools(tmp_path):
+    """Issue #225: tool use by tool, refusals by rule, skills, agents and scripts, from recorded stream-json lines."""
+    scenario = [
+        ASSISTANT(
+            "m1",
+            _tool("t1", "Bash", command="rm -rf build"),
+            _tool("t2", "Bash", command="bash .claude/verify.sh --quick"),
+            _tool("t3", "Skill", skill="verify-workspace"),
+            _tool("t4", "Task", subagent_type="investigator", prompt="look"),
+            _tool("t5", "Bash", command="npm install left-pad"),
+        ),
+        USER(
+            {"type": "tool_result", "tool_use_id": "t1", "content": GUARD_BLOCK, "is_error": True},
+            {"type": "tool_result", "tool_use_id": "t2", "content": "ok"},
+            {"type": "tool_result", "tool_use_id": "t3", "content": "loaded"},
+            {"type": "tool_result", "tool_use_id": "t4", "content": "done"},
+            {
+                "type": "tool_result",
+                "tool_use_id": "t5",
+                "content": "Permission to use Bash has been denied.",
+                "is_error": True,
+            },
+        ),
+        RESULT(
+            permission_denials=[
+                {
+                    "tool_name": "Bash",
+                    "tool_use_id": "t5",
+                    "tool_input": {"command": "npm install left-pad"},
+                }
+            ]
+        ),
+    ]
+    harness = ClaudeCodeHarness(install(tmp_path, scenario))
+    inp, sink, _ = make_input(tmp_path)
+
+    out = await harness.run(inp)
+    sink.tool_use.allow_refused(out.permission_denials)
+
+    assert sink.tool_use.snapshot() == {
+        "calls": {"Bash": 3, "Skill": 1, "Task": 1},
+        "errors": {"Bash": 2},
+        "refused": {"guard:rm -rf": 1, "allow:Bash(npm)": 1},
+        "skills": {"verify-workspace": 1},
+        "agents": {"investigator": 1},
+        "scripts": {".claude/verify.sh": 1},
+    }
+
+
+async def test_a_session_past_the_trace_cap_still_counts_every_call(tmp_path):
+    reads = [
+        ASSISTANT(f"m{i}", _tool(f"t{i}", "Read", file_path=f"src/f{i}.py")) for i in range(300)
+    ]
+    answers = [
+        USER({"type": "tool_result", "tool_use_id": f"t{i}", "content": "x"}) for i in range(300)
+    ]
+    scenario = [e for pair in zip(reads, answers, strict=True) for e in pair] + [RESULT()]
+    harness = ClaudeCodeHarness(install(tmp_path, scenario))
+    inp, sink, _ = make_input(tmp_path)
+
+    await harness.run(inp)
+
+    assert len(sink.entries) == 500 and sink.tool_calls == 300
+    assert sink.tool_use.snapshot()["calls"] == {"Read": 300}
+
+
+async def test_a_result_line_without_permission_denials_marks_refusals_partial(tmp_path):
+    harness = ClaudeCodeHarness(install(tmp_path, [RESULT()]))
+    inp, sink, _ = make_input(tmp_path)
+
+    out = await harness.run(inp)
+    sink.tool_use.allow_refused(out.permission_denials)
+
+    assert out.permission_denials is None
+    assert sink.tool_use.snapshot()["refused_partial"] is True
+
+
+async def test_an_empty_permission_denials_list_is_a_complete_count_of_none(tmp_path):
+    harness = ClaudeCodeHarness(install(tmp_path, [RESULT(permission_denials=[])]))
+    inp, sink, _ = make_input(tmp_path)
+
+    out = await harness.run(inp)
+    sink.tool_use.allow_refused(out.permission_denials)
+
+    assert "refused_partial" not in sink.tool_use.snapshot()

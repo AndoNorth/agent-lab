@@ -32,7 +32,7 @@ from agent_runner.plan_prompt import build_plan_prompt, parse_plan_reply
 from agent_runner.secrets_client import SecretsClient
 from agent_runner.shape_prompt import build_shape_prompt
 from agent_runner.spec import Spec
-from agent_runner.trace import Redactor, TraceEntry, TraceSink, read_trace
+from agent_runner.trace import Redactor, TraceEntry, TraceSink, merge_tool_use, read_trace
 from providers.model import resolve_model
 
 log = logging.getLogger("agent_runner")
@@ -317,7 +317,7 @@ class JobManager:
             ), False
 
         out, tool_calls = await self._run_harness(req, workspace, branch_commits)
-        stats = {"turns": out.turns, "tool_calls": tool_calls}
+        stats = {"turns": out.turns, "tool_calls": tool_calls, "tool_use": out.tool_use}
         if req.kind == "plan":
             # A plan changes nothing, so there is nothing to mirror, stage, commit or push.
             return self._plan_result(req, out, tool_calls), False
@@ -459,10 +459,12 @@ class JobManager:
         out_dir = workspace / OUT_DIR
         out_dir.mkdir()
         usage, turns, calls, errors = Usage(), 0, 0, None
+        tool_use: dict | None = None
         for _ in range(2):
             prompt = prompt_for(sha, answered, errors)
             out, made = await self._run_harness(req, workspace, 0, prompt=prompt)
             usage, turns, calls = _add_usage(usage, out.usage), turns + out.turns, calls + made
+            tool_use = merge_tool_use(tool_use, out.tool_use)
             if out.outcome != "done":
                 return self._failed(
                     req,
@@ -471,6 +473,7 @@ class JobManager:
                     usage=usage,
                     turns=turns,
                     tool_calls=calls,
+                    tool_use=tool_use,
                 )
             try:
                 produced = produce(_session_files(out_dir), sha)
@@ -512,6 +515,7 @@ class JobManager:
                 branch=req.repo.branch,
                 turns=turns,
                 tool_calls=calls,
+                tool_use=tool_use,
                 artifact=refs[0],
                 artifacts=refs,
             )
@@ -523,6 +527,7 @@ class JobManager:
             usage=usage,
             turns=turns,
             tool_calls=calls,
+            tool_use=tool_use,
             log_tail=_head_and_tail(json.dumps(errors or {}, indent=1)),
         )
 
@@ -650,6 +655,8 @@ class JobManager:
             )
         if out.workspace:
             self._job_builds[req.job_id] = out.workspace
+        sink.tool_use.allow_refused(out.permission_denials)
+        out.tool_use = sink.tool_use.snapshot()
         return out, sink.tool_calls
 
     @staticmethod
@@ -673,6 +680,7 @@ class JobManager:
             branch=req.repo.branch,
             turns=out.turns,
             tool_calls=tool_calls,
+            tool_use=out.tool_use,
             plan=plan,
         )
 
@@ -718,6 +726,7 @@ class JobManager:
             files_changed=files,
             turns=out.turns,
             tool_calls=tool_calls,
+            tool_use=out.tool_use,
         )
 
     async def _already_published(self, req: JobRequest, publish: Path) -> JobResult:

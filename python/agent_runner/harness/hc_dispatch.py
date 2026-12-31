@@ -602,6 +602,9 @@ class HcDispatchHarness:
             ),
             log_tail=summary[-1500:],
             turns=turns,
+            permission_denials=result["permission_denials"]
+            if isinstance(result.get("permission_denials"), list)
+            else None,
         )
 
     async def _preflight(self, inp: AdapterInput, sb: "_Sandbox", started: float) -> AdapterOutput:

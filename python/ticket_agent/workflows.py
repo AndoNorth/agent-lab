@@ -1126,8 +1126,8 @@ class TicketToMrWorkflow:
                 if cache_read or cache_creation
                 else {}
             ),
-            # A harness job also says how many model turns and tool calls it made, a plan call has neither.
-            **{k: result[k] for k in ("turns", "tool_calls") if k in result},
+            # A harness job also says how many model turns and tool calls it made and what its tools did, a plan call has none.
+            **{k: result[k] for k in ("turns", "tool_calls", "tool_use") if k in result},
         }
 
 
