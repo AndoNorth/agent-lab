@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import re
 import time
 import uuid
@@ -366,7 +367,10 @@ class RunService:
             raise InvalidRequest(str(err)) from err
         if not tgt.write:
             raise InvalidRequest(f"target {tgt.id} is read only: a run cannot change it yet")
-        return {"id": tgt.id, "project": tgt.project, "workdir": rel}
+        resolved = {"id": tgt.id, "project": tgt.project, "workdir": rel}
+        if tgt.mr:
+            resolved["mr"] = dataclasses.asdict(tgt.mr)
+        return resolved
 
     async def _running_run(self, ticket_id: str) -> str | None:
         """The id of a run of this ticket that has not finished. The prefix also matches `HOOK-1-x`, so the suffix is checked."""

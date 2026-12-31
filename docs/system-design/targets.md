@@ -51,6 +51,7 @@ The AI workspace carries the repos' context and skills, and the registry is a fa
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
 | `read_repos` | Other targets offered read only for context (recorded, not used yet) |
 | `verify` | Commands a run executes from the repo root before it hands back, in order (recorded, not run by the engine yet) |
+| `mr` | Optional. How the merge request is written: `title` and `body_prefix` templates over `{key}`, `{number}`, `{title}`, `{type}`, `{context}` (any other placeholder is refused at load), `default_type`, `default_context`, `label_types` (issue label to type) and `contexts_file` (the target repo's list of allowed contexts, relative to the registry file). `type` and `context` come from a `Type:` or `Context:` line of the approved plan, else `type` from the labels, else the defaults. Without `mr` the title is `KEY: title` and the body is unchanged. A run that names no target uses the stack's default project and so no `mr` |
 | `write` | `true` when the run may push and open a merge request. `false` means plan only |
 
 ### Run input

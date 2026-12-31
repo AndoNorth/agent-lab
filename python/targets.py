@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import string
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,24 @@ KINDS = ("sandbox", "real")
 
 class TargetError(ValueError):
     """An unknown target, an invalid working directory, or a registry file that is not valid."""
+
+
+MR_PLACEHOLDERS = ("key", "number", "title", "type", "context")
+
+
+@dataclass(frozen=True)
+class MrFormat:
+    """How a target's merge request title and the start of its body are written."""
+
+    title: str
+    body_prefix: str = ""
+    # Used when neither the approved plan nor the issue's labels name a type or a context.
+    default_type: str = ""
+    default_context: str = ""
+    # Issue label to type, for example bug to fix.
+    label_types: tuple[tuple[str, str], ...] = ()
+    # The contexts a title may name, read at load from the target repo's own list. Empty means any.
+    contexts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +65,8 @@ class Target:
     pipeline: str = ""
     # Shell commands for a run to execute from the repo root before it hands back, in order. Recorded only: nothing runs them yet.
     verify: tuple[str, ...] = ()
+    # Absent means the engine's own merge request title and body.
+    mr: MrFormat | None = None
 
     def public(self) -> dict:
         """What the Start page needs. No project path or mirror name leaves the server."""
@@ -96,7 +117,76 @@ def resolve_workdir(root: Path, workdir: str | None) -> Path:
     return path
 
 
-def _target(raw: dict) -> Target:
+def _check_template(tid: str, name: str, template: str) -> str:
+    """The template itself, refused when it names anything but the known placeholders (no attributes, indexes or format specs)."""
+    try:
+        fields = list(string.Formatter().parse(template))
+    except ValueError as err:
+        raise TargetError(f"target {tid}: mr.{name} is not a valid template: {err}") from err
+    for _, field_name, spec, conv in fields:
+        if field_name is None:
+            continue
+        if field_name not in MR_PLACEHOLDERS or spec or conv:
+            raise TargetError(
+                f"target {tid}: mr.{name} uses {{{field_name}}}; "
+                f"the placeholders are {', '.join('{' + p + '}' for p in MR_PLACEHOLDERS)}"
+            )
+    return template
+
+
+def _contexts(tid: str, path: str, base_dir: Path | None) -> tuple[str, ...]:
+    if not path:
+        return ()
+    if base_dir is None:
+        raise TargetError(
+            f"target {tid}: mr.contexts_file needs the registry to be loaded from a file"
+        )
+    file = (base_dir / path).resolve()
+    try:
+        lines = (line.split("#", 1)[0].strip() for line in file.read_text().splitlines())
+        return tuple(line for line in lines if line)
+    except OSError as err:
+        raise TargetError(
+            f"target {tid}: cannot read mr.contexts_file {path!r}: {err.strerror}"
+        ) from err
+
+
+def _mr(tid: str, raw: object, base_dir: Path | None) -> MrFormat | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not raw.get("title"):
+        raise TargetError(f"target {tid}: mr needs a title template")
+    title = _check_template(tid, "title", str(raw["title"]))
+    body_prefix = _check_template(tid, "body_prefix", str(raw.get("body_prefix") or ""))
+    contexts = _contexts(tid, str(raw.get("contexts_file") or ""), base_dir)
+    default_type = str(raw.get("default_type") or "")
+    default_context = str(raw.get("default_context") or "")
+    if "{type}" in title and not default_type:
+        raise TargetError(
+            f"target {tid}: mr.default_type is needed because the title uses {{type}}"
+        )
+    if "{context}" in title and not default_context:
+        raise TargetError(
+            f"target {tid}: mr.default_context is needed because the title uses {{context}}"
+        )
+    if contexts and default_context and default_context not in contexts:
+        raise TargetError(
+            f"target {tid}: mr.default_context {default_context!r} is not in the contexts file"
+        )
+    label_types = raw.get("label_types") or {}
+    if not isinstance(label_types, dict):
+        raise TargetError(f"target {tid}: mr.label_types must map a label to a type")
+    return MrFormat(
+        title=title,
+        body_prefix=body_prefix,
+        default_type=default_type,
+        default_context=default_context,
+        label_types=tuple((str(k), str(v)) for k, v in label_types.items()),
+        contexts=contexts,
+    )
+
+
+def _target(raw: dict, base_dir: Path | None = None) -> Target:
     tid = str(raw.get("id", ""))
     if not TARGET_ID.fullmatch(tid):
         raise TargetError(f"invalid target id {tid!r}")
@@ -126,12 +216,14 @@ def _target(raw: dict) -> Target:
         write=bool(raw.get("write", True)),
         pipeline=pipeline,
         verify=tuple(str(c) for c in raw.get("verify") or ()),
+        mr=_mr(tid, raw.get("mr"), base_dir),
     )
 
 
-def parse(text: str) -> Registry:
+def parse(text: str, base_dir: Path | None = None) -> Registry:
+    """The registry in `text`. `base_dir` is where a relative `mr.contexts_file` is read from."""
     data = YAML(typ="safe").load(text) or {}
-    targets = tuple(_target(t) for t in data.get("targets") or ())
+    targets = tuple(_target(t, base_dir) for t in data.get("targets") or ())
     ids = [t.id for t in targets]
     if len(set(ids)) != len(ids):
         raise TargetError("duplicate target id")
@@ -150,4 +242,4 @@ def parse(text: str) -> Registry:
 def load(path: str | os.PathLike | None = None) -> Registry:
     """The registry from SFCT_TARGETS_FILE, or the file shipped beside this module."""
     file = Path(path or os.environ.get("SFCT_TARGETS_FILE") or DEFAULT_FILE)
-    return parse(file.read_text())
+    return parse(file.read_text(), file.parent)

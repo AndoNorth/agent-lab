@@ -134,3 +134,50 @@ def test_verify_list_is_read_in_order_from_a_registry():
     reg = targets.parse("targets:\n  - {id: a, name: A, verify: [first, second]}\n")
 
     assert reg.get("a").verify == ("first", "second")
+
+
+# Intent: GitHub issue #176, a target's mr templates are checked at load.
+MR = "targets: [{id: a, mr: {%s}}]"
+
+
+def test_an_mr_block_parses_with_its_defaults():
+    t = targets.parse(
+        MR
+        % "title: '{type}({context}): [#{number}] {title}', default_type: fix, default_context: web, label_types: {bug: fix}"
+    ).get("a")
+
+    assert t.mr.title == "{type}({context}): [#{number}] {title}"
+    assert t.mr.label_types == (("bug", "fix"),)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "title: '{nope}: {title}'",
+        "title: '{title}', body_prefix: 'Closes {issue}.'",
+        "title: '{title.x}'",
+        "title: '{title:>9}'",
+        "title: '{title'",
+        "title: '{type}: {title}', default_context: web",
+        "",
+    ],
+)
+def test_an_mr_template_with_an_unknown_placeholder_is_refused(bad):
+    with pytest.raises(TargetError):
+        targets.parse(MR % bad)
+
+
+def test_the_shipped_agent_lab_target_reads_the_title_contexts_of_this_repo():
+    path = Path(targets.__file__).resolve().parent.parent / "workspaces/agent-lab/targets.yaml"
+
+    mr = targets.load(path).get("agent-lab").mr
+
+    assert "factory" in mr.contexts and "runner" in mr.contexts
+
+
+def test_a_default_context_the_repo_does_not_list_is_refused(tmp_path):
+    (tmp_path / "ctx.txt").write_text("web\n")
+    text = MR % "title: '({context}) {title}', default_context: nope, contexts_file: ctx.txt"
+
+    with pytest.raises(TargetError, match="not in the contexts file"):
+        targets.parse(text, tmp_path)
