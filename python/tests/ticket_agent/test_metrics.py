@@ -311,3 +311,37 @@ def test_a_database_file_keeps_its_rows_across_a_restart_and_a_new_one_asks_to_b
 
     assert first.fresh is True and again.fresh is False
     assert again.known("run-6-e5a58b29")
+
+
+def test_the_ledger_check_warns_when_the_ledger_and_the_step_rows_differ_by_more_than_five_percent():
+    # Intent: story 5 of docs/system-design/metrics.md, the ledger check on gateway-routed jobs.
+    store = MetricsStore(clock=lambda: after_last_record(60))
+    ledger = {
+        # The plan rows of run-1 hold 423 + 20 and 451 + 35 tokens, so the first matches and the second is 20 over.
+        "run-1-4cb56394-plan-1": {"input_tokens": 423, "output_tokens": 20, "requests": 1},
+        "run-1-4cb56394-plan-2": {
+            "input_tokens": 451,
+            "output_tokens": 55,
+            "requests": 1,
+            "estimated": True,
+        },
+    }
+    store.index("run-1-4cb56394", record("run-1-4cb56394"), [], ledger)
+
+    check = store.cost("24h")["ledger_check"]
+
+    assert value(check["jobs"]) == 2
+    assert value(check["ledger_tokens"]) == 949
+    assert value(check["step_tokens"]) == 929
+    assert value(check["gap"]) == 0.0211
+    assert check["warning"] is False and check["estimated"] is True
+
+
+def test_the_ledger_check_has_no_gap_when_the_gateway_counted_no_job():
+    store = MetricsStore(clock=lambda: after_last_record(60))
+    store.index("run-1-4cb56394", record("run-1-4cb56394"), [], {})
+
+    check = store.cost("24h")["ledger_check"]
+
+    assert value(check["jobs"]) == 0 and check["warning"] is False
+    assert check["gap"]["partial"] is True

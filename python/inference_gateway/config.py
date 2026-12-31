@@ -15,6 +15,8 @@ class Settings:
     upstream_timeout_s: float
     # The model settings the stack runs with, so a provider that needs a key it lacks stops the start-up.
     models: dict[str, str]
+    # Days a ledger row is kept before the daily delete removes it.
+    metrics_retention_days: int = 30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -30,4 +32,5 @@ class Settings:
                 for name in ("SFCT_MODEL_PLAN", "SFCT_MODEL_IMPLEMENT")
                 if os.environ.get(name)
             },
+            metrics_retention_days=int(os.environ.get("SFCT_METRICS_RETENTION_DAYS", "30")),
         )
