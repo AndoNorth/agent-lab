@@ -295,6 +295,7 @@ class TicketToMrWorkflow:
             if any(s["type"] == "shape" for s in (view.pipeline or {}).get("steps", ()))
             else None,
             "workspace": self._workspace,
+            "target": (self._target or {}).get("id") if isinstance(self._target, dict) else None,
             "steps": [
                 {
                     "step": r.step.value,

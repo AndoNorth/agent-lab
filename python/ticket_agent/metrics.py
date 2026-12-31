@@ -21,12 +21,13 @@ from datetime import UTC, datetime
 from n8n_integration.errors import IntegrationError
 from n8n_integration.gateway import GatewayCaller
 from n8n_integration.runner import JobRunner
+from ticket_agent.loop_kinds import classify_rows
 
 log = logging.getLogger(__name__)
 
 # The tables are an index of `run.json`, so a change to them bumps this, drops them and rebuilds them from the
 # artifact store instead of migrating rows.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE runs (
@@ -44,7 +45,10 @@ CREATE TABLE runs (
   send_backs INTEGER NOT NULL,
   question_rounds INTEGER NOT NULL,
   retried INTEGER NOT NULL,
-  steps_complete INTEGER NOT NULL
+  steps_complete INTEGER NOT NULL,
+  project TEXT NOT NULL,
+  workspace_build TEXT,
+  target TEXT
 );
 CREATE INDEX runs_recorded ON runs (recorded_ts);
 CREATE TABLE steps (
@@ -66,6 +70,12 @@ CREATE TABLE steps (
   output_tokens INTEGER,
   ledger_input_tokens INTEGER,
   ledger_output_tokens INTEGER,
+  workspace_build TEXT,
+  agent TEXT,
+  loop_kind TEXT,
+  feedback TEXT,
+  answers TEXT,
+  cause TEXT,
   PRIMARY KEY (run_id, seq)
 );
 CREATE TABLE workspace_events (
@@ -79,11 +89,31 @@ CREATE TABLE workspace_events (
   at TEXT,
   PRIMARY KEY (run_id, seq)
 );
+CREATE TABLE tool_use (
+  run_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  job_id TEXT,
+  kind TEXT NOT NULL,
+  key TEXT NOT NULL,
+  count INTEGER NOT NULL,
+  PRIMARY KEY (run_id, seq, kind, key)
+);
+CREATE INDEX tool_use_kind ON tool_use (kind, key);
+CREATE TABLE workspace_builds (
+  build TEXT PRIMARY KEY,
+  layer TEXT NOT NULL,
+  source_commit TEXT NOT NULL,
+  first_seen_ts REAL NOT NULL,
+  last_seen_ts REAL NOT NULL,
+  inventory TEXT
+);
 """
 
+RUN_TABLES = ("runs", "steps", "workspace_events", "tool_use")
+TABLES = (*RUN_TABLES, "workspace_builds")
 WINDOWS = {"1h": 3600, "24h": 86_400, "7d": 7 * 86_400, "30d": 30 * 86_400, "90d": 90 * 86_400}
 COST_BY = ("run", "step")
-GROUPS = ("summary", "flow", "cost", "workspace")
+GROUPS = ("summary", "flow", "cost", "workspace", "projects", "loops", "tools")
 # Every gate is a row of its own, whose duration is the wait for a person.
 GATES = (
     "approve_investigation",
@@ -130,6 +160,10 @@ ERROR_KINDS = (
     ("git", re.compile(r"\bgit\b", re.I)),
     ("validation", re.compile(r"failed validation|invalid|refused", re.I)),
 )
+TOOL_KINDS = ("calls", "errors", "refused", "skills", "agents", "scripts")
+# Positions in a run row that the build and timestamp reads use.
+RUN_TS = 8
+RUN_BUILD = 16
 RECENT_RUNS = 100
 LATEST = 10
 
@@ -208,6 +242,39 @@ def _ts(value) -> float | None:
     return (parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)).timestamp()
 
 
+def _build_id(workspace: dict | None) -> str | None:
+    """A workspace build as `<layer>@<sha12>`, the name two versions of one project's workspace are compared by."""
+    if not isinstance(workspace, dict) or not workspace.get("layer") or not workspace.get("commit"):
+        return None
+    return f"{workspace['layer']}@{str(workspace['commit'])[:12]}"
+
+
+def _workspace_columns(record: dict) -> tuple:
+    """A run's project (its layer, or `none` for a run with no AI workspace), build and target id."""
+    workspace = record.get("workspace")
+    layer = workspace.get("layer") if isinstance(workspace, dict) else None
+    target = record.get("target")
+    target_id = target.get("id") if isinstance(target, dict) else target
+    return (layer or "none", _build_id(workspace), target_id)
+
+
+def _cause(kind: str | None, prev: dict | None) -> list[str]:
+    """The fixed names that caused a loop, which are counted: the failing checks of a CI fix, the error kind of a stop
+    or a restart. Free text (feedback, answers) is kept as written and never named here."""
+    if prev is None or kind is None:
+        return []
+    if kind == "ci_fix":
+        checks = (prev.get("detail") or {}).get("checks") or []
+        return [str(c["name"]) for c in checks if c.get("state") == "failing" and c.get("name")]
+    if kind in ("budget_stop", "restart"):
+        return [error_kind(str(prev.get("step")), "failed", prev.get("last_error")) or "other"]
+    return []
+
+
+def _marks(row: tuple) -> str:
+    return ", ".join("?" * len(row))
+
+
 def _order(step: str) -> int:
     return STEP_ORDER.index(step) if step in STEP_ORDER else len(STEP_ORDER)
 
@@ -231,7 +298,7 @@ class MetricsStore:
             row = self._db.execute("SELECT value FROM meta WHERE key = 'schema'").fetchone()
             if row and row[0] == str(SCHEMA_VERSION):
                 return False
-            for table in ("runs", "steps", "workspace_events"):
+            for table in TABLES:
                 self._db.execute(f"DROP TABLE IF EXISTS {table}")
             self._db.executescript(SCHEMA)
             self._db.execute(
@@ -246,7 +313,7 @@ class MetricsStore:
 
     def clear(self) -> None:
         with self._lock, self._db:
-            for table in ("runs", "steps", "workspace_events"):
+            for table in TABLES:
                 self._db.execute(f"DELETE FROM {table}")
 
     # -- writing -----------------------------------------------------------------------------------
@@ -266,17 +333,28 @@ class MetricsStore:
         ledger = ledger or {}
         rows = list((record or {}).get("steps") or [])
         with self._lock, self._db:
-            for table in ("runs", "steps", "workspace_events"):
+            for table in RUN_TABLES:
                 self._db.execute(f"DELETE FROM {table} WHERE run_id = ?", (run_id,))
             if record is not None:
+                run_row = self._run_row(run_id, record, rows, recorded_ts)
                 self._db.execute(
-                    "INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    self._run_row(run_id, record, rows, recorded_ts),
+                    f"INSERT INTO runs VALUES ({_marks(run_row)})",
+                    run_row,
                 )
-                self._db.executemany(
-                    "INSERT INTO steps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    [self._step_row(run_id, seq, r, ledger) for seq, r in enumerate(rows)],
-                )
+                kinds = classify_rows(rows)
+                build = run_row[RUN_BUILD]
+                step_rows = [
+                    self._step_row(
+                        run_id, seq, r, ledger, build, kinds[seq], rows[seq - 1] if seq else None
+                    )
+                    for seq, r in enumerate(rows)
+                ]
+                if step_rows:
+                    self._db.executemany(
+                        f"INSERT INTO steps VALUES ({_marks(step_rows[0])})", step_rows
+                    )
+                self._index_tool_use(run_id, rows, ledger)
+                self._index_build(record.get("workspace"), run_row[RUN_TS])
             self._db.executemany(
                 "INSERT INTO workspace_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 [
@@ -321,12 +399,22 @@ class MetricsStore:
             int(any(int(r.get("attempts") or 0) > 1 for r in rows)),
             # Records from before story 1 carry no step cost, start time or error, so their values are partial.
             int(bool(rows) and all("cost_usd" in r for r in rows)),
+            *_workspace_columns(record),
         )
 
     @staticmethod
-    def _step_row(run_id: str, seq: int, row: dict, ledger: dict[str, dict]) -> tuple:
+    def _step_row(
+        run_id: str,
+        seq: int,
+        row: dict,
+        ledger: dict[str, dict],
+        run_build: str | None,
+        kind: str | None,
+        prev: dict | None,
+    ) -> tuple:
         detail = row.get("detail") or {}
         job_id = job_id_of(run_id, row)
+        cause = _cause(kind, prev)
         used = ledger.get(job_id or "")
         step, status = str(row.get("step")), str(row.get("status"))
         return (
@@ -348,6 +436,39 @@ class MetricsStore:
             detail.get("output_tokens"),
             used["input_tokens"] if used else None,
             used["output_tokens"] if used else None,
+            _build_id(detail.get("workspace") or None) or run_build,
+            row.get("agent"),
+            kind,
+            row.get("feedback"),
+            json.dumps(row["answers"]) if row.get("answers") else None,
+            json.dumps(cause) if cause else None,
+        )
+
+    def _index_tool_use(self, run_id: str, rows: list[dict], ledger: dict[str, dict]) -> None:
+        found = []
+        for seq, row in enumerate(rows):
+            used = row.get("tool_use") or (row.get("detail") or {}).get("tool_use") or {}
+            for kind in TOOL_KINDS:
+                for key, count in (used.get(kind) or {}).items():
+                    found.append((run_id, seq, job_id_of(run_id, row), kind, str(key), int(count)))
+        self._db.executemany("INSERT INTO tool_use VALUES (?, ?, ?, ?, ?, ?)", found)
+
+    def _index_build(self, workspace: dict | None, ts: float) -> None:
+        build = _build_id(workspace)
+        if not build:
+            return
+        self._db.execute(
+            "INSERT INTO workspace_builds VALUES (?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (build) DO UPDATE SET first_seen_ts = MIN(first_seen_ts, excluded.first_seen_ts),"
+            " last_seen_ts = MAX(last_seen_ts, excluded.last_seen_ts), inventory = excluded.inventory",
+            (
+                build,
+                workspace["layer"],
+                workspace["commit"],
+                ts,
+                ts,
+                json.dumps(workspace.get("inventory")),
+            ),
         )
 
     # -- reading -----------------------------------------------------------------------------------
@@ -368,6 +489,13 @@ class MetricsStore:
                 " WHERE r.recorded_ts >= ? ORDER BY r.recorded_ts, s.seq",
                 (since,),
             ).fetchall()
+
+    def rows(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._db.execute(sql, params).fetchall()
+
+    def now(self) -> float:
+        return self._clock()
 
     def known(self, run_id: str) -> bool:
         with self._lock:
@@ -534,6 +662,23 @@ class MetricsStore:
             rules.setdefault(e["rule"], []).append(
                 {k: e[k] for k in ("run_id", "job_id", "step", "input", "message", "at")}
             )
+        with self._lock:
+            counts = {
+                r["key"]: r["n"]
+                for r in self._db.execute(
+                    "SELECT t.key, SUM(t.count) AS n FROM tool_use t JOIN runs r USING (run_id)"
+                    " WHERE t.kind = 'refused' AND r.recorded_ts >= ? GROUP BY t.key",
+                    (since,),
+                )
+            }
+            recorded = {
+                r[0]
+                for r in self._db.execute(
+                    "SELECT DISTINCT run_id FROM tool_use WHERE kind = 'calls'"
+                )
+            }
+        # A run with no counted tool call has no `tool_use`, as a run from before story 12 or one that ran no session.
+        tool_partial = any(r["run_id"] not in recorded for r in runs)
         preflight = [s for s in steps if s["error_kind"] == "preflight"]
         reasons: dict[tuple[str, str], int] = {}
         for s in steps:
@@ -547,15 +692,16 @@ class MetricsStore:
                 {"pipeline": name, "runs": metric(n, "count", "neither", "run_json")}
                 for name, n in sorted(pipelines.items(), key=lambda kv: (-kv[1], kv[0]))
             ],
-            # Refusals are counted once, in each job's `tool_use` map. Story 13 reads the counts from its table, and
-            # until then a rule's count is a gap and only its example texts are served.
+            # Refusals are counted once, in each job's `tool_use` map, and the examples are the texts workspace events keep.
             "refusals": [
                 {
                     "rule": rule,
-                    "count": metric(None, "count", "down", "tool_use", partial=True),
-                    "examples": examples[:LATEST],
+                    "count": metric(
+                        counts.get(rule, 0), "count", "down", "tool_use", partial=tool_partial
+                    ),
+                    "examples": rules.get(rule, [])[:LATEST],
                 }
-                for rule, examples in sorted(rules.items())
+                for rule in sorted({*rules, *counts})
             ],
             "preflight_failures": {
                 "count": metric(len(preflight), "count", "down", "run_json", partial=partial),
