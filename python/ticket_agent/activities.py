@@ -7,6 +7,7 @@ import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from agent_runner.spec import check_spec_json, render_md
 from engine_version import engine_version
 from n8n_integration.client import IntegrationCaller
 from n8n_integration.errors import IntegrationError
@@ -509,8 +510,25 @@ class Activities:
         against the workspace registry, and the other runs in flight that share a domain."""
         try:
             stored = await self._runner.artifact(run_id, "spec.md", version)
+            # A spec.json, once the engine writes one, is the spec: `implement` reads its rendering, never a
+            # separate spec.md that could drift from it. `version` numbers spec.md, so the newest spec.json is read.
+            contract = await self._runner.artifact(run_id, "spec.json", None)
         except IntegrationError as err:
             raise to_application_error(err) from err
+        if contract is not None:
+            try:
+                spec = check_spec_json(contract["content"])
+            except ValueError as err:
+                return {
+                    "plan_md": "",
+                    "problems": [f"spec.json: {err}"],
+                    "warnings": [],
+                    "overlaps": [],
+                }
+            stored = {"content": render_md(spec)}
+            blocking = [f"must-ask decision {d} is not answered" for d in spec.blocking()]
+        else:
+            blocking = []
         if stored is None:
             raise ApplicationError(
                 "the spec is not stored", type="spec_missing", non_retryable=True
@@ -519,7 +537,7 @@ class Activities:
             factory, body = spec_parts(stored["content"])
         except RegistryError as err:
             return {"plan_md": "", "problems": [str(err)], "warnings": [], "overlaps": []}
-        problems = self._registry.problems(factory) if self._registry else []
+        problems = blocking + (self._registry.problems(factory) if self._registry else [])
         warnings = self._registry.warnings(factory) if self._registry else []
         return {
             "plan_md": body,

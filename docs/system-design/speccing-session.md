@@ -187,6 +187,7 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
       "status": "closed",
       "ratings": { "impact": 1, "undo_cost": 1, "uncertainty": 2 },
       "score": 3,
+      "rank": 2,
       "options": [
         { "id": "one-line", "label": "One line per retry", "tradeoffs": "Greppable; no batching." },
         { "id": "summary", "label": "One summary per run", "tradeoffs": "Short; hides which retry failed." }
@@ -208,12 +209,14 @@ The engine owns it: it validates the shaper's output against a JSON Schema in th
   ],
   "requirements": ["A hook that fails 3 times is parked, not retried."],
   "scope": ["python/ticket_agent/"],
-  "factory": { "domains": ["ticket-agent"], "profile": "default", "needs": [] },
+  "factory": { "domains": ["ticket-agent"], "profile": "backend", "needs": [], "validation": "Unit tests of the dispatcher." },
   "counts": { "asked": 1, "agent": 1, "fact": 1, "reopened": 0 }
 }
 ```
 
-The example is illustrative, with an invented ticket, and the schema in piece 1 is the contract.
+The example is illustrative, with an invented ticket. The contract is the schema in `python/agent_runner/spec.py`, built in piece 1.
+A mark (`reverses`, `touches`, `ticket_asks`, `approaches`) is a boolean on the decision, `reopens` counts how often a person reopened it, `answered_by` names who closed an `ask` decision, and the `factory` block needs a `validation` strategy as `spec.md` does today.
+Piece 1 builds the schema, the cut, `spec.md` rendering and the gate's reading of `spec.json`; the shaper writes the ratings and the engine stores `spec.json` from piece 3.
 Its rules, which the engine's check enforces:
 
 - `tier` is one of `ask`, `agent` and `fact`. Every decision that is not a fact needs options, a recommendation and a `reason`, and a `fact` needs a `citation`.
