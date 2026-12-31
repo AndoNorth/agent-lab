@@ -92,6 +92,7 @@ CHECK_CONCLUSIONS = (
     "skipped",
     "timed_out",
     "action_required",
+    "startup_failure",
 )
 
 
@@ -484,22 +485,31 @@ def _head_sha(head: str) -> str:
     return hashlib.sha1(head.encode()).hexdigest()
 
 
-@router.get("/commits/{ref}/check-runs")
-async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
-    """The check runs of a pull request's head commit, as the checks API lists them. `ref` is the head sha."""
+def _forbidden_by_token() -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"message": "Resource not accessible by personal access token"},
+    )
+
+
+def _pull_head(request: Request, ref: str) -> str | None:
+    """The head branch of the pull request whose head commit is `ref` (the sha or the branch)."""
     with request.app.state.db.conn() as conn:
         heads = [
             r["head"]
             for r in conn.execute("SELECT head FROM gh_items WHERE kind = 'pull'").fetchall()
         ]
-    head = next((h for h in heads if ref in (h, _head_sha(h))), None)
+    return next((h for h in heads if ref in (h, _head_sha(h))), None)
+
+
+@router.get("/commits/{ref}/check-runs")
+async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
+    """The check runs of a pull request's head commit, as the checks API lists them. `ref` is the head sha."""
+    head = _pull_head(request, ref)
     if head is None:
         return not_found()
     if getattr(request.app.state, "gh_checks_forbidden", False):
-        return JSONResponse(
-            status_code=403,
-            content={"message": "Resource not accessible by personal access token"},
-        )
+        return _forbidden_by_token()
     checks = getattr(request.app.state, "gh_checks", {})
     runs = checks.get(head, checks.get("", []))
     return {
@@ -516,6 +526,123 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
             for i, run in enumerate(runs)
         ],
     }
+
+
+def _workflow_run(owner: str, repo: str, run: dict, head_sha: str) -> dict:
+    return {
+        "id": run["id"],
+        "name": run["name"],
+        "head_sha": head_sha,
+        "status": run["status"],
+        "conclusion": run["conclusion"],
+        "html_url": f"{WEB_BASE}/{owner}/{repo}/actions/runs/{run['id']}",
+    }
+
+
+@router.get("/actions/runs")
+async def list_workflow_runs(owner: str, repo: str, request: Request, head_sha: str = ""):
+    """The GitHub Actions workflow runs of a head commit, which a fine-grained token with Actions read may list."""
+    if getattr(request.app.state, "gh_actions_forbidden", False):
+        return _forbidden_by_token()
+    head = _pull_head(request, head_sha) if head_sha else None
+    actions = getattr(request.app.state, "gh_actions", {})
+    runs = actions.get(head, actions.get("", [])) if head is not None else []
+    return {
+        "total_count": len(runs),
+        "workflow_runs": [_workflow_run(owner, repo, r, head_sha) for r in runs],
+    }
+
+
+@router.get("/actions/runs/{run_id}/jobs")
+async def list_workflow_jobs(owner: str, repo: str, run_id: int, request: Request):
+    """The jobs of one workflow run. A job's name is the name of the check run GitHub files for it."""
+    if getattr(request.app.state, "gh_actions_forbidden", False):
+        return _forbidden_by_token()
+    actions = getattr(request.app.state, "gh_actions", {})
+    run = next((r for runs in actions.values() for r in runs if r["id"] == run_id), None)
+    if run is None:
+        return not_found()
+    return {
+        "total_count": len(run["jobs"]),
+        "jobs": [
+            {
+                "id": job["id"],
+                "run_id": run_id,
+                "name": job["name"],
+                "status": job["status"],
+                "conclusion": job["conclusion"],
+                "html_url": f"{WEB_BASE}/{owner}/{repo}/actions/runs/{run_id}/job/{job['id']}",
+                "steps": [
+                    {"name": st["name"], "status": "completed", "conclusion": st["conclusion"]}
+                    for st in job["steps"]
+                ],
+            }
+            for job in run["jobs"]
+        ],
+    }
+
+
+def _valid_actions_run(run: object) -> bool:
+    def state_ok(item: object) -> bool:
+        return (
+            isinstance(item, dict)
+            and isinstance(item.get("name"), str)
+            and item.get("status") in CHECK_STATUSES
+            and item.get("conclusion") in CHECK_CONCLUSIONS
+        )
+
+    def job_ok(job: object) -> bool:
+        steps = job.get("steps", []) if isinstance(job, dict) else None
+        return (
+            state_ok(job)
+            and isinstance(steps, list)
+            and all(
+                isinstance(st, dict)
+                and isinstance(st.get("name"), str)
+                and st.get("conclusion") in CHECK_CONCLUSIONS
+                for st in steps
+            )
+        )
+
+    jobs = run.get("jobs", []) if isinstance(run, dict) else None
+    return state_ok(run) and isinstance(jobs, list) and all(job_ok(j) for j in jobs)
+
+
+@admin_router.post("/actions-runs")
+def set_actions_runs(request: Request, body: dict):
+    """Mock-only: sets the Actions workflow runs of one pull request's branch, or of every pull request when no branch is given.
+
+    Each run is `{name, status, conclusion, jobs: [{name, status, conclusion, steps?: [{name, conclusion}]}]}`.
+    `/_admin/reset` clears them. `{"forbidden": true}` makes both Actions reads answer 403, as a token without
+    Actions read gets; `{"forbidden": false}` undoes it.
+    """
+    if "forbidden" in body:
+        request.app.state.gh_actions_forbidden = bool(body["forbidden"])
+        return {"forbidden": request.app.state.gh_actions_forbidden}
+    runs = body.get("runs", [])
+    if not (isinstance(runs, list) and all(_valid_actions_run(r) for r in runs)):
+        return JSONResponse(
+            {
+                "error": "runs are {name, status, conclusion, jobs: [{name, status, conclusion, steps?}]}"
+                f" with status in {CHECK_STATUSES} and conclusion in {CHECK_CONCLUSIONS}"
+            },
+            status_code=400,
+        )
+    # Ids are unique across branches so a run id names one run when the jobs are read.
+    next_id = getattr(request.app.state, "gh_actions_next_id", 7000)
+    stored = []
+    for r in runs:
+        run_id, next_id = next_id, next_id + 1
+        jobs = []
+        for j in r.get("jobs", []):
+            jobs.append({**j, "id": next_id, "steps": j.get("steps", [])})
+            next_id += 1
+        stored.append({**r, "id": run_id, "jobs": jobs})
+    request.app.state.gh_actions_next_id = next_id
+    actions = dict(getattr(request.app.state, "gh_actions", {}))
+    actions[body.get("branch") or ""] = stored
+    request.app.state.gh_actions = actions
+    return {"runs": len(runs)}
 
 
 @admin_router.post("/check-runs")

@@ -393,6 +393,50 @@ def test_a_check_runs_summary_is_served_as_its_output(client):
     assert served["output"] == {"title": "lint", "summary": "E501"}
 
 
+def test_actions_runs_and_their_jobs_are_listed_for_the_head_commit(client):
+    pull = open_pull(client)
+    sha = pull["head"]["sha"]
+    assert get(client, "/actions/runs", head_sha=sha).json() == {
+        "total_count": 0,
+        "workflow_runs": [],
+    }
+
+    job = {
+        "name": "build",
+        "status": "completed",
+        "conclusion": "failure",
+        "steps": [{"name": "Run tests", "conclusion": "failure"}],
+    }
+    run = {"name": "CI", "status": "completed", "conclusion": "failure", "jobs": [job]}
+    client.post("/_admin/github/actions-runs", json={"runs": [run]})
+    listed = get(client, "/actions/runs", head_sha=sha).json()["workflow_runs"]
+    assert [(r["name"], r["conclusion"], r["head_sha"]) for r in listed] == [("CI", "failure", sha)]
+    jobs = get(client, f"/actions/runs/{listed[0]['id']}/jobs").json()["jobs"]
+    assert [(j["name"], j["conclusion"], j["steps"][0]["name"]) for j in jobs] == [
+        ("build", "failure", "Run tests")
+    ]
+
+    assert get(client, "/actions/runs/1/jobs").status_code == 404
+    other = client.post("/_admin/github/actions-runs", json={"branch": "other", "runs": [run]})
+    assert other.json() == {"runs": 1}
+    ids = {r["id"] for r in get(client, "/actions/runs", head_sha=sha).json()["workflow_runs"]}
+    assert listed[0]["id"] in ids
+
+
+def test_forbidden_actions_reads_answer_403_until_reset_and_bad_runs_are_refused(client):
+    sha = open_pull(client)["head"]["sha"]
+    client.post("/_admin/github/actions-runs", json={"forbidden": True})
+    assert get(client, "/actions/runs", head_sha=sha).status_code == 403
+    assert get(client, "/actions/runs/7000/jobs").status_code == 403
+
+    client.post("/_admin/reset")
+    assert get(client, "/actions/runs", head_sha=sha).status_code == 200
+    bad = client.post(
+        "/_admin/github/actions-runs", json={"runs": [{"name": "CI", "status": "done"}]}
+    )
+    assert bad.status_code == 400
+
+
 GITHUB_WORKFLOWS = Path(__file__).parents[3] / "workflows" / "backends" / "github"
 CRITERIA_SCRIPT = "const criteria = (text) => {BODY}; console.log(JSON.stringify(criteria(JSON.parse(process.argv[1]))));"
 

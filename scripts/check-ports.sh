@@ -137,6 +137,7 @@ if [ -n "$BRANCH" ]; then
   expect "codehost-open-mr returns an Mr" 200 \
     '(["id","url","branch","base","title","state","head_sha"] - keys) == [] and .state == "open"'
   MR="$(jq -r '.id' <<<"$BODY")"
+  MR_URL="$(jq -r '.url' <<<"$BODY")"
   call "$CODEHOST" codehost-open-mr "$PAYLOAD"
   expect "opening the same branch twice returns the one MR" 200 ".id == \"$MR\""
   call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
@@ -144,10 +145,46 @@ if [ -n "$BRANCH" ]; then
   expect "an Mr carries ci only as passing, failing or pending" 200 '(has("ci") | not) or (.ci | IN("passing", "failing", "pending"))'
   expect "an Mr carries checks only as named passing, failing or pending entries with an optional summary string, and pipeline_url only as a string" 200 '((has("checks") | not) or all(.checks[]; (.name | type == "string") and (.state | IN("passing", "failing", "pending")) and ((has("summary") | not) or (.summary | type == "string")))) and ((has("pipeline_url") | not) or (.pipeline_url | type == "string"))'
   if [ -n "$MOCK_ADMIN" ]; then
-    # A fine-grained GitHub token has no Checks permission, so the CI read answers 403 and the pull request is read without checks.
+    # On a private repo a fine-grained GitHub token has no Checks permission, so the CI read answers 403; with no Actions runs either, the pull request is read without checks.
     mock github/check-runs '{"forbidden":true}'
     call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
-    expect "codehost-get-mr reads the Mr without checks when the CI read is forbidden" 200 ".id == \"$MR\" and (has(\"checks\") | not)"
+    expect "codehost-get-mr reads the Mr without checks when the CI read is forbidden and the commit has no Actions runs" 200 ".id == \"$MR\" and (has(\"checks\") | not)"
+    # The Actions fallback is GitHub's, and the mock GitHub is what it reads, so a GitLab code host skips it.
+    if [[ "$MR_URL" == */pull/* ]]; then
+      # With a token that has Actions read, the same pull request's CI is read from its workflow runs' jobs instead.
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"completed","conclusion":"failure","jobs":[{"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up","conclusion":"success"},{"name":"Run tests","conclusion":"failure"}]},{"name":"lint","status":"completed","conclusion":"success"},{"name":"docs only","status":"completed","conclusion":"skipped"}]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a refused check-runs read falls back to the Actions jobs: a failing job fails the Mr with its failed step, a skipped job is no check" 200 '.ci == "failing" and .checks == [{name:"build",state:"failing",summary:"Failed step: Run tests"},{name:"lint",state:"passing"}] and (.pipeline_url | test("/actions/runs/[0-9]+/job/[0-9]+$"))'
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"in_progress","conclusion":null,"jobs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"lint","status":"queued","conclusion":null}]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a job still running leaves the Actions fallback pending" 200 '.ci == "pending" and (.checks | map(.state) == ["passing","pending"])'
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"completed","conclusion":"success","jobs":[{"name":"build","status":"completed","conclusion":"success"}]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "passing Actions jobs make the Mr passing" 200 '.ci == "passing" and .checks == [{name:"build",state:"passing"}]'
+      # A title edit starts a new run of the same workflow: the newer run answers for the shared job name.
+      mock github/actions-runs '{"runs":[{"name":"Titles","status":"completed","conclusion":"failure","jobs":[{"name":"PR title","status":"completed","conclusion":"failure"}]},{"name":"Titles","status":"completed","conclusion":"success","jobs":[{"name":"PR title","status":"completed","conclusion":"success"}]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "of two runs sharing a job name the newer one answers, so a fixed title passes" 200 '.ci == "passing" and .checks == [{name:"PR title",state:"passing"}]'
+      # A run with no job yet stands for itself, and one that never started is a failure.
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"queued","conclusion":null,"jobs":[]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a queued run with no jobs is a pending check under the workflow's name" 200 '.ci == "pending" and .checks == [{name:"CI",state:"pending"}]'
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"completed","conclusion":"startup_failure","jobs":[]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a run that never started fails the Mr" 200 '.ci == "failing" and .checks == [{name:"CI",state:"failing"}]'
+      mock github/actions-runs '{"forbidden":true}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a token with neither read still reads the Mr, without checks" 200 ".id == \"$MR\" and (has(\"checks\") | not) and (has(\"ci\") | not)"
+      mock github/actions-runs '{"forbidden":false}'
+      mock github/actions-runs '{"runs":[]}'
+      mock github/check-runs '{"forbidden":false}'
+      mock github/check-runs '{"runs":[{"name":"classic","status":"completed","conclusion":"success"}]}'
+      mock github/actions-runs '{"runs":[{"name":"CI","status":"completed","conclusion":"failure","jobs":[{"name":"actions-only","status":"completed","conclusion":"failure"}]}]}'
+      call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+      expect "a readable check-runs answer is used and the Actions runs, which would fail the Mr, do not change it" 200 '.checks == [{name:"classic",state:"passing"}] and .ci == "passing"'
+      mock github/check-runs '{"runs":[]}'
+      mock github/actions-runs '{"runs":[]}'
+    fi
     mock github/check-runs '{"forbidden":false}'
   fi
   call "$CODEHOST" codehost-comment-mr "{\"mr_id\":\"$MR\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
