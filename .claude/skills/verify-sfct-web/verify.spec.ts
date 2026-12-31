@@ -356,6 +356,88 @@ test("Run pipelines: Start offers the pipelines the workspace defines, and the c
 	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
+test("Spec templates: Start offers a template and auto mode for a shaping pipeline, and the run keeps what was chosen", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(300_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	const api = await targetList();
+	const shaped = (api.pipelines ?? []).find((p) => p.id === "shaped");
+	if (!shaped) throw new Error("the workspace template needs a shaped pipeline");
+	const startShaped = async (choose: () => Promise<void>) => {
+		await page.goto("/");
+		await page.getByRole("radio", { name: TICKET_TITLE }).check();
+		await page.getByRole("radio", { name: "200k tokens" }).check();
+		await page.getByLabel("Pipeline").selectOption(shaped.id);
+		await choose();
+		const sent = page.waitForRequest((r) => r.method() === "POST" && /\/webhook\/runs$/.test(r.url()));
+		await page.getByRole("button", { name: "Start run" }).click();
+		const body = (await sent).postDataJSON() as { spec_template?: string; auto_spec?: boolean };
+		await page.waitForURL(/\/runs\/[^/]+$/);
+		return { body, runId: new URL(page.url()).pathname.split("/").pop() as string };
+	};
+
+	await ev.step("A shaping pipeline shows the template select with decision cards chosen, and the auto mode box", async () => {
+		await page.goto("/");
+		await page.getByLabel("Pipeline").selectOption(shaped.id);
+		const select = page.getByLabel("Spec template");
+		await expect(select).toBeVisible();
+		ev.json("spec-templates", api);
+		ev.check("the templates are the targets route's", await select.locator("option").allTextContents(), (api.spec_templates ?? []).map((t) => t.name));
+		ev.check("decision cards is chosen", await select.inputValue(), "decision-cards");
+		await expect(page.getByRole("checkbox", { name: /auto mode/i })).not.toBeChecked();
+		await ev.shot(page, "spec-templates-default");
+		await page.getByLabel("Pipeline").selectOption("default");
+		await expect(page.getByLabel("Spec template")).toHaveCount(0);
+		ev.check("the default pipeline has no template select", await page.getByLabel("Spec template").count(), 0);
+	});
+
+	await ev.step("Starting with the decision cards template untouched sends none, and the run keeps decision cards", async () => {
+		const { body, runId } = await startShaped(async () => {});
+		ev.check("the start request names no template", body.spec_template, undefined);
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("the run kept decision cards", (view.pipeline as { spec_template?: string }).spec_template, "decision-cards");
+		await ev.shot(page, "spec-templates-decision-cards-run");
+		await cancelOpenRuns();
+	});
+
+	await ev.step("Starting with the superpowers spec sends it, and the run keeps it", async () => {
+		const { body, runId } = await startShaped(async () => {
+			await page.getByLabel("Spec template").selectOption("superpowers");
+			await ev.shot(page, "spec-templates-superpowers");
+		});
+		ev.check("the start request names the superpowers template", body.spec_template, "superpowers");
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("the run kept the superpowers template", (view.pipeline as { spec_template?: string }).spec_template, "superpowers");
+		await cancelOpenRuns();
+	});
+
+	await ev.step("Starting in auto mode sends it, and the run does not wait at the decisions gate for a person", async () => {
+		const { body, runId } = await startShaped(async () => {
+			await page.getByRole("checkbox", { name: /auto mode/i }).check();
+			await ev.shot(page, "spec-templates-auto-mode");
+		});
+		ev.check("the start request turns auto mode on", body.auto_spec, true);
+		await expect.poll(async () => (await runView(runId)).state, { timeout: 90_000, intervals: [1000] }).not.toBe("RUNNING");
+		ev.json("auto-run", await runView(runId));
+		await cancelOpenRuns();
+	});
+
+	await ev.step("The Start page stays inside a narrow window with the choices open", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto("/");
+		await page.getByLabel("Pipeline").selectOption(shaped.id);
+		await expect(page.getByLabel("Spec template")).toBeVisible();
+		ev.check("narrow Start page has no horizontal scroll", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "spec-templates-narrow");
+	});
+
+	await cancelOpenRuns();
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
 test("Claude run options: the Start page offers a reasoning effort next to the model, and it stays inside a narrow window", async ({ page }) => {
 	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
 	const ev = evidenceFor(test.info());
