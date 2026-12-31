@@ -144,6 +144,8 @@ class JobResult(BaseModel):
     artifact: dict | None = None
     # Every artifact the job stored, in order, each as name, version, sha256 and a small head the workflow can use.
     artifacts: list[dict] = Field(default_factory=list)
+    # The earlier attempts of this job id that were lost before this one, each {attempt, tokens, error}. See `JobState.attempts`.
+    attempts_usage: list[dict] | None = None
 
 
 class JobState(BaseModel):
@@ -153,6 +155,9 @@ class JobState(BaseModel):
     progress: dict | None = None
     result: JobResult | None = None
     updated_at: float = 0.0
+    # Each attempt of this job id that was lost, in order: {attempt, tokens, error}. A retry starts the same job id again and wipes
+    # the lost attempt's work, so its tokens (the last progress it reported) and its error are kept here.
+    attempts: list[dict] = Field(default_factory=list)
 
 
 class ArtifactWrite(BaseModel):

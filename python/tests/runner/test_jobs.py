@@ -310,6 +310,34 @@ async def test_polling_keeps_a_job_alive(settings):
     await manager.cancel("run-2-aaaaaaaa-implement-1")
 
 
+async def test_a_job_lost_after_spending_tokens_keeps_that_attempt_for_its_retry(settings, remote):
+    """Metrics story 15 (#226): a retry starts the same job id again and wipes the lost attempt, so what it spent is kept."""
+    job = settings.jobs_dir / "run-2-aaaaaaaa-implement-1"
+    job.mkdir(parents=True)
+    running_state = JobState(state="running", progress={"turns": 3, "tokens_so_far": 1200})
+    (job / "job.json").write_text(running_state.model_dump_json())
+
+    manager = JobManager(settings, FakeHarness(PATCHES))
+    manager.recover()
+    lost = manager.get("run-2-aaaaaaaa-implement-1")
+    assert lost.state == "lost"
+    assert [(a["attempt"], a["tokens"]) for a in lost.attempts] == [(1, 1200)]
+    assert "restarted" in lost.attempts[0]["error"]
+
+    await manager.start(request())
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.outcome == "done"
+    assert [(a["attempt"], a["tokens"]) for a in result.attempts_usage] == [(1, 1200)]
+
+
+async def test_a_job_that_runs_once_reports_no_earlier_attempts(manager, remote):
+    await manager.start(request())
+    result = (await finished(manager, "run-2-aaaaaaaa-implement-1")).result
+
+    assert result.attempts_usage is None
+
+
 async def test_a_running_job_when_the_runner_dies_is_lost_after_a_restart(settings):
     job = settings.jobs_dir / "j1"
     job.mkdir(parents=True)

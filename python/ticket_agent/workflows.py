@@ -1053,11 +1053,17 @@ class TicketToMrWorkflow:
                 else:
                     failure = getattr(err.cause, "message", None) or str(err)
                     self._note_attempts(row, err)
+                    self._note_attempt_usage(
+                        row,
+                        _failed_attempts(err),
+                        returned=getattr(err.cause, "type", None) != "JobLost",
+                    )
                     if phase is not None and (spent := _failed_usage(err)):
                         self._spend(phase, spent, row)
             else:
                 row.duration_ms = int((workflow.now() - started).total_seconds() * 1000)
                 self._note_workspace(row, result)
+                self._note_attempt_usage(row, result.get("attempts_usage"), returned=True)
                 if phase is not None:
                     self._spend(phase, result, row)
                 if self._guardrails and (reason := _stop_reason(result)):
@@ -1123,6 +1129,18 @@ class TicketToMrWorkflow:
                 "shape": IMPLEMENT_RETRY,
             }.get(err.activity_type, INTEGRATION_RETRY)
             row.attempts = policy.maximum_attempts
+
+    @staticmethod
+    def _note_attempt_usage(
+        row: StepRow, attempts: list[dict] | None, returned: bool = False
+    ) -> None:
+        """Keeps each lost attempt's tokens and error on the row. An attempt that returned is one more than those that were lost,
+        so a row that succeeded on a retry counts it, which `attempts` alone cannot show."""
+        if not attempts:
+            return
+        row.detail = {**(row.detail or {}), "attempts_usage": attempts}
+        if returned:
+            row.attempts = max(row.attempts, len(attempts) + 1)
 
     async def _pause_point(self) -> None:
         """Where a pause asked for while a step ran takes effect."""
@@ -1245,6 +1263,16 @@ def _failed_usage(err: ActivityError) -> dict | None:
         first = cause.details[0]
         if isinstance(first, dict) and isinstance(first.get("usage"), dict):
             return first
+    return None
+
+
+def _failed_attempts(err: ActivityError) -> list[dict] | None:
+    """The lost attempts a failed call carried in its error details."""
+    cause = err.cause
+    if isinstance(cause, ApplicationError) and cause.details:
+        first = cause.details[0]
+        if isinstance(first, dict) and isinstance(first.get("attempts_usage"), list):
+            return first["attempts_usage"]
     return None
 
 
