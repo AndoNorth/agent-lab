@@ -2993,3 +2993,151 @@ async def test_a_note_on_a_figure_goes_with_the_round_and_a_note_on_an_unknown_f
     (put,) = answers_puts(runner)
     assert put["answers"] == []
     assert put["figure_notes"] == [{"figure_id": "flow", "text": "show the retry path"}]
+
+
+# --- spec-only runs (Interactive speccing, story 9) -------------------------------------------------------------------
+
+SPEC_ONLY = {
+    "id": "spec-only",
+    "name": "Spec only",
+    "spec_template": "decision-cards",
+    "destination": "spec-only",
+    "steps": [
+        {"type": "fetch_ticket"},
+        {"type": "shape"},
+        {"type": "answer_decisions"},
+        {"type": "approve_spec"},
+    ],
+}
+SAVED_RUN = "run-HOOK-102-bbbbbbbb"
+
+
+def saved_run(runner, *, saved: bool = True, ticket: str = "HOOK-102", contract: str = ""):
+    """What a finished spec-only run left in the artifact store."""
+    record = {"ticket_id": ticket, "outcome": "completed", "run_id": SAVED_RUN}
+    if saved:
+        record["spec_saved"] = {"spec_md_version": 1, "comment_id": "c1"}
+    runner.stored[SAVED_RUN] = {
+        "run.json": {"name": "run.json", "version": 2, "content": json.dumps(record)},
+        "spec.md": {"name": "spec.md", "version": 1, "content": SPEC},
+    }
+    if contract:
+        runner.stored[SAVED_RUN]["spec.json"] = {"version": 1, "content": contract}
+
+
+async def test_a_spec_only_run_ends_at_the_approved_spec_and_saves_it_on_the_ticket(
+    skip_env, n8n_results, job_result
+):
+    """The ask: a spec-only run ends at the approved spec and saves it on the ticket, and writes no code."""
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(shaping(job_result, [[]]))
+    stored_spec(runner)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, shape=True, pipeline=SPEC_ONLY),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        await reach(handle, SPEC_GATE)
+        await act(handle, "approve_spec")
+        view = await at_state(handle, RunState.COMPLETED)
+
+    assert [j["spec_destination"] for j in shape_jobs(runner)] == ["spec-only"]
+    assert [j for j in runner.started if j.get("kind", "implement") == "implement"] == []
+    assert calls(n8n, "codehost-open-mr") == []
+    (comment,) = calls(n8n, "tracker-comment")
+    assert comment["marker"] == f"<!-- ticket-agent run={RUN_ID} kind=spec -->"
+    assert f"run `{RUN_ID}`" in comment["body"] and "Sign the body." in comment["body"]
+    assert view.result["spec_version"] == 1 and view.result["spec_saved"]["spec_md_version"] == 1
+    # Nothing was built, so the ticket goes back to ready and not to done.
+    assert calls(n8n, "tracker-set-status")[-1]["status"] == "ready"
+    assert run_records(runner)[-1]["spec_saved"]["spec_md_version"] == 1
+
+
+def answered_contract() -> str:
+    """The spec of an invented retry-budget ticket whose one must-ask decision a person answered, saved by a spec-only run."""
+    from agent_runner.spec import Option, Proposed, Ratings, SpecFactory
+    from agent_runner.spec import build as build_spec
+
+    spec = build_spec(
+        [
+            Proposed(
+                id="d1",
+                title="Where the retry budget lives",
+                ratings=Ratings(impact=5, undo_cost=4, uncertainty=4),
+                options=[
+                    Option(id="a", label="In the workflow"),
+                    Option(id="b", label="In config"),
+                ],
+                recommended="a",
+                reason="Matches python/ticket_agent/workflows.py:41",
+                touches=True,
+                answer="b",
+                answered_by="person",
+            )
+        ],
+        version=1,
+        parent=None,
+        template="decision-cards",
+        destination="spec-only",
+        summary="Add a retry budget.",
+        factory=SpecFactory(domains=["ticket-agent"], profile="backend", validation="unit tests"),
+    )
+    return spec.model_dump_json()
+
+
+async def test_a_later_run_starts_from_the_saved_spec_and_skips_shaping_and_the_plan(
+    skip_env, n8n_results, job_result
+):
+    """The ask: a later run from that ticket reads the saved spec and skips shape."""
+    contract = json.loads(answered_contract())
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    saved_run(runner, contract=json.dumps(contract))
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput(
+                "HOOK-102",
+                "200k",
+                target=TARGET,
+                shape=True,
+                pipeline={**SPEC_ONLY, "destination": "pipeline"},
+                spec_from=SAVED_RUN,
+            ),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, MR_GATE)
+        await act(handle, "approve_mr")
+        await handle.result()
+
+    assert shape_jobs(runner) == []
+    assert implement_plans(runner) and "Add a retry budget." in implement_plans(runner)[0]
+    assert "plan" not in [r.step for r in view.steps]
+    # The copy goes on into a pipeline, and the source run keeps its spec-only spec.
+    copied = json.loads(runner.stored[RUN_ID]["spec.json"]["content"])
+    assert copied["destination"] == "pipeline"
+    assert (
+        json.loads(runner.stored[SAVED_RUN]["spec.json"]["content"])["destination"] == "spec-only"
+    )
+    assert run_records(runner)[-1]["spec_from"] == SAVED_RUN
+
+
+async def test_a_run_cannot_start_from_a_spec_the_source_run_never_saved(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    saved_run(runner, saved=False)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, shape=True, spec_from=SAVED_RUN),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await failed_view(skip_env, handle)
+
+    assert shape_jobs(runner) == [] and "saved no spec" in view.steps[-1].last_error

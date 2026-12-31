@@ -83,6 +83,8 @@ class JobRequest(BaseModel):
     revise: bool = False
     # The spec template a shape job follows. The wrapper validates the choice; the runner accepts only the ids it has prompts for.
     spec_template: Literal["decision-cards", "superpowers"] | None = None
+    # Where the spec this shape job writes goes. A spec-only run ends at the approved spec; None is a pipeline's spec.
+    spec_destination: Literal["pipeline", "spec-only"] | None = None
 
     @field_validator("job_id")
     @classmethod

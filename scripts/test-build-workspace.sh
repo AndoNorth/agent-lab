@@ -48,7 +48,7 @@ same "the inventory lists hook scripts" '["deny-dangerous.sh","local-cases.sh","
 same "the inventory lists the scripts under .claude" '["platform-preflight.sh","preflight.sh"]' "$(jq -c .inventory.scripts "$dest/.workspace-build.json")"
 same "the guard's pattern count is the non-comment lines of both pattern files" \
 	"$(cat "$dest"/.claude/hooks/*patterns.txt | grep -cEv '^[[:space:]]*(#|$)')" "$(jq .inventory.guard_patterns "$dest/.workspace-build.json")"
-same "each pipeline lists the agents its steps name" '[{"id":"default","agents":["worker"]},{"id":"investigate-first","agents":["investigator","worker"]},{"id":"shaped","agents":["shaper","worker"]}]' \
+same "each pipeline lists the agents its steps name" '[{"id":"default","agents":["worker"]},{"id":"investigate-first","agents":["investigator","worker"]},{"id":"shaped","agents":["shaper","worker"]},{"id":"spec-only","agents":["shaper"]}]' \
 	"$(jq -c .inventory.pipelines "$dest/.workspace-build.json")"
 same "the target's verify commands are listed whole, in order" '["cd python && uv run --frozen pytest","cd web && npm test"]' "$(jq -c .inventory.verify "$dest/.workspace-build.json")"
 [ -f "$dest/repos/agent-lab.md" ] && grep -q 'agent-lab engine' "$dest/AGENTS.md" && ok "the layer's card and AGENTS.md addition are in the copy" || fail "the layer is missing from the copy"

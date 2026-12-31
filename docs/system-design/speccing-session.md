@@ -314,13 +314,25 @@ The six figures on this page were authored as draw.io XML in the repo's dark pal
 
 The captain's answer to where a session runs is: in a run, and as a spec-only run that a later run starts from.
 
-A spec-only run uses a pipeline that ends at the approved spec, with `destination: "spec-only"` in `spec.json`.
-It writes no code.
-It saves the pinned version on the ticket, and a later run from that ticket reads it and skips `shape`.
-The spec can then be written ahead of the build and handed to anyone.
-Where it is saved, as a tracker attachment or as a link to the run's artifacts, is for piece 9's design, since the tracker ports differ.
+A spec-only run uses the `spec-only` pipeline (`workspace-template/pipelines/spec-only.yaml`), which names `destination: spec-only`.
+It reads the ticket, shapes it, takes the person's answers and ends at the approved spec.
+It writes no code and opens no merge request, and a pipeline with `destination: spec-only` is runnable only while it holds no steps past the approval.
+The shaping session writes `destination: "spec-only"` into `spec.json`.
 
-This adds one pipeline and a second way in.
+Where it is saved, which piece 9 settled, is two places:
+
+- The run keeps the pinned version in its artifacts, and `run.json` records it as `spec_saved` with the `spec.md` version.
+  This is the source a later run reads, because the tracker ports have no operation that reads a ticket's comments or attachments.
+- A comment on the ticket carries the approved spec and the id of the run that keeps it, written through the tracker's existing comment operation under a marker, so a retry updates it and does not add a second one.
+  It is for the people who read the ticket.
+  The ticket goes back to `ready`, because nothing was built.
+
+A later run on the ticket starts from the newest completed spec-only run that saved a spec.
+The service finds it when the run starts and gives it to the workflow as `spec_from`.
+The workflow then skips `shape` and the plan, copies the spec (`spec.md`, `spec.json`, `decisions.json` and the figure pairs) into its own run with `destination` set to `pipeline`, and reads it as the approved spec, so `implement` plans from it.
+The copy is never shared, so the later run's record holds what it built from, and its `run.json` records `spec_from`.
+A run that cannot read the saved spec fails and does not shape again.
+A reopened decision is a new spec-only run, as the [Versions](#versions) section says.
 
 ## Decisions
 
@@ -411,7 +423,6 @@ Pieces 1 and 2 merge before 3, and piece 4's auto mode choice merges after piece
 ## Open questions
 
 - Can a run switch template mid-session? The design page owner decides after the proof piece.
-- Where does a spec-only run save the spec on a ticket? Piece 9's design decides.
 - Does `decisions.json` merge into `spec.json`? Piece 1 decides.
 - How are a run's figures grouped in the shared AI workspace, and may tasks share them? The captain will decide.
 - How does a live stack, whose runner image has no Docker, reach the headless draw.io? Piece 7 built the exporter as a setting and left the stack's wiring open.

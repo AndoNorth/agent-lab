@@ -107,7 +107,7 @@ The ticket in each example is the same: "Add a retry to the export job", on the 
 - `python/pipelines.py`: `STEP_TYPES`, `BUILT_IN_FLOW`, `OPTIONAL_STEPS` and `Pipeline.runnable()`.
 - `python/ticket_agent/service.py`: where the flags are derived and a non-runnable pipeline is refused.
 - `python/ticket_agent/workflows.py`: `_execute` and `act`.
-- `workspace-template/pipelines/`: `default.yaml`, `shaped.yaml`, `investigate-first.yaml`.
+- `workspace-template/pipelines/`: `default.yaml`, `shaped.yaml`, `investigate-first.yaml`, `spec-only.yaml`.
 - [sdlc/README.md](sdlc/README.md), [sdlc/artifacts.md](sdlc/artifacts.md): the framework and the artifact list this builds on.
 - [../glossary.md](../glossary.md): terms used here.
 

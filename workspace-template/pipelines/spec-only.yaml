@@ -1,0 +1,13 @@
+# The shaping phase on its own: a read only session turns the ticket into decisions for a person to answer in rounds,
+# then a spec the person approves. The run ends there and saves the approved spec on the ticket, and a later run on
+# that ticket starts from it and skips the shaping. It writes no code and opens no merge request.
+id: spec-only
+spec_template: decision-cards
+destination: spec-only
+name: Spec only
+steps:
+  - type: fetch_ticket
+  - type: shape
+    agent: shaper
+  - type: answer_decisions
+  - type: approve_spec

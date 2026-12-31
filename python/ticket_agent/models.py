@@ -104,6 +104,9 @@ class RunInput:
     # Auto mode of the speccing session: with no person at the spec gate the agent may accept the spec itself once the
     # engine's confidence in it reaches the threshold. Chosen at Start.
     auto_spec: bool = False
+    # The spec-only run whose saved spec this run starts from, so it skips shaping and its plan. Set at start from the
+    # newest spec-only run of the ticket that saved one.
+    spec_from: str | None = None
     mirror_max_age_h: float = 24.0
 
 

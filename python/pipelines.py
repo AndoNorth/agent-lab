@@ -53,6 +53,8 @@ BUILT_IN_FLOW = (
     "comment",
 )
 SHAPED_FLOW = tuple(s for s in BUILT_IN_FLOW if s not in ("plan", "approve_plan"))
+# A spec-only run ends at the approved spec: it reads the ticket and shapes it, and writes no code.
+SPEC_ONLY_FLOW = ("fetch_ticket",)
 
 
 # Steps a pipeline may add to the built-in flow, because the workflow runs them from a flag on the run.
@@ -73,6 +75,8 @@ SPEC_TEMPLATES: dict[str, str] = {
     "superpowers": "Superpowers spec",
 }
 DEFAULT_SPEC_TEMPLATE = "decision-cards"
+# Where an approved spec goes: on into the pipeline's later steps, or saved on the ticket for a later run to start from.
+DESTINATIONS = ("pipeline", "spec-only")
 
 
 class PipelineError(ValueError):
@@ -95,11 +99,15 @@ class Pipeline:
     steps: tuple[PipelineStep, ...]
     # The template a shaping session follows when the person picks none at Start. Only a pipeline with a `shape` step uses it.
     spec_template: str = DEFAULT_SPEC_TEMPLATE
+    # `spec-only` ends the run at the approved spec. Only a pipeline with a `shape` step may name it.
+    destination: str = "pipeline"
 
     def runnable(self) -> bool:
         flow = tuple(s.type for s in self.steps if s.type not in OPTIONAL_STEPS)
         # A shaping phase ends in an approved spec that stands in for the plan, so its pipeline has no plan steps.
         shaped = any(s.type == "shape" for s in self.steps)
+        if self.destination == "spec-only":
+            return shaped and flow == SPEC_ONLY_FLOW
         return flow == (SHAPED_FLOW if shaped else BUILT_IN_FLOW)
 
     def plain(self) -> dict:
@@ -108,6 +116,7 @@ class Pipeline:
             "id": self.id,
             "name": self.name,
             "spec_template": self.spec_template,
+            "destination": self.destination,
             "steps": [
                 {
                     "type": s.type,
@@ -177,7 +186,12 @@ def parse(text: str, agents: set[str] | None = None) -> Pipeline:
         raise PipelineError(
             f"pipeline {pid}: spec_template must be one of {', '.join(SPEC_TEMPLATES)}"
         )
-    return Pipeline(pid, str(data.get("name") or pid), steps, template)
+    destination = str(data.get("destination") or "pipeline")
+    if destination not in DESTINATIONS:
+        raise PipelineError(f"pipeline {pid}: destination must be one of {', '.join(DESTINATIONS)}")
+    if destination == "spec-only" and not any(s.type == "shape" for s in steps):
+        raise PipelineError(f"pipeline {pid}: a spec-only pipeline needs a shape step")
+    return Pipeline(pid, str(data.get("name") or pid), steps, template, destination)
 
 
 def load_dir(

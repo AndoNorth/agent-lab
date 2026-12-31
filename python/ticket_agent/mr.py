@@ -45,6 +45,25 @@ def rework_comment(round_no: int, feedback: str, summary: str, commits: int) -> 
     )
 
 
+# GitHub refuses a comment over 65,536 characters, and Jira's limit is higher, so the saved spec stays well under it.
+SPEC_COMMENT_LIMIT = 30000
+
+
+def spec_comment(run_id: str, template: str, spec_md: str) -> str:
+    """The ticket comment a spec-only run leaves: the approved spec, and the run it is kept in, which a later run reads."""
+    body = spec_md.strip()
+    if len(body) > SPEC_COMMENT_LIMIT:
+        body = (
+            body[:SPEC_COMMENT_LIMIT].rstrip()
+            + f"\n\n(Cut here. The whole spec is in run `{run_id}`.)"
+        )
+    return (
+        f"The ticket agent wrote a spec for this ticket in run `{run_id}` ({template} template). "
+        "A later run on this ticket starts from it and skips the shaping.\n\n"
+        f"{body}"
+    )
+
+
 def result_comment(mr_url: str | None, branch: str, summary: str) -> str:
     link = f"Merge request: {mr_url}" if mr_url else f"Branch: `{branch}`"
     return f"The ticket agent opened a merge request.\n\n{link}\n\n{summary.strip()}"
