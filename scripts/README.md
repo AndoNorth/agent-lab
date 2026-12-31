@@ -65,6 +65,7 @@ These need the stacks up on the mock profile unless noted.
 | [verify-owed.sh](verify-owed.sh) | Says which `verify-sfct-*` domains a branch owes, from the path tags in `.gitattributes`, and whether a passing run still covers it, and checks the diagram exports when the branch changed a diagram; the pre-push hook runs it |
 | [install-hooks.sh](install-hooks.sh) | Registers the verify-owed git hooks (commit note, push check) in the clone's shared git config |
 | [test-verify-owed.sh](test-verify-owed.sh) | Scratch-repo journeys for the two scripts above and `export-diagrams.sh`, and a check that the `.gitattributes` tags name real ids and skills |
+| [test-verify-run.sh](test-verify-run.sh) | Scratch-repo journeys for the verify skills' `run.sh`: a domain's `prepare.sh`, `verify.sh` or `drive.sh` that is not executable stops the run, naming the file |
 | [install-skills.sh](install-skills.sh) | Restores the skills listed in `skills-lock.json` into `.claude/skills/` |
 
 The setup guides say when to run which: [repo-setup.md](../docs/guides/repo-setup.md) and [dev-env-setup.md](../docs/guides/dev-env-setup.md).

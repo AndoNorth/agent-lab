@@ -8,9 +8,9 @@ for dir in "$SFCT_VERIFY_SKILLS_ROOT"/verify-sfct-*/; do
 	name="$(basename "$dir")"
 	[ "$name" = verify-sfct-shared ] && continue
 	drivers=()
-	[ -x "$dir/verify.sh" ] && drivers+=(script)
+	[ -f "$dir/verify.sh" ] && drivers+=(script)
 	[ -f "$dir/verify.spec.ts" ] && drivers+=(playwright)
-	[ -x "$dir/drive.sh" ] && drivers+=(axi)
+	[ -f "$dir/drive.sh" ] && drivers+=(axi)
 	[ ${#drivers[@]} -gt 0 ] || continue
 	printf '%-11s %s (%s)\n' "${name#verify-sfct-}" "$name" "$(IFS=,; echo "${drivers[*]}" | sed 's/,/, /g')"
 done

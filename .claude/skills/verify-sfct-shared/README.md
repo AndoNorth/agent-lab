@@ -34,6 +34,7 @@ This file is for someone changing the harness or adding a domain.
 1. Create `verify-sfct-<name>/` with a `SKILL.md` and a `features/README.md`.
 2. Add at least one driver.
    `list-domains.sh` finds the domain by its driver files, so there is nothing to register.
+   Make `prepare.sh`, `verify.sh` and `drive.sh` executable and commit them as 100755: `run.sh` stops on one that is not.
 3. Source `../verify-sfct-shared/scripts/env.sh` in each script, and never hard-code a port, a URL or a compose project name: `env.sh` exports them for the isolated copy.
 4. Do not stop, reset or remove anything the script did not start.
    If a domain needs a different stack, start it through `launch.sh` so the ownership record covers it.
