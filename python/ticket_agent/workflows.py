@@ -5,7 +5,7 @@ from typing import Any
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
-from temporalio.exceptions import ActivityError, ApplicationError, RetryState
+from temporalio.exceptions import ActivityError, ApplicationError, CancelledError, RetryState
 from temporalio.workflow import ActivityCancellationType
 
 with workflow.unsafe.imports_passed_through():
@@ -131,6 +131,9 @@ class TicketToMrWorkflow:
         # Marks the runs that started with the guardrails, so a history recorded before them still replays.
         self._guardrails = workflow.patched("guardrails")
         self._restartable = workflow.patched("restart")
+        # Marks the runs where a cancel ends the flow at any activity it awaited (`_stop_if_cancelled`). A history
+        # recorded before it went on past such a cancel and must still replay, a closed one too, since a query replays it.
+        self._cancel_ends_flow = workflow.patched("cancel-ends-flow")
         self._min_llm_tokens = inp.min_llm_tokens
         self._resumed = False
         self._rounds = {"plan": 0, "implement": 0}
@@ -336,7 +339,9 @@ class TicketToMrWorkflow:
                 retry_policy=RetryPolicy(maximum_attempts=2),
             )
         except ActivityError as err:
-            self._warn("run_record", err, "could not store the run record")
+            # A cancel stops the write a failed run makes in the flow, and the run stores its record again as it ends.
+            if not (self._cancelled and isinstance(err.cause, CancelledError)):
+                self._warn("run_record", err, "could not store the run record")
 
     async def _revoke(self, handle: str) -> None:
         """Best effort: an unreachable wrapper leaves the handle to its own expiry, so the run's end is not blocked."""
@@ -882,22 +887,36 @@ class TicketToMrWorkflow:
             "llm": (LLM_TIMEOUT, LLM_RETRY),
             "implement": (self._harness_timeout, IMPLEMENT_RETRY),
         }[kind]
-        return await workflow.execute_activity(
-            activity,
-            args=list(args),
-            result_type=dict,
-            start_to_close_timeout=timeout,
-            retry_policy=retry,
-            heartbeat_timeout=IMPLEMENT_HEARTBEAT_TIMEOUT if kind == "implement" else None,
-            # A cancel stops waiting for a short call at once and lets it finish upstream with its result discarded.
-            # A harness job is different: it runs for minutes on the GPU, so it is asked to stop and kills the process.
-            cancellation_type=ActivityCancellationType.TRY_CANCEL
-            if kind == "implement"
-            else ActivityCancellationType.ABANDON,
-        )
+        try:
+            result = await workflow.execute_activity(
+                activity,
+                args=list(args),
+                result_type=dict,
+                start_to_close_timeout=timeout,
+                retry_policy=retry,
+                heartbeat_timeout=IMPLEMENT_HEARTBEAT_TIMEOUT if kind == "implement" else None,
+                # A cancel stops waiting for a short call at once and lets it finish upstream with its result discarded.
+                # A harness job is different: it runs for minutes on the GPU, so it is asked to stop and kills the process.
+                cancellation_type=ActivityCancellationType.TRY_CANCEL
+                if kind == "implement"
+                else ActivityCancellationType.ABANDON,
+            )
+        except ActivityError as err:
+            if self._cancel_ends_flow:
+                self._stop_if_cancelled(err)
+            raise
+        if self._cancel_ends_flow:
+            self._stop_if_cancelled()
+        return result
 
-    def _stop_if_cancelled(self, err: ActivityError) -> None:
-        """A cancel surfaces from an abandoned activity as an ActivityError, which must end the flow and not count as a fault."""
+    def _stop_if_cancelled(self, err: ActivityError | None = None) -> None:
+        """Ends the flow once the run is cancelled, where an activity it awaited hands back.
+
+        Temporal's activity handle takes the flow's cancellation as a cancel request for the activity and does not pass
+        it on, so the flow gets the activity's outcome instead: an ActivityError once the activity is abandoned, or its
+        result when it completed in the same workflow task as the cancel. Either one must end the flow, never count as a
+        fault or let it go on to the next step.
+        """
         if self._cancelled:
             raise asyncio.CancelledError() from err
 
@@ -1071,6 +1090,8 @@ class TicketToMrWorkflow:
         await self._sync(self._ticket_id, "failed")
         if workflow.patched("run-record"):
             await self._record_run()
+            if self._cancel_ends_flow:
+                self._stop_if_cancelled()
         await workflow.wait_condition(lambda: self._decision is not None)
         view.error = None
         await self._sync(self._ticket_id, "running")

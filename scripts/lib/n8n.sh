@@ -108,8 +108,8 @@ cancel_open_runs() {
 # the cancel, and warns and returns 1 when the run is still open.
 # A run reads CANCELLED as soon as a cancel is taken, but it holds its ticket until it has written the ticket back to ready
 # and ended, which the run list shows: it gives an open run its start time as updated_at and an ended one its end time.
-# A cancel taken just as a step finishes can be lost, the run going on to its next gate, so the cancel is sent again
-# whenever the run reads neither CANCELLED nor COMPLETED.
+# A run that started before the engine's cancel-ends-flow patch can lose a cancel taken just as a step finishes and go on
+# to its next gate, so the cancel is sent again whenever the run reads neither CANCELLED nor COMPLETED.
 cancel_run() {
   local id="$1" run state _
   for _ in $(seq 1 60); do

@@ -1,9 +1,15 @@
 import asyncio
+import contextlib
 import json
 from datetime import datetime, timedelta
 
 import pytest
-from temporalio.client import WorkflowUpdateFailedError
+from temporalio.api.enums.v1 import EventType
+from temporalio.client import (
+    WorkflowExecutionStatus,
+    WorkflowFailureError,
+    WorkflowUpdateFailedError,
+)
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Worker
 
@@ -11,7 +17,7 @@ from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
 from ticket_agent.budget import CACHE_READS_PER_TOKEN, cost_usd
-from ticket_agent.models import RunInput, RunState, Step, StepStatus
+from ticket_agent.models import RunInput, RunState, RunView, Step, StepStatus
 from ticket_agent.registry import Registry
 from ticket_agent.worker import build_worker
 from ticket_agent.workflows import TicketToMrWorkflow
@@ -722,6 +728,119 @@ async def test_a_tracker_that_is_down_does_not_hold_a_cancelled_run_open(
         "ready",
     ]  # one attempt at ready
     assert [w["kind"] for w in view.warnings] == ["tracker_sync"]
+
+
+class _HeldStatusWrite(FakeIntegrationClient):
+    """Holds the tracker write of one status open until the test lets it finish."""
+
+    def __init__(self, results: dict, status: str) -> None:
+        super().__init__(results=results)
+        self.status = status
+        self.held = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def call(self, name: str, payload: dict, timeout_s: float | None = None):
+        if name == "tracker-set-status" and payload["status"] == self.status:
+            self.held.set()
+            await self.release.wait()
+        return await super().call(name, payload, timeout_s)
+
+
+class _HeldPut(FakeRunner):
+    """Holds the first store of one artifact open until the test lets it finish."""
+
+    def __init__(self, result, name: str) -> None:
+        super().__init__(result)
+        self.name = name
+        self.held = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def put_artifact(
+        self, run_id: str, name: str, content: str, step: str, key: str, job_id: str = ""
+    ) -> dict:
+        if name == self.name and not self.release.is_set():
+            self.held.set()
+            await self.release.wait()
+        return await super().put_artifact(run_id, name, content, step, key, job_id)
+
+
+async def _end(handle) -> tuple[WorkflowExecutionStatus, RunView]:
+    """Temporal's status for the run once it has had ten seconds to close, and the run's view."""
+    with contextlib.suppress(TimeoutError, WorkflowFailureError):
+        await asyncio.wait_for(handle.result(), timeout=10)
+    return (await handle.describe()).status, await view_of(handle)
+
+
+async def _has_pending_workflow_task(handle) -> bool:
+    return (await handle.describe()).raw_description.HasField("pending_workflow_task")
+
+
+async def _history(handle) -> list:
+    return list((await handle.fetch_history()).events)
+
+
+def _completion_of(events: list, activity: str):
+    """The completed event of the first `activity` in the history, or None."""
+    scheduled = {
+        e.event_id
+        for e in events
+        if e.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED
+        and e.activity_task_scheduled_event_attributes.activity_type.name == activity
+    }
+    return next(
+        (
+            e
+            for e in events
+            if e.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED
+            and e.activity_task_completed_event_attributes.scheduled_event_id in scheduled
+        ),
+        None,
+    )
+
+
+async def _has_completed(handle, activity: str) -> bool:
+    return _completion_of(await _history(handle), activity) is not None
+
+
+async def test_a_cancel_taken_in_the_workflow_task_of_a_finished_activity_ends_the_run(
+    local_env, n8n_results, job_result, eventually
+):
+    """A cancel accepted in the same workflow task as an activity's completion was lost: the run answered CANCELLED,
+    then went on to the plan gate and held its ticket."""
+    n8n = _HeldStatusWrite(n8n_results, "running")
+    acts = Activities(
+        n8n, n8n, n8n, FakeRunner(job_result), poll_interval_s=0, artifact_key="artifact-key"
+    )
+    client = local_env.client
+    async with Worker(client, task_queue=QUEUE, activities=acts.all):
+        # With no workflow cache there is no sticky queue, so the next workflow task waits for any workflow worker.
+        async with Worker(
+            client, task_queue=QUEUE, workflows=[TicketToMrWorkflow], max_cached_workflows=0
+        ):
+            handle = await start(local_env)
+            await n8n.held.wait()
+        # No workflow worker is polling: the cancel opens a workflow task, and the status write's completion joins it.
+        cancel = asyncio.create_task(act(handle, "cancel"))
+        await eventually(lambda: _has_pending_workflow_task(handle))
+        n8n.release.set()
+        await eventually(lambda: _has_completed(handle, "sync_tracker_status"))
+        async with Worker(client, task_queue=QUEUE, workflows=[TicketToMrWorkflow]):
+            assert await cancel == {"state": "CANCELLED"}
+            status, view = await _end(handle)
+            events = await _history(handle)
+
+    completed = _completion_of(events, "sync_tracker_status")
+    # The workflow task that started after the write finished is the one that accepted the cancel.
+    after = [e.event_type for e in events if e.event_id > completed.event_id][:3]
+    assert after == [
+        EventType.EVENT_TYPE_WORKFLOW_TASK_STARTED,
+        EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED,
+        EventType.EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ACCEPTED,
+    ]
+    assert (status, view.state) == (WorkflowExecutionStatus.COMPLETED, RunState.CANCELLED)
+    assert [s.step for s in view.steps] == [Step.fetch_ticket]
+    assert calls(n8n, "codehost-get-digest") == []
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")] == ["running", "ready"]
 
 
 async def test_cancel_is_rejected_once_the_run_has_finished(skip_env, n8n_results, job_result):
@@ -1753,6 +1872,27 @@ async def test_feedback_reruns_the_investigation_and_is_stored_as_feedback(
     assert put["key"] == "artifact-key"
 
 
+async def test_a_cancel_while_the_investigation_feedback_is_stored_ends_the_run(
+    local_env, n8n_results, job_result
+):
+    """An activity the flow awaits outside a step row, such as storing a person's feedback, met a cancel as its own
+    cancelled error: the run failed with it instead of ending cancelled, and never put the ticket back to ready."""
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = _HeldPut(investigating(job_result), "feedback.json")
+    async with worker(local_env, n8n, runner):
+        handle = await start_investigating(local_env)
+        await at_state(handle, INVESTIGATION_GATE)
+        await act(handle, "request_changes", {"feedback": "Look at retries."})
+        await runner.held.wait()
+        assert await act(handle, "cancel") == {"state": "CANCELLED"}
+        runner.release.set()
+        status, view = await _end(handle)
+
+    assert (status, view.state) == (WorkflowExecutionStatus.COMPLETED, RunState.CANCELLED)
+    assert [r.step for r in view.steps] == ["fetch_ticket", "investigate", "approve_investigation"]
+    assert [c["status"] for c in calls(n8n, "tracker-set-status")][-1] == "ready"
+
+
 async def test_after_three_reworks_only_approve_or_cancel_remain(skip_env, n8n_results, job_result):
     n8n = FakeIntegrationClient(results=n8n_results)
     runner = FakeRunner(investigating(job_result))
@@ -2460,6 +2600,24 @@ async def test_a_run_record_holds_each_steps_start_duration_attempts_cost_and_er
     assert all(r["duration_ms"] >= 0 for r in record["steps"] if r["status"] == "done")
     # The step costs add up to the run's, so a cost by step and a cost by run agree.
     assert round(sum(r["cost_usd"] for r in record["steps"]), 6) == record["cost_usd"]
+
+
+async def test_a_cancel_while_a_failed_run_stores_its_record_ends_the_run(local_env):
+    """A failed run stores its record as it starts to wait for a restart. A cancel taken during that write cancelled
+    the write instead of the run, which then waited for a restart that could never come, open and holding its ticket."""
+    n8n = FakeIntegrationClient(error=IntegrationError(404, "Issue does not exist", False))
+    runner = _HeldPut(None, "run.json")
+    async with worker(local_env, n8n, runner):
+        handle = await start(local_env)
+        await runner.held.wait()
+        assert (await view_of(handle)).state == RunState.FAILED
+        assert await act(handle, "cancel") == {"state": "CANCELLED"}
+        runner.release.set()
+        status, view = await _end(handle)
+
+    assert (status, view.state) == (WorkflowExecutionStatus.COMPLETED, RunState.CANCELLED)
+    assert run_records(runner)[-1]["outcome"] == "CANCELLED"
+    assert [w["kind"] for w in view.warnings] == ["tracker_sync", "tracker_sync"]
 
 
 # Counted from the usage `failing_investigation` reports, so the two change together.
