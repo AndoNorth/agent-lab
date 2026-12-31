@@ -114,3 +114,32 @@ def test_a_runner_with_a_subscription_token_is_not_ready_and_refuses_every_job(s
 
 def test_a_clean_runner_is_ready(client):
     assert client.get("/healthz").json() == {"status": "ok"}
+
+
+# Intent: the runner skips its provider-key check whenever a gateway is
+# configured, because the gateway holds the keys; so the live stand-in route (Claude models, no key) and claude_code on an
+# anthropic/ model both start, and a runner with no gateway still refuses a Claude model it holds no key for.
+def _start(monkeypatch, tmp_path, gateway: bool):
+    monkeypatch.setenv("SFCT_GIT_CLONE_URL", str(tmp_path / "remote.git"))
+    monkeypatch.setenv("SFCT_HARNESS", "fake")
+    monkeypatch.setenv("SFCT_MODEL_IMPLEMENT", "anthropic/claude-haiku-5-5")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    if gateway:
+        monkeypatch.setenv("SFCT_INFERENCE_URL", "http://inference-gateway:8400")
+    else:
+        monkeypatch.delenv("SFCT_INFERENCE_URL", raising=False)
+    with TestClient(create_app()):
+        pass
+
+
+def test_the_runner_starts_with_a_claude_model_and_no_key_behind_a_gateway(monkeypatch, tmp_path):
+    _start(monkeypatch, tmp_path, gateway=True)
+
+
+def test_the_runner_without_a_gateway_still_refuses_a_claude_model_it_holds_no_key_for(
+    monkeypatch, tmp_path
+):
+    from providers.model import ModelConfigError
+
+    with pytest.raises(ModelConfigError, match="needs ANTHROPIC_API_KEY"):
+        _start(monkeypatch, tmp_path, gateway=False)

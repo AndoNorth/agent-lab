@@ -41,14 +41,15 @@ These need the stacks up on the mock profile unless noted.
 | [check-ci-watch.sh](check-ci-watch.sh) | The CI watch step on a mock merge request whose CI fails |
 | [check-token-leak.sh](check-token-leak.sh) | Fails if a per-run token appears where it must not: a fake token on a run it starts, or with `--run <id> [--finish]` the real token of a run at its merge request gate |
 | [test-check-token-leak.sh](test-check-token-leak.sh) | Tests the logic of the leak check with shims, no stack needed |
+| [test-live-pass-args.sh](test-live-pass-args.sh) | Tests the refusals of `live-pass.sh --claude-token-file` on a copy beside stubs, no stack and no sandbox needed |
 | [smoke-test-n8n.sh](smoke-test-n8n.sh) | Creates a throwaway webhook workflow in n8n, calls it and removes it |
 
 ## Live profile and sandbox
 
 | Script | Does |
 | ------ | ---- |
-| [check-live.sh](check-live.sh) | End-to-end check of the live profile with a real local model |
-| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox |
+| [check-live.sh](check-live.sh) | End-to-end check of the live profile with a real local model, or with `--run ID` a run a person started on the stand-in dispatch host with their own token |
+| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with a local model or with `--stand-in` the real claude on the stand-in dispatch host |
 | [seed-sandbox.sh](seed-sandbox.sh) | Seeds the sandbox repo the live profile works on |
 | [reset-sandbox.sh](reset-sandbox.sh) | Puts the sandbox repo back to the state the seed made |
 | [verify-sandbox.sh](verify-sandbox.sh) | Prints a sandbox ticket as GitHub holds it, independent of the app |

@@ -365,6 +365,20 @@ def test_check_runs_follow_the_branch_then_the_default_until_reset(client):
     assert get(client, f"/commits/{pull['head']['sha']}/check-runs").json()["total_count"] == 0
 
 
+def test_forbidden_check_runs_answer_403_as_a_fine_grained_token_gets_until_reset(client):
+    sha = open_pull(client)["head"]["sha"]
+    client.post("/_admin/github/check-runs", json={"forbidden": True})
+    refused = get(client, f"/commits/{sha}/check-runs")
+    assert (refused.status_code, refused.json()["message"]) == (
+        403,
+        "Resource not accessible by personal access token",
+    )
+
+    client.post("/_admin/reset")
+    sha = open_pull(client)["head"]["sha"]
+    assert get(client, f"/commits/{sha}/check-runs").status_code == 200
+
+
 def test_check_runs_of_an_unknown_commit_are_not_found_and_bad_runs_are_refused(client):
     assert get(client, "/commits/deadbeef/check-runs").status_code == 404
     bad = client.post("/_admin/github/check-runs", json={"runs": [{"name": "x", "status": "done"}]})

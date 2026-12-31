@@ -495,6 +495,11 @@ async def list_check_runs(owner: str, repo: str, ref: str, request: Request):
     head = next((h for h in heads if ref in (h, _head_sha(h))), None)
     if head is None:
         return not_found()
+    if getattr(request.app.state, "gh_checks_forbidden", False):
+        return JSONResponse(
+            status_code=403,
+            content={"message": "Resource not accessible by personal access token"},
+        )
     checks = getattr(request.app.state, "gh_checks", {})
     runs = checks.get(head, checks.get("", []))
     return {
@@ -518,7 +523,12 @@ def set_check_runs(request: Request, body: dict):
     """Mock-only: sets the check runs of one pull request's branch, or of every pull request when no branch is given.
 
     Each run is `{name, status, conclusion, summary?}`. `/_admin/reset` clears them.
+    `{"forbidden": true}` makes the read answer 403 as GitHub does for a fine-grained token, which has no Checks
+    permission; `{"forbidden": false}` undoes it.
     """
+    if "forbidden" in body:
+        request.app.state.gh_checks_forbidden = bool(body["forbidden"])
+        return {"forbidden": request.app.state.gh_checks_forbidden}
     runs = body.get("runs", [])
     valid = isinstance(runs, list) and all(
         isinstance(r, dict)

@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Read-only: can a live pass on the sandbox repo run from this checkout? It answers before anything is started or written.
-# Usage: doctor.sh [--allow-reset] [--rehearse]
+# Usage: doctor.sh [--allow-reset] [--rehearse] [--stand-in]
 #   --allow-reset  the sandbox may hold leftover agent state (open agent/* pull requests, tickets not agent:ready) and
 #                  the pass may reset it. Without it, leftovers make the doctor fail: they may belong to someone else's pass.
+#   --stand-in     the route with no GPU: the stand-in dispatch host runs the real claude on a person's own token (live-pass.sh
+#                  --stand-in). Its host checks (ssh-keygen, the web app's dependencies for the Start page) replace the Ollama
+#                  and GPU checks, and the model is a Claude one. A Claude subscription token in this shell is still refused
 #   --rehearse     check the mock rehearsal instead: the scripts against the mock service of the isolated stack
 # It prints the name of a variable, never its value, and never writes to GitHub: the reset it reads is `--dry-run`.
 set -uo pipefail
 here="$(dirname "${BASH_SOURCE[0]}")"
-allow_reset=0 rehearse=0
+allow_reset=0 rehearse=0 stand_in=0
 for arg in "$@"; do
 	case "$arg" in
 		--allow-reset) allow_reset=1 ;;
 		--rehearse) rehearse=1 ;;
+		--stand-in) stand_in=1 ;;
 		*) echo "doctor: unknown flag $arg" >&2; exit 2 ;;
 	esac
 done
@@ -52,13 +56,26 @@ fi
 
 # The product agent never runs on a Claude subscription.
 [ -z "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && ok "CLAUDE_CODE_OAUTH_TOKEN is not set" || bad "CLAUDE_CODE_OAUTH_TOKEN is set in this shell: stack.sh refuses to start with it"
-model="${SFCT_MODEL_IMPLEMENT:-$(_verify_env_value "$SFCT_VERIFY_REPO_ROOT/stacks/ticket-agent/live.env" SFCT_MODEL_IMPLEMENT)}"
+if [ "$stand_in" = 1 ]; then
+	model="${SFCT_MODEL_IMPLEMENT:-anthropic/claude-haiku-5-5}"
+else
+	model="${SFCT_MODEL_IMPLEMENT:-$(_verify_env_value "$SFCT_VERIFY_REPO_ROOT/stacks/ticket-agent/live.env" SFCT_MODEL_IMPLEMENT)}"
+fi
 info "implement model $model"
 case "$model" in
-	anthropic/*)
-		{ [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "$(_verify_env_value "${SFCT_AGENT_ENV_FILE:-/dev/null}" ANTHROPIC_API_KEY)" ]; } \
-			&& ok "ANTHROPIC_API_KEY is set for an anthropic/ model" || bad "$model needs ANTHROPIC_API_KEY, which is not set" ;;
+	anthropic/* | claude-*)
+		if [ "$stand_in" = 1 ]; then
+			# The run's own token, pasted on the Start page, is what the claude on the stand-in spends: no key is needed here.
+			ok "$model runs on the stand-in host with the Start page's token"
+			command -v ssh-keygen >/dev/null && ok "ssh-keygen on PATH, for the runner's key to the stand-in" || bad "ssh-keygen is not on PATH: the runner's key to the stand-in cannot be made"
+			[ -x "$SFCT_VERIFY_REPO_ROOT/web/node_modules/.bin/vp" ] && ok "the web app's dependencies are installed, for the Start page" || bad "web/node_modules is missing: cd web && npm ci"
+			case "${SFCT_MODEL_PLAN:-$model}" in anthropic/* | claude-*) ok "the plan model is a Claude model too" ;; *) bad "SFCT_MODEL_PLAN=${SFCT_MODEL_PLAN} is not a Claude model, and the stand-in route has no Ollama" ;; esac
+		else
+			{ [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "$(_verify_env_value "${SFCT_AGENT_ENV_FILE:-/dev/null}" ANTHROPIC_API_KEY)" ]; } \
+				&& ok "ANTHROPIC_API_KEY is set for an anthropic/ model" || bad "$model needs ANTHROPIC_API_KEY, which is not set"
+		fi ;;
 	ollama/*)
+		[ "$stand_in" = 0 ] || bad "$model is a local model, and the stand-in route runs Claude models: set SFCT_MODEL_PLAN and SFCT_MODEL_IMPLEMENT to anthropic/claude-haiku-5-5"
 		if command -v ollama >/dev/null; then
 			ok "ollama on PATH"
 			ollama list 2>/dev/null | awk 'NR > 1 {print $1}' | grep -qx "${model#ollama/}" && ok "the model ${model#ollama/} is pulled" || bad "ollama does not hold ${model#ollama/}: ollama pull ${model#ollama/}"
@@ -80,7 +97,7 @@ else
 	done < <(verify_ports)
 	ok "no stack of $SFCT_STACK_SUFFIX yet, and its ports are free"
 fi
-if (ss -ltnH "sport = :11500" | grep -q .); then info "the private Ollama port 11500 is in use: live-pass.sh needs it free, or --host-ollama"; fi
+if [ "$stand_in" = 0 ] && (ss -ltnH "sport = :11500" | grep -q .); then info "the private Ollama port 11500 is in use: live-pass.sh needs it free, or --host-ollama"; fi
 
 # The sandbox repo, read with the token and nothing else. sandbox.sh passes the token to curl on stdin.
 repo_json="$(cd "$SFCT_VERIFY_REPO_ROOT" && bash -c 'source scripts/lib/sandbox.sh && gh GET "" && echo "$STATUS" && echo "$BODY"' 2>&1)"

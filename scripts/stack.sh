@@ -5,7 +5,8 @@
 # workflows for the selected backends.
 #
 #   live  - real GitHub (the repo in SFCT_GITHUB_REPO, or the GitLab project in GITLAB_PROJECT with
-#           SFCT_CODEHOST_BACKEND=gitlab) and a real Ollama
+#           SFCT_CODEHOST_BACKEND=gitlab) and a real Ollama, or with SFCT_MOCK_DISPATCH_KEY and Claude models the stand-in
+#           dispatch host running the real claude on a person's own token, and no Ollama
 #   mock  - GitHub- and GitLab-shaped fakes, a bare git remote and a canned LLM: no network, no GPU, no token
 #
 # Usage:
@@ -38,12 +39,15 @@
 #   SFCT_OLLAMA_HOST_PORT              SFCT_OLLAMA=host only: the port of the host's Ollama, default 11434
 #   SFCT_MODEL_PLAN, SFCT_MODEL_IMPLEMENT
 #                                       override the models of the profile; both stacks get the same values
-#   SFCT_MOCK_DISPATCH_KEY=path        mock only: also start the stand-in dispatch host (the `dispatch` compose profile: sshd,
+#   SFCT_MOCK_DISPATCH_KEY=path        mock, or live with SFCT_DISPATCH_CLAUDE=real: also start the stand-in dispatch host (the `dispatch` compose profile: sshd,
 #                                       git, hc and a fake claude, holding a throwaway git copy of workspace-template/ and a
 #                                       clone of this repo's HEAD, which each run builds its workspace from) and run the agent
 #                                       with SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory against it.
 #                                       The path is a private key (its .pub is the one the host accepts), which the runner
-#                                       mounts. Needs no account and no Claude token. Unset, the mock profile is unchanged
+#                                       mounts. On mock it needs no account and no Claude token. Unset, the profile is unchanged.
+#                                       On live the stand-in always runs the real claude (SFCT_DISPATCH_CLAUDE=real is required, so the
+#                                       fake never writes to a real repo), and when neither SFCT_MODEL_PLAN nor SFCT_MODEL_IMPLEMENT is an
+#                                       ollama/ model, the compose Ollama and its model pull are left out
 #   SFCT_DISPATCH_CLAUDE=real          with SFCT_MOCK_DISPATCH_KEY: the stand-in runs the runner image's own claude (the same
 #                                       pinned Claude Code) instead of the fake, so its runs need a person's own Claude token
 #                                       and reach Anthropic. fake, the default, needs no token. Switching it rebuilds and
@@ -131,7 +135,6 @@ compose() {  # compose <stack> <project> <args...>
 }
 
 GPU=false
-if [ "$PROFILE_NAME" = live ] && [ "${SFCT_OLLAMA:-local}" != host ] && command -v nvidia-smi >/dev/null 2>&1; then GPU=true; fi
 
 # The models are one setting for the plan call in n8n, the worker and the runner.
 profile_model() {
@@ -152,6 +155,15 @@ fi
 SFCT_MODEL_PLAN="$(profile_model SFCT_MODEL_PLAN)"
 SFCT_MODEL_IMPLEMENT="$(profile_model SFCT_MODEL_IMPLEMENT)"
 export SFCT_MODEL_PLAN SFCT_MODEL_IMPLEMENT SFCT_TRACKER_BACKEND SFCT_CODEHOST_BACKEND
+
+# The compose Ollama and its model pull are for a live profile with a local model. A Claude model on the stand-in dispatch
+# host has no use for them, and a machine with no GPU could not start them.
+uses_compose_ollama() {
+  [ "$PROFILE_NAME" = live ] && [ "${SFCT_OLLAMA:-local}" != host ] || return 1
+  case "$SFCT_MODEL_PLAN$SFCT_MODEL_IMPLEMENT" in *ollama/*) return 0 ;; esac
+  return 1
+}
+if uses_compose_ollama && command -v nvidia-smi >/dev/null 2>&1; then GPU=true; fi
 
 if [ "$PROFILE_NAME" = live ] && [ "${SFCT_OLLAMA:-local}" = host ]; then
   export SFCT_OLLAMA_HOST_PORT="${SFCT_OLLAMA_HOST_PORT:-11434}"
@@ -214,14 +226,23 @@ PROFILES="$PROFILE_NAME"
 [ "$SFCT_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
 
-# The stand-in dispatch host (mock only). It sets the harness and the hc settings, which outrank mock.env because they
+# The stand-in dispatch host (mock, or live with the real claude). It sets the harness and the hc settings, which outrank mock.env because they
 # are shell variables, so the runner dispatches to the container instead of using canned patches.
 if [ -n "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
-  [ "$PROFILE_NAME" = mock ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY is for the mock profile; a live platform names its own dispatch host with SFCT_HC_SSH_TARGET" >&2; exit 1; }
+  # A live pass writes to a real repo, so the stand-in there must run the real claude on a person's own token: the fake
+  # claude would open pull requests of canned patches, and a live platform names its own host with SFCT_HC_SSH_TARGET.
+  [ "$PROFILE_NAME" = mock ] || [ "${SFCT_DISPATCH_CLAUDE:-fake}" = real ] \
+    || { echo "refusing: SFCT_MOCK_DISPATCH_KEY on the live profile needs SFCT_DISPATCH_CLAUDE=real; a live platform names its own dispatch host with SFCT_HC_SSH_TARGET" >&2; exit 1; }
   [ -f "$SFCT_MOCK_DISPATCH_KEY" ] && [ -f "$SFCT_MOCK_DISPATCH_KEY.pub" ] || { echo "refusing: SFCT_MOCK_DISPATCH_KEY=$SFCT_MOCK_DISPATCH_KEY needs the private key and its .pub beside it" >&2; exit 1; }
   # compose resolves a relative bind source against stacks/ticket-agent/, so the path is made absolute here.
   case "$SFCT_MOCK_DISPATCH_KEY" in /*) ;; *) SFCT_MOCK_DISPATCH_KEY="$PWD/$SFCT_MOCK_DISPATCH_KEY" ;; esac
   PROFILES="$PROFILES,dispatch"
+  # The gateway refuses to start with a Claude model and no ANTHROPIC_API_KEY. A run here spends the token its person pasted,
+  # on the stand-in host, and never calls the gateway for a model, so without a key of the caller's the gateway gets a
+  # placeholder that Anthropic would reject. It is not sk-ant- shaped, so the subscription guard has nothing to read in it.
+  if [ "$PROFILE_NAME" = live ] && [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -z "$(file_value ANTHROPIC_API_KEY "$SFCT_AGENT_ENV_FILE")" ]; then
+    export ANTHROPIC_API_KEY=unused-the-stand-in-host-spends-the-token-of-each-run
+  fi
   export SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory
   export SFCT_HC_MACHINE=dispatch-stand-in SFCT_HC_SSH_TARGET=lab@dispatch-host SFCT_HC_WORKSPACE=/home/lab/workspace
   export SFCT_HC_SSH_KEY="$SFCT_MOCK_DISPATCH_KEY" SFCT_DISPATCH_AUTHORIZED_KEYS="$SFCT_MOCK_DISPATCH_KEY.pub"
@@ -341,12 +362,17 @@ use_local_backends() {
 }
 
 agent_services() {
+  # Naming the services turns on the profiles they need and leaves the others out.
   if [ "$PROFILE_NAME" = live ] && [ "${SFCT_OLLAMA:-local}" = host ]; then
-    # Naming the services turns on the host-ollama profile and leaves the compose ollama out.
+    # The host-ollama profile, and the compose ollama left out.
     if [ "${SFCT_OLLAMA_RELAY:-}" = skip ]; then echo wrapper worker agent-runner; else echo wrapper worker agent-runner ollama-relay; fi
-    if [ "$SFCT_TRACKER_BACKEND" = file ] || [ "$SFCT_CODEHOST_BACKEND" = local ]; then echo local-backend; fi
-    if [ "$SFCT_TRACKER_BACKEND" = jira ]; then echo jira-tracker; fi
+  elif [ "$PROFILE_NAME" = live ] && ! uses_compose_ollama; then
+    echo wrapper worker agent-runner inference-gateway
+  else
+    return 0
   fi
+  if [ "$SFCT_TRACKER_BACKEND" = file ] || [ "$SFCT_CODEHOST_BACKEND" = local ]; then echo local-backend; fi
+  if [ "$SFCT_TRACKER_BACKEND" = jira ]; then echo jira-tracker; fi
 }
 
 active_runs() {

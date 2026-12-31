@@ -143,6 +143,13 @@ if [ -n "$BRANCH" ]; then
   expect "codehost-get-mr reads it back" 200 ".id == \"$MR\" and .branch == \"$BRANCH\" and .state == \"open\""
   expect "an Mr carries ci only as passing, failing or pending" 200 '(has("ci") | not) or (.ci | IN("passing", "failing", "pending"))'
   expect "an Mr carries checks only as named passing, failing or pending entries with an optional summary string, and pipeline_url only as a string" 200 '((has("checks") | not) or all(.checks[]; (.name | type == "string") and (.state | IN("passing", "failing", "pending")) and ((has("summary") | not) or (.summary | type == "string")))) and ((has("pipeline_url") | not) or (.pipeline_url | type == "string"))'
+  if [ -n "$MOCK_ADMIN" ]; then
+    # A fine-grained GitHub token has no Checks permission, so the CI read answers 403 and the pull request is read without checks.
+    mock github/check-runs '{"forbidden":true}'
+    call "$CODEHOST" codehost-get-mr "{\"mr_id\":\"$MR\"}"
+    expect "codehost-get-mr reads the Mr without checks when the CI read is forbidden" 200 ".id == \"$MR\" and (has(\"checks\") | not)"
+    mock github/check-runs '{"forbidden":false}'
+  fi
   call "$CODEHOST" codehost-comment-mr "{\"mr_id\":\"$MR\",\"body\":\"port check, first write\",\"marker\":\"$MARKER\"}"
   expect "codehost-comment-mr creates a comment" 200 '.comment_id | type == "string"'
   FIRST="$(jq -r '.comment_id' <<<"$BODY")"

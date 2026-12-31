@@ -2,17 +2,19 @@
 # live-pass.sh
 #
 # One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox:
-#   1. a private Ollama with a 32768 context (scripts/ollama-private.sh), unless --host-ollama
+#   1. a private Ollama with a 32768 context (scripts/ollama-private.sh), unless --host-ollama or --stand-in
 #   2. scripts/reset-sandbox.sh, so every ticket is agent:ready with no comment of the agent and no agent/* branch
 #   3. scripts/stack.sh live up (the stacks are left running when the pass ends, --down stops them)
 #   4. for each ticket: what GitHub holds before, then scripts/check-live.sh, which starts the run through the
 #      product's own API, answers questions only with --answer (otherwise a person answers on the run page),
 #      approves both gates and compares each step with GitHub, then what GitHub holds after (scripts/verify-sandbox.sh)
 #   5. scripts/reset-sandbox.sh again, unless --keep, and the private Ollama is stopped if this script started it
-# It spends only local inference and writes only to the sandbox repo named by SFCT_GITHUB_REPO.
+# It spends only local inference and writes only to the sandbox repo named by SFCT_GITHUB_REPO. With --stand-in it spends
+# a person's own Claude token instead, which is the one thing a script cannot supply (see below).
 #
 # Usage:
 #   ./scripts/live-pass.sh [--ticket KEY|NUMBER]... [--answer] [--keep] [--down] [--host-ollama] [--cancel]
+#   ./scripts/live-pass.sh --stand-in [--ticket KEY|NUMBER]... [--run ID | --claude-token-file FILE] [--keep] [--down]
 #
 #   --ticket       a ticket to run, by key (BUG-403) or issue number, repeatable, in order. Default BUG-403.
 #                  BUG-404 is the vague one that asks questions: add --answer, or answer on its run page
@@ -22,6 +24,24 @@
 #   --host-ollama  use the host's Ollama on SFCT_OLLAMA_HOST_PORT (default 11434) instead of a private one. It is
 #                  not touched, so it needs OLLAMA_CONTEXT_LENGTH=32768 itself
 #   --cancel       also run check-live.sh's cancel check on a second ticket
+#   --stand-in     the route for a machine with no GPU: the stand-in dispatch host runs the real claude (stack.sh with
+#                  SFCT_MOCK_DISPATCH_KEY and SFCT_DISPATCH_CLAUDE=real) on Claude models (SFCT_MODEL_PLAN and
+#                  SFCT_MODEL_IMPLEMENT, default anthropic/claude-haiku-5-5), with no Ollama. The run needs a Claude token of the
+#                  person's own, so the pass stops at the Start page and waits (SFCT_HUMAN_WAIT_S, default 900) for them to
+#                  paste it, pick the ticket, Haiku 5.5, low effort and the 200k preset, and start the run. Then it runs
+#                  check-live.sh --run (which approves the plan), check-token-leak.sh --run --finish (which approves the
+#                  merge request and searches every place, GitHub's pull request and ticket comments included, for the
+#                  token) and check-live.sh --run again for the checks after the approval. One ticket at a time:
+#                  --cancel and --answer are not part of this route. The key the runner uses for the stand-in is made in
+#                  stacks/ticket-agent/data/dispatch<suffix>/ unless SFCT_MOCK_DISPATCH_KEY names one
+#                  SFCT_START_PAGE_URL names the Start page it tells the person to open (default n8n's own URL, which serves no
+#                  page), and SFCT_LIVE_PASS_AFTER_UP a command to run once the stacks are up, such as starting the web app
+#   --run ID       with --stand-in: use this run, which the person has started, instead of waiting for one
+#   --claude-token-file FILE
+#                  with --stand-in: start the run with the token in FILE (a mode-0600 file with a CLAUDE_SUB_TOKEN=
+#                  line, read here and never printed or exported) instead of waiting for a person on the Start page. It holds
+#                  the token the way the Start page does (POST /webhook/secrets, then POST /webhook/runs with Haiku, low effort
+#                  and the 200k preset), and every check after it is the same
 #
 # An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/guides/dev-env-setup.md) is used as given:
 # set SFCT_N8N_URL and SFCT_WRAPPER_PORT to match. Exit status is 1 when a check failed.
@@ -35,6 +55,9 @@ ANSWER=()
 KEEP=false
 DOWN=false
 HOST_OLLAMA=false
+STAND_IN=false
+RUN_ARG=""
+TOKEN_FILE=""
 CANCEL=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,11 +66,27 @@ while [ $# -gt 0 ]; do
     --keep) KEEP=true; shift ;;
     --down) DOWN=true; shift ;;
     --host-ollama) HOST_OLLAMA=true; shift ;;
+    --stand-in) STAND_IN=true; shift ;;
+    --run) RUN_ARG="${2:?--run needs a run id}"; shift 2 ;;
+    --claude-token-file) TOKEN_FILE="${2:?--claude-token-file needs a file}"; shift 2 ;;
     --cancel) CANCEL=(--cancel); shift ;;
     *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
 done
 [ ${#TICKETS[@]} -gt 0 ] || TICKETS=(BUG-403)
+if $STAND_IN; then
+  [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--stand-in takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
+  [ ${#TICKETS[@]} -eq 1 ] || { echo "--stand-in runs one ticket: the person starts the run with their own token" >&2; exit 2; }
+  [ -z "$TOKEN_FILE" ] || [ -z "$RUN_ARG" ] || { echo "--claude-token-file starts a run and --run names one: use one of them" >&2; exit 2; }
+  if [ -n "$TOKEN_FILE" ]; then
+    # Refused before the sandbox is touched, and without saying what the file holds.
+    [ -f "$TOKEN_FILE" ] || { echo "no token file at $TOKEN_FILE" >&2; exit 2; }
+    [ "$(stat -c %a "$TOKEN_FILE")" = 600 ] || { echo "$TOKEN_FILE must be mode 600" >&2; exit 2; }
+    grep -q '^CLAUDE_SUB_TOKEN=.' "$TOKEN_FILE" || { echo "$TOKEN_FILE has no CLAUDE_SUB_TOKEN= line" >&2; exit 2; }
+  fi
+else
+  [ -z "$RUN_ARG$TOKEN_FILE" ] || { echo "--run and --claude-token-file belong to --stand-in" >&2; exit 2; }
+fi
 
 OLLAMA_STARTED=false
 cleanup() {
@@ -61,7 +100,19 @@ trap cleanup EXIT
 
 step() { echo; echo "== $*"; }
 
-if $HOST_OLLAMA; then
+if $STAND_IN; then
+  # Claude models and the real claude on the stand-in host, which stack.sh turns into a stack with no Ollama.
+  export SFCT_MODEL_PLAN="${SFCT_MODEL_PLAN:-anthropic/claude-haiku-5-5}" SFCT_MODEL_IMPLEMENT="${SFCT_MODEL_IMPLEMENT:-anthropic/claude-haiku-5-5}"
+  export SFCT_DISPATCH_CLAUDE=real
+  if [ -z "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
+    # Made once, here, and never in ~/.ssh: the runner mounts it and the stand-in accepts its .pub.
+    key_dir="$ROOT/stacks/ticket-agent/data/dispatch${SFCT_STACK_SUFFIX:-}"
+    mkdir -p "$key_dir"
+    [ -f "$key_dir/id" ] || ssh-keygen -q -t ed25519 -N '' -C "sfct-live-pass${SFCT_STACK_SUFFIX:-}" -f "$key_dir/id"
+    chmod 600 "$key_dir/id"
+    export SFCT_MOCK_DISPATCH_KEY="$key_dir/id"
+  fi
+elif $HOST_OLLAMA; then
   export SFCT_OLLAMA=host
 else
   step "private ollama"
@@ -78,6 +129,8 @@ step "reset the sandbox"
 step "live stack up"
 "$ROOT/scripts/stack.sh" live up
 n8n_load_config
+# What starts the web app that serves the Start page, once the stack is up (the sandbox skill sets it: the web app proxies to this copy's n8n).
+[ -z "${SFCT_LIVE_PASS_AFTER_UP:-}" ] || [ -n "$TOKEN_FILE" ] || "$SFCT_LIVE_PASS_AFTER_UP"
 
 FAILED=0
 for want in "${TICKETS[@]}"; do
@@ -87,7 +140,42 @@ for want in "${TICKETS[@]}"; do
   step "ticket $want (#$id): GitHub before"
   "$ROOT/scripts/verify-sandbox.sh" "$id"
   step "ticket $want (#$id): the run"
-  "$ROOT/scripts/check-live.sh" --ticket "$id" "${ANSWER[@]}" || FAILED=1
+  if $STAND_IN; then
+    run="$RUN_ARG"
+    if [ -n "$TOKEN_FILE" ]; then
+      # The Start page's own two calls, with the token read from the file into one process's environment only.
+      handle="$(CLAUDE_TOKEN="$(grep -m1 '^CLAUDE_SUB_TOKEN=' "$TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\\1\$/\\2/")" jq -n '{value: env.CLAUDE_TOKEN, uses: 8, ttl_s: 3600}' |
+        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
+      [ -n "$handle" ] || { echo "POST /webhook/secrets returned no handle" >&2; exit 2; }
+      run="$(jq -n --arg t "$id" --arg h "$handle" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' |
+        curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | tee "${TMPDIR:-/tmp}/live-pass-start.$$" | jq -r 'if .error then empty else .run_id // empty end')" || true
+      [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id: $(cat "${TMPDIR:-/tmp}/live-pass-start.$$" 2>/dev/null)" >&2; rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"; exit 2; }
+      rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"
+    elif [ -z "$run" ]; then
+      # Runs of earlier passes are still listed (stack.sh live down keeps the Temporal history), so only a run not in this list is the person's new one.
+      before="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[]?.run_id]' 2>/dev/null || echo '[]')"
+      if [ -n "${SFCT_START_PAGE_URL:-}" ]; then
+        echo "Open the Start page ($SFCT_START_PAGE_URL), paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
+      else
+        echo "n8n at $SFCT_N8N_URL serves no Start page. Start the web app against this stack: (cd web && SFCT_N8N_PROXY=$SFCT_N8N_URL vp dev), open its URL,"
+        echo "paste your Claude token, pick $want, Claude Haiku 5.5 at low effort and the 200k preset, and start the run."
+      fi
+      echo "waiting up to ${SFCT_HUMAN_WAIT_S:-900}s for a run on #$id that carries a token of its own"
+      for _ in $(seq 1 $((${SFCT_HUMAN_WAIT_S:-900} / 3))); do
+        run="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -r --arg t "$id" --argjson b "$before" '[.[]? | select(((.ticket.id // .ticket_id // "") | tostring) == $t and (.run_id | IN($b[]) | not))][0].run_id // empty' 2>/dev/null || true)"
+        [ -z "$run" ] || break
+        sleep 3
+      done
+    fi
+    [ -n "$run" ] || { echo "no run on #$id started in time" >&2; exit 2; }
+    echo "run $run"
+    "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
+    # check-token-leak.sh approves the merge request itself, so a failed run is left at its gate and the sandbox reset cancels nothing it must not.
+    "$ROOT/scripts/check-token-leak.sh" --run "$run" --finish || FAILED=1
+    "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
+  else
+    "$ROOT/scripts/check-live.sh" --ticket "$id" "${ANSWER[@]}" || FAILED=1
+  fi
   step "ticket $want (#$id): GitHub after"
   "$ROOT/scripts/verify-sandbox.sh" "$id"
 done

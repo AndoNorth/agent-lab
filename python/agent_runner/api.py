@@ -36,7 +36,10 @@ def create_app(
             settings = Settings.from_env()
             if not settings.git_clone_url:
                 raise RuntimeError("SFCT_GIT_CLONE_URL must be set")
-            require_model_keys({"SFCT_MODEL_IMPLEMENT": settings.model_implement})
+            # With a gateway the provider key is the gateway's, which checks it at its own start, and the runner never holds one
+            # (compose gives it none). The dispatch harness spends each run's own token, so it also runs behind a gateway.
+            if not settings.inference_url:
+                require_model_keys({"SFCT_MODEL_IMPLEMENT": settings.model_implement})
             mgr = JobManager(settings, resolve_harness(settings.harness, settings.canned_patch_dir))
             if mgr.refusal:
                 logging.getLogger("agent_runner").error("refusing every job: %s", mgr.refusal)

@@ -11,14 +11,23 @@
 # that the harness process is gone within 10 seconds, the run is CANCELLED and the ticket is ready again.
 # --cancel-only skips the first run and does only that.
 #
-# It needs the three stacks up on the live profile, which needs a GPU and the sandbox token (see docs/guides/dev-env-setup.md):
+# It needs the three stacks up on the live profile and the sandbox token (see docs/guides/dev-env-setup.md). The live profile
+# runs either a local model, which needs a GPU:
 #   SFCT_OLLAMA=host ./scripts/stack.sh live up
-# A run takes a few minutes on a small GPU, and it spends only local inference.
+# or the real claude on the stand-in dispatch host with a Claude model, which spends a person's own Claude token
+# (scripts/live-pass.sh --stand-in starts it). A run takes a few minutes, and a local model spends only local inference.
+# With the stand-in host the run has to carry a Claude token of its own, which only a person can paste (the Start page), so
+# --run ID attaches to the run they started instead of starting one.
 #
 # Usage:
 #   ./scripts/check-live.sh [--ticket ID] [--answer] [--cancel | --cancel-only]
+#   ./scripts/check-live.sh --run ID [--answer]
 #
 #   --ticket ID   the issue number (default: the first ready ticket the tracker offers)
+#   --run ID      attach to the run a person started with their own token, with every comparison against GitHub of a run
+#                 this script starts. It approves the plan when the run waits for it (after the plan checks) and stops at the
+#                 merge request gate, which scripts/check-token-leak.sh --run ID --finish approves. Run it again once the run
+#                 is COMPLETED for the checks that follow the approval. It cancels nothing and cannot be combined with --cancel
 #   --answer      answer the clarifying questions with SFCT_ANSWER_TEXT instead of waiting for a person
 #
 # Environment: SFCT_N8N_URL, SFCT_STACK_SUFFIX (a second copy of the stacks), SFCT_HARNESS_WAIT_S (default 1500),
@@ -32,17 +41,20 @@ n8n_load_config
 
 TICKET_ID=""
 CANCEL=false
+RUN_ARG=""
 SKIP_RUN=false
 ANSWER=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket) TICKET_ID="${2:?--ticket needs an id}"; shift 2 ;;
     --answer) ANSWER=true; shift ;;
+    --run) RUN_ARG="${2:?--run needs a run id}"; shift 2 ;;
     --cancel) CANCEL=true; shift ;;
     --cancel-only) CANCEL=true; SKIP_RUN=true; shift ;;
-    *) echo "usage: $0 [--ticket ID] [--answer] [--cancel | --cancel-only]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--ticket ID] [--answer] [--cancel | --cancel-only] | --run ID [--answer]" >&2; exit 2 ;;
   esac
 done
+[ -z "$RUN_ARG" ] || { ! $CANCEL && [ -z "$TICKET_ID" ]; } || { echo "--run attaches to a run that exists: it takes no --ticket and no --cancel" >&2; exit 2; }
 WAIT_S="${SFCT_HARNESS_WAIT_S:-1500}"
 HUMAN_S="${SFCT_HUMAN_WAIT_S:-900}"
 SFCT_ANSWER_TEXT="${SFCT_ANSWER_TEXT:-The pay function in src/acme/checkout.py raises a TimeoutError about one call in ten. Retry the payment up to 3 times when it times out, then raise the error.}"
@@ -91,10 +103,28 @@ harness_processes() { docker exec "$RUNNER_CONTAINER" sh -c 'n=0; for c in /proc
 echo "live check against $SFCT_N8N_URL"
 
 PROFILE="$(j "$SFCT_N8N_URL/webhook/profile")"
-check "the profile is live, with the claude_code harness and a local model" "$(jq -r '.profile == "live" and .harness == "claude_code" and (.model_implement | startswith("ollama/"))' <<<"$PROFILE")" "$PROFILE"
+# Two live routes: Claude Code in the runner on a local model, or the stand-in dispatch host with a Claude model. Which one
+# the stack is on is read from its harness, so each route is held to its own model.
+check "the profile is live, with the claude_code harness and a local model, or the hc_dispatch harness and a Claude model" "$(jq -r '.profile == "live" and ((.harness == "claude_code" and (.model_implement | startswith("ollama/"))) or ((.harness // "" | contains("hc_dispatch")) and (.model_implement | test("^(anthropic/)?claude-"))))' <<<"$PROFILE")" "$PROFILE"
 [ "$(jq -r '.profile' <<<"$PROFILE")" = live ] || { echo "not on the live profile, stopping"; exit 1; }
 MODEL="$(jq -r '.model_implement' <<<"$PROFILE")"
+# A run on the stand-in host spends the Claude token a person pastes on the Start page, which no script can supply. Starting one
+# here, or cancelling one (--cancel starts a second), would flip the labels of a real ticket and fail at the plan.
+if [ "$(jq -r '(.harness // "") | contains("hc_dispatch")' <<<"$PROFILE")" = true ] && [ -z "$RUN_ARG" ]; then
+  echo "refusing: this stack runs the stand-in dispatch host, whose runs need a Claude token of a person's own: start the run on the Start page, then use --run ID" >&2
+  exit 2
+fi
 
+if [ -n "$RUN_ARG" ]; then
+  # The wrapper's run view, as n8n serves it, names the ticket the person started it on.
+  # A run started a moment ago is not readable until its workflow has begun, so a missing ticket is asked again for a while.
+  for _ in $(seq 1 15); do
+    TICKET_ID="$(run_view "$RUN_ARG" | jq -r '.ticket.id // .ticket_id // empty')"
+    [ -z "$TICKET_ID" ] || break
+    sleep 2
+  done
+  [ -n "$TICKET_ID" ] || { echo "no run $RUN_ARG (n8n names no ticket for it)" >&2; exit 2; }
+fi
 if [ -z "$TICKET_ID" ]; then
   # The first ticket the tracker offers as ready, which on the sandbox repo is a seeded one.
   TICKET_ID="$(j "$SFCT_N8N_URL/webhook/tickets" | jq -r '.[0].id // empty')"
@@ -106,14 +136,27 @@ start_run() { j -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: applicati
 
 if ! $SKIP_RUN; then
   echo "a run to a pull request"
-  RUN_ID="$(start_run "$TICKET_ID")"
-  check "the run starts" "$([ -n "$RUN_ID" ] && echo true || echo false)"
-  [ -n "$RUN_ID" ] || exit 1
-  echo "  run $RUN_ID"
-  STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER)"
+  if [ -n "$RUN_ARG" ]; then
+    RUN_ID="$RUN_ARG"
+    echo "  attached to run $RUN_ID, started by a person with their own token"
+    check "the run carries a Claude token of its own" "$(run_view "$RUN_ID" | jq -r '.own_claude_token == true')"
+  else
+    RUN_ID="$(start_run "$TICKET_ID")"
+    check "the run starts" "$([ -n "$RUN_ID" ] && echo true || echo false)"
+    [ -n "$RUN_ID" ] || exit 1
+    echo "  run $RUN_ID"
+  fi
+  STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER AWAITING_MR_REVIEW COMPLETED)"
+  PAST_PLAN=false
+  case "$STATE" in AWAITING_MR_REVIEW | COMPLETED) PAST_PLAN=true ;; esac
+  # A run a person started names the model it chose on the Start page, which sends the alias haiku, sonnet or opus (hc_dispatch records
+  # it as the step's model, or "claude" when none was chosen), so only a Claude model is asked of it, where a run started here is held to the profile's.
+  MODEL_OK='def model_ok: if $own == "true" then (. // "" | test("^(claude(-.+)?|haiku|sonnet|opus)$")) else . == $m end;'
+  OWN=$([ -n "$RUN_ARG" ] && echo true || echo false)
   ANSWERED=false
   # Clarifying questions: a person answers on the run page, or --answer does it. At most 3 rounds, to end a model that never stops asking.
   for _ in 1 2 3; do
+    $PAST_PLAN && break
     [ "$STATE" = AWAITING_ANSWER ] || break
     VIEW="$(run_view "$RUN_ID")"
     ROUND="$(jq -r '.gate.round' <<<"$VIEW")"
@@ -134,22 +177,25 @@ if ! $SKIP_RUN; then
     ANSWERED=true
     STATE="$(wait_state "$RUN_ID" 300 AWAITING_PLAN_APPROVAL AWAITING_ANSWER)"
   done
+  if ! $PAST_PLAN; then
   VIEW="$(run_view "$RUN_ID")"
   check "the plan call answers with a plan" "$(jq -r '.state == "AWAITING_PLAN_APPROVAL" and (.gate.plan_md | length) > 40' <<<"$VIEW")" "state $STATE"
-  check "the plan step names the local model and its tokens" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "plan")][-1] | .detail.model == $m and .tokens > 0' <<<"$VIEW")"
+  check "the plan step names the model and its tokens" "$(jq -r --arg m "$MODEL" --arg own "$OWN" "$MODEL_OK"' [.steps[] | select(.step == "plan")][-1] | (.detail.model | model_ok) and .tokens > 0' <<<"$VIEW")"
   if $ANSWERED; then
     check "the plan step that followed the answers carries them" "$(jq -r '[.steps[] | select(.step == "plan" and (.answers | length) > 0)] | length > 0' <<<"$VIEW")"
     check "the plan reflects the answers (it mentions \"$SFCT_ANSWER_KEYWORD\")" "$(jq -r --arg k "$SFCT_ANSWER_KEYWORD" '.gate.plan_md | test($k; "i")' <<<"$VIEW")" "$(jq -r '.gate.plan_md' <<<"$VIEW" | head -c 300)"
   fi
   github_is "the ticket is labelled needs-input at the plan gate" '.issue.status == "needs-input"'
   act "$RUN_ID" approve_plan >/dev/null
+  fi
   START=$SECONDS
+  if [ "$STATE" != COMPLETED ]; then
   STATE="$(wait_state "$RUN_ID" "$WAIT_S" AWAITING_MR_REVIEW)"
   echo "  (the agent took $((SECONDS - START))s and the run is $STATE)"
   VIEW="$(run_view "$RUN_ID")"
   check "the run reaches the merge request gate" "$([ "$STATE" = AWAITING_MR_REVIEW ] && echo true || echo false)" "$(jq -c '.error' <<<"$VIEW")"
   check "the pull request is a real https link with files changed" "$(jq -r '(.gate.mr_url | startswith("https://")) and (.gate.files_changed | length) > 0' <<<"$VIEW")"
-  check "the implement step shows the model, its turns and its tool calls" "$(jq -r --arg m "$MODEL" '[.steps[] | select(.step == "implement")][0] | .detail.model == $m and .detail.turns > 0 and .detail.tool_calls > 0 and (.detail.job_id | length) > 0' <<<"$VIEW")"
+  check "the implement step shows the model, its turns and its tool calls" "$(jq -r --arg m "$MODEL" --arg own "$OWN" "$MODEL_OK"' [.steps[] | select(.step == "implement")][0] | (.detail.model | model_ok) and .detail.turns > 0 and .detail.tool_calls > 0 and (.detail.job_id | length) > 0' <<<"$VIEW")"
   TRACE="$(j "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=1")"
   check "the trace lists the tool calls, each with its arguments, and results with output" "$(jq -r '[.entries[] | select(.kind == "tool_call")] as $c | ($c | length) > 0 and all($c[]; .args != null and (.summary | length) > 0) and any(.entries[]; .kind == "tool_result")' <<<"$TRACE")"
   check "an edit is among the tool calls" "$(jq -r 'any(.entries[]; .kind == "tool_call" and (.category == "edit" or .category == "write"))' <<<"$TRACE")"
@@ -164,9 +210,17 @@ if ! $SKIP_RUN; then
   github_is "one open pull request from an agent/ branch, the one the run shows ($MR_URL)" "[.prs[] | select(.state == \"open\" and (.head | startswith(\"agent/\")))] | length == 1 and .[0].url == \"$MR_URL\""
   github_is "the issue's timeline shows the pull request" '[.prs[] | select(.state == "open")][0].timeline_linked'
   github_is "the pull request changes the files the run page lists, with the same counts" "[.prs[] | select(.url == \"$MR_URL\")][0].files | map({path: .filename, additions, deletions}) | sort_by(.path) == $FILES"
-  act "$RUN_ID" approve_mr >/dev/null
-  STATE="$(wait_state "$RUN_ID" 120 COMPLETED)"
-  check "approving the merge request completes the run" "$([ "$STATE" = COMPLETED ] && echo true || echo false)" "$STATE"
+  else
+    MR_URL="$(run_view "$RUN_ID" | jq -r '.result.mr_url // empty')"
+  fi
+  if [ -z "$RUN_ARG" ]; then
+    act "$RUN_ID" approve_mr >/dev/null
+    STATE="$(wait_state "$RUN_ID" 120 COMPLETED)"
+    check "approving the merge request completes the run" "$([ "$STATE" = COMPLETED ] && echo true || echo false)" "$STATE"
+  fi
+  if [ "$STATE" != COMPLETED ]; then
+    echo "  the run waits at its merge request gate: approve it with scripts/check-token-leak.sh --run $RUN_ID --finish, then run this again for the checks that follow"
+  else
   github_is "the ticket is labelled done" '.issue.status == "done"'
   github_is "the agent's result comment of this run is on the ticket and links the pull request" "[.comments[] | select(.kind == \"result\" and .run == \"$RUN_ID\" and (.body | contains(\"$MR_URL\")))] | length == 1"
   github_is "the pull request is still open" "[.prs[] | select(.url == \"$MR_URL\")][0].state == \"open\""
@@ -174,6 +228,7 @@ if ! $SKIP_RUN; then
   echo "  pull request: $(jq -r '.result.mr_url // empty' <<<"$VIEW")"
   echo "  spent: $(jq -c '.budget | {total: .spent_tokens, plan: .phases.plan.spent, implement: .phases.implement.spent}' <<<"$VIEW")"
   echo "  steps: $(jq -c '[.steps[] | select(.duration_ms != null) | {step, iteration, s: ((.duration_ms / 1000) | round), tokens}]' <<<"$VIEW")"
+  fi
 fi
 
 if $CANCEL; then
