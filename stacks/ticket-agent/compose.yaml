@@ -54,6 +54,8 @@ services:
       # An index of each run's run.json for the metrics routes. A lost or outdated file is refilled from the artifact
       # store at startup, or by hand with `python -m ticket_agent.metrics rebuild`.
       - SFCT_METRICS_DB_PATH=/data/metrics.db
+      # Days the index keeps rows: a daily prune deletes older ones. The gateway reads the same setting for its ledger.
+      - SFCT_METRICS_RETENTION_DAYS=${SFCT_METRICS_RETENTION_DAYS:-30}
     volumes:
       - wrapper_data:/data
       - ../../seeds:/seeds:ro

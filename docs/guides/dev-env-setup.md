@@ -268,6 +268,7 @@ It counts tokens per job in a ledger, refuses a call whose job has spent its all
 n8n's `int-llm-plan` and the harness runner both reach models only through it, so the runner holds no model key and no Ollama address.
 `SFCT_INFERENCE_TPM_LIMIT` and `SFCT_INFERENCE_MAX_CONCURRENT` in `stacks/ticket-agent/.env` set the limit and the number of calls that may run at once (default 1 on local inference).
 `SFCT_METRICS_RETENTION_DAYS` (default 30) is how many days the gateway keeps ledger rows: it deletes older ones at start-up and then daily, and `GET /usage/calls` lists the rest in pages.
+The wrapper reads the same setting for its metrics index: at start-up and then daily it deletes runs, step rows, tool use, hourly rollups and Claude-other rows older than that (host samples keep the smaller of it and 14 days), and logs the deleted count.
 `SFCT_RATE_CAP_PER_HOUR` (default 5) caps run starts an hour, and `SFCT_MIN_LLM_TOKENS` is the smallest allowance a model call may start with.
 
 `SFCT_CI_WAIT_S` (default 0, off) turns on the Watch CI step after the merge request opens.
