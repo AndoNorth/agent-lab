@@ -78,6 +78,7 @@ check "the session ran the verify command the prompt lists" "$(jq -r '[.calls[] 
 result="$(bash_result <<<"$uv")"
 printf 'the Bash call returned:\n%s\n' "$result"
 check "uv installs the locked packages and the tests and the token probe pass in the sandbox" "$(grep -Eq '[0-9]+ passed in [0-9.]+s' <<<"$result" && ! grep -Eq 'failed|error' <<<"$result" && echo true || echo false)" "true"
+check "the workspace copied back holds no symlink, so uv's python/.venv/lib64 does not reach the mirror" "$(jq -c '.symlinks_in_workspace' <<<"$uv")" "[]"
 
 echo "== the same job with claude's bubblewrap sandbox taken out of the session script"
 off="$(job off)"

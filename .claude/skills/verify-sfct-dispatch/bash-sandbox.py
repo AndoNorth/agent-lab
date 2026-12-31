@@ -100,6 +100,8 @@ async def main() -> None:
             run_id=f"bash-sandbox-{secrets.token_hex(4)}",
         )
         out = await harness.run(inp)
+        # What the workspace mirror would see: it refuses a new symlink, and `uv run` leaves python/.venv/lib64.
+        symlinks = sorted(str(q.relative_to(work)) for q in work.rglob("*") if q.is_symlink())
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(
@@ -109,6 +111,7 @@ async def main() -> None:
                 "bash": harness._bash,
                 "outcome": out.outcome,
                 "failure": out.failure.message if out.failure else None,
+                "symlinks_in_workspace": symlinks,
                 "calls": [
                     {"tool": e.tool, "summary": e.summary} for e in entries if e.kind == "tool_call"
                 ],
