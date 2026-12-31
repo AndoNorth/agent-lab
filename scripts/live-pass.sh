@@ -177,7 +177,9 @@ if $STAND_IN; then
     mkdir -p "$rehearsal_dir"
     sed 's|^\( *project: *\)AndoNorth/agent-lab|\1mock/sandbox|' "$ROOT/workspaces/agent-lab/targets.yaml" >"$rehearsal_dir/targets.yaml"
     export SFCT_TARGETS_HOST_FILE="$rehearsal_dir/targets.yaml" SFCT_TARGETS_FILE=/config/targets.yaml
-    export SFCT_TRACKER_FILE="$rehearsal_dir/tickets.yaml"
+    # The ticket file's whole folder is mounted into the local backend, so nothing else may be in it, the token file least.
+    mkdir -p "$rehearsal_dir/tickets"
+    export SFCT_TRACKER_FILE="$rehearsal_dir/tickets/tickets.yaml"
     cat >"$SFCT_TRACKER_FILE" <<'YAML'
 tickets:
   - id: "1"

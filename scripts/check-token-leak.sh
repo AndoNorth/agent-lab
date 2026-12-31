@@ -31,7 +31,8 @@
 #
 # Environment: SFCT_STACK_SUFFIX (isolated copy), SFCT_WRAPPER_PORT (8100), SFCT_N8N_URL, SFCT_MOCK_ADMIN_DIRECT_URL,
 # SFCT_INTEGRATION_KEY and N8N_API_KEY (or the files scripts/lib/n8n.sh reads), SFCT_CODEHOST_BACKEND (github|gitlab),
-# SFCT_TRACKER_BACKEND (github|file|jira).
+# SFCT_TRACKER_BACKEND (github|file|jira). On the mock profile the local code host's merge request records and the file tracker's
+# ticket file are read from the local-backend container.
 
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/n8n.sh"
@@ -259,6 +260,7 @@ trace() {
     wcurl "$WRAPPER/runs/$RUN_ID/trace?step=$step&iteration=$it" || return 1
   done <"$WORK/steps"
 }
+LOCAL_BACKEND="ticket-agent${SUFFIX}-local-backend-1"
 DISPATCH_HOST="$(grep -E -- '-dispatch-host-[0-9]+$' <<<"$containers" | head -n1 || true)"
 
 search_all() {
@@ -293,6 +295,7 @@ search_all() {
     true:*) UNCHECKED+=("merge request body (live code host backend $CODEHOST is not read)") ;;
     false:github) place "merge request body (mock github)" "$BRANCH" mr_pages "$MOCK/github/repos/mock/sandbox/pulls?state=all" -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" ;;
     false:gitlab) place "merge request body (mock gitlab)" "$BRANCH" mr_pages "$MOCK/gitlab/api/v4/projects/mock%2Fsandbox/merge_requests?state=all" -H "PRIVATE-TOKEN: mock-token-not-a-secret" ;;
+    false:local) place "merge request records (local code host)" "$BRANCH" docker exec "$LOCAL_BACKEND" sh -c 'cat /local-git/mrs/*.json' ;;
     *) UNCHECKED+=("merge request body (code host backend $CODEHOST is not a mock one)") ;;
   esac
 
@@ -302,6 +305,7 @@ search_all() {
     true:github) place "ticket comments (GitHub issue $TICKET_ID)" "-" live_github "/issues/$TICKET_ID/comments" ;;
     true:*) UNCHECKED+=("ticket comments (live tracker backend $TRACKER is not read)") ;;
     false:github) place "ticket comments (mock github issue $TICKET_ID)" "-" curl -fsS -m 30 -H "Authorization: Bearer mock-token-not-a-secret" -H "X-GitHub-Api-Version: 2022-11-28" "$MOCK/github/repos/mock/sandbox/issues/$TICKET_ID/comments?per_page=100" ;;
+    false:file) place "ticket file (file tracker, with the agent's comments)" "ticket-agent" docker exec "$LOCAL_BACKEND" sh -c 'cat /tickets/*' ;;
     *) UNCHECKED+=("ticket comments (tracker backend $TRACKER has no mock comments to read)") ;;
   esac
 }
