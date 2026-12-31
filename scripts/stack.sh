@@ -204,6 +204,17 @@ if [ "$SFCT_CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
   repo="${SFCT_GITHUB_REPO:-$(file_value SFCT_GITHUB_REPO "$SFCT_AGENT_ENV_FILE")}"
   repo="${repo:-AndoNorth/ai-atm-sandbox}"
   export SFCT_GITHUB_REPO="$repo"
+  # The registry's projects are the repos a run may clone and push to, and SFCT_GIT_TOKEN reaches only the one repo above, so
+  # a registry that names another repo would send runs where the token cannot write, or to a repo nobody chose. Only a
+  # registry the deployment names is held to it: the shipped python/targets.yaml has no project for the sandbox target.
+  targets_file="${SFCT_TARGETS_HOST_FILE:-$(file_value SFCT_TARGETS_HOST_FILE "$SFCT_AGENT_ENV_FILE")}"
+  if [ -n "$targets_file" ] && [ "$ACTION" = up ]; then
+    [ -f "$targets_file" ] || { echo "refusing: SFCT_TARGETS_HOST_FILE=$targets_file is not a file" >&2; exit 1; }
+    while IFS= read -r project; do
+      [ "${project,,}" = "${repo,,}" ] \
+        || { echo "refusing: $targets_file names the project $project, but SFCT_GITHUB_REPO is $repo. Set both to the one repo the runs are for." >&2; exit 1; }
+    done < <(sed -n 's/^[^#]*[[:space:]]project: *\([A-Za-z0-9_.\/-]*\).*/\1/p' "$targets_file" | sort -u)
+  fi
 fi
 
 # A GitLab code host is one project on one server: n8n reads GITLAB_URL and GITLAB_PROJECT, and the runner clones and
