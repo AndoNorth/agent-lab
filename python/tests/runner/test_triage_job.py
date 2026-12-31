@@ -3,6 +3,8 @@ decides which a person is asked, stores `spec.json` and rewrites the decisions v
 
 import json
 
+import pytest
+
 from agent_runner.harness import AdapterOutput
 from agent_runner.spec import Spec
 
@@ -181,3 +183,19 @@ async def test_a_decision_answered_in_an_earlier_round_stays_closed_when_the_sha
         "d1": ("closed", "b"),
         "d2": ("closed", "b"),
     }
+
+
+@pytest.mark.parametrize("template", ["decision-cards", "superpowers"])
+async def test_the_first_spec_json_names_the_template_the_run_started_with(
+    settings, store, sha, template
+):
+    """The ask: speccing story 8 proves the session on both templates, and a spec the engine files as decision cards
+    on a superpowers run sends the viewer and the next round down the wrong template."""
+
+    async def script(inp):
+        return wrote_rated(inp, [rated("d1", 4, 3, 3)])
+
+    manager, _ = run_shape(settings, store, script, None)
+    await settle(manager, job(sha, spec_template=template))
+
+    assert Spec.model_validate_json(store.get(RUN, "spec.json")[1]).template == template

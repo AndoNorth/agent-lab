@@ -483,6 +483,7 @@ class JobManager:
                     pending=pending,
                     given=_given(store, req.run_id),
                     figures=figures,
+                    template=req.spec_template,
                 )
             except TriageError as err:
                 raise FilesRefused({"decisions.json": [str(err)]}) from err

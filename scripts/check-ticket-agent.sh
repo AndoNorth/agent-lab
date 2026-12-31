@@ -384,35 +384,53 @@ check "approving the findings continues to the plan gate" 200 '.state == "AWAITI
 act cancel
 wait_run "$RUN_ID" '.state == "CANCELLED"' || true
 
-echo "a run that shapes first"
-# The cancelled run above releases its ticket a moment after it reads CANCELLED.
-for _ in $(seq 1 30); do
-  req POST /webhook/runs "{\"ticket_id\":\"$TICKET_ID\",\"budget_preset\":\"200k\",\"pipeline\":\"shaped\"}"
-  [ "$(jq -r '.error // empty' <<<"$BODY")" != "ticket_busy" ] && break
-  sleep 1
-done
-check "a run on the shaped pipeline is accepted" 202 '.run_id | startswith("run-2-")'
-RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
-wait_run "$RUN_ID" '.state == "AWAITING_DECISIONS"' || true
-# A stack with SFCT_DRAWIO_EXPORT set adds the figure pair to the artifacts, and CI runs without it: figures are not what this check owns.
-check "the run stops at the decisions gate with the open decisions and stored artifacts" 200 '.state == "AWAITING_DECISIONS" and .gate.kind == "decisions" and .gate.round == 1 and .gate.rounds_left == 3 and (.gate.open | length) > 0 and ([.gate.artifacts[].name | select(startswith("figure-") | not)] | sort) == (["decisions.json", "spec.md", "visual-sign.html", "spec.json"] | sort)'
-OPEN_IDS="$(jq -c '[.gate.open[] | {decision_id: ., option_id: "a"}]' <<<"$BODY")"
-act approve_spec
-check "an approve_spec action at the decisions gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_DECISIONS"'
-act answer_decisions '{"answers":[{"decision_id":"nope","option_id":"a"}]}'
-check "an answer to a decision that is not open is refused" 400 '.error == "invalid_payload"'
-act answer_decisions "{\"answers\":$OPEN_IDS}"
-wait_run "$RUN_ID" '.state == "AWAITING_SPEC_APPROVAL"' || true
-check "answering every open decision moves the run to the spec gate, with no problems and no overlap" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3 and .gate.problems == [] and .gate.warnings == [] and .gate.overlaps == []'
-req GET "/webhook/run-artifact?id=$RUN_ID&name=answers.json"
-check "the answers are stored by the engine" 200 '.writer == "engine" and (.content | fromjson | .round == 1)'
-req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.md"
-check "the spec is a session artifact written by the shape step" 200 '.writer == "session" and .step == "shape" and (.content | startswith("---"))'
-act approve_spec
-wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
-check "approving the spec makes it the plan: the run goes on to implement with no plan step" 200 '.state == "AWAITING_MR_REVIEW" and ([.steps[].step] | index("plan")) == null and ([.steps[].step] | index("implement")) != null'
-act cancel
-wait_run "$RUN_ID" '.state == "CANCELLED"' || true
+# One shaping session on a spec template, from Start to the implement step, checked for what only that template writes.
+# The fake shaper writes the two canned decisions in both templates, so the counts are the same and the spec differs.
+shaped_run() { # TEMPLATE SPEC_SECTION
+  local template="$1" section="$2" start_body
+  echo "a run that shapes first, on the $template spec template"
+  start_body="$(jq -nc --arg t "$ticket_id" --arg tpl "$template" '{ticket_id: $t, budget_preset: "200k", pipeline: "shaped", spec_template: $tpl}')"
+  # The cancelled run above releases its ticket a moment after it reads CANCELLED.
+  for _ in $(seq 1 30); do
+    req POST /webhook/runs "$start_body"
+    [ "$(jq -r '.error // empty' <<<"$BODY")" != "ticket_busy" ] && break
+    sleep 1
+  done
+  check "a run on the shaped pipeline with the $template template is accepted" 202 '.run_id | startswith("run-2-")'
+  RUN_ID="$(jq -r '.run_id // empty' <<<"$BODY")"
+  wait_run "$RUN_ID" '.state == "AWAITING_DECISIONS"' || true
+  # A stack with SFCT_DRAWIO_EXPORT set adds the figure pair to the artifacts, and CI runs without it: figures are not what this check owns.
+  check "the run keeps the $template template and stops at the decisions gate with the open decisions and stored artifacts" 200 ".state == \"AWAITING_DECISIONS\" and .pipeline.spec_template == \"$template\" and .gate.kind == \"decisions\" and .gate.round == 1 and .gate.rounds_left == 3 and (.gate.open | length) > 0 and ([.gate.artifacts[].name | select(startswith(\"figure-\") | not)] | sort) == ([\"decisions.json\", \"spec.md\", \"visual-sign.html\", \"spec.json\"] | sort)"
+  OPEN_IDS="$(jq -c '[.gate.open[] | {decision_id: ., option_id: "a"}]' <<<"$BODY")"
+  req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.json"
+  check "the first spec names the $template template and the engine's cut asked both decisions" 200 '.writer == "engine" and (.content | fromjson | .template == "'"$template"'" and ([.decisions[] | select(.tier == "ask")] | length) == 2)'
+  act approve_spec
+  check "an approve_spec action at the decisions gate is a 409 invalid_state" 409 '.error == "invalid_state" and .state == "AWAITING_DECISIONS"'
+  act answer_decisions '{"answers":[{"decision_id":"nope","option_id":"a"}]}'
+  check "an answer to a decision that is not open is refused" 400 '.error == "invalid_payload"'
+  act answer_decisions "{\"answers\":$OPEN_IDS}"
+  wait_run "$RUN_ID" '.state == "AWAITING_SPEC_APPROVAL"' || true
+  check "answering every open decision moves the run to the spec gate, with no problems and no overlap" 200 '.state == "AWAITING_SPEC_APPROVAL" and .gate.kind == "spec" and .gate.open == [] and .gate.revisions_left == 3 and .gate.problems == [] and .gate.warnings == [] and .gate.overlaps == []'
+  req GET "/webhook/run-artifact?id=$RUN_ID&name=answers.json"
+  check "the answers are stored by the engine" 200 '.writer == "engine" and (.content | fromjson | .round == 1)'
+  req GET "/webhook/run-artifact?id=$RUN_ID&name=spec.md"
+  check "the spec is a session artifact written by the shape step, with the $template sections" 200 '.writer == "session" and .step == "shape" and (.content | startswith("---")) and (.content | contains("'"$section"'"))'
+  act approve_spec
+  wait_run "$RUN_ID" '.state == "AWAITING_MR_REVIEW"' || true
+  check "approving the spec makes it the plan: the run goes on to implement with no plan step" 200 '.state == "AWAITING_MR_REVIEW" and ([.steps[].step] | index("plan")) == null and ([.steps[].step] | index("implement")) != null'
+  act cancel
+  wait_run "$RUN_ID" '.state == "CANCELLED"' || true
+  # The workflow stores the run record after it reads CANCELLED.
+  for _ in $(seq 1 20); do
+    req GET "/webhook/run-artifact?id=$RUN_ID&name=run.json"
+    [ "$STATUS" = 200 ] && break
+    sleep 1
+  done
+  check "the run record keeps the decision counts of the $template session: both asked, none left to the agent" 200 '(.content | fromjson | .decision_counts == {"asked": 2, "agent": 0, "fact": 0, "reopened": 0})'
+}
+ticket_id="$TICKET_ID"
+shaped_run decision-cards "## Spec"
+shaped_run superpowers "## Approaches considered"
 
 echo "a run that fails"
 req POST /webhook/runs '{"ticket_id":"99999","budget_preset":"100k"}'
