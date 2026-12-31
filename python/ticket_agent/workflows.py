@@ -299,8 +299,13 @@ class TicketToMrWorkflow:
                     "iteration": r.iteration,
                     "status": r.status.value,
                     "attempts": r.attempts,
+                    "started_at": r.started_at,
                     "duration_ms": r.duration_ms,
                     "tokens": r.tokens,
+                    "cost_usd": r.cost_usd,
+                    # A failed row's error, which names the failing preflight checks or the error kind.
+                    "last_error": r.last_error,
+                    "detail": r.detail,
                     # What the step's tools did, kept here because the trace holds 500 entries and 24 hours.
                     "tool_use": (r.detail or {}).get("tool_use"),
                     # What sent the step round again: a person's typed text, the engine's CI text, or the answers

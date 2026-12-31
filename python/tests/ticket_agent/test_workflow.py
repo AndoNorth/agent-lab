@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from temporalio.client import WorkflowUpdateFailedError
@@ -10,7 +10,7 @@ from temporalio.worker import Worker
 from n8n_integration.errors import IntegrationError
 from n8n_integration.testing import FakeIntegrationClient, FakeRunner
 from ticket_agent.activities import Activities
-from ticket_agent.budget import CACHE_READS_PER_TOKEN
+from ticket_agent.budget import CACHE_READS_PER_TOKEN, cost_usd
 from ticket_agent.models import RunInput, RunState, Step, StepStatus
 from ticket_agent.registry import Registry
 from ticket_agent.worker import build_worker
@@ -2414,6 +2414,52 @@ async def test_a_failed_run_writes_its_record_while_it_waits_for_a_restart(skip_
     record = run_records(runner)[-1]
     assert record["outcome"] == "FAILED"
     assert record["error"] == {"step": "implement", "message": "the harness changed nothing"}
+
+
+async def test_a_run_record_holds_each_steps_start_duration_attempts_cost_and_error(
+    skip_env, n8n_results
+):
+    """Metrics story 1 (#189): run.json holds what the metrics database indexes for every step row."""
+
+    def failed(job):
+        return {
+            "outcome": "failed",
+            "branch": job["repo"]["branch"],
+            # No model named, so the tokens are priced as Sonnet's.
+            "usage": {"input_tokens": 1_000, "output_tokens": 500},
+            "failure": {
+                "reason": "no_changes",
+                "message": "the agent finished without changing any file",
+            },
+            "commit_count": 0,
+            "files_changed": [],
+        }
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(failed)
+    async with worker(skip_env, n8n, runner):
+        handle = await start(skip_env)
+        await at_state(handle, PLAN_GATE)
+        await act(handle, "approve_plan")
+        await failed_view(skip_env, handle)
+        for _ in range(100):
+            if run_records(runner):
+                break
+            await asyncio.sleep(0.05)
+
+    record = run_records(runner)[-1]
+    assert datetime.fromisoformat(record["recorded_at"])
+    implement = next(r for r in record["steps"] if r["step"] == "implement")
+    assert implement["status"] == "failed"
+    assert implement["last_error"] == "the agent finished without changing any file"
+    assert implement["attempts"] == 1
+    assert implement["cost_usd"] == cost_usd(1_000, 500)
+    assert implement["detail"]["input_tokens"] == 1_000
+    for row in record["steps"]:
+        assert datetime.fromisoformat(row["started_at"])
+    assert all(r["duration_ms"] >= 0 for r in record["steps"] if r["status"] == "done")
+    # The step costs add up to the run's, so a cost by step and a cost by run agree.
+    assert round(sum(r["cost_usd"] for r in record["steps"]), 6) == record["cost_usd"]
 
 
 # Counted from the usage `failing_investigation` reports, so the two change together.
