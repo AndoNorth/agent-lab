@@ -319,6 +319,11 @@ services:
       - agent-net
     cap_drop: [ALL]
     cap_add: [CHOWN, SETUID, SETGID, SYS_CHROOT, DAC_OVERRIDE, FOWNER, KILL]
+    # The real claude runs each Bash command of a session in bubblewrap, in a user and PID namespace of its own, so a
+    # test the agent runs cannot read the run token under /proc. Docker's default seccomp profile refuses to create
+    # those namespaces, and every such command then fails. The capabilities above still bound the container.
+    security_opt:
+      - seccomp=unconfined
     volumes:
       - ../../workspace-template:/workspace-template:ro
       - ${SFCT_DISPATCH_AUTHORIZED_KEYS:-/dev/null}:/run/dispatch/authorized_keys:ro

@@ -5,7 +5,8 @@
 #     and a run starts on HOOK-102 with Haiku 5.5 at low effort on the 200k preset. With --run ID it picks up a run a person
 #     started on the Start page with their token instead, as long as that run has not passed its MR gate
 #   - Preflight passes on the stand-in, the plan on the gate is the model's, and the plan is approved
-#   - the implement session edits the repo through its own tool calls, and the merge request opens with that change
+#   - the implement session edits the repo through its own tool calls and runs its tests, and the merge request opens with
+#     that change
 #   - scripts/check-token-leak.sh --run ID --finish finds the token nowhere at the MR gate, approves the merge request, checks
 #     the handle is revoked and finds the token nowhere after the run completes
 #   - the stand-in holds no sandbox, worktree, run branch, staged file or session afterwards, and no state of Claude Code's in
@@ -118,6 +119,9 @@ check "the implement step is done" "$(view | jq -r '[.steps[] | select(.step == 
 iteration="$(view | jq -r '[.steps[] | select(.step == "implement")] | last | .iteration')"
 trace="$(curl -fsS "$SFCT_N8N_URL/webhook/run-trace?id=$RUN_ID&step=implement&iteration=$iteration" || true)"
 check "the implement session changed files through its own tool calls" "$(jq -r '[.entries[]? | select(.kind == "tool_call" and (.tool | IN("Edit", "Write", "MultiEdit")))] | length > 0' <<<"$trace" 2>/dev/null)" "true"
+# The prompt tells the session to run the repo's tests, which the stand-in has pytest for.
+check "the implement session ran the repo's tests" "$(jq -r '[.entries[]? | select(.kind == "tool_call" and .tool == "Bash" and (.summary | contains("pytest")))] | length > 0' <<<"$trace" 2>/dev/null)" "true"
+echo "its last test run returned: $(jq -r '[.entries[]? | select(.kind == "tool_call" and .tool == "Bash" and (.summary | contains("pytest"))) | .seq] as $runs | [.entries[]? | select(.kind == "tool_result" and .ref == ($runs | last))] | last | .result // "" | split("\n") | map(select(length > 0)) | last // ""' <<<"$trace" 2>/dev/null)"
 branch="$(view | jq -r '.mr.branch // empty')"
 check "the merge request is open on the mock code host, from the agent's branch" "$(curl -fsS -m 30 -H 'Authorization: Bearer mock-token-not-a-secret' -H 'X-GitHub-Api-Version: 2022-11-28' "${SFCT_MOCK_ADMIN_DIRECT_URL%/_admin}/github/repos/mock/sandbox/pulls?state=open&per_page=100" | jq -r --arg b "$branch" '[.[] | select(.head.ref == $b)] | length')" "1"
 changed="$(docker exec -e GIT_CONFIG_GLOBAL=/etc/runner-gitconfig "$runner" git -C /git/repo.git diff --name-only main "$branch" 2>/dev/null || true)"

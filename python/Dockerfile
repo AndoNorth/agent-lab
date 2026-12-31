@@ -72,10 +72,13 @@ CMD ["uvicorn", "jira_tracker.app:from_env", "--factory", "--host", "0.0.0.0", "
 # `claude`, so SFCT_HARNESS=agent_runner.harness.hc_dispatch:factory can run a whole job with no account and no token.
 # It is not a runner and holds no factory code: it has the factory's toolchain for the layer's preflight, and a clone of the
 # repo's HEAD, from which each run's first job builds the workspace (SFCT_HC_WORKSPACE_SOURCE).
+# A session with Bash runs the tests of the repo it edits, as the runner's does, so the host has the runner's pytest, and
+# bubblewrap and socat, in which claude runs each of those commands apart from the run token (SCRUB in hc_dispatch.py).
 FROM python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258 AS dispatch-host
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends openssh-server git jq procps \
+    && apt-get install -y --no-install-recommends openssh-server git jq procps bubblewrap socat \
     && rm -rf /var/lib/apt/lists/* \
+    && pip install --no-cache-dir --root-user-action=ignore pytest==9.1.1 \
     && useradd --uid 1000 --create-home --shell /bin/bash lab \
     && usermod -p '*' lab \
     && printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \

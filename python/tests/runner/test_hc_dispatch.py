@@ -720,6 +720,52 @@ async def _session_script(tmp_path, **kwargs):
     return next(a[-1] for a, _ in fake.calls if a[0] == "run")
 
 
+def _staged_prompt(fake: FakeHc) -> str:
+    return next(stdin for args, stdin in fake.calls if '.prompt"' in args[-1]).decode()
+
+
+async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_see_the_token(
+    tmp_path,
+):
+    """Intent: a writing session on the dispatch host runs the target repo's tests, as the runner image's agent does.
+    A live run on the stand-in host wrote that it could not run `python -m pytest`, because its prompt said it could
+    not run commands. A command the session runs, a test the agent wrote included, must not read the run token from
+    the environment of claude under /proc, which only claude's bubblewrap sandbox for each command prevents."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+
+    await h.run(adapter_input(tmp_path))
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    words = shlex.split(script)
+    approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
+    prompt = _staged_prompt(fake)
+    assert "Run the tests with `cd work/project && python -m pytest -q`" in prompt
+    assert "You cannot run commands" not in prompt
+    assert "Bash(python -m pytest:*)" in approved
+    assert 'export CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 TMPDIR="$S/tmp"; ' in script
+    assert script.index("SUBPROCESS_ENV_SCRUB=1") < script.index("claude -p")
+
+
+@pytest.mark.parametrize("bash, read_only", [(False, False), (True, True)])
+async def test_a_session_without_bash_is_told_it_cannot_run_commands(tmp_path, bash, read_only):
+    """Intent: a session with no Bash, by default or in a read-only step, is not told to run tests it cannot run."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=bash)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.task.read_only = read_only
+
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    prompt = _staged_prompt(fake)
+    assert "You cannot run commands" in prompt and "Run the tests with" not in prompt
+    assert "Bash" not in shlex.split(script)[shlex.split(script).index("--tools") + 1]
+    assert "SUBPROCESS_ENV_SCRUB" not in script
+
+
 async def test_nix_off_runs_claude_directly(tmp_path):
     script = await _session_script(tmp_path)
 
@@ -1280,9 +1326,9 @@ async def test_the_bulk_steps_raise_hcs_own_exec_timeout(tmp_path):
         assert 60 < int(args[args.index("--timeout") + 1]) <= 600
 
 
-@pytest.mark.parametrize("can_run_tests", [True, False])
+@pytest.mark.parametrize("test_command", ["python -m pytest -q", None])
 def test_the_implement_prompt_asks_for_planned_test_changes_and_bans_only_hiding_failures(
-    tmp_path, can_run_tests
+    tmp_path, test_command
 ):
     # N8T-14: "Do not change the tests" after the plan made a session skip the tests the plan named.
     from agent_runner.harness.claude_code import build_prompt
@@ -1291,7 +1337,7 @@ def test_the_implement_prompt_asks_for_planned_test_changes_and_bans_only_hiding
     inp.task.plan_md = (
         "1. Fix driver.go\n2. Update TestMainDriver_GetTLSConfig in ftpserver_test.go"
     )
-    prompt = build_prompt(inp, can_run_tests=can_run_tests)
+    prompt = build_prompt(inp, test_command=test_command)
 
     assert "Make every test change the approved plan or the ticket asks for" in prompt
     assert "never weaken or delete a test only to hide a failure" in prompt
@@ -1435,8 +1481,9 @@ async def test_a_bash_session_pre_approves_exactly_the_built_workspaces_allow_li
     tmp_path, checkout
 ):
     """Intent: with SFCT_HC_BASH=1 a session runs exactly the commands the workspace's .claude/settings.json allow list
-    names, and every other command is refused. claude 2.1.301 ignores that list in a sandbox nobody has trusted, so
-    the harness must pass it, and acceptEdits approved touch, mkdir, cp, mv and rm with no entry for them."""
+    names, and the pytest the prompt tells it to run, and every other command is refused. claude 2.1.301 ignores that
+    list in a sandbox nobody has trusted, so the harness must pass it, and acceptEdits approved touch, mkdir, cp, mv
+    and rm with no entry for them."""
     host = DispatchHostHc(tmp_path)
     h = HcDispatchHarness(
         host,
@@ -1462,8 +1509,9 @@ async def test_a_bash_session_pre_approves_exactly_the_built_workspaces_allow_li
             "permissions"
         ]["allow"],
     }
+    pytest_rules = ["Bash(python -m pytest:*)", "Bash(python3 -m pytest:*)", "Bash(pytest:*)"]
     assert approved[:2] == ["Read,Glob,Grep", hc_dispatch.EDIT_RULE]
-    assert sorted(approved[2:]) == sorted(named)
+    assert sorted(approved[2:]) == sorted([*pytest_rules, *named])
     assert words[words.index("--tools") + 1] == "Read,Glob,Grep,Edit,Write,Bash"
     assert words[words.index("--permission-mode") + 1] == "dontAsk"
 
