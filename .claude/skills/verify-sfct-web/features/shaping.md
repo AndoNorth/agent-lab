@@ -13,6 +13,9 @@
   After three revisions only Approve spec is offered, and the panel says how many decisions are still open when the rounds ran out.
 - A spec whose `factory` block names a domain or need the workspace does not declare shows the problems and cannot be approved, only sent back.
   Other runs in flight in the same domains are listed as a warning, and approval is still allowed.
+- Under the cards and at the spec gate, "All decisions (N)" opens the full list, filtered by who settles each (Asked, Agent calls, Facts), with the answer and who gave it.
+  From version 2 on, a compare shows what a version added, removed, changed and reopened against an earlier one.
+- At the spec gate each closed ask or agent decision has Reopen, which asks it again in a new decisions round; the card shows "reopened 1x".
 - Approving the spec makes it the plan: the run goes on to implement and stops at the merge request review, with no plan step.
 
 ## How to get to it (user POV)
@@ -23,7 +26,7 @@ The run page is `/runs/<id>`.
 
 ## Driving it with Playwright
 
-Playwright: the test "A run that shapes first", with a step for the decisions gate (desktop and narrow screenshots), one for answering, and one for approving the spec.
+Playwright: the test "A run that shapes first", with a step for the decisions gate (desktop and narrow screenshots), one for answering, one for the decision list and compare, one for Reopen, and one for approving the spec.
 chrome-devtools-axi has no journey for it yet.
 
 ## Gotchas

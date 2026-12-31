@@ -158,6 +158,8 @@ export type Gate =
   | {
       kind: 'spec'
       open: string[]
+      /** The closed ask and agent decisions a person may ask again. Absent on a run stored before Reopen existed. */
+      reopenable?: string[]
       revisions_left: number
       artifacts: ArtifactRef[]
       /** What is wrong with the spec's factory block. Approval is refused while any remain. */
@@ -191,10 +193,36 @@ export interface Decision {
   why?: string
   options: DecisionOption[]
   recommended: string
-  status: 'open' | 'closed'
+  /** One line on why the recommendation is made, folded under the card. */
+  reason?: string
+  status: 'open' | 'held' | 'closed'
   answer?: string | null
   /** A picture the session drew to help choose, stored as its own artifact. */
   visual?: { artifact: string }
+}
+
+/** One decision of `spec.json`: who settles it, what it scored and how it stands. */
+export interface SpecDecision {
+  id: string
+  title: string
+  tier: 'ask' | 'agent' | 'fact'
+  status: 'open' | 'held' | 'closed'
+  score: number
+  rank?: number | null
+  options?: DecisionOption[]
+  recommended?: string | null
+  reason?: string
+  answer?: string | null
+  answered_by?: 'person' | 'agent' | null
+  citation?: string | null
+  reopens?: number
+}
+
+/** The engine's `spec.json`, of which the web app reads the decisions. Every round stores a version. */
+export interface SpecFile {
+  version: number
+  parent?: number | null
+  decisions: SpecDecision[]
 }
 
 export interface DecisionsFile {
@@ -214,6 +242,7 @@ export type GateAction =
   | 'answer'
   | 'approve_investigation'
   | 'answer_decisions'
+  | 'reopen_decisions'
   | 'approve_spec'
   | 'approve_plan'
   | 'reject_plan'

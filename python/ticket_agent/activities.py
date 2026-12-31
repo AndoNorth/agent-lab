@@ -728,6 +728,22 @@ class Activities:
             )
 
     @activity.defn
+    async def record_reopens(self, run_id: str, decisions: list[str]) -> dict:
+        """Stores a person's request to ask decisions again as the next `reopens` version. The engine asks them in the
+        next round, and an answer stored after this one settles them again."""
+        if not self._artifact_key:
+            return {"skipped": "no artifact key"}
+        try:
+            newest = await self._runner.artifact(run_id, "answers.json", None)
+            body = {"decisions": decisions, "after_answers": newest["version"] if newest else 0}
+            await self._runner.put_artifact(
+                run_id, "reopens.json", json.dumps(body), "approve_spec", self._artifact_key
+            )
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        return {"recorded": True}
+
+    @activity.defn
     async def record_feedback(
         self, run_id: str, gate: str, text: str, size: str | None = None
     ) -> dict:
@@ -897,6 +913,7 @@ class Activities:
             self.auto_review,
             self.check_spec,
             self.record_feedback,
+            self.record_reopens,
             self.record_run,
             self.preflight,
             self.plan_session,

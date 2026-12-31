@@ -10,6 +10,7 @@ import type { ArtifactRef, RunView, Size } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
 import { DecisionsPanel } from './DecisionsPanel'
 import { PromptBox } from './PromptBox'
+import { SpecDecisions } from './SpecDecisions'
 import { SpecPreview } from './SpecPreview'
 
 const SIZES: Size[] = ['small', 'medium', 'large']
@@ -151,6 +152,11 @@ function GateContent({
           </div>
         ) : null}
         {spec ? <SpecPreview runId={view.run_id} version={spec.version} /> : null}
+        <SpecDecisions
+          runId={view.run_id}
+          specRef={gate.artifacts.find((a) => a.name === 'spec.json')}
+          reopenable={gate.reopenable}
+        />
         <p className="text-[11px] text-muted-foreground">
           {gate.revisions_left > 0
             ? `You can send the spec back ${gate.revisions_left} more ${gate.revisions_left === 1 ? 'time' : 'times'}.`

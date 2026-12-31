@@ -24,9 +24,19 @@ def is_rated(decisions: Decisions) -> bool:
     return any(d.ratings for d in decisions.decisions)
 
 
-def _proposed(card: Card, answered_by: dict[str, str]) -> Proposed:
+def _proposed(
+    card: Card,
+    answered_by: dict[str, str],
+    reopens: dict[str, int],
+    pending: set[str],
+    given: dict[str, str],
+) -> Proposed:
     who = answered_by.get(card.id)
-    closed = card.status == "closed" and card.answer is not None
+    # A decision someone answered stays answered when the shaper wrote it open again, as the shaper reads only the
+    # newest round of answers and may forget an earlier one.
+    stored = given.get(card.id) if who else None
+    answer = card.answer if card.status == "closed" and card.answer is not None else stored
+    closed = answer is not None
     return Proposed(
         id=card.id,
         title=card.title,
@@ -35,14 +45,16 @@ def _proposed(card: Card, answered_by: dict[str, str]) -> Proposed:
         options=[SpecOption(id=o.id, label=o.label, tradeoffs=o.tradeoff) for o in card.options],
         recommended=card.recommended,
         reason=card.reason or card.why,
-        answer=card.answer if closed and (card.fact or who) else None,
+        answer=answer if closed and (card.fact or who) else None,
         answered_by=who if closed and not card.fact else None,
         citation=card.citation,
         reverses=card.reverses,
         touches=card.touches,
         ticket_asks=card.ticket_asks,
         approaches=card.approaches,
-        reopens=card.reopens,
+        # The engine counts a person's reopens; the shaper's own number is never trusted.
+        reopens=reopens.get(card.id, 0),
+        reopened=card.id in pending,
     )
 
 
@@ -53,10 +65,14 @@ def triage(
     answered_by: dict[str, str],
     prior: Spec | None,
     figures: list[Figure] | None = None,
+    reopens: dict[str, int] | None = None,
+    pending: set[str] | None = None,
+    given: dict[str, str] | None = None,
 ) -> tuple[Spec, Decisions]:
     """The spec of this round and the decisions view that matches it.
 
-    `answered_by` maps each decision a person or the agent answered to who did. The spec's summary is the shaper's
+    `answered_by` maps each decision a person or the agent answered to who did. `reopens` counts how often a person
+    reopened each decision, and `pending` holds those they reopened and have not answered since. The spec's summary is the shaper's
     spec body, so the rendering `implement` reads keeps the prose as well as the decisions."""
     missing = [d.id for d in decisions.decisions if d.ratings is None]
     if missing:
@@ -70,7 +86,10 @@ def triage(
     head, body = front_matter(spec_md)
     try:
         spec = build(
-            [_proposed(d, answered_by) for d in decisions.decisions],
+            [
+                _proposed(d, answered_by, reopens or {}, pending or set(), given or {})
+                for d in decisions.decisions
+            ],
             version=prior.version + 1 if prior else 1,
             parent=prior.version if prior else None,
             template=prior.template if prior else "decision-cards",

@@ -640,12 +640,39 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		await ev.shot(page, "spec-gate", { fullPage: true });
 	});
 
+	await ev.step("The spec gate keeps every decision in a list filtered by tier, and compares version 2 with version 1", async () => {
+		await page.getByText(/All decisions \(2\)/).click();
+		const list = page.getByRole("list", { name: "Decisions" });
+		ev.check("both decisions are listed", await list.getByRole("listitem").count(), 2);
+		ev.check("the asked ones were answered by the person", await list.getByText("(you)").count(), 2);
+		await page.getByRole("button", { name: /^Agent calls/ }).click();
+		ev.check("no decision is an agent call", await list.getByRole("listitem").count(), 0);
+		await page.getByRole("button", { name: /^Asked/ }).click();
+		ev.check("both decisions are asked ones", await list.getByRole("listitem").count(), 2);
+		await expect(page.getByRole("list", { name: "Differences" })).toContainText("status open to closed", { timeout: 30_000 });
+		await ev.shot(page, "spec-gate-decision-list", { fullPage: true });
+	});
+
+	await ev.step("Reopen puts a decision into the next round, which the run API shows", async () => {
+		await page.getByRole("button", { name: "Reopen Where to sign" }).click();
+		await expect(page.getByRole("heading", { name: /Waiting for your decisions, round 2/ })).toBeVisible({ timeout: 90_000 });
+		const view = await apiReaches(runId, "AWAITING_DECISIONS");
+		ev.check("API gate asks the reopened decision again", `${view.gate?.kind} open ${view.gate?.open?.join(",")}`, "decisions open d1");
+		ev.check("a card for the reopened decision", await page.locator("fieldset legend").count(), 1);
+		await page.getByText(/All decisions \(2\)/).click();
+		await expect(page.getByText("reopened 1x")).toBeVisible();
+		ev.json("run-reopened", view);
+		await ev.shot(page, "decisions-reopened", { fullPage: true });
+		await page.getByRole("button", { name: "Send answers" }).click();
+		await expect(page.getByText("Waiting for your approval of the spec")).toBeVisible({ timeout: 90_000 });
+	});
+
 	await ev.step("Approving the spec makes it the plan: the run goes on to implement and stops at the MR review", async () => {
 		await expect(page.getByRole("alert")).toHaveCount(0);
 		await page.getByRole("button", { name: "Approve spec" }).click();
 		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 90_000 });
 		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
-		ev.check("steps in order, with no plan step", view.steps.map((r) => r.step).slice(0, 6).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,implement");
+		ev.check("steps in order, with no plan step", view.steps.map((r) => r.step).slice(0, 10).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,shape,answer_decisions,shape,approve_spec,implement");
 	});
 });
 

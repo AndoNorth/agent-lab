@@ -165,6 +165,7 @@ export const api = {
       | { size: Size }
       | { answers: { id: string; text: string }[] }
       | { answers: DecisionAnswer[] }
+      | { decisions: string[] }
       | { tokens: number },
   ) =>
     request<{ state: RunState }>('/webhook/run-action', {

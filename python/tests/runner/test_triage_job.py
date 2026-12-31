@@ -111,3 +111,73 @@ async def test_a_decision_without_ratings_among_rated_ones_is_refused_and_named(
 
     assert result.outcome == "failed" and len(harness.inputs) == 2
     assert "missing on d2" in harness.inputs[1].task.prompt
+
+
+async def test_a_person_reopening_a_decision_asks_it_again_until_they_answer_it(
+    settings,
+    store,
+    sha,
+):
+    """Speccing story 5: Reopen moves a decision, here the agent's call, into the next round and counts it."""
+    low = [rated("d1", 4, 3, 3), rated("d2", 1, 1, 1)]
+
+    async def script(inp):
+        return wrote_rated(inp, low)
+
+    manager, _ = run_shape(settings, store, script, None)
+    first = await settle(manager, job(sha))
+    assert first.artifacts[-1]["head"]["open"] == ["d1"]
+    assert first.artifacts[-1]["head"]["reopenable"] == ["d2"]
+
+    store.put(
+        RUN,
+        "reopens.json",
+        json.dumps({"decisions": ["d2"], "after_answers": 0}),
+        writer="engine",
+        step="approve_spec",
+    )
+    manager, _ = run_shape(settings, store, script, None)
+    second_job = job(sha, job_id=f"{RUN}-shape-2", repo={"base": "main", "branch": "agent/shape-2"})
+    await manager.start(second_job)
+    second = (await finished(manager, second_job.job_id)).result
+
+    head = second.artifacts[-1]["head"]
+    assert head["open"] == ["d1", "d2"] and head["counts"]["reopened"] == 1
+    spec = Spec.model_validate_json(store.get(RUN, "spec.json")[1])
+    reopened = next(d for d in spec.decisions if d.id == "d2")
+    assert (reopened.tier, reopened.status, reopened.reopens) == ("ask", "open", 1)
+    assert not spec.blocking()
+
+
+async def test_a_decision_answered_in_an_earlier_round_stays_closed_when_the_shaper_writes_it_open(
+    settings,
+    store,
+    sha,
+):
+    """The shaper reads only the newest round of answers, so a round that answers one decision must not ask the
+    other, already answered one again (found driving Reopen on the fake harness)."""
+    rounds = iter(
+        [
+            [rated("d1", 5, 4, 4), rated("d2", 5, 4, 4)],
+            [rated("d1", 5, 4, 4), rated("d2", 5, 4, 4, status="closed", answer="b")],
+        ]
+    )
+
+    async def script(inp):
+        return wrote_rated(inp, next(rounds))
+
+    manager, _ = run_shape(settings, store, script, None)
+    await settle(manager, job(sha))
+    answer(store, 1, "d1", "d2")
+    answer(store, 2, "d2")
+    manager, _ = run_shape(settings, store, script, None)
+    second_job = job(sha, job_id=f"{RUN}-shape-2", repo={"base": "main", "branch": "agent/shape-2"})
+    await manager.start(second_job)
+    result = (await finished(manager, second_job.job_id)).result
+
+    assert result.artifacts[-1]["head"]["open"] == []
+    spec = Spec.model_validate_json(store.get(RUN, "spec.json")[1])
+    assert {d.id: (d.status, d.answer) for d in spec.decisions} == {
+        "d1": ("closed", "b"),
+        "d2": ("closed", "b"),
+    }

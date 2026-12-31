@@ -33,6 +33,7 @@ WRITERS: dict[str, Writer] = {
     "spec.json": "engine",
     "answers.json": "engine",
     "feedback.json": "engine",
+    "reopens.json": "engine",
     "run.json": "engine",
     "workspace-events.json": "engine",
 }
@@ -183,6 +184,14 @@ class Feedback(_Strict):
     size: Literal["small", "medium", "large"] | None = None
 
 
+class Reopens(_Strict):
+    """A person's request to ask decisions again. `after_answers` is the newest `answers.json` version when they asked,
+    so an answer stored after it settles the decision again."""
+
+    decisions: list[str] = Field(min_length=1)
+    after_answers: int = Field(ge=0)
+
+
 class InvestigationHead(_Strict):
     tag: str = Field(min_length=1)
     size: Literal["small", "medium", "large"]
@@ -253,6 +262,8 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
         _check(Answers, _json(content))
     elif name == "feedback.json":
         _check(Feedback, _json(content))
+    elif name == "reopens.json":
+        _check(Reopens, _json(content))
     elif name == "run.json":
         if not isinstance(_json(content), dict):
             raise ArtifactError(422, "invalid_artifact", ["run.json must be an object"])

@@ -204,6 +204,9 @@ class Proposed(_Strict):
     ticket_asks: bool = False
     approaches: bool = False
     reopens: int = Field(default=0, ge=0)
+    # A person reopened it and has not answered since, so it is asked again whatever its score. Unlike a must-ask mark
+    # it never blocks approval: the person may reopen a call and then approve without answering.
+    reopened: bool = False
 
     @property
     def must_ask(self) -> bool:
@@ -245,7 +248,14 @@ def cut(
             )
         else:
             rest.append(p)
-    rest.sort(key=lambda p: (not p.approaches, not p.must_ask, -p.ratings.score, _natural(p.id)))
+    rest.sort(
+        key=lambda p: (
+            not p.approaches,
+            not (p.must_ask or p.reopened),
+            -p.ratings.score,
+            _natural(p.id),
+        )
+    )
     free = ask_cap
     for rank, p in enumerate(rest, start=1):
         shared = {
@@ -263,11 +273,11 @@ def cut(
             "approaches": p.approaches,
             "reopens": p.reopens,
         }
-        if p.answer is not None and p.answered_by is not None:
+        if p.answer is not None and p.answered_by is not None and not p.reopened:
             out[p.id] = Decision(
                 **shared, tier="ask", status="closed", answer=p.answer, answered_by=p.answered_by
             )
-        elif p.must_ask or p.ratings.score >= ask_floor:
+        elif p.must_ask or p.reopened or p.ratings.score >= ask_floor:
             status = "open" if free > 0 else "held"
             free -= status == "open"
             out[p.id] = Decision(**shared, tier="ask", status=status)

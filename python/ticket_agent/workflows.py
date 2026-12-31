@@ -19,7 +19,7 @@ VALID_ACTIONS = {
     RunState.AWAITING_ANSWER: {"answer"},
     RunState.AWAITING_INVESTIGATION_APPROVAL: {"approve_investigation", "request_changes"},
     RunState.AWAITING_DECISIONS: {"answer_decisions"},
-    RunState.AWAITING_SPEC_APPROVAL: {"approve_spec", "request_changes"},
+    RunState.AWAITING_SPEC_APPROVAL: {"approve_spec", "request_changes", "reopen_decisions"},
     RunState.AWAITING_PLAN_APPROVAL: {"approve_plan", "reject_plan"},
     RunState.AWAITING_MR_REVIEW: {"approve_mr", "request_changes"},
     RunState.RUNNING: {"pause"},
@@ -241,6 +241,8 @@ class TicketToMrWorkflow:
             _check_answers(self._view.gate["questions"], payload)
         if action == "answer_decisions":
             _check_decision_answers(self._view.gate["open"], payload)
+        if action == "reopen_decisions":
+            _check_reopen(self._view.gate.get("reopenable", []), payload)
         if action == "approve_spec" and self._view.gate["problems"]:
             raise ApplicationError(
                 "the spec's factory block has problems: " + "; ".join(self._view.gate["problems"]),
@@ -720,6 +722,8 @@ class TicketToMrWorkflow:
         the next session reads them. After the round cap, or once the spec has been sent back, no new round opens."""
         view = self._view
         rounds, revise, auto_turns = 0, False, 0
+        # A person's reopen is asked again past the round cap, as a must-ask decision is.
+        reopened = False
         feedback = None
         while True:
             found = await self._step(
@@ -782,7 +786,11 @@ class TicketToMrWorkflow:
             await self._sync(inp.ticket_id, "needs-input")
             # A must-ask decision is asked again past the round cap, which bounds the shaper's re-ranking and not
             # a person's answers to what the spec cannot be approved without.
-            if open_ids and not revise and (rounds < MAX_DECISION_ROUNDS or must_ask_open):
+            if (
+                open_ids
+                and not revise
+                and (rounds < MAX_DECISION_ROUNDS or must_ask_open or reopened)
+            ):
                 _, payload = await self._gate(
                     RunState.AWAITING_DECISIONS,
                     Step.answer_decisions,
@@ -796,6 +804,7 @@ class TicketToMrWorkflow:
                 )
                 await self._sync(inp.ticket_id, "running")
                 rounds += 1
+                reopened = False
                 self._decision_answers += len(payload["answers"])
                 self._overrides += sum(
                     1 for a in payload["answers"] if not a.get("kept_recommendation")
@@ -811,6 +820,7 @@ class TicketToMrWorkflow:
                     "kind": "spec",
                     "open": open_ids,
                     "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
+                    "reopenable": spec_head.get("reopenable", []) if spec_head else [],
                     "artifacts": artifacts,
                     "problems": checked["problems"],
                     # A check recorded before warnings existed has no such key when its history replays.
@@ -823,6 +833,10 @@ class TicketToMrWorkflow:
                 # The approved spec is the plan: the plan step and its gate are skipped.
                 self._spec_plan = checked["plan_md"]
                 return
+            if action == "reopen_decisions":
+                await self._call("record_reopens", view.run_id, payload["decisions"])
+                reopened, revise = True, False
+                continue
             self._spec_revisions += 1
             revise = True
             feedback = payload["feedback"]
@@ -1260,6 +1274,21 @@ def _check_answers(questions: list[dict], payload: dict | None) -> None:
         raise invalid
     if any(not a["text"].strip() or len(a["text"]) > MAX_ANSWER_CHARS for a in answers):
         raise invalid
+
+
+def _check_reopen(reopenable: list[str], payload: dict | None) -> None:
+    """The decisions to ask again: each one once, and each one the spec holds closed as a person's or the agent's call."""
+    ids = (payload or {}).get("decisions")
+    if (
+        not isinstance(ids, list)
+        or not ids
+        or len(set(ids)) != len(ids)
+        or any(i not in reopenable for i in ids)
+    ):
+        raise ApplicationError(
+            "reopen_decisions needs the ids of closed ask or agent decisions of the spec, each once",
+            type="invalid_payload",
+        )
 
 
 def _check_decision_answers(open_ids: list[str], payload: dict | None) -> None:

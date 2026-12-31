@@ -78,6 +78,11 @@ _ANSWERS = (
     "rated again if the answers changed what is at stake. You may promote fog entries that the answers made sharp into new open decisions. "
     "Never close a decision that has no answer."
 )
+_REOPENED = (
+    "When .factory/reopens.json is there, a person reopened the decisions it names. Keep each of them in your "
+    "decisions with its options and recommendation, and weigh again what they may have disagreed with. The engine "
+    "asks them again; do not close them yourself."
+)
 _REVISE = (
     "The spec gate sent the spec back, and the reviewer's words are in .factory/feedback.json. Revise the spec to "
     "address them. Open no new decisions, and keep the closed ones as they are."
@@ -107,6 +112,7 @@ def build_shape_prompt(
             "This is the first round. Open the decisions a person has to make before this can be built, and write "
             "the spec as far as the code and the investigation settle it."
         )
+    parts.append(_REOPENED)
     if spec_template:
         parts.append(_TEMPLATES[spec_template])
     if errors:
