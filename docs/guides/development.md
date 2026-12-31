@@ -82,6 +82,9 @@ The MCP servers and the n8n skills that support this are described in [AGENTS.md
 # Refill the wrapper's metrics database from every run.json the runner holds (it does this itself when the file is new)
 docker exec ticket-agent-wrapper-1 python -m ticket_agent.metrics rebuild
 
+# Report the lab host's CPU and memory to the wrapper every 15 seconds (run on the host, not in a container)
+SFCT_WRAPPER_URL=http://localhost:8100 SFCT_INTEGRATION_KEY=... python -m ticket_agent.sampler
+
 # No-account demo: file tracker + local code host (see python/local_backend/README.md)
 SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local ./scripts/stack.sh mock up
 ./scripts/check-local-backends.sh
