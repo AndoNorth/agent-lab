@@ -76,6 +76,9 @@ The MCP servers and the n8n skills that support this are described in [AGENTS.md
 # run it before pushing a change to the workflow, gateway, budget or retry code (stack up with SFCT_RATE_CAP_PER_HOUR=50)
 ./scripts/check-guardrails.sh
 
+# Fill the run list and the metrics with twelve finished runs on the mock stack (stack up with SFCT_RATE_CAP_PER_HOUR=50)
+./scripts/seed-runs.sh
+
 # Refill the wrapper's metrics database from every run.json the runner holds (it does this itself when the file is new)
 docker exec ticket-agent-wrapper-1 python -m ticket_agent.metrics rebuild
 
