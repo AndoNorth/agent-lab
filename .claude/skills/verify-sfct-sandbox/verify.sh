@@ -5,7 +5,7 @@
 # It writes only to the repo named by SFCT_GITHUB_REPO and needs the sandbox token. It spends local inference and needs a GPU,
 # or with --stand-in spends the Claude token a person pastes on the Start page, so it is for the machine that has them. Run doctor.sh first: it refuses a sandbox that holds someone else's leftovers.
 # Usage: verify.sh [--ticket KEY|NUMBER]... [--answer] [--cancel] [--allow-reset] [--keep-stack]
-#        verify.sh --stand-in [--ticket KEY|NUMBER] [--run ID] [--allow-reset] [--keep-stack]
+#        verify.sh --stand-in [--ticket KEY|NUMBER] [--run ID | --claude-token-file FILE] [--allow-reset] [--keep-stack]
 #        verify.sh --rehearse
 #   --ticket       a ticket to run, repeatable, default BUG-403 (BUG-404 asks questions: add --answer)
 #   --answer       answer clarifying questions with the text check-live.sh holds
@@ -29,6 +29,7 @@ while [ $# -gt 0 ]; do
 		--answer | --cancel) live+=("$1") ;;
 		--stand-in) live+=("$1") ;;
 		--run) live+=(--run "${2:?--run needs a run id}"); shift ;;
+		--claude-token-file) live+=(--claude-token-file "${2:?--claude-token-file needs a file}"); shift ;;
 		--keep-stack) keep_stack=1 ;;
 		--allow-reset) ;; # read by doctor.sh
 		*) echo "verify: unknown flag $1" >&2; exit 2 ;;

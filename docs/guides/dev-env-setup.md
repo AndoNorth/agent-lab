@@ -359,6 +359,7 @@ It spends the Claude token of the person who starts the run, pasted on the Start
 - It then runs `check-live.sh --run ID`, `check-token-leak.sh --run ID --finish` and `check-live.sh --run ID` again.
   On the live profile the leak check also searches the real repo's pull requests and the ticket's comments, with the sandbox token.
   `--run ID` of `live-pass.sh` names a run that is already started.
+  `--claude-token-file FILE` starts the run with the token in a mode-0600 file instead (a `CLAUDE_SUB_TOKEN=` line, read once and never printed), with the same calls the Start page makes.
 - The ambient OAuth refusal stays: a `CLAUDE_CODE_OAUTH_TOKEN` in the shell or an env file stops `stack.sh up`, and the sandbox doctor fails on it.
 
 An isolated copy (below) works with these scripts as given, after exporting the variables of that section.

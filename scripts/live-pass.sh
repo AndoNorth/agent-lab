@@ -14,7 +14,7 @@
 #
 # Usage:
 #   ./scripts/live-pass.sh [--ticket KEY|NUMBER]... [--answer] [--keep] [--down] [--host-ollama] [--cancel]
-#   ./scripts/live-pass.sh --stand-in [--ticket KEY|NUMBER]... [--run ID] [--keep] [--down]
+#   ./scripts/live-pass.sh --stand-in [--ticket KEY|NUMBER]... [--run ID | --claude-token-file FILE] [--keep] [--down]
 #
 #   --ticket       a ticket to run, by key (BUG-403) or issue number, repeatable, in order. Default BUG-403.
 #                  BUG-404 is the vague one that asks questions: add --answer, or answer on its run page
@@ -37,6 +37,11 @@
 #                  SFCT_START_PAGE_URL names the Start page it tells the person to open (default n8n's own URL, which serves no
 #                  page), and SFCT_LIVE_PASS_AFTER_UP a command to run once the stacks are up, such as starting the web app
 #   --run ID       with --stand-in: use this run, which the person has started, instead of waiting for one
+#   --claude-token-file FILE
+#                  with --stand-in: start the run with the token in FILE (a mode-0600 file with a CLAUDE_SUB_TOKEN=
+#                  line, read here and never printed or exported) instead of waiting for a person on the Start page. It holds
+#                  the token the way the Start page does (POST /webhook/secrets, then POST /webhook/runs with Haiku, low effort
+#                  and the 200k preset), and every check after it is the same
 #
 # An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/guides/dev-env-setup.md) is used as given:
 # set SFCT_N8N_URL and SFCT_WRAPPER_PORT to match. Exit status is 1 when a check failed.
@@ -52,6 +57,7 @@ DOWN=false
 HOST_OLLAMA=false
 STAND_IN=false
 RUN_ARG=""
+TOKEN_FILE=""
 CANCEL=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -62,6 +68,7 @@ while [ $# -gt 0 ]; do
     --host-ollama) HOST_OLLAMA=true; shift ;;
     --stand-in) STAND_IN=true; shift ;;
     --run) RUN_ARG="${2:?--run needs a run id}"; shift 2 ;;
+    --claude-token-file) TOKEN_FILE="${2:?--claude-token-file needs a file}"; shift 2 ;;
     --cancel) CANCEL=(--cancel); shift ;;
     *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
@@ -70,8 +77,15 @@ done
 if $STAND_IN; then
   [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--stand-in takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
   [ ${#TICKETS[@]} -eq 1 ] || { echo "--stand-in runs one ticket: the person starts the run with their own token" >&2; exit 2; }
+  [ -z "$TOKEN_FILE" ] || [ -z "$RUN_ARG" ] || { echo "--claude-token-file starts a run and --run names one: use one of them" >&2; exit 2; }
+  if [ -n "$TOKEN_FILE" ]; then
+    # Refused before the sandbox is touched, and without saying what the file holds.
+    [ -f "$TOKEN_FILE" ] || { echo "no token file at $TOKEN_FILE" >&2; exit 2; }
+    [ "$(stat -c %a "$TOKEN_FILE")" = 600 ] || { echo "$TOKEN_FILE must be mode 600" >&2; exit 2; }
+    grep -q '^CLAUDE_SUB_TOKEN=.' "$TOKEN_FILE" || { echo "$TOKEN_FILE has no CLAUDE_SUB_TOKEN= line" >&2; exit 2; }
+  fi
 else
-  [ -z "$RUN_ARG" ] || { echo "--run belongs to --stand-in" >&2; exit 2; }
+  [ -z "$RUN_ARG$TOKEN_FILE" ] || { echo "--run and --claude-token-file belong to --stand-in" >&2; exit 2; }
 fi
 
 OLLAMA_STARTED=false
@@ -116,7 +130,7 @@ step "live stack up"
 "$ROOT/scripts/stack.sh" live up
 n8n_load_config
 # What starts the web app that serves the Start page, once the stack is up (the sandbox skill sets it: the web app proxies to this copy's n8n).
-[ -z "${SFCT_LIVE_PASS_AFTER_UP:-}" ] || "$SFCT_LIVE_PASS_AFTER_UP"
+[ -z "${SFCT_LIVE_PASS_AFTER_UP:-}" ] || [ -n "$TOKEN_FILE" ] || "$SFCT_LIVE_PASS_AFTER_UP"
 
 FAILED=0
 for want in "${TICKETS[@]}"; do
@@ -128,7 +142,15 @@ for want in "${TICKETS[@]}"; do
   step "ticket $want (#$id): the run"
   if $STAND_IN; then
     run="$RUN_ARG"
-    if [ -z "$run" ]; then
+    if [ -n "$TOKEN_FILE" ]; then
+      # The Start page's own two calls, with the token read from the file into one process's environment only.
+      handle="$(CLAUDE_TOKEN="$(grep -m1 '^CLAUDE_SUB_TOKEN=' "$TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\\1\$/\\2/")" jq -n '{value: env.CLAUDE_TOKEN, uses: 8, ttl_s: 3600}' |
+        curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
+      [ -n "$handle" ] || { echo "POST /webhook/secrets returned no handle" >&2; exit 2; }
+      run="$(jq -n --arg t "$id" --arg h "$handle" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' |
+        curl -fsS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | jq -r '.run_id // empty')" || true
+      [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id" >&2; exit 2; }
+    elif [ -z "$run" ]; then
       # Runs of earlier passes are still listed (stack.sh live down keeps the Temporal history), so only a run not in this list is the person's new one.
       before="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[]?.run_id]' 2>/dev/null || echo '[]')"
       if [ -n "${SFCT_START_PAGE_URL:-}" ]; then

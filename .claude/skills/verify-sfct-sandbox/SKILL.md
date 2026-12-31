@@ -31,13 +31,14 @@ unset SFCT_VERIFY_PROFILE
 $S/run.sh sandbox script -- --rehearse                  # the seed script against the mock service, no account
 ```
 
-Flags of the live pass: `--ticket KEY|NUMBER` (repeatable), `--answer`, `--cancel`, `--allow-reset`, `--keep-stack`, and `--stand-in [--run ID]`.
+Flags of the live pass: `--ticket KEY|NUMBER` (repeatable), `--answer`, `--cancel`, `--allow-reset`, `--keep-stack`, and `--stand-in [--run ID | --claude-token-file FILE]`.
 
 `--stand-in` is the route for a machine with no GPU.
 The stand-in dispatch host runs the runner image's real `claude`, the models are Claude ones (`anthropic/claude-haiku-5-5` by default, with no Ollama), and the run spends the Claude token of the person who starts it.
 The pass starts the web app of the isolated copy, prints its Start page and waits: the person pastes their token there, picks the ticket, Haiku 5.5, low effort and the 200k preset, and starts the run (a hand-off in a browser for anyone driving this as an agent).
 It then runs `check-live.sh --run`, which approves the plan and makes every comparison against GitHub, `check-token-leak.sh --run --finish`, which approves the merge request and searches every place for the token, including the real pull requests and the ticket's comments, and `check-live.sh --run` again for what follows the approval.
 `--run ID` names a run the person already started.
+`--claude-token-file FILE` starts the run itself with the token in a mode-0600 file (a `CLAUDE_SUB_TOKEN=` line, never printed), the way the Start page does, so nobody waits at a browser.
 Use Sonnet 5.5 at medium effort at most once, only after Haiku missed an acceptance check, and never Opus.
 The doctor takes `--stand-in` as well: the stand-in host checks replace the Ollama and GPU ones, and a Claude subscription token in the shell is still refused.
 The live profile reads the owner's real env files from this checkout or the main checkout (`live-env.sh` exports only their paths) and never prints a value.

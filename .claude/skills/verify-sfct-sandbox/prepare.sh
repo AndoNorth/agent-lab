@@ -11,7 +11,7 @@ while [ $# -gt 0 ]; do
 		--rehearse) rehearse=1; doctor+=("$1") ;;
 		--allow-reset) doctor+=("$1") ;;
 		--stand-in) doctor+=("$1") ;;
-		--run) shift ;;
+		--run | --claude-token-file) shift ;;
 		--answer | --keep-stack | --cancel) ;;
 		--ticket) shift ;;
 		*) echo "prepare: unknown flag $1" >&2; exit 2 ;;
