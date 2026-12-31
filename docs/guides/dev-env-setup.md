@@ -378,10 +378,11 @@ It resets and seeds nothing and leaves the pull request open for a person to mer
 ./scripts/live-pass.sh --dogfood --rehearse --down     # the same pass on the mock profile, no account and no token
 ```
 
-- The git token is a one-repo token in `~/.config/agent-lab/dogfood.env` (`SFCT_GIT_TOKEN=`, mode 600), or `--git-token-file`. It is read in the process and never printed.
+- The git token is a one-repo token in `~/.config/agent-lab/dogfood.env` (`SFCT_GIT_TOKEN=`, mode 600), or `--git-token-file`. It is read in the process and never printed. `create-agent-labels.sh` and `doctor-dogfood.sh` default to the same repo and file, so the commands above need no environment.
 - `stack.sh live up` takes `SFCT_TARGETS_HOST_FILE=workspaces/agent-lab/targets.yaml` and refuses when that file names a project other than `SFCT_GITHUB_REPO`.
-- The dispatched session is told the target's `verify` commands and may run exactly those. Only plain commands, optionally after one `cd <dir> &&`, can be approved, so a job whose command has a pipe or a redirect fails before a session starts.
+- The dispatched session is told the target's `verify` commands and may run exactly those. Only plain commands, optionally after one `cd <dir> &&`, can be approved, so a job whose command has a pipe, a redirect or a second `cd` fails before a session starts. With `--workdir`, only the commands whose folder is that folder, inside it or above it are given, because the rest of the repo is not in the session's workspace.
 - `--hold-plan` prints the plan and waits for a person to approve it, so the plan can be checked against the issue's acceptance criteria first.
+- The run keeps the engine's CI fix loop: a red check goes back to implement up to `SFCT_CI_FIX_ATTEMPTS` (2) times, each round another Haiku session, and `check-live.sh` waits long enough for those rounds.
 - After the run: the leak check also searches the pull request and the issue's comments, and `verify-dogfood.sh --wait-ci` reads the pull request's title and its Actions runs through the Actions API.
 - `--rehearse` seeds the local code host from this checkout's HEAD (`SFCT_LOCAL_GIT_SEED=head` on `stack.sh`) and runs one ticket on the file tracker with the fake claude.
 

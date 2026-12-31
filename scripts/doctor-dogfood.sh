@@ -10,7 +10,8 @@
 #     and written by someone who may write to the repo, because its body becomes the prompt
 #   - with --claude-token-file FILE: the file is mode 600 and has a CLAUDE_SUB_TOKEN= line
 # Usage: ./scripts/doctor-dogfood.sh [--ticket N] [--targets-file FILE] [--claude-token-file FILE]
-# Environment: SFCT_GITHUB_REPO, SFCT_GIT_TOKEN and GITHUB_API_URL, as reset-sandbox.sh. Exit 1 when a check failed.
+# Environment: SFCT_GITHUB_REPO (default AndoNorth/agent-lab), SFCT_GIT_TOKEN (default: the SFCT_GIT_TOKEN= line of
+# ~/.config/agent-lab/dogfood.env, or SFCT_DOGFOOD_TOKEN_FILE) and GITHUB_API_URL. Exit 1 when a check failed.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,6 +25,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$TICKET" ] || [[ "$TICKET" =~ ^[0-9]{1,10}$ ]] || { echo "--ticket takes an issue number" >&2; exit 2; }
+source "$(dirname "${BASH_SOURCE[0]}")/lib/dogfood-env.sh"
 # lib/sandbox.sh exits when the token or the repo name is unusable, which is this doctor's answer too.
 source "$ROOT/scripts/lib/sandbox.sh"
 

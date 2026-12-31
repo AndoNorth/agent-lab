@@ -805,6 +805,10 @@ async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the
         "cd python",
         "uv run $(whoami)",
         "uv run pytest ; rm -rf x",
+        "cd a && cd b && uv run pytest",
+        "cd ../x && uv run pytest",
+        "uv run ruff check && cd web && npm test",
+        "cd $(whoami) && uv run pytest",
     ],
 )
 async def test_a_verify_command_that_cannot_be_approved_as_a_rule_fails_the_job_before_a_session_starts(
@@ -824,6 +828,32 @@ async def test_a_verify_command_that_cannot_be_approved_as_a_rule_fails_the_job_
     assert f"verify command {command!r} cannot be approved" in out.failure.message
     assert not [a for a, _ in fake.calls if a[0] == "run"]
     assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
+
+
+async def test_a_session_scoped_to_a_folder_is_given_only_the_verify_commands_that_cover_it(
+    tmp_path,
+):
+    """Intent (the dogfood plan: the target's verify commands "for its folder"): a run scoped to python, whose workspace has
+    no web folder, is told about and may run the python commands and the ones from the repo root, and no web command."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.workdir = "python"
+    inp.verify = (*_agent_lab_verify(), "make docs")
+
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    prompt = _staged_prompt(fake)
+    assert "- `cd work/project/python && uv run --frozen pytest`" in prompt
+    assert "- `cd work/project && make docs`" in prompt
+    assert "npm" not in prompt and "vp install" not in prompt
+    assert (
+        "Bash(make docs:*)" in script
+        and "Bash(uv run --frozen pytest:*)" in script
+        and "Bash(npm" not in script
+    )
 
 
 async def test_a_session_that_cannot_run_commands_is_not_given_the_verify_commands(tmp_path):

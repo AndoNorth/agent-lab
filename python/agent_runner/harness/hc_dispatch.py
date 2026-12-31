@@ -280,23 +280,47 @@ def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
     return AdapterOutput("failed", failure=Failure(reason=reason, message=message), **kwargs)
 
 
-def verify_rules(commands: tuple[str, ...]) -> list[str]:
-    """The Bash allow rules for a target's verify commands, one per command that follows its `cd`s.
+_VERIFY_CD = re.compile(r"(?:cd (?P<dir>[A-Za-z0-9._@+-][A-Za-z0-9._@+/-]*) && )?(?P<run>.+)")
 
-    `cd work/project && cd python && uv run --frozen pytest` is approved by `Bash(uv run --frozen pytest:*)`: Claude Code
-    checks each part of a command joined by `&&` on its own, and a `cd` inside the working directory needs no rule.
+
+def session_verify(commands: tuple[str, ...], workdir: str = "") -> list[tuple[str, str]]:
+    """The target's verify commands a session may run, as (command from the sandbox root, command to approve) pairs.
+
+    A command is plain words, optionally after one `cd <dir> &&` that stays inside the repo: Claude Code refuses a command
+    with a second `cd` ("Multiple directory changes in one command require approval"), so the `cd` is folded into the one
+    that leaves the sandbox root, and the words after it are what a `Bash(<words>:*)` rule approves. One that is anything
+    else fails the job before a session starts. With a `workdir`, only the commands whose folder is it, inside it or above
+    it remain, because the rest of the repo is not in the session's workspace.
     """
-    rules: list[str] = []
+    scope = workdir.strip("/")
+    scope = "" if scope == "." else scope
+    kept: list[tuple[str, str]] = []
     for command in commands:
-        parts = [p.strip() for p in command.split("&&")]
-        runs = [p for p in parts if p != "cd" and not p.startswith("cd ")]
-        if not runs or any(not _VERIFY_WORDS.fullmatch(p) for p in runs):
+        m = _VERIFY_CD.fullmatch(command)
+        folder = (m.group("dir") or "").strip("/") if m else ""
+        folder = "" if folder == "." else folder
+        if (
+            not m
+            or ".." in folder.split("/")
+            or m.group("run").startswith("cd ")
+            or m.group("run") == "cd"
+            or not _VERIFY_WORDS.fullmatch(m.group("run"))
+        ):
             raise _StepFailed(
                 f"the target's verify command {command!r} cannot be approved for a session: "
-                "it must be plain words, optionally after `cd <dir> &&`"
+                "it must be plain words, optionally after one `cd <dir> &&` that stays inside the repo"
             )
-        rules += [f"Bash({p}:*)" for p in runs]
-    return rules
+        inside = (
+            not scope
+            or not folder
+            or folder == scope
+            or folder.startswith(scope + "/")
+            or scope.startswith(folder + "/")
+        )
+        if inside:
+            at = f"work/project/{folder}" if folder else "work/project"
+            kept.append((f"cd {at} && {m.group('run')}", m.group("run")))
+    return kept
 
 
 class HcDispatchHarness:
@@ -523,7 +547,11 @@ class HcDispatchHarness:
             # The prompt names the target's verify commands, or else TEST_COMMAND, so their rules are approved whatever the
             # workspace's list holds.
             rules += [
-                *(verify_rules(inp.verify) if inp.verify else TEST_RULES),
+                *(
+                    [f"Bash({run}:*)" for _, run in session_verify(inp.verify, inp.workdir)]
+                    if inp.verify
+                    else TEST_RULES
+                ),
                 *await self._workspace_allow(d),
             ]
         approved = shlex.join(rules)
@@ -782,22 +810,13 @@ def _probe(d: str) -> str:
     return f'[ -f {pid} ] || {{ echo alive; exit 0; }}; if kill -0 "$(cat {pid})" 2>/dev/null; then echo alive; else echo dead; fi'
 
 
-def _from_sandbox_root(command: str) -> str:
-    """A verify command, which a target writes from the repo root, as the session runs it from the sandbox root.
-
-    Claude Code refuses a command with more than one `cd` ("Multiple directory changes in one command require approval"),
-    so a command that starts with its own `cd python` becomes one `cd work/project/python`, not two.
-    """
-    own_cd = re.match(r"cd ([A-Za-z0-9._@+-][A-Za-z0-9._@+/-]*) && (.+)$", command)
-    if own_cd and ".." not in own_cd.group(1).split("/"):
-        return f"cd work/project/{own_cd.group(1)} && {own_cd.group(2)}"
-    return f"cd work/project && {command}"
-
-
 def _prompt(inp: AdapterInput, *, can_run_tests: bool = False) -> str:
     # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
-    test_command = f"cd work/project && {TEST_COMMAND}" if can_run_tests else None
-    verify = tuple(_from_sandbox_root(c) for c in inp.verify) if can_run_tests else ()
+    # A target that lists verify commands has none for a workdir they all miss; that session is not given the fixed one instead.
+    test_command = (
+        f"cd work/project && {TEST_COMMAND}" if can_run_tests and not inp.verify else None
+    )
+    verify = tuple(c for c, _ in session_verify(inp.verify, inp.workdir)) if can_run_tests else ()
     body = build_prompt(inp, test_command=test_command, verify=verify).replace(
         "in the current directory", "in ./work/project"
     )

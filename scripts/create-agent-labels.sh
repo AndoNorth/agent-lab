@@ -3,14 +3,15 @@
 #
 # Creates the six agent:* status labels the factory reads and sets on a repo's issues (the colours seed-sandbox.sh gives them
 # on the sandbox). A label that exists is left as it is, whatever its colour or description, so a second run changes nothing.
-# It writes only labels, to the one repo SFCT_GITHUB_REPO names (default AndoNorth/ai-atm-sandbox).
+# It writes only labels, to the one repo SFCT_GITHUB_REPO names (default AndoNorth/agent-lab).
 #
 # Usage:
 #   ./scripts/create-agent-labels.sh [--dry-run]
 #
 #   --dry-run   print the labels that are missing and create nothing
 #
-# Environment: SFCT_GITHUB_REPO, SFCT_GIT_TOKEN (never printed) and GITHUB_API_URL, as reset-sandbox.sh.
+# Environment: SFCT_GITHUB_REPO (default AndoNorth/agent-lab), SFCT_GIT_TOKEN (never printed; default: the SFCT_GIT_TOKEN= line
+# of ~/.config/agent-lab/dogfood.env, or SFCT_DOGFOOD_TOKEN_FILE) and GITHUB_API_URL.
 # Permissions the token needs: Issues, read and write.
 
 set -euo pipefail
@@ -20,6 +21,7 @@ case "${1:-}" in
   --dry-run | -n) DRY=true ;;
   *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
+source "$(dirname "${BASH_SOURCE[0]}")/lib/dogfood-env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/sandbox.sh"
 
 LABELS=("agent:ready:0e8a16" "agent:running:1d76db" "agent:needs-input:fbca04" "agent:in-review:5319e7" "agent:done:6f42c1" "agent:failed:d73a4a")

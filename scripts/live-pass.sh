@@ -171,7 +171,7 @@ step() { echo; echo "== $*"; }
 if $STAND_IN; then
   if $REHEARSE; then
     # The mock profile's own models and the fake claude on the stand-in host. The registry is the agent-lab one with its project
-    # pointed at the mock code host's repo, and the first of the two ready issues is the one the pass runs.
+    # pointed at the mock code host's repo, and the one ready issue in the ticket file it writes is the one the pass runs.
     export SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local SFCT_LOCAL_GIT_SEED=head
     rehearsal_dir="$ROOT/stacks/ticket-agent/data/rehearsal${SFCT_STACK_SUFFIX:-}"
     mkdir -p "$rehearsal_dir"
@@ -206,8 +206,11 @@ YAML
     export SFCT_TARGETS_HOST_FILE="${SFCT_TARGETS_HOST_FILE:-$ROOT/workspaces/agent-lab/targets.yaml}" SFCT_TARGETS_FILE=/config/targets.yaml
     SFCT_GIT_TOKEN="$(grep -m1 '^SFCT_GIT_TOKEN=' "$GIT_TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\1\$/\2/")"
     export SFCT_GIT_TOKEN
-    # Watch the pull request's CI for as long as the run can take, but spend nothing on fixing a failure: a person reads it.
-    export SFCT_CI_WAIT_S="${SFCT_CI_WAIT_S:-900}" SFCT_CI_FIX_ATTEMPTS="${SFCT_CI_FIX_ATTEMPTS:-0}"
+    # The run watches the pull request's CI and, as the engine does by default, sends a red check back to implement up to
+    # SFCT_CI_FIX_ATTEMPTS (2) times: that fix loop on real CI is what this pass is for. check-live.sh's wait is sized for the
+    # implement step plus each round's CI wait and fix session.
+    export SFCT_CI_WAIT_S="${SFCT_CI_WAIT_S:-900}"
+    export SFCT_HARNESS_WAIT_S="${SFCT_HARNESS_WAIT_S:-$((1500 + ${SFCT_CI_FIX_ATTEMPTS:-2} * (SFCT_CI_WAIT_S + 1500)))}"
   fi
   if ! $REHEARSE; then
   # Claude models and the real claude on the stand-in host, which stack.sh turns into a stack with no Ollama.

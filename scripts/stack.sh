@@ -201,6 +201,12 @@ refuse_subscription() {
   [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use SFCT_MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
 }
 
+# compose reads a bind source with no leading / or ./ as a named volume, so a relative path, which the docs give, is made absolute.
+_thf="${SFCT_TARGETS_HOST_FILE:-$(file_value SFCT_TARGETS_HOST_FILE "$SFCT_AGENT_ENV_FILE")}"
+if [ -n "$_thf" ] && [ -f "$_thf" ]; then
+  SFCT_TARGETS_HOST_FILE="$(cd "$(dirname "$_thf")" && pwd)/$(basename "$_thf")"
+  export SFCT_TARGETS_HOST_FILE
+fi
 # The runner's git settings follow the code host.
 if [ "$SFCT_CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
   repo="${SFCT_GITHUB_REPO:-$(file_value SFCT_GITHUB_REPO "$SFCT_AGENT_ENV_FILE")}"
@@ -246,7 +252,7 @@ PROFILES="$PROFILE_NAME"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
 # SFCT_LOCAL_GIT_SEED=head seeds the local code host from this checkout's HEAD instead of the sample package, so a run on the
 # mock profile edits this repo's own files, the way a run on the repo's real code host would. Only committed work is in it.
-# local-git-init seeds a repo that has no base branch, so it takes effect on a stack whose local_repo volume is new.
+# local-git-init seeds a repo that has no base branch, so `up` recreates the local volumes when this setting changes (see the seed line of the state file).
 if [ "$ACTION" = up ] && [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "${SFCT_LOCAL_GIT_SEED:-}" = head ]; then
   SFCT_LOCAL_SEED_DIR="$ROOT/stacks/ticket-agent/data/local-seed$SUFFIX"
   rm -rf "$SFCT_LOCAL_SEED_DIR" && mkdir -p "$SFCT_LOCAL_SEED_DIR"
@@ -417,7 +423,8 @@ active_runs() {
   echo "${n:-0}"
 }
 
-remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" >"$STATE_FILE"; }
+# The seed line says what the local code host's repo volume was seeded from, which the volume itself does not.
+remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\nseed=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" "${SFCT_LOCAL_GIT_SEED:-}" >"$STATE_FILE"; }
 
 # A fresh clone has no env files, and compose refuses to start without the secrets in them. Make them from the examples
 # with fresh random keys, once, so `./scripts/stack.sh mock up` works with nothing set up by hand. Files that exist are
@@ -471,7 +478,7 @@ case "$ACTION" in
     want="profile=$PROFILE_NAME
 tracker=$SFCT_TRACKER_BACKEND
 codehost=$SFCT_CODEHOST_BACKEND"
-    if [ -f "$STATE_FILE" ] && [ "$(cat "$STATE_FILE")" != "$want" ]; then
+    if [ -f "$STATE_FILE" ] && [ "$(sed -n 1,3p "$STATE_FILE")" != "$want" ]; then
       echo "profile or backend changed since the last start: Temporal history will be reset"
       if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
         echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
@@ -479,6 +486,18 @@ codehost=$SFCT_CODEHOST_BACKEND"
       fi
       compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
       compose temporal "$TEMPORAL_PROJECT" down --remove-orphans -v
+    fi
+
+    # A local code host repo is seeded once, when its volume is new, so a changed seed needs new volumes: the next run on the
+    # sample package would otherwise find this checkout's files, or the reverse. Only those two volumes go; Temporal keeps its history.
+    if [ "$SFCT_CODEHOST_BACKEND" = local ] && [ -f "$STATE_FILE" ] && [ "$(sed -n 's/^seed=//p' "$STATE_FILE")" != "${SFCT_LOCAL_GIT_SEED:-}" ]; then
+      echo "the local code host's seed changed (to '${SFCT_LOCAL_GIT_SEED:-the sample package}'): recreating its repo volumes"
+      if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
+        echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
+        exit 1
+      fi
+      compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
+      docker volume rm "${AGENT_PROJECT}_local_repo" "${AGENT_PROJECT}_local_mrs" >/dev/null 2>&1 || true
     fi
 
     compose temporal "$TEMPORAL_PROJECT" up -d --wait
