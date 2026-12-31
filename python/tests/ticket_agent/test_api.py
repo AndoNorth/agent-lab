@@ -754,7 +754,7 @@ def test_a_metrics_group_outside_the_set_or_window_is_a_422_listing_the_allowed_
     assert group.status_code == 422
     assert group.json() == {
         "error": "invalid_group",
-        "allowed": ["summary", "flow", "cost", "workspace", "projects", "loops", "tools"],
+        "allowed": ["summary", "flow", "cost", "workspace", "projects", "loops", "tools", "report"],
     }
     assert window.status_code == 422
     assert window.json()["error"] == "invalid_window"
@@ -808,3 +808,11 @@ async def test_the_loop_and_tool_endpoints_answer_for_a_project_and_refuse_an_un
     assert unknown.status_code == 404
     assert unknown.json() == {"error": "unknown_project", "known": ["fixture"]}
     assert bad_by.status_code == 422 and bad_by.json()["allowed"] == ["tool", "build"]
+
+    by_path = client.get("/metrics/projects/fixture/report?window=90d", headers=HEADERS)
+    by_group = client.get("/metrics/report?project=fixture&window=90d", headers=HEADERS)
+    no_project = client.get("/metrics/report", headers=HEADERS)
+    assert by_path.status_code == 200 and "# Loops and tools: fixture" in by_path.json()["markdown"]
+    assert by_group.json() == by_path.json()
+    assert no_project.status_code == 422
+    assert client.get("/metrics/projects/nope/report", headers=HEADERS).status_code == 404

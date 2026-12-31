@@ -327,7 +327,7 @@ The wrapper (`python/ticket_agent/api.py`) already serves `/runs`, `/runs/active
 This adds read-only endpoints beside them.
 The web app never calls the wrapper directly: it calls n8n `api-*` webhooks, as `api-rate` does for `/rate`. One new workflow, `workflows/api-metrics.json`, answers two fixed webhook paths with query parameters, as every `api-*` workflow does: `GET /webhook/metrics?group=<summary|resources|flow|cost|workspace|snapshot>&window=&by=` for the five group endpoints and `GET /webhook/run-metrics?id=<run_id>` for one run. It forwards them to the paths below, and the web app's `web/src/lib/api.ts` reads the webhook paths.
 Both sides of the web app use the same ones, so a number cannot differ between them.
-The per-project endpoints below take the same workflow and path, as `group=<projects|loops|tools|report>&project=`.
+The per-project endpoints below take the same workflow and path, as `group=<projects|loops|tools|report>&project=`. The wrapper answers the report group at `GET /metrics/report?project=` as well as at the path below, because the workflow forwards one path per group.
 
 | Endpoint | Returns | Read by |
 | -------- | ------- | ------- |

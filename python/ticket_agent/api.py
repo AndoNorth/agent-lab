@@ -443,6 +443,17 @@ def create_app() -> FastAPI:
     ):
         return loop_metrics.tools(metrics_store(request), window, project, by)
 
+    @app.get("/metrics/projects/{project}/report", dependencies=[Depends(require_key)])
+    async def metrics_project_report(request: Request, project: str, window: str = "30d"):
+        return loop_metrics.report(metrics_store(request), window, project)
+
+    @app.get("/metrics/report", dependencies=[Depends(require_key)])
+    async def metrics_report(request: Request, project: str | None = None, window: str = "30d"):
+        """The same report for the webhook group, whose one path takes the project as a query value."""
+        if project is None:
+            raise InvalidQuery("invalid_project", ["a layer name"])
+        return loop_metrics.report(metrics_store(request), window, project)
+
     @app.get("/metrics/workspace", dependencies=[Depends(require_key)])
     async def metrics_workspace(request: Request, window: str = "30d"):
         return metrics_store(request).workspace(window)

@@ -113,7 +113,7 @@ RUN_TABLES = ("runs", "steps", "workspace_events", "tool_use")
 TABLES = (*RUN_TABLES, "workspace_builds")
 WINDOWS = {"1h": 3600, "24h": 86_400, "7d": 7 * 86_400, "30d": 30 * 86_400, "90d": 90 * 86_400}
 COST_BY = ("run", "step")
-GROUPS = ("summary", "flow", "cost", "workspace", "projects", "loops", "tools")
+GROUPS = ("summary", "flow", "cost", "workspace", "projects", "loops", "tools", "report")
 # Every gate is a row of its own, whose duration is the wait for a person.
 GATES = (
     "approve_investigation",

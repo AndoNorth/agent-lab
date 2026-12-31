@@ -647,3 +647,125 @@ def projects(store: MetricsStore, window: str, now: float | None = None) -> dict
             }
         )
     return {"window": window, "projects": answer}
+
+
+# -- report ----------------------------------------------------------------------------------------
+
+
+def _hours(ms: int) -> str:
+    return f"{ms / 3_600_000:.1f} h"
+
+
+def _said(latest: dict) -> str:
+    """One line of a send-back's text, or of a round's questions, so a report stays readable."""
+    if latest["text"]:
+        return latest["text"].strip().splitlines()[0][:200]
+    return "; ".join(f"{a['question']} {a['answer']}" for a in latest["answers"] or [])[:200]
+
+
+def _count(m: dict) -> int | float:
+    return m["value"] or 0
+
+
+def report(store: MetricsStore, window: str, project: str, now: float | None = None) -> dict:
+    """A markdown report of one project's loops and tool findings, each with its numbers, counted causes and the
+    workspace file or factory setting it points to. It reads only the loop and tool answers, so it holds no number
+    the endpoints do not."""
+    check_project(store, project)
+    loop = loops(store, window, project, "kind", now)
+    tool = tools(store, window, project, "tool", now)
+    ended = loop["ended_runs"]["value"]
+    lines = [
+        f"# Loops and tools: {project}",
+        "",
+        f"{ended} ended runs in the last {window}. Builds: {', '.join(b['build'] for b in loop['builds']) or 'none'}.",
+    ]
+    if loop["ended_runs"]["partial"] or tool["ended_runs"]["partial"]:
+        lines += ["", "Some runs lack step rows or tool use, so counts here can be low."]
+    findings: list[dict] = []
+
+    lines += ["", "## Loops"]
+    seen = [k for k in loop["kinds"] if _count(k["loops"])]
+    if not seen:
+        lines += ["", "No loops in this window."]
+    for k in seen:
+        count = _count(k["loops"])
+        lines += [
+            "",
+            f"### {k['kind']}: {count} loops in {_count(k['share_of_runs']):.0%} of runs",
+            "",
+            f"- Time added {_hours(_count(k['time_added_ms']))}, cost added ${_count(k['cost_added_usd']):.2f}, "
+            f"runs at the ceiling {_count(k['ceiling_hits'])}.",
+        ]
+        causes = k["causes"]["counted"]
+        for c in causes:
+            lines.append(f"- Cause `{c['name']}`: {c['count']}.")
+        for t in k["causes"]["latest"][:3]:
+            lines.append(f"- Said in {t['run_id']}: {_said(t)}")
+        lines.append(f"- Points to: {k['points_to']}")
+        findings.append(
+            {
+                "kind": "loop",
+                "name": k["kind"],
+                "count": count,
+                "causes": causes,
+                "points_to": k["points_to"],
+            }
+        )
+        if k["kind"] == "ci_fix" and causes:
+            lines.append(
+                f"- Failing checks: {', '.join('`' + c['name'] + '`' for c in causes)}, "
+                f"each in the verify list of the layer's `targets.yaml`."
+            )
+
+    rates = [r for r in loop["send_back_rate_per_gate"] if _count(r["send_back_rate"])]
+    if rates:
+        lines += ["", "## Send-backs per gate", ""]
+        lines += [f"- {r['gate']}: {_count(r['send_back_rate']):.0%}" for r in rates]
+    largest = loop["lead_time_per_ticket"]["largest"]
+    if largest:
+        lines += [
+            "",
+            "## Lead time",
+            "",
+            f"The step that takes the most time per ticket is `{largest}`.",
+        ]
+
+    lines += ["", "## Tools"]
+    flagged = [r for r in tool["refusals"] if r["flag"]["flagged"]]
+    if not tool["refusals"]:
+        lines += ["", "No refused tool calls."]
+    for r in tool["refusals"]:
+        mark = f" **Flagged: {r['flag']['reason']}.**" if r["flag"]["flagged"] else ""
+        lines += [
+            "",
+            f"- Refusal `{r['rule']}`: {_count(r['count'])} in {_count(r['runs'])} runs.{mark}",
+            f"  Points to: {r['points_to']}",
+        ]
+    for r in flagged:
+        findings.append(
+            {
+                "kind": "refusal",
+                "name": r["rule"],
+                "count": _count(r["count"]),
+                "flag": r["flag"]["reason"],
+                "points_to": r["points_to"],
+            }
+        )
+    for inv in tool["inventory_against_use"]:
+        unused = [t for t in inv["tools"] if t["unused"]]
+        lines += [
+            "",
+            f"Build `{inv['build']}` holds {len(inv['tools'])} tools; unused in {inv['use_window']}:",
+        ]
+        lines += [f"- {t['kind']} `{t['name']}`" for t in unused] or ["- none"]
+        findings += [
+            {"kind": "unused", "name": t["name"], "type": t["kind"], "points_to": inv["build"]}
+            for t in unused
+        ]
+    return {
+        "project": project,
+        "window": window,
+        "markdown": "\n".join(lines) + "\n",
+        "findings": findings,
+    }
