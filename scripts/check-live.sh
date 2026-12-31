@@ -117,7 +117,12 @@ fi
 
 if [ -n "$RUN_ARG" ]; then
   # The wrapper's run view, as n8n serves it, names the ticket the person started it on.
-  TICKET_ID="$(run_view "$RUN_ARG" | jq -r '.ticket.id // .ticket_id // empty')"
+  # A run started a moment ago is not readable until its workflow has begun, so a missing ticket is asked again for a while.
+  for _ in $(seq 1 15); do
+    TICKET_ID="$(run_view "$RUN_ARG" | jq -r '.ticket.id // .ticket_id // empty')"
+    [ -z "$TICKET_ID" ] || break
+    sleep 2
+  done
   [ -n "$TICKET_ID" ] || { echo "no run $RUN_ARG (n8n names no ticket for it)" >&2; exit 2; }
 fi
 if [ -z "$TICKET_ID" ]; then
