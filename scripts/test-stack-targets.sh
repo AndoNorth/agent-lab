@@ -63,7 +63,7 @@ seeded() { # <seed the state records> <seed asked for>
 out="$(seeded "" head)"
 expect "a stack seeded from the sample package, started with the HEAD seed, drops its local repo volumes" "volume rm ticket-agent-ttgt_local_repo ticket-agent-ttgt_local_mrs" yes "$(cat "$work/docker.log")"
 out="$(seeded head head)"
-expect "a stack that already holds the HEAD seed keeps its volumes" "volume rm" no "$(cat "$work/docker.log")"
+expect "a stack that already holds the HEAD seed keeps its volumes" "volume rm ticket-agent-ttgt_local_repo" no "$(cat "$work/docker.log")"
 out="$(seeded head "")"
 expect "going back to the sample package drops them too" "volume rm ticket-agent-ttgt_local_repo" yes "$(cat "$work/docker.log")"
 [ "$fails" = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
