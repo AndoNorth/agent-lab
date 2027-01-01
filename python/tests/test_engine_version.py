@@ -19,9 +19,27 @@ def test_describe_output_becomes_a_semver_string(described, expected):
     assert engine_version.from_describe(described) == expected
 
 
-def test_a_build_arg_wins_over_git_and_drops_a_leading_v(monkeypatch, tmp_path):
-    monkeypatch.setenv("SFCT_ENGINE_VERSION", "v2.0.1")
-    assert engine_version.engine_version(tmp_path) == "2.0.1"
+@pytest.mark.parametrize(("given", "expected"), [("v2.0.1", "2.0.1"), ("v1.2.3", "1.2.3")])
+def test_a_build_arg_wins_over_git_and_drops_a_leading_v(monkeypatch, tmp_path, given, expected):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", given)
+    assert engine_version.engine_version(tmp_path) == expected
+
+
+def test_a_bare_v_build_arg_falls_back_to_git(monkeypatch, tmp_path):
+    monkeypatch.setenv("SFCT_ENGINE_VERSION", "v")
+
+    def git(*a):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "feat: one (#1)")
+    git("tag", "v0.1.0")
+    assert engine_version.engine_version(tmp_path) == "0.1.0"
 
 
 def test_the_version_is_read_from_the_tags_of_a_checkout(monkeypatch, tmp_path):
