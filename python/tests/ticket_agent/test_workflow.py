@@ -898,11 +898,25 @@ async def test_cancel_is_rejected_once_the_run_has_finished(skip_env, n8n_result
             await act(handle, "cancel")
 
 
+# The tool use of a live pass's implement job, which refused one Bash cd. scripts/check-live.sh reads it from the
+# implement row's detail in the run view to fail a run whose Edit or Write was refused.
+LIVE_TOOL_USE = {
+    "calls": {"Read": 2, "Edit": 2, "Bash": 3},
+    "errors": {"Bash": 1},
+    "refused": {"allow:Bash(cd)": 1},
+    "skills": {},
+    "agents": {},
+    "scripts": {},
+}
+
+
 async def test_steps_carry_the_model_and_the_job_for_the_run_page(
     skip_env, n8n_results, job_result
 ):
     n8n = FakeIntegrationClient(results=n8n_results)
-    runner = FakeRunner(lambda job: {**job_result(job), "turns": 4, "tool_calls": 7})
+    runner = FakeRunner(
+        lambda job: {**job_result(job), "turns": 4, "tool_calls": 7, "tool_use": LIVE_TOOL_USE}
+    )
     async with worker(skip_env, n8n, runner):
         handle = await start(skip_env)
         view = await approve_through(handle)
@@ -917,6 +931,7 @@ async def test_steps_carry_the_model_and_the_job_for_the_run_page(
         "output_tokens": 1_600,
         "turns": 4,
         "tool_calls": 7,
+        "tool_use": LIVE_TOOL_USE,
     }
 
 

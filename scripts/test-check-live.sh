@@ -4,6 +4,11 @@
 # the step's refusals, and a run that shipped the tests without the fix passed. The check must fail a run whose implement
 # step had an Edit or Write refused, or whose refusals are not known, and still pass the next pass on the same ticket
 # (run-5-f168430f), whose only refusal was a test command piped into tail, which the agent reran without the pipe.
+# Intent: a later live pass on agent-lab's own issue 282 (run-282-14e5f4bd) failed the check with "no tool use recorded",
+# although its implement job recorded its tool use and its only refusal was a Bash cd. The wrapper's run view keeps each
+# row's tool_use under detail, and the check read a top-level tool_use the view never has. The shim's run view carries
+# tool_use under detail only, as the wrapper answers (test_workflow.py's run page test owns that shape), so the pass on
+# run-5-f168430f proves the check reads it.
 # It runs a copy of check-live.sh --run beside a stub verify-sandbox.sh, with curl replaced by a shim that serves n8n's run
 # view, trace and sync in the shapes the product answers, filled with what those two runs recorded. The first run's
 # tool_use is its implement job's own; the second's run view was not kept, so its turns and tool_use are counted from its
@@ -73,10 +78,9 @@ live() {
     | {run_id: $run, state: "AWAITING_MR_REVIEW", ticket: {id: "5"}, own_claude_token: true, error: null,
        gate: {kind: "mr", mr_url: $pr, files_changed: $files},
        steps: [
-         {step: "plan", iteration: 1, status: "done", tokens: $plan, detail: {model: "claude-haiku-5-5"}, tool_use: null},
+         {step: "plan", iteration: 1, status: "done", tokens: $plan, detail: {model: "claude-haiku-5-5"}},
          {step: "implement", iteration: 1, status: "done", tokens: $impl,
-          detail: {model: "claude-haiku-5-5", turns: $turns, tool_calls: $calls, job_id: "\($run)-implement-1", tool_use: $use},
-          tool_use: $use}],
+          detail: {model: "claude-haiku-5-5", turns: $turns, tool_calls: $calls, job_id: "\($run)-implement-1", tool_use: $use}}],
        budget: {phases: {plan: {spent: $plan}, implement: {spent: $impl}}}}' >"$T/view.json"
   jq -n --arg run "$run" --arg pr "$pr" --argjson files "$3" '
     {issue: {status: "in-review"}, comments: [],
