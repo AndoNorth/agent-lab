@@ -6,7 +6,7 @@ import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
 import { splitFrontMatter } from '@/lib/frontMatter'
 import { useAct, useArtifact } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
-import type { ArtifactRef, RunView, Size } from '@/lib/types'
+import type { ArtifactRef, Baseline, RunView, Size } from '@/lib/types'
 import { FeedbackDialog } from './FeedbackDialog'
 import { DecisionsPanel } from './DecisionsPanel'
 import { PromptBox } from './PromptBox'
@@ -161,6 +161,7 @@ function GateContent({
           specRef={gate.artifacts.find((a) => a.name === 'spec.json')}
           reopenable={gate.reopenable}
         />
+        {gate.baseline ? <BaselineNote baseline={gate.baseline} /> : null}
         <p className="text-[11px] text-muted-foreground">
           {gate.revisions_left > 0
             ? `You can send the spec back ${gate.revisions_left} more ${gate.revisions_left === 1 ? 'time' : 'times'}.`
@@ -175,6 +176,7 @@ function GateContent({
         <p className="text-[11px] text-muted-foreground">
           Confidence {Math.round(gate.confidence * 100)}%
         </p>
+        {gate.baseline ? <BaselineNote baseline={gate.baseline} /> : null}
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-background p-3">
           {gate.plan_md}
         </pre>
@@ -333,5 +335,36 @@ function ApprovalPanel({ view }: { view: RunView }) {
         />
       ) : null}
     </Card>
+  )
+}
+
+/** What the base commit looked like before the agent touched it, so a red check is not blamed on the run. */
+export function BaselineNote({ baseline }: { baseline: Baseline }) {
+  let text: string
+  if (baseline.status === 'none' || baseline.status === 'unavailable') {
+    text = `No baseline${baseline.reason ? `: ${baseline.reason}` : ''}.`
+  } else if (baseline.status === 'incomplete') {
+    text =
+      'Baseline incomplete: a check did not finish on the base commit, so it is not a record of what passes.'
+  } else if (baseline.red) {
+    text = `Baseline: ${baseline.red} of ${baseline.total} checks are already red on the base commit.`
+  } else {
+    text = `Baseline: all ${baseline.total} checks pass on the base commit.`
+  }
+  const failing = baseline.failing ?? []
+  return (
+    <div
+      data-testid="baseline-note"
+      className="flex flex-col gap-1 text-[11px] text-muted-foreground"
+    >
+      <p>{text}</p>
+      {failing.length ? (
+        <ul className="list-disc pl-4 font-mono">
+          {failing.map((c) => (
+            <li key={c}>{c}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   )
 }

@@ -68,6 +68,8 @@ class Target:
     # Shell commands for a run to execute from the repo root before it hands back, in order. A session dispatched to a lab host
     # is told to run them and may; no other harness uses them yet.
     verify: tuple[str, ...] = ()
+    # Fail a run whose base commit is red on the verify commands, instead of showing it at the plan gate.
+    baseline_require_green: bool = False
     # Absent means the engine's own merge request title and body.
     mr: MrFormat | None = None
 
@@ -209,6 +211,7 @@ def _target(raw: dict) -> Target:
         write=bool(raw.get("write", True)),
         pipeline=pipeline,
         verify=tuple(str(c) for c in raw.get("verify") or ()),
+        baseline_require_green=bool((raw.get("baseline") or {}).get("require_green", False)),
         mr=_mr(tid, raw.get("mr")),
     )
 

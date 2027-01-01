@@ -22,6 +22,7 @@ class Step(StrEnum):
     fetch_ticket = "fetch_ticket"
     preflight = "preflight"
     prepare = "prepare"
+    baseline = "baseline"
     investigate = "investigate"
     approve_investigation = "approve_investigation"
     shape = "shape"
@@ -97,6 +98,8 @@ class RunInput:
     preflight: bool = False
     # Pin the commit the run works from, read from the repo mirror. Set when the run's pipeline lists `prepare`.
     prepare: bool = False
+    # Run the target's verify commands on the pinned commit before any model step. Set when the pipeline lists `baseline`.
+    baseline: bool = False
     # Investigate the ticket and stop for a person to approve the findings, before the plan. Set when the pipeline lists it.
     investigate: bool = False
     # Shape the ticket into decisions and a spec, with rounds of answers and a gate on the spec. Set when the pipeline lists it.

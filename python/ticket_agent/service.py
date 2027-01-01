@@ -58,6 +58,7 @@ _ACTIVITY_STEP = {
     "fetch_ticket": Step.fetch_ticket,
     "preflight": Step.preflight,
     "prepare": Step.prepare,
+    "baseline": Step.baseline,
     "investigate": Step.investigate,
     "record_feedback": Step.approve_investigation,
     "shape": Step.shape,
@@ -285,6 +286,10 @@ class RunService:
                     prepare=bool(
                         resolved_pipeline
                         and any(s["type"] == "prepare" for s in resolved_pipeline["steps"])
+                    ),
+                    baseline=bool(
+                        resolved_pipeline
+                        and any(s["type"] == "baseline" for s in resolved_pipeline["steps"])
                     ),
                     investigate=bool(
                         resolved_pipeline

@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
+import type { Baseline } from '@/lib/types'
 import {
   awaitingInvestigation,
   awaitingMr,
@@ -42,6 +43,34 @@ describe('ActionPanel at the plan gate', () => {
     expect(screen.getByText(/Waiting for your approval of the plan/)).toBeInTheDocument()
     expect(screen.getByText('Confidence 90%')).toBeInTheDocument()
     expect(screen.getByText(/Sign the body with HMAC-SHA256/)).toBeInTheDocument()
+  })
+
+  // Intent (issue #174): the person sees at the plan gate what the base commit looked like before the run touched it.
+  it.each<[Baseline, RegExp]>([
+    [
+      { status: 'complete', red: 2, total: 5, failing: ['make lint'] },
+      /2 of 5 checks are already red on the base commit/,
+    ],
+    [{ status: 'complete', red: 0, total: 3 }, /all 3 checks pass on the base commit/],
+    [{ status: 'incomplete', red: 0, total: 3, failing: ['make test'] }, /Baseline incomplete/],
+    [
+      { status: 'none', reason: 'the target has no verify commands' },
+      /No baseline: the target has no verify commands/,
+    ],
+  ])('reads the baseline %j', (baseline, words) => {
+    renderPanel(
+      awaitingPlan({
+        gate: { kind: 'plan', plan_md: '## Plan\n1. Do it', confidence: 0.9, baseline },
+      }),
+    )
+
+    expect(within(screen.getByTestId('baseline-note')).getByText(words)).toBeInTheDocument()
+  })
+
+  it('shows no baseline note for a run without the baseline step', () => {
+    renderPanel()
+
+    expect(screen.queryByTestId('baseline-note')).not.toBeInTheDocument()
   })
 
   it('pre-focuses Approve, with Reject beside it', () => {

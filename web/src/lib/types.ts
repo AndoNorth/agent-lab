@@ -17,6 +17,7 @@ export type Step =
   | 'fetch_ticket'
   | 'preflight'
   | 'prepare'
+  | 'baseline'
   | 'investigate'
   | 'approve_investigation'
   | 'shape'
@@ -162,6 +163,7 @@ export type Gate =
       reopenable?: string[]
       revisions_left: number
       artifacts: ArtifactRef[]
+      baseline?: Baseline
       /** What is wrong with the spec's factory block. Approval is refused while any remain. */
       problems: string[]
       /** What the reviewer should know about the factory block, such as an unregistered domain. Never blocks. */
@@ -169,7 +171,7 @@ export type Gate =
       /** Other runs in flight that share a domain with this spec. A warning only. */
       overlaps: { run_id: string; domains: string[] }[]
     }
-  | { kind: 'plan'; plan_md: string; confidence: number }
+  | { kind: 'plan'; plan_md: string; confidence: number; baseline?: Baseline }
   | { kind: 'mr'; mr_url: string; summary: string; files_changed: FileChange[]; commits: number }
   | {
       kind: 'budget'
@@ -178,6 +180,19 @@ export type Gate =
       allowance: number
       default_extend_tokens: number
     }
+
+/** What the baseline step found on the run's base commit. Present at a gate only when the run has the step. */
+export interface Baseline {
+  status: 'complete' | 'incomplete' | 'none' | 'unavailable'
+  /** Checks that ran and failed on the base. */
+  red?: number
+  total?: number
+  /** The commands that did not pass. */
+  failing?: string[]
+  reused?: boolean
+  /** Why there is no baseline, for `none` and `unavailable`. */
+  reason?: string
+}
 
 /** One option of a decision, with what choosing it costs. */
 export interface DecisionOption {

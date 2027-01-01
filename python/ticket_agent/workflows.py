@@ -120,6 +120,8 @@ class TicketToMrWorkflow:
         )
         self._decision: tuple[str, dict] | None = None
         self._digest: dict | None = None
+        # What the baseline step found, shown at the plan and spec gates. None when the run has no baseline step.
+        self._baseline: dict | None = None
         self._synced: str | None = None
         self._harness_timeout = timedelta(seconds=inp.harness_timeout_s + CLONE_AND_PUSH_S)
         self._flow: asyncio.Future | None = None
@@ -404,6 +406,15 @@ class TicketToMrWorkflow:
                     lambda: self._call("prepare", view.run_id, self._target, inp.mirror_max_age_h),
                 )
 
+            if inp.baseline and workflow.patched("baseline-step"):
+                self._baseline = await self._step(
+                    Step.baseline,
+                    lambda: self._call(
+                        "baseline", view.run_id, self._job_id(Step.baseline), self._target
+                    ),
+                    check=_baseline_failure,
+                )
+
             if inp.preflight and workflow.patched("preflight-step"):
                 await self._step(
                     Step.preflight,
@@ -447,7 +458,12 @@ class TicketToMrWorkflow:
                 action, payload = await self._gate(
                     RunState.AWAITING_PLAN_APPROVAL,
                     Step.approve_plan,
-                    {"kind": "plan", "plan_md": plan["plan_md"], "confidence": plan["confidence"]},
+                    {
+                        "kind": "plan",
+                        "plan_md": plan["plan_md"],
+                        "confidence": plan["confidence"],
+                        **self._baseline_gate(),
+                    },
                 )
                 await self._sync(inp.ticket_id, "running")
                 if action == "approve_plan":
@@ -892,6 +908,7 @@ class TicketToMrWorkflow:
                 {
                     "kind": "spec",
                     "open": open_ids,
+                    **self._baseline_gate(),
                     "revisions_left": MAX_SPEC_REVISIONS - self._spec_revisions,
                     "reopenable": spec_head.get("reopenable", []) if spec_head else [],
                     "artifacts": artifacts,
@@ -1072,6 +1089,9 @@ class TicketToMrWorkflow:
         view.steps.append(row)
         view.current_step = step
         return row
+
+    def _baseline_gate(self) -> dict:
+        return {"baseline": self._baseline} if self._baseline is not None else {}
 
     async def _gate(self, state: RunState, step: Step, gate: dict) -> tuple[str, dict]:
         """Waits, with no timeout, for the human decision that `act` records."""
@@ -1464,6 +1484,17 @@ def _forced_plan(result: dict, questions: list[dict]) -> dict:
         f"These stayed open, and the work would have to assume an answer to each:\n{listed}"
     )
     return {**result, "outcome": "plan", "plan_md": plan_md, "confidence": 0.2}
+
+
+def _baseline_failure(result: dict) -> str | None:
+    """A red or unfinished base is shown at the gate and does not fail the run, unless the target requires a green base."""
+    if not result.get("require_green"):
+        return None
+    if result["status"] in ("none", "unavailable"):
+        return f"the target requires a green base and there is no baseline: {result.get('reason', '')}".strip()
+    if result["status"] == "incomplete" or result["red"]:
+        return f"the target requires a green base, and {result['red']} of {result['total']} checks are red or unfinished on it"
+    return None
 
 
 def _preflight_failure(result: dict) -> str | None:

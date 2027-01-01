@@ -23,6 +23,8 @@ STEP_TYPES: dict[str, tuple[set[str], set[str]]] = {
     "preflight": (set(), set()),
     # Pins the commit the run works from. It may sit right after fetch_ticket, and the built-in flow does not need it.
     "prepare": (set(), set()),
+    # Runs the target's verify commands on the pinned commit before any model step. It follows prepare and needs no model.
+    "baseline": (set(), set()),
     # A read only session that reports findings, and the gate where a person approves them. Neither is in the built-in flow.
     "investigate": (set(), set()),
     "approve_investigation": (set(), set()),
@@ -60,6 +62,7 @@ SPEC_ONLY_FLOW = ("fetch_ticket",)
 # Steps a pipeline may add to the built-in flow, because the workflow runs them from a flag on the run.
 OPTIONAL_STEPS = {
     "prepare",
+    "baseline",
     "investigate",
     "approve_investigation",
     "shape",

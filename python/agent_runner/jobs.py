@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import targets
-from agent_runner import guard
+from agent_runner import baseline, guard
 from agent_runner import workspace as ws
 from agent_runner.artifacts import (
     FIGURE_SOURCE,
@@ -331,6 +331,8 @@ class JobManager:
         workdir = req.repo.workdir
         if req.kind == "preflight":
             return await self._preflight(req, workspace), False
+        if req.kind == "baseline":
+            return await self._baseline(req, publish), False
         if req.kind == "investigate":
             return await self._investigate(req, publish, workspace), False
         if req.kind == "shape":
@@ -393,6 +395,87 @@ class JobManager:
                 req, "git_failed", message, summary=out.summary, usage=out.usage, **stats
             ), True
         return self._result(req, out, sha, count, files, branch_commits, tool_calls), False
+
+    async def _baseline(self, req: JobRequest, publish: Path) -> JobResult:
+        """Runs the target's verify commands at the pinned commit, with no model and none of the runner's secrets, and stores
+        `baseline.json`. A red base is a result, not a failure. A complete baseline is reused by the next run of the same
+        target, commit and command set."""
+        if self.artifacts is None:
+            return self._failed(req, "harness_error", "the runner has no artifact store")
+        if not req.repo.target or not req.base_sha:
+            return self._failed(req, "git_failed", "a baseline needs a target and a pinned commit")
+        commands = self._target_verify(req)
+        if not commands:
+            return JobResult(
+                outcome="done", summary="The target has no verify commands.", branch=req.repo.branch
+            )
+        target, sha = req.repo.target, req.base_sha
+        cached = baseline.cache_path(
+            self._s.artifacts_dir, target, sha, baseline.commands_hash(commands)
+        )
+        body = baseline.read_cache(cached)
+        if body is not None:
+            body = {**body, "reused": True}
+        else:
+            try:
+                source, upstream = self._clone_source(req)
+                await ws.clone_at(source, sha, publish, None if upstream else self._creds)
+            except targets.TargetError as err:
+                return self._failed(req, "git_failed", str(err))
+            except GitError as err:
+                return self._failed(
+                    req, "git_failed", f"git could not prepare the workspace: {err}"
+                )
+            home = publish.parent / "home"
+            home.mkdir(exist_ok=True)
+            # No token of the runner's reaches a command that the repo, not the engine, wrote.
+            env = {
+                "PATH": self._environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": str(home),
+                "LANG": "C.UTF-8",
+            }
+            started, checks = self._clock(), []
+            for command in commands:
+                checks.append(await baseline.run_check(command, publish, env, req.limits.timeout_s))
+            body = baseline.record(
+                target=target,
+                base_sha=sha,
+                commands=commands,
+                checks=checks,
+                started_at=started,
+                finished_at=self._clock(),
+            )
+            if body["status"] == "complete":
+                baseline.write_cache(cached, body)
+        text = json.dumps(body)
+        try:
+            stored = self.artifacts.put(
+                req.run_id,
+                "baseline.json",
+                text,
+                writer="engine",
+                step="baseline",
+                job_id=req.job_id,
+                redact=tuple(self._secret_values),
+            )
+        except ArtifactError as err:
+            return self._failed(req, "harness_error", f"the artifact was refused: {err.reason}")
+        ref = {
+            "name": stored.name,
+            "version": stored.version,
+            "sha256": stored.sha256,
+            "head": {
+                **baseline.head(body),
+                "require_green": targets.load().get(target).baseline_require_green,
+            },
+        }
+        return JobResult(
+            outcome="done",
+            summary=f"Baseline {body['status']}: {body['red']} of {len(body['checks'])} checks red.",
+            branch=req.repo.branch,
+            artifact=ref,
+            artifacts=[ref],
+        )
 
     async def _investigate(self, req: JobRequest, publish: Path, workspace: Path) -> JobResult:
         """A session at the pinned commit that may change nothing but `.factory/out/investigation.md`."""

@@ -5,6 +5,7 @@ export const STEP_LABELS: Record<Step, string> = {
   fetch_ticket: 'Fetch ticket',
   preflight: 'Preflight',
   prepare: 'Prepare',
+  baseline: 'Baseline',
   investigate: 'Investigate',
   approve_investigation: 'Approve investigation',
   shape: 'Shape',
@@ -33,7 +34,7 @@ const PATH: Step[] = [
 ]
 
 function slot(step: Step): Step {
-  if (step === 'preflight' || step === 'prepare') return 'fetch_ticket'
+  if (step === 'preflight' || step === 'prepare' || step === 'baseline') return 'fetch_ticket'
   // The investigation comes before the plan and is read as part of getting to it.
   if (step === 'investigate' || step === 'approve_investigation') return 'plan'
   // Shaping comes before the plan as well: the approved spec is what the plan is written from.

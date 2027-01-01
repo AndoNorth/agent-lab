@@ -40,6 +40,7 @@ WRITERS: dict[str, Writer] = {
     "feedback.json": "engine",
     "reopens.json": "engine",
     "run.json": "engine",
+    "baseline.json": "engine",
     "workspace-events.json": "engine",
 }
 
@@ -224,6 +225,29 @@ class Reopens(_Strict):
     after_answers: int = Field(ge=0)
 
 
+class BaselineCheck(_Strict):
+    label: str
+    command: str
+    exit_code: int | None
+    result: Literal["pass", "fail", "crash", "timeout"]
+    duration_s: float
+    output_tail: str
+
+
+class Baseline(_Strict):
+    """The verify commands run on the run's base commit. `incomplete` means a command never finished."""
+
+    target: str
+    base_sha: str
+    commands_hash: str
+    status: Literal["complete", "incomplete"]
+    started_at: float
+    finished_at: float
+    red: int
+    checks: list[BaselineCheck]
+    reused: bool
+
+
 class InvestigationHead(_Strict):
     tag: str = Field(min_length=1)
     size: Literal["small", "medium", "large"]
@@ -299,6 +323,8 @@ def validate(name: str, content: str, *, base_sha: str | None = None) -> None:
     elif name == "run.json":
         if not isinstance(_json(content), dict):
             raise ArtifactError(422, "invalid_artifact", ["run.json must be an object"])
+    elif name == "baseline.json":
+        _check(Baseline, _json(content))
     elif name == "investigation.md":
         head, body = front_matter(content)
         _check(InvestigationHead, head)
