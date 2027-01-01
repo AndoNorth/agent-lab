@@ -91,6 +91,7 @@ It does not judge the change against the ticket: a real session's diff differs e
 - a job on the sandbox package, with one more test that looks for the job's dummy token in its own environment and in every process's under `/proc`: the session's one Bash call is the test command its prompt names, and every test passes
 - the same session's next call writes a new file under `work/project`, and is approved: the test command's `cd work/project` does not move the folder the session's edit rule is read from
 - the same job with `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` taken out of the session script: that test finds the token in the environment of `claude` and of the `timeout` around it, so the check can fail
+- a job whose target lists a verify command (`cd python && uv run --frozen pytest ...`) on a copy of this repo's `python/`, `workspaces/agent-lab` and `.github`: the prompt names that command, the session runs it as one `cd work/project/python && ...` (Claude Code refuses two `cd`s in one command) and `uv` installs the locked packages and passes inside the command sandbox
 - afterwards no sandbox, worktree, run branch, staged file or hc session on the host, and no Claude Code state in the lab user's home or `/tmp`
 
 The map is in [features/README.md](features/README.md).

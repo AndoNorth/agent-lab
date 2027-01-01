@@ -29,6 +29,9 @@
 #                 merge request gate, which scripts/check-token-leak.sh --run ID --finish approves. Run it again once the run
 #                 is COMPLETED for the checks that follow the approval. It cancels nothing and cannot be combined with --cancel
 #   --answer      answer the clarifying questions with SFCT_ANSWER_TEXT instead of waiting for a person
+#   --hold-plan   with --run: print the plan and leave it for a person to approve (on the run page or with the wrapper's
+#                 approve_plan action), waiting up to SFCT_HUMAN_WAIT_S, instead of approving it. The plan can then be read
+#                 against the ticket first
 #
 # Environment: SFCT_N8N_URL, SFCT_STACK_SUFFIX (a second copy of the stacks), SFCT_HARNESS_WAIT_S (default 1500),
 # SFCT_HUMAN_WAIT_S (how long to wait for a person to answer, default 900), SFCT_ANSWER_TEXT (the answer given with --answer,
@@ -44,16 +47,19 @@ CANCEL=false
 RUN_ARG=""
 SKIP_RUN=false
 ANSWER=false
+HOLD_PLAN=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket) TICKET_ID="${2:?--ticket needs an id}"; shift 2 ;;
     --answer) ANSWER=true; shift ;;
+    --hold-plan) HOLD_PLAN=true; shift ;;
     --run) RUN_ARG="${2:?--run needs a run id}"; shift 2 ;;
     --cancel) CANCEL=true; shift ;;
     --cancel-only) CANCEL=true; SKIP_RUN=true; shift ;;
     *) echo "usage: $0 [--ticket ID] [--answer] [--cancel | --cancel-only] | --run ID [--answer]" >&2; exit 2 ;;
   esac
 done
+! $HOLD_PLAN || [ -n "$RUN_ARG" ] || { echo "--hold-plan belongs to --run" >&2; exit 2; }
 [ -z "$RUN_ARG" ] || { ! $CANCEL && [ -z "$TICKET_ID" ]; } || { echo "--run attaches to a run that exists: it takes no --ticket and no --cancel" >&2; exit 2; }
 WAIT_S="${SFCT_HARNESS_WAIT_S:-1500}"
 HUMAN_S="${SFCT_HUMAN_WAIT_S:-900}"
@@ -186,7 +192,17 @@ if ! $SKIP_RUN; then
     check "the plan reflects the answers (it mentions \"$SFCT_ANSWER_KEYWORD\")" "$(jq -r --arg k "$SFCT_ANSWER_KEYWORD" '.gate.plan_md | test($k; "i")' <<<"$VIEW")" "$(jq -r '.gate.plan_md' <<<"$VIEW" | head -c 300)"
   fi
   github_is "the ticket is labelled needs-input at the plan gate" '.issue.status == "needs-input"'
-  act "$RUN_ID" approve_plan >/dev/null
+  if $HOLD_PLAN; then
+    echo "  the plan, for a person to read before approving it:"
+    jq -r '.gate.plan_md' <<<"$VIEW" | sed 's/^/    | /'
+    echo "  waiting up to ${HUMAN_S}s for the plan to be approved"
+    for _ in $(seq 1 $((HUMAN_S / 3))); do
+      [ "$(run_view "$RUN_ID" | jq -r '.state')" = AWAITING_PLAN_APPROVAL ] || break
+      sleep 3
+    done
+  else
+    act "$RUN_ID" approve_plan >/dev/null
+  fi
   fi
   START=$SECONDS
   if [ "$STATE" != COMPLETED ]; then

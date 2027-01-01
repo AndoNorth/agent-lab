@@ -36,6 +36,8 @@ The factory is meant to launch from an AI workspace that knows a deployment's re
 
 `python/targets.yaml` lives in the factory repo and is baked into the wrapper and runner images, so both read the same file (`SFCT_TARGETS_FILE` overrides the path).
 The shipped file holds only the sandbox. A deployment keeps its real targets in its own file, outside this repo: `SFCT_TARGETS_HOST_FILE` names it on the host and the compose stack mounts it at `/config/targets.yaml`, which `SFCT_TARGETS_FILE` names inside the containers. `scripts/stack.sh` builds the code host allow list from the same file.
+`SFCT_TARGETS_HOST_FILE` on a live GitHub stack must name only the repo of `SFCT_GITHUB_REPO`; `stack.sh up` refuses otherwise.
+A target's `verify` commands go into a dispatched session's prompt and allow list, each as written, and only plain commands can be approved (see `verify_rules` in `hc_dispatch.py`).
 It changes through a reviewed merge request, and the client never supplies a URL.
 The AI workspace carries the repos' context and skills, and the registry is a factory concern because the factory resolves targets before it dispatches.
 

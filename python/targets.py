@@ -65,7 +65,8 @@ class Target:
     write: bool = True
     # The pipeline a run on this target uses when the request names none. Empty means the pipelines' own default.
     pipeline: str = ""
-    # Shell commands for a run to execute from the repo root before it hands back, in order. Recorded only: nothing runs them yet.
+    # Shell commands for a run to execute from the repo root before it hands back, in order. A session dispatched to a lab host
+    # is told to run them and may; no other harness uses them yet.
     verify: tuple[str, ...] = ()
     # Absent means the engine's own merge request title and body.
     mr: MrFormat | None = None

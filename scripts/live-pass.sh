@@ -17,6 +17,8 @@
 # Usage:
 #   ./scripts/live-pass.sh [--ticket KEY|NUMBER]... [--answer] [--keep] [--down] [--host-ollama] [--cancel]
 #   ./scripts/live-pass.sh --stand-in [--ticket KEY|NUMBER]... [--run ID | --claude-token-file FILE] [--keep] [--down]
+#   ./scripts/live-pass.sh --dogfood --ticket NUMBER [--claude-token-file FILE | --run ID] [--hold-plan] [--workdir DIR] [--down]
+#   ./scripts/live-pass.sh --dogfood --rehearse [--down]
 #
 #   --ticket       a ticket to run, by key (BUG-403) or issue number, repeatable, in order. Default BUG-403.
 #                  BUG-404 is the vague one that asks questions: add --answer, or answer on its run page
@@ -46,6 +48,24 @@
 #                  the token the way the Start page does (POST /webhook/secrets, then POST /webhook/runs with Haiku, low effort
 #                  and the 200k preset), and every check after it is the same
 #
+#   --dogfood      the stand-in route on this repo's own issues instead of the sandbox: the target is agent-lab (workspaces/agent-lab/
+#                  targets.yaml) on SFCT_GITHUB_REPO (default AndoNorth/agent-lab), with the one-repo token in --git-token-file
+#                  (default ~/.config/agent-lab/dogfood.env, a mode-0600 file with an SFCT_GIT_TOKEN= line, read here and never
+#                  printed). Nothing is reset or seeded and the pass checks nothing against a seed: scripts/doctor-dogfood.sh runs
+#                  first, then the run's own checks (check-live.sh --run), the token leak check of the pull request and the issue's
+#                  comments, and scripts/verify-dogfood.sh (the pull request's title rule and CI). The pull request is left
+#                  open, and so is the issue, for a person to merge or close. Needs --ticket NUMBER, an open issue labelled
+#                  agent:ready (scripts/create-agent-labels.sh makes the labels), and with a --claude-token-file or --run as --stand-in
+#   --hold-plan    with --dogfood: leave the plan for a person to read and approve (on the run page, or with the wrapper's
+#                  approve_plan action) instead of approving it, up to SFCT_HUMAN_WAIT_S
+#   --workdir DIR  with --dogfood: the directory the run is scoped to, such as python (default: the whole repo)
+#   --rehearse     with --dogfood: the same pass on the mock profile, with no account, no token and no GitHub: the file tracker holds
+#                  one ready issue, the local code host is seeded from this checkout's HEAD (SFCT_LOCAL_GIT_SEED=head), the stand-in
+#                  runs the fake claude, and the registry is the agent-lab one with its project pointed at the mock repo. It checks
+#                  the run through the wrapper's API and the leak check, and reads no GitHub. With --claude-token-file it runs the
+#                  real claude on Haiku 5.5 at low effort and the 200k preset instead, spends that token, and prints the tokens
+#                  the run spent, so the count is known before anything goes to the public repo
+#
 # An isolated copy of the stacks (SFCT_STACK_SUFFIX and the ports, see docs/guides/dev-env-setup.md) is used as given:
 # set SFCT_N8N_URL and SFCT_WRAPPER_PORT to match. Exit status is 1 when a check failed.
 
@@ -62,6 +82,11 @@ STAND_IN=false
 RUN_ARG=""
 TOKEN_FILE=""
 CANCEL=()
+DOGFOOD=false
+REHEARSE=false
+HOLD_PLAN=()
+WORKDIR=""
+GIT_TOKEN_FILE="${SFCT_DOGFOOD_TOKEN_FILE:-$HOME/.config/agent-lab/dogfood.env}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --ticket) TICKETS+=("${2:?--ticket needs a key or number}"); shift 2 ;;
@@ -73,9 +98,29 @@ while [ $# -gt 0 ]; do
     --run) RUN_ARG="${2:?--run needs a run id}"; shift 2 ;;
     --claude-token-file) TOKEN_FILE="${2:?--claude-token-file needs a file}"; shift 2 ;;
     --cancel) CANCEL=(--cancel); shift ;;
+    --dogfood) DOGFOOD=true; shift ;;
+    --rehearse) REHEARSE=true; shift ;;
+    --hold-plan) HOLD_PLAN=(--hold-plan); shift ;;
+    --workdir) WORKDIR="${2:?--workdir needs a directory}"; shift 2 ;;
+    --git-token-file) GIT_TOKEN_FILE="${2:?--git-token-file needs a file}"; shift 2 ;;
     *) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
   esac
 done
+$DOGFOOD || { ! $REHEARSE && [ ${#HOLD_PLAN[@]} -eq 0 ] && [ -z "$WORKDIR" ]; } || { echo "--rehearse, --hold-plan and --workdir belong to --dogfood" >&2; exit 2; }
+if $DOGFOOD; then
+  ! $STAND_IN || { echo "--dogfood is the --stand-in route already: leave --stand-in out" >&2; exit 2; }
+  STAND_IN=true
+  [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--dogfood takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
+  if $REHEARSE; then
+    [ ${#TICKETS[@]} -eq 0 ] || { echo "--rehearse has its own ticket: leave --ticket out" >&2; exit 2; }
+    [ -z "$RUN_ARG" ] || { echo "--rehearse starts its own run: leave --run out" >&2; exit 2; }
+  else
+    [ ${#TICKETS[@]} -eq 1 ] && [[ "${TICKETS[0]}" =~ ^[0-9]{1,10}$ ]] || { echo "--dogfood runs one issue, named by its number: --ticket NUMBER" >&2; exit 2; }
+    [ -f "$GIT_TOKEN_FILE" ] || { echo "no GitHub token file at $GIT_TOKEN_FILE" >&2; exit 2; }
+    [ "$(stat -c %a "$GIT_TOKEN_FILE")" = 600 ] || { echo "$GIT_TOKEN_FILE must be mode 600" >&2; exit 2; }
+    grep -q '^SFCT_GIT_TOKEN=.' "$GIT_TOKEN_FILE" || { echo "$GIT_TOKEN_FILE has no SFCT_GIT_TOKEN= line" >&2; exit 2; }
+  fi
+fi
 [ ${#TICKETS[@]} -gt 0 ] || TICKETS=(BUG-403)
 if $STAND_IN; then
   [ ${#CANCEL[@]} -eq 0 ] && [ ${#ANSWER[@]} -eq 0 ] && ! $HOST_OLLAMA || { echo "--stand-in takes no --cancel, --answer or --host-ollama" >&2; exit 2; }
@@ -91,6 +136,8 @@ else
   [ -z "$RUN_ARG$TOKEN_FILE" ] || { echo "--run and --claude-token-file belong to --stand-in" >&2; exit 2; }
 fi
 
+PROFILE=live
+$REHEARSE && PROFILE=mock
 OLLAMA_STARTED=false
 # The run ids listed once the stack is up, as a JSON array: runs of earlier passes stay listed (stack.sh live down keeps the
 # Temporal history), so a run missing from it is this pass's. Empty until then, and when the list could not be read.
@@ -113,9 +160,10 @@ cancel_unfinished_runs() {
 cleanup() {
   local rc=$?
   $KEEP || cancel_unfinished_runs || rc=1
-  $KEEP || "$ROOT/scripts/reset-sandbox.sh" || rc=1
+  # A dogfood pass never resets: its repo is a real one, and its pull request stays open for a person.
+  $KEEP || $DOGFOOD || "$ROOT/scripts/reset-sandbox.sh" || rc=1
   if $OLLAMA_STARTED; then "$ROOT/scripts/ollama-private.sh" stop || true; fi
-  $DOWN && "$ROOT/scripts/stack.sh" live down || true
+  $DOWN && "$ROOT/scripts/stack.sh" "$PROFILE" down || true
   exit "$rc"
 }
 trap cleanup EXIT
@@ -123,9 +171,62 @@ trap cleanup EXIT
 step() { echo; echo "== $*"; }
 
 if $STAND_IN; then
+  if $REHEARSE; then
+    # The mock profile's own models and, unless a Claude token file is given, the fake claude on the stand-in host. The registry is the agent-lab one with its project
+    # pointed at the mock code host's repo, and the one ready issue in the ticket file it writes is the one the pass runs.
+    export SFCT_TRACKER_BACKEND=file SFCT_CODEHOST_BACKEND=local SFCT_LOCAL_GIT_SEED=head
+    rehearsal_dir="$ROOT/stacks/ticket-agent/data/rehearsal${SFCT_STACK_SUFFIX:-}"
+    mkdir -p "$rehearsal_dir"
+    sed 's|^\( *project: *\)AndoNorth/agent-lab|\1mock/sandbox|' "$ROOT/workspaces/agent-lab/targets.yaml" >"$rehearsal_dir/targets.yaml"
+    export SFCT_TARGETS_HOST_FILE="$rehearsal_dir/targets.yaml" SFCT_TARGETS_FILE=/config/targets.yaml
+    # The ticket file's whole folder is mounted into the local backend, so nothing else may be in it, the token file least.
+    mkdir -p "$rehearsal_dir/tickets"
+    export SFCT_TRACKER_FILE="$rehearsal_dir/tickets/tickets.yaml"
+    cat >"$SFCT_TRACKER_FILE" <<'YAML'
+tickets:
+  - id: "1"
+    key: "#1"
+    title: Say what the factory is in the README's first line
+    body: |-
+      ## Acceptance criteria
+      - The README's first paragraph says in one sentence what agent-lab runs.
+    status: ready
+    type: Task
+    labels: ["bug"]
+    acceptance_criteria:
+      - "The README's first paragraph says in one sentence what agent-lab runs."
+    comments: []
+YAML
+    TICKETS=(1)
+    if [ -n "$TOKEN_FILE" ]; then
+      # With a Claude token of the person's own, the stand-in runs the real claude, so the rehearsal measures the tokens
+      # Haiku 5.5 at low effort spends on this repo before anything is written to GitHub. A run with a token plans in a read-only
+      # Claude Code session too, so the plan and implement figures of the spent line are both real Haiku counts. The wait for
+      # the merge request gate is the live pass's, because a real session on the whole repo outlasts the fake one's 600 s.
+      export SFCT_DISPATCH_CLAUDE=real SFCT_HARNESS_WAIT_S="${SFCT_HARNESS_WAIT_S:-1500}"
+    else
+      # The fake claude needs a token in its environment, and takes any. This one is made for the pass and holds nothing real.
+      TOKEN_FILE="$rehearsal_dir/claude.env"
+      (umask 077; printf 'CLAUDE_SUB_TOKEN=sk-ant-oat01-REHEARSAL%s\n' "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" >"$TOKEN_FILE")
+    fi
+  elif $DOGFOOD; then
+    # The stand-in's real claude on Claude models, on this repo's own issues. The token never leaves this process but for the
+    # containers stack.sh starts with it, and is not printed.
+    export SFCT_GITHUB_REPO="${SFCT_GITHUB_REPO:-AndoNorth/agent-lab}"
+    export SFCT_TARGETS_HOST_FILE="${SFCT_TARGETS_HOST_FILE:-$ROOT/workspaces/agent-lab/targets.yaml}" SFCT_TARGETS_FILE=/config/targets.yaml
+    SFCT_GIT_TOKEN="$(grep -m1 '^SFCT_GIT_TOKEN=' "$GIT_TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\1\$/\2/")"
+    export SFCT_GIT_TOKEN
+    # The run watches the pull request's CI and, as the engine does by default, sends a red check back to implement up to
+    # SFCT_CI_FIX_ATTEMPTS (2) times: that fix loop on real CI is what this pass is for. check-live.sh's wait is sized for the
+    # implement step plus each round's CI wait and fix session.
+    export SFCT_CI_WAIT_S="${SFCT_CI_WAIT_S:-900}"
+    export SFCT_HARNESS_WAIT_S="${SFCT_HARNESS_WAIT_S:-$((1500 + ${SFCT_CI_FIX_ATTEMPTS:-2} * (SFCT_CI_WAIT_S + 1500)))}"
+  fi
+  if ! $REHEARSE; then
   # Claude models and the real claude on the stand-in host, which stack.sh turns into a stack with no Ollama.
   export SFCT_MODEL_PLAN="${SFCT_MODEL_PLAN:-anthropic/claude-haiku-5-5}" SFCT_MODEL_IMPLEMENT="${SFCT_MODEL_IMPLEMENT:-anthropic/claude-haiku-5-5}"
   export SFCT_DISPATCH_CLAUDE=real
+  fi
   if [ -z "${SFCT_MOCK_DISPATCH_KEY:-}" ]; then
     # Made once, here, and never in ~/.ssh: the runner mounts it and the stand-in accepts its .pub.
     key_dir="$ROOT/stacks/ticket-agent/data/dispatch${SFCT_STACK_SUFFIX:-}"
@@ -145,11 +246,16 @@ else
   if (ss -ltn 2>/dev/null | awk '{print $4}' | grep -qx "${SFCT_OLLAMA_RELAY_BIND:-172.17.0.1}:$SFCT_OLLAMA_HOST_PORT"); then export SFCT_OLLAMA_RELAY="${SFCT_OLLAMA_RELAY:-skip}"; fi
 fi
 
-step "reset the sandbox"
-"$ROOT/scripts/reset-sandbox.sh"
+if $DOGFOOD && ! $REHEARSE; then
+  step "doctor"
+  "$ROOT/scripts/doctor-dogfood.sh" --ticket "${TICKETS[0]}" ${TOKEN_FILE:+--claude-token-file "$TOKEN_FILE"} || exit 2
+elif ! $DOGFOOD; then
+  step "reset the sandbox"
+  "$ROOT/scripts/reset-sandbox.sh"
+fi
 
-step "live stack up"
-"$ROOT/scripts/stack.sh" live up
+step "$PROFILE stack up"
+"$ROOT/scripts/stack.sh" "$PROFILE" up
 n8n_load_config
 RUNS_BEFORE="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/runs" | jq -c '[.[].run_id]')" || RUNS_BEFORE=""
 [ -n "$RUNS_BEFORE" ] || echo "could not read the run list, so a run this pass leaves unfinished is not cancelled at the end" >&2
@@ -161,8 +267,10 @@ for want in "${TICKETS[@]}"; do
   # The Start page's list of ready tickets is the product's own view, so it also resolves a key to an issue number.
   id="$(curl -s -m 30 "$SFCT_N8N_URL/webhook/tickets" | jq -r --arg w "$want" '[.[] | select(.id == $w or .key == $w or (.title | startswith($w + ":")))][0].id // empty')"
   [ -n "$id" ] || { echo "no ready ticket $want on the Start page (is the sandbox seeded and reset?)" >&2; exit 2; }
-  step "ticket $want (#$id): GitHub before"
-  "$ROOT/scripts/verify-sandbox.sh" "$id"
+  if ! $REHEARSE; then
+    step "ticket $want (#$id): GitHub before"
+    "$ROOT/scripts/verify-sandbox.sh" "$id"
+  fi
   step "ticket $want (#$id): the run"
   if $STAND_IN; then
     run="$RUN_ARG"
@@ -171,7 +279,8 @@ for want in "${TICKETS[@]}"; do
       handle="$(CLAUDE_TOKEN="$(grep -m1 '^CLAUDE_SUB_TOKEN=' "$TOKEN_FILE" | cut -d= -f2- | sed -E "s/^(['\"])(.*)\\1\$/\\2/")" jq -n '{value: env.CLAUDE_TOKEN, uses: 8, ttl_s: 3600}' |
         curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/secrets" -H 'Content-Type: application/json' --data-binary @- | jq -r '.handle // empty')" || true
       [ -n "$handle" ] || { echo "POST /webhook/secrets returned no handle" >&2; exit 2; }
-      run="$(jq -n --arg t "$id" --arg h "$handle" '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"}' |
+      run="$(jq -n --arg t "$id" --arg h "$handle" --arg w "$WORKDIR" --argjson dogfood "$DOGFOOD" \
+        '{ticket_id: $t, budget_preset: "200k", secret_handle: $h, claude_model: "haiku", claude_effort: "low"} + (if $dogfood then {target: "agent-lab"} + (if $w != "" then {workdir: $w} else {} end) else {} end)' |
         curl -sS -m 30 -X POST "$SFCT_N8N_URL/webhook/runs" -H 'Content-Type: application/json' --data-binary @- | tee "${TMPDIR:-/tmp}/live-pass-start.$$" | jq -r 'if .error then empty else .run_id // empty end')" || true
       [ -n "$run" ] || { echo "POST /webhook/runs started no run on #$id: $(cat "${TMPDIR:-/tmp}/live-pass-start.$$" 2>/dev/null)" >&2; rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"; exit 2; }
       rm -f "${TMPDIR:-/tmp}/live-pass-start.$$"
@@ -193,16 +302,26 @@ for want in "${TICKETS[@]}"; do
     fi
     [ -n "$run" ] || { echo "no run on #$id started in time" >&2; exit 2; }
     echo "run $run"
-    "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
+    if $REHEARSE; then
+      "$ROOT/scripts/check-dogfood-rehearsal.sh" --run "$run" || FAILED=1
+    else
+      "$ROOT/scripts/check-live.sh" --run "$run" "${HOLD_PLAN[@]}" || FAILED=1
+    fi
     # check-token-leak.sh approves the merge request itself, once it has searched every place at the gate. A run a failed check
-    # leaves at a gate is cancelled when the pass ends (cleanup).
+    # leaves at a gate is cancelled when the pass ends (cleanup). On a dogfood pass that search reads the pull requests and the
+    # issue's comments of the repo itself, and approving the merge request only completes the run: the pull request stays open.
     "$ROOT/scripts/check-token-leak.sh" --run "$run" --finish || FAILED=1
-    "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
+    $REHEARSE || "$ROOT/scripts/check-live.sh" --run "$run" || FAILED=1
   else
     "$ROOT/scripts/check-live.sh" --ticket "$id" "${ANSWER[@]}" || FAILED=1
   fi
-  step "ticket $want (#$id): GitHub after"
-  "$ROOT/scripts/verify-sandbox.sh" "$id"
+  if $DOGFOOD && ! $REHEARSE; then
+    step "ticket $want (#$id): the pull request, its title and its CI"
+    "$ROOT/scripts/verify-dogfood.sh" --wait-ci "${SFCT_CI_WAIT_S:-900}" "$id" || FAILED=1
+  elif ! $REHEARSE; then
+    step "ticket $want (#$id): GitHub after"
+    "$ROOT/scripts/verify-sandbox.sh" "$id"
+  fi
 done
 
 if [ ${#CANCEL[@]} -gt 0 ]; then
@@ -212,5 +331,6 @@ fi
 
 step "result"
 if [ "$FAILED" = 0 ]; then echo "live pass: all checks passed"; else echo "live pass: a check failed"; fi
+$DOGFOOD && echo "the pull request is left open for a person to merge or close"
 $KEEP && echo "the sandbox and any unfinished run are left as the pass ended (--keep): cancel the run on its run page, then ./scripts/reset-sandbox.sh puts the sandbox back"
 exit "$FAILED"

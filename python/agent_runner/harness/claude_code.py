@@ -4,6 +4,7 @@ import logging
 import os
 import shutil
 import signal
+from collections.abc import Sequence
 
 from agent_runner.env import harness_home
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
@@ -50,7 +51,10 @@ _CATEGORY = {
 }
 
 
-def build_prompt(inp: AdapterInput, *, test_command: str | None = TEST_COMMAND) -> str:
+def build_prompt(
+    inp: AdapterInput, *, test_command: str | None = TEST_COMMAND, verify: Sequence[str] = ()
+) -> str:
+    """`verify` is the target's own check commands and, when given, replaces the one test command."""
     task = inp.task
     if task.prompt is not None:
         return task.prompt
@@ -72,7 +76,16 @@ def build_prompt(inp: AdapterInput, *, test_command: str | None = TEST_COMMAND) 
     if task.answers:
         answered = format_answers(task.answers)
         parts.append(f"Answers to your earlier questions:\n{answered}")
-    if test_command:
+    if verify:
+        listed = "\n".join(f"- `{c}`" for c in verify)
+        parts.append(
+            "Before you finish, run the checks below that cover the files you changed, each exactly as written, "
+            "and fix any failure you caused. Skip a check for a directory you did not change, and do not run one twice "
+            f"without changing something:\n{listed}\n"
+            "Do not run git. Make every test change the approved plan or the ticket asks for, "
+            "and never weaken or delete a test only to hide a failure. Finish with a two or three sentence summary of what you changed."
+        )
+    elif test_command:
         parts.append(
             f"Run the tests with `{test_command}` and fix any failure you caused. Do not run git. Make every test change the approved plan or the ticket asks for, "
             "and never weaken or delete a test only to hide a failure. Finish with a two or three sentence summary of what you changed."

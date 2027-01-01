@@ -7,6 +7,9 @@
 #     token and one more test, which looks for that token in its own environment and every process's under /proc
 #   - the session's Bash call runs the package's tests and that test, and they all pass, and the Write after it, once the
 #     command's `cd work/project` is behind it, is approved
+#   - a job whose target lists `cd python && uv run --frozen pytest` (this repo's own test command, narrowed to the token
+#     probe and tests/targets) is told it in its prompt, runs it in the same sandbox on a copy of this repo's python/ at
+#     HEAD, and it passes: uv installs the locked packages and pytest runs
 #   - the same job with claude's bubblewrap sandbox taken out of the session script fails that test, so it can fail
 #   - afterwards the stand-in holds no sandbox, worktree, run branch, staged file or session, and no Claude Code state
 # Usage: bash-sandbox.sh, or through verify.sh --bash-sandbox (run.sh dispatch script -- --bash-sandbox)
@@ -63,6 +66,19 @@ check "the package's tests and the token probe all pass" "$(grep -Eqx '[0-9]+ pa
 check "the session's next call writes a new file under work/project" \
 	"$(jq -r '.calls[1].summary // "no call" | test("^Write /.+/\\.lab/worktrees/[^/]+/work/project/written-after-the-tests\\.txt$")' <<<"$on")" "true"
 check "that write is approved, with the test command's cd behind it" "$(jq -r '.results[1] | if .ok then "written" else (.result // "no result") end' <<<"$on")" "written"
+
+echo "== a job whose target lists the repo's own test command, uv run --frozen pytest, on this repo's python/ at HEAD"
+docker exec "$runner" sh -c 'rm -rf /tmp/uv-proof && mkdir /tmp/uv-proof'
+git -C "$SFCT_VERIFY_REPO_ROOT" archive HEAD python workspaces/agent-lab .github | docker exec -i "$runner" tar x -C /tmp/uv-proof
+uv="$(job uv)"
+drop_pin "$uv"
+docker exec "$runner" rm -rf /tmp/uv-proof
+check "the job is done" "$(jq -r '.outcome + (if .failure then ": " + .failure else "" end)' <<<"$uv")" "done"
+check "the session ran the verify command the prompt lists" "$(jq -r '[.calls[] | select(.tool == "Bash") | .summary] | join(" | ")' <<<"$uv")" "Bash: cd work/project/python && uv run --frozen pytest tests/test_run_token_probe.py tests/targets -q"
+result="$(bash_result <<<"$uv")"
+printf 'the Bash call returned:\n%s\n' "$result"
+check "uv installs the locked packages and the tests and the token probe pass in the sandbox" "$(grep -Eq '[0-9]+ passed in [0-9.]+s' <<<"$result" && ! grep -Eq 'failed|error' <<<"$result" && echo true || echo false)" "true"
+check "the workspace copied back holds no symlink, so uv's python/.venv/lib64 does not reach the mirror" "$(jq -c '.symlinks_in_workspace' <<<"$uv")" "[]"
 
 echo "== the same job with claude's bubblewrap sandbox taken out of the session script"
 off="$(job off)"

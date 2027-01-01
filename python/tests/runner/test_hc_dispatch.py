@@ -21,6 +21,7 @@ from agent_runner.harness.hc_dispatch import (
     _StepFailed,
     factory,
 )
+from targets import load as load_targets
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
@@ -758,6 +759,115 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
     exported = _exported_before_claude(script)
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1" in exported
     assert "TMPDIR=$S/tmp" in exported
+
+
+def _agent_lab_verify() -> tuple[str, ...]:
+    """The verify list of this repo's own target, as the engine reads it for a run on it."""
+    path = Path(__file__).resolve().parents[3] / "workspaces/agent-lab/targets.yaml"
+    return load_targets(path).get("agent-lab").verify
+
+
+async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the_fixed_test_line(
+    tmp_path,
+):
+    """Intent (the dogfood pass): a session on a target whose tests are `uv run --frozen pytest` is told to run that, and
+    may, not the fixed `python -m pytest -q` that fails on a repo with no pytest in its Python. Its prompt and its allow
+    list both carry the target's commands, each with one `cd` into the checkout, because Claude Code refuses a command
+    with two (seen in the journey's first run on the stand-in)."""
+    verify = _agent_lab_verify()
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = verify
+
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    words = shlex.split(script)
+    approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
+    prompt = _staged_prompt(fake)
+    assert "- `cd work/project/python && uv run --frozen pytest`" in prompt
+    assert "- `cd work/project/web && npm run build`" in prompt
+    assert "python -m pytest" not in prompt and "You cannot run commands" not in prompt
+    assert "Bash(uv run --frozen pytest:*)" in approved
+    assert "Bash(uv run --frozen ruff format --check:*)" in approved
+    assert "Bash(npm run build:*)" in approved
+    assert "Bash(python -m pytest:*)" not in approved
+    assert all(c.count("cd ") <= 1 for c in re.findall(r"^- `([^`]+)`$", prompt, re.M))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cd python && uv run --frozen pytest | tail -n 5",
+        "cd python && uv run pytest > out.txt",
+        "cd python",
+        "uv run $(whoami)",
+        "uv run pytest ; rm -rf x",
+        "cd a && cd b && uv run pytest",
+        "cd ../x && uv run pytest",
+        "uv run ruff check && cd web && npm test",
+        "cd $(whoami) && uv run pytest",
+    ],
+)
+async def test_a_verify_command_that_cannot_be_approved_as_a_rule_fails_the_job_before_a_session_starts(
+    tmp_path, command
+):
+    """Intent: an allow rule means what its text says. A verify command with a pipe, redirect, substitution or no command
+    after its `cd` would be approved as something else than it is, so the job stops and names the command."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = (command,)
+
+    out = await h.run(inp)
+
+    assert out.outcome == "failed" and out.failure.reason == "harness_error"
+    assert f"verify command {command!r} cannot be approved" in out.failure.message
+    assert not [a for a, _ in fake.calls if a[0] == "run"]
+    assert not [stdin for _, stdin in fake.calls if stdin == TOKEN.encode()]
+
+
+async def test_a_session_scoped_to_a_folder_is_given_only_the_verify_commands_that_cover_it(
+    tmp_path,
+):
+    """Intent (the dogfood plan: the target's verify commands "for its folder"): a run scoped to python, whose workspace has
+    no web folder, is told about and may run the python commands and the ones from the repo root, and no web command."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=True)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.workdir = "python"
+    inp.verify = (*_agent_lab_verify(), "make docs")
+
+    await h.run(inp)
+
+    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    prompt = _staged_prompt(fake)
+    assert "- `cd work/project/python && uv run --frozen pytest`" in prompt
+    assert "- `cd work/project && make docs`" in prompt
+    assert "npm" not in prompt and "vp install" not in prompt
+    assert (
+        "Bash(make docs:*)" in script
+        and "Bash(uv run --frozen pytest:*)" in script
+        and "Bash(npm" not in script
+    )
+
+
+async def test_a_session_that_cannot_run_commands_is_not_given_the_verify_commands(tmp_path):
+    """Intent: a session with no Bash, as in a read-only step, is told it cannot run commands, whatever the target lists."""
+    fake = FakeHc()
+    h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), bash=False)
+    h.poll_s = 0
+    inp = adapter_input(tmp_path)
+    inp.verify = _agent_lab_verify()
+
+    await h.run(inp)
+
+    assert "You cannot run commands" in _staged_prompt(fake)
+    assert "uv run" not in _staged_prompt(fake)
 
 
 async def test_a_bash_session_returns_its_shell_to_the_sandbox_root_after_each_command(tmp_path):
@@ -1763,3 +1873,32 @@ async def test_the_dispatched_result_lines_permission_denials_reach_the_adapter_
     out = await harness(fake).run(adapter_input(tmp_path))
 
     assert out.permission_denials == [denial]
+
+
+@pytest.mark.asyncio
+async def test_the_copy_back_leaves_out_what_a_verify_command_builds(tmp_path):
+    """Dogfood run 282 failed at the mirror on python/.venv/lib64, the symlink `uv run` makes in the session's workspace."""
+    work = tmp_path / "w"
+    work.mkdir()
+    fake = FakeHc(back=tar_of({"a.txt": "two"}))
+    out = await harness(fake).run(adapter_input(work))
+    assert out.outcome == "done", out.failure
+    pack = next(a[-1] for a, _ in fake.calls if "tar czf" in a[-1] and ".transfer-out.tgz" in a[-1])
+
+    src = tmp_path / "host"
+    (src / "python" / ".venv" / "lib").mkdir(parents=True)
+    (src / "python" / ".venv" / "lib64").symlink_to("lib")
+    (src / "python" / ".venv" / "lib" / "x.py").write_text("x")
+    (src / "web" / "node_modules" / "p").mkdir(parents=True)
+    (src / "web" / "node_modules" / "p" / "i.js").write_text("i")
+    (src / "python" / "pkg" / "__pycache__").mkdir(parents=True)
+    (src / "python" / "pkg" / "__pycache__" / "m.pyc").write_text("c")
+    (src / "python" / "pkg" / "m.py").write_text("m")
+    (src / "README.md").write_text("r")
+    script = pack.replace(re.search(r"cd (\S+) &&", pack).group(1), str(src), 1)
+    archive = re.search(r"tar czf (\S+)", script).group(1)
+    script = script.replace(archive, str(tmp_path / "out.tgz"))
+    subprocess.run(["sh", "-c", script], check=True, capture_output=True)
+    with tarfile.open(tmp_path / "out.tgz") as tf:
+        names = sorted(m.name for m in tf.getmembers() if not m.isdir())
+    assert names == ["./README.md", "./python/pkg/m.py"]

@@ -26,6 +26,8 @@
 #                                       jira-tracker compose profile is added for you, and SFCT_JIRA_BASE_JQL (or a scope file, SFCT_JIRA_CONFIG_FILE) is required.
 #                                       The live profile mounts the login at SFCT_ACLI_CONFIG_DIR (default ~/.config/acli)
 #                                       read-only. The mock profile uses a fake acli over the mock JIRA, and never the login
+#   SFCT_LOCAL_GIT_SEED=head           local code host only: seed its repo from this checkout's HEAD (git archive) instead of the
+#                                       sample package, so a mock run edits this repo's own files. An `up` whose seed differs from the last local one recreates the repo volumes
 #   SFCT_TRACKER_FILE=path             file tracker only: the ticket file on this host, default
 #                                       stacks/ticket-agent/data/tickets/tickets.yaml (copied from the sample
 #                                       in seeds/file-tracker when missing). The extension picks the format,
@@ -199,11 +201,28 @@ refuse_subscription() {
   [ -z "$hit" ] || { echo "refusing: $hit. The ticket agent never runs on a Claude subscription. Remove it, or use SFCT_MODEL_IMPLEMENT=anthropic/<model> with an API key." >&2; exit 1; }
 }
 
+# compose reads a bind source with no leading / or ./ as a named volume, so a relative path, which the docs give, is made absolute.
+_thf="${SFCT_TARGETS_HOST_FILE:-$(file_value SFCT_TARGETS_HOST_FILE "$SFCT_AGENT_ENV_FILE")}"
+if [ -n "$_thf" ] && [ -f "$_thf" ]; then
+  SFCT_TARGETS_HOST_FILE="$(cd "$(dirname "$_thf")" && pwd)/$(basename "$_thf")"
+  export SFCT_TARGETS_HOST_FILE
+fi
 # The runner's git settings follow the code host.
 if [ "$SFCT_CODEHOST_BACKEND" = github ] && [ "$PROFILE_NAME" = live ]; then
   repo="${SFCT_GITHUB_REPO:-$(file_value SFCT_GITHUB_REPO "$SFCT_AGENT_ENV_FILE")}"
   repo="${repo:-AndoNorth/ai-atm-sandbox}"
   export SFCT_GITHUB_REPO="$repo"
+  # The registry's projects are the repos a run may clone and push to, and SFCT_GIT_TOKEN reaches only the one repo above, so
+  # a registry that names another repo would send runs where the token cannot write, or to a repo nobody chose. Only a
+  # registry the deployment names is held to it: the shipped python/targets.yaml has no project for the sandbox target.
+  targets_file="${SFCT_TARGETS_HOST_FILE:-$(file_value SFCT_TARGETS_HOST_FILE "$SFCT_AGENT_ENV_FILE")}"
+  if [ -n "$targets_file" ] && [ "$ACTION" = up ]; then
+    [ -f "$targets_file" ] || { echo "refusing: SFCT_TARGETS_HOST_FILE=$targets_file is not a file" >&2; exit 1; }
+    while IFS= read -r project; do
+      [ "${project,,}" = "${repo,,}" ] \
+        || { echo "refusing: $targets_file names the project $project, but SFCT_GITHUB_REPO is $repo. Set both to the one repo the runs are for." >&2; exit 1; }
+    done < <(sed -n 's/^[^#]*[[:space:]]project: *\([A-Za-z0-9_.\/-]*\).*/\1/p' "$targets_file" | sort -u)
+  fi
 fi
 
 # A GitLab code host is one project on one server: n8n reads GITLAB_URL and GITLAB_PROJECT, and the runner clones and
@@ -231,6 +250,17 @@ SFCT_LOCAL_BACKEND_PORT="${SFCT_LOCAL_BACKEND_PORT:-8300}"
 PROFILES="$PROFILE_NAME"
 [ "$SFCT_TRACKER_BACKEND" != file ] || PROFILES="$PROFILES,file-tracker"
 [ "$SFCT_CODEHOST_BACKEND" != local ] || PROFILES="$PROFILES,local-git"
+# SFCT_LOCAL_GIT_SEED=head seeds the local code host from this checkout's HEAD instead of the sample package, so a run on the
+# mock profile edits this repo's own files, the way a run on the repo's real code host would. Only committed work is in it.
+# local-git-init seeds a repo that has no base branch, so `up` recreates the local volumes when this setting changes (see $STATE_FILE.seed).
+if [ "$ACTION" = up ] && [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "${SFCT_LOCAL_GIT_SEED:-}" = head ]; then
+  SFCT_LOCAL_SEED_DIR="$ROOT/stacks/ticket-agent/data/local-seed$SUFFIX"
+  rm -rf "$SFCT_LOCAL_SEED_DIR" && mkdir -p "$SFCT_LOCAL_SEED_DIR"
+  git -C "$ROOT" archive HEAD | tar -x -C "$SFCT_LOCAL_SEED_DIR" || { echo "refusing: could not export HEAD of $ROOT for SFCT_LOCAL_GIT_SEED=head" >&2; exit 1; }
+  export SFCT_LOCAL_SEED_DIR
+elif [ -n "${SFCT_LOCAL_GIT_SEED:-}" ] && [ "${SFCT_LOCAL_GIT_SEED:-}" != head ]; then
+  echo "refusing: SFCT_LOCAL_GIT_SEED=$SFCT_LOCAL_GIT_SEED, it takes head" >&2; exit 1
+fi
 
 # The stand-in dispatch host (mock, or live with the real claude). It sets the harness and the hc settings, which outrank mock.env because they
 # are shell variables, so the runner dispatches to the container instead of using canned patches.
@@ -393,7 +423,13 @@ active_runs() {
   echo "${n:-0}"
 }
 
-remember() { printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" >"$STATE_FILE"; }
+# What the local code host's repo volume was seeded from, which the volume itself does not say. It has its own file because
+# the volume outlives starts on other backends: only a start that runs the local code host says anything about it.
+SEED_FILE="$STATE_FILE.seed"
+remember() {
+  printf 'profile=%s\ntracker=%s\ncodehost=%s\n' "$PROFILE_NAME" "$SFCT_TRACKER_BACKEND" "$SFCT_CODEHOST_BACKEND" >"$STATE_FILE"
+  [ "$SFCT_CODEHOST_BACKEND" != local ] || printf '%s\n' "${SFCT_LOCAL_GIT_SEED:-}" >"$SEED_FILE"
+}
 
 # A fresh clone has no env files, and compose refuses to start without the secrets in them. Make them from the examples
 # with fresh random keys, once, so `./scripts/stack.sh mock up` works with nothing set up by hand. Files that exist are
@@ -455,6 +491,18 @@ codehost=$SFCT_CODEHOST_BACKEND"
       fi
       compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
       compose temporal "$TEMPORAL_PROJECT" down --remove-orphans -v
+    fi
+
+    # A local code host repo is seeded once, when its volume is new, so a changed seed needs new volumes: the next run on the
+    # sample package would otherwise find this checkout's files, or the reverse. Only those two volumes go; Temporal keeps its history.
+    if [ "$SFCT_CODEHOST_BACKEND" = local ] && [ "$(cat "$SEED_FILE" 2>/dev/null || true)" != "${SFCT_LOCAL_GIT_SEED:-}" ]; then
+      echo "the local code host's seed changed (to '${SFCT_LOCAL_GIT_SEED:-the sample package}'): recreating its repo volumes"
+      if [ "$FORCE" != true ] && [ "$(active_runs)" -gt 0 ]; then
+        echo "refusing: $(active_runs) run(s) are still going. Finish them, or pass --force." >&2
+        exit 1
+      fi
+      compose ticket-agent "$AGENT_PROJECT" --profile '*' down --remove-orphans
+      docker volume rm "${AGENT_PROJECT}_local_repo" "${AGENT_PROJECT}_local_mrs" >/dev/null 2>&1 || true
     fi
 
     compose temporal "$TEMPORAL_PROJECT" up -d --wait

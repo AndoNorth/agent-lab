@@ -11,7 +11,7 @@ from tests.runner.conftest import PATCHES, ScriptedHarness, finished, remote_bra
 REGISTRY = """
 default: mono
 targets:
-  - {id: mono, name: Mono, kind: real, project: g/mono, mirror: mono, base: main, context: [README.md]}
+  - {id: mono, name: Mono, kind: real, project: g/mono, mirror: mono, base: main, context: [README.md], verify: ["cd python && uv run --frozen pytest"]}
   - {id: nomirror, name: NoMirror, kind: real, project: g/none, mirror: absent, base: main}
 """
 
@@ -57,6 +57,8 @@ async def test_target_job_pushes_to_the_code_host_project_and_not_the_mirror(hos
 
     assert state.result is not None
     assert harness.inputs[0].context == ("README.md",)
+    # Intent (the dogfood pass): the target's verify commands reach the harness, which offers them to a session.
+    assert harness.inputs[0].verify == ("cd python && uv run --frozen pytest",)
     assert harness.inputs[0].workdir == ""
     # The fake patch is not applied by this harness, so no commit happens, and the job must not have touched the mirror.
     assert "agent/2-aaaaaaaa" not in remote_branches(settings.mirror_root / "mono.git")

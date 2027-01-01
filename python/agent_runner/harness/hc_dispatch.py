@@ -114,6 +114,9 @@ WORKSPACE_SETTINGS = ".claude/settings.json"
 # An allow entry is a tool name with an optional specifier in brackets. Anything else, a leading dash above all, would
 # reach claude's command line as a flag of its own.
 _ALLOW_RULE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(\(.*\))?")
+# What a target's verify command may hold to become an allow rule: words, paths and flags. A pipe, redirect, quote or
+# substitution would make the rule mean more than its text, so a command with one is refused, not approved.
+_VERIFY_WORDS = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/=:@+,-]*")
 STEP_TIMEOUT_S = 60.0
 # Copying the workspace in and out moves a whole tree, so it is not held to the short step limit.
 COPY_TIMEOUT_S = 600.0
@@ -155,6 +158,11 @@ SETTINGS_ENV = (
     'print("".join("export %s=%s;" % (k,shlex.quote(str(v))) for k,v in e.items() if re.fullmatch("[A-Za-z_][A-Za-z0-9_]*",k)))'
     "' 2>/dev/null)\" || true; "
 )
+
+
+# What a session's own verify commands build inside the workspace: `uv run` makes .venv with a lib64 symlink, which the
+# workspace mirror refuses, and none of it is part of the change. Matched at any depth, as tar does.
+PULL_EXCLUDES = (".git", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".ruff_cache")
 
 
 class HcRunner(Protocol):
@@ -277,6 +285,49 @@ def _failed(reason: str, message: str, **kwargs) -> AdapterOutput:
     return AdapterOutput("failed", failure=Failure(reason=reason, message=message), **kwargs)
 
 
+_VERIFY_CD = re.compile(r"(?:cd (?P<dir>[A-Za-z0-9._@+-][A-Za-z0-9._@+/-]*) && )?(?P<run>.+)")
+
+
+def session_verify(commands: tuple[str, ...], workdir: str = "") -> list[tuple[str, str]]:
+    """The target's verify commands a session may run, as (command from the sandbox root, command to approve) pairs.
+
+    A command is plain words, optionally after one `cd <dir> &&` that stays inside the repo: Claude Code refuses a command
+    with a second `cd` ("Multiple directory changes in one command require approval"), so the `cd` is folded into the one
+    that leaves the sandbox root, and the words after it are what a `Bash(<words>:*)` rule approves. One that is anything
+    else fails the job before a session starts. With a `workdir`, only the commands whose folder is it, inside it or above
+    it remain, because the rest of the repo is not in the session's workspace.
+    """
+    scope = workdir.strip("/")
+    scope = "" if scope == "." else scope
+    kept: list[tuple[str, str]] = []
+    for command in commands:
+        m = _VERIFY_CD.fullmatch(command)
+        folder = (m.group("dir") or "").strip("/") if m else ""
+        folder = "" if folder == "." else folder
+        if (
+            not m
+            or ".." in folder.split("/")
+            or m.group("run").startswith("cd ")
+            or m.group("run") == "cd"
+            or not _VERIFY_WORDS.fullmatch(m.group("run"))
+        ):
+            raise _StepFailed(
+                f"the target's verify command {command!r} cannot be approved for a session: "
+                "it must be plain words, optionally after one `cd <dir> &&` that stays inside the repo"
+            )
+        inside = (
+            not scope
+            or not folder
+            or folder == scope
+            or folder.startswith(scope + "/")
+            or scope.startswith(folder + "/")
+        )
+        if inside:
+            at = f"work/project/{folder}" if folder else "work/project"
+            kept.append((f"cd {at} && {m.group('run')}", m.group("run")))
+    return kept
+
+
 class HcDispatchHarness:
     # The runner asks this before a preflight job: only a harness that dispatches to a lab host has one to check.
     runs_preflight = True
@@ -338,8 +389,9 @@ class HcDispatchHarness:
         """Packs `src` on the host into `archive`, reads it back in pieces and checks size and checksum. A short or
         altered read is an error, because a truncated archive must never be unpacked over the job workspace."""
         a = shlex.quote(archive)
+        excludes = " ".join(f"--exclude={shlex.quote(name)}" for name in PULL_EXCLUDES)
         meta = await self._rx(
-            f"cd {shlex.quote(src)} && tar czf {a} --exclude=.git . && sha256sum < {a} && wc -c < {a}",
+            f"cd {shlex.quote(src)} && tar czf {a} {excludes} . && sha256sum < {a} && wc -c < {a}",
             step=f"{step} (pack)",
             timeout=COPY_TIMEOUT_S,
         )
@@ -498,8 +550,16 @@ class HcDispatchHarness:
             rules.append(f"Edit(./work/project/{inp.task.out_dir}/**)")
         available = f"{tools},{BASH_TOOL}" if bash else tools
         if bash:
-            # The prompt names TEST_COMMAND, so its rules are approved whatever the workspace's list holds.
-            rules += [*TEST_RULES, *await self._workspace_allow(d)]
+            # The prompt names the target's verify commands, or else TEST_COMMAND, so their rules are approved whatever the
+            # workspace's list holds.
+            rules += [
+                *(
+                    [f"Bash({run}:*)" for _, run in session_verify(inp.verify, inp.workdir)]
+                    if inp.verify
+                    else TEST_RULES
+                ),
+                *await self._workspace_allow(d),
+            ]
         approved = shlex.join(rules)
 
         prompt = _prompt(inp, can_run_tests=bash)
@@ -758,8 +818,12 @@ def _probe(d: str) -> str:
 
 def _prompt(inp: AdapterInput, *, can_run_tests: bool = False) -> str:
     # The agent's cwd is the sandbox root and only ./work/project is copied back, so every instruction points there.
-    test_command = f"cd work/project && {TEST_COMMAND}" if can_run_tests else None
-    body = build_prompt(inp, test_command=test_command).replace(
+    # A target that lists verify commands has none for a workdir they all miss; that session is not given the fixed one instead.
+    test_command = (
+        f"cd work/project && {TEST_COMMAND}" if can_run_tests and not inp.verify else None
+    )
+    verify = tuple(c for c, _ in session_verify(inp.verify, inp.workdir)) if can_run_tests else ()
+    body = build_prompt(inp, test_command=test_command, verify=verify).replace(
         "in the current directory", "in ./work/project"
     )
     scope = ""

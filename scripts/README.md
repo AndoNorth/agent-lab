@@ -53,10 +53,17 @@ These need the stacks up on the mock profile unless noted.
 | Script | Does |
 | ------ | ---- |
 | [check-live.sh](check-live.sh) | End-to-end check of the live profile with a real local model, or with `--run ID` a run a person started on the stand-in dispatch host with their own token |
-| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with a local model or with `--stand-in` the real claude on the stand-in dispatch host |
+| [live-pass.sh](live-pass.sh) | One command for a live pass on the sandbox repo, from a clean sandbox to a clean sandbox, with a local model or with `--stand-in` the real claude on the stand-in dispatch host; `--dogfood` runs one issue of this repo itself and leaves the pull request open |
 | [seed-sandbox.sh](seed-sandbox.sh) | Seeds the sandbox repo the live profile works on |
 | [reset-sandbox.sh](reset-sandbox.sh) | Puts the sandbox repo back to the state the seed made |
 | [verify-sandbox.sh](verify-sandbox.sh) | Prints a sandbox ticket as GitHub holds it, independent of the app |
+| [doctor-dogfood.sh](doctor-dogfood.sh) | Read-only doctor for a dogfood pass: the token, Actions access, the six labels, the targets file and, with `--ticket`, the issue |
+| [create-agent-labels.sh](create-agent-labels.sh) | Creates the six `agent:*` labels on the repo, leaving existing ones alone (`--dry-run` lists them) |
+| [verify-dogfood.sh](verify-dogfood.sh) | After a dogfood pass: the pull request is open, its title passes `python/title_check.py`, and its CI has run and not failed; never merges |
+| [check-dogfood-rehearsal.sh](check-dogfood-rehearsal.sh) | The mock-profile rehearsal's check: both gates, then the merge request record in the local code host |
+| [test-stack-targets.sh](test-stack-targets.sh) | Tests that `stack.sh up` on live GitHub refuses a targets file naming another repo, with a stub docker |
+| [test-create-agent-labels.sh](test-create-agent-labels.sh) | Tests that the label script creates only the missing labels, against a stand-in API |
+| [test-doctor-dogfood.sh](test-doctor-dogfood.sh) | Tests each refusal of the dogfood doctor against a stand-in GitHub API |
 
 ## Workflows and environment
 
