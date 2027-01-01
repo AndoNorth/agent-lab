@@ -23,7 +23,7 @@ Each script's header comment says what it needs and what it prints.
 | [build-workspace.sh](build-workspace.sh) | Builds a deployed AI workspace from `workspace-template/` plus a layer from `workspaces/` at a commit, leaving the copy's run state alone |
 | [test-build-workspace.sh](test-build-workspace.sh) | Tests that build records its commit, layer and inventory in .workspace-build.json and keeps a copy's run records, artifacts, worktrees and uncommitted work |
 | [test-stack-network.sh](test-stack-network.sh) | Tests that `stack.sh down` removes the network `up` created only once no container, running or stopped, is on it, on the real Docker daemon with a stack suffix of its own |
-| [test-prune-stale.sh](test-prune-stale.sh) | Tests that `prune-stale.sh` of the verify skill removes the stack of a deleted checkout, whole, and the volumes a stopped stack left once the checkout it recorded is deleted, and leaves a stack whose checkout exists, the volumes of a stopped stack that recorded no checkout and other resources alone, on stacks `docker compose` makes on the real Docker daemon |
+| [test-prune-stale.sh](test-prune-stale.sh) | Tests that `prune-stale.sh` of the verify skill removes the stack of a deleted checkout, whole, and the volumes and built images a stopped stack left once the checkout it recorded is deleted, and leaves a stack whose checkout exists, the volumes and images of a stopped stack that recorded no checkout and other resources alone, on stacks `docker compose` makes and builds on the real Docker daemon |
 | [export-diagrams.sh](export-diagrams.sh) | Regenerates the stale `.drawio.svg` exports, or with `--check` tells you one is stale or an embed names a missing export |
 
 ## Check the running system

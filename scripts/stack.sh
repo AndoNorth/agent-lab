@@ -79,8 +79,8 @@
 # no container, running or stopped, is on it. An `ai-atm` made by hand with `docker network create` is left in place.
 #
 # `up` of an isolated copy records this checkout's path on the volume agent-lab-checkout<suffix>
-# (scripts/lib/stack-checkout.sh). `down` keeps it with the copy's other volumes, and the verify skill's prune-stale.sh
-# reads it to remove them once the checkout is deleted.
+# (scripts/lib/stack-checkout.sh). `down` keeps it with the copy's other volumes and the images `up` built, and the
+# verify skill's prune-stale.sh reads it to remove them once the checkout is deleted.
 #
 # Switching profile or either backend recreates the Temporal volume, so the run list never mixes histories
 # whose ticket ids and branches belong to different systems. It refuses while a run is still going,
