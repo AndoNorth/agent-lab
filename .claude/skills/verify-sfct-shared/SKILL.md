@@ -66,7 +66,7 @@ Rules that hold for every script here:
 
 - It never stops, resets or removes a stack it did not start.
   `launch.sh` records the stack it started in `$SFCT_VERIFY_EVIDENCE_DIR/stack/owned.env`, and refuses when a compose project of the copy or a port of the block exists without that record.
-  `launch.sh` first runs `prune-stale.sh`, which removes the containers, networks and labelled volumes of any `-v<6 hex>` stack whose compose working directory no longer exists (a deleted worktree) and never a stack with one still on disk. `prune-stale.sh --dry-run` lists them.
+  `launch.sh` first runs `prune-stale.sh`, which removes the containers, networks and labelled volumes of any `-v<6 hex>` stack whose containers' compose working directory no longer exists (a deleted worktree), and never a stack with one still on disk or a stack with no containers, whose volumes record no directory. `prune-stale.sh --dry-run` lists them.
   `cleanup.sh` stops only a recorded stack, through `scripts/stack.sh`, and never by process name or by port alone.
 - It never prints a secret value.
   Output goes through `scripts/secrets.sh`, which replaces every secret value with `<redacted:NAME>`, and a run fails when a value is found anywhere in its evidence.
