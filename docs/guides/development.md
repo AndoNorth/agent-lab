@@ -79,6 +79,15 @@ The MCP servers and the n8n skills that support this are described in [AGENTS.md
 # Fill the run list and the metrics with twelve finished runs on the mock stack (stack up with SFCT_RATE_CAP_PER_HOUR=50)
 ./scripts/seed-runs.sh
 
+# Use the factory in a browser a person watches: the isolated mock copy with the web app, in the foreground.
+# It prints the web URL, stops the web server it started when told to stop (TERM, INT or HUP), and exits non-zero naming
+# the web server or container that stopped. Run it as the start command of the browser page, so a page that went idle
+# comes back by itself (about 30 s from nothing, seconds when the containers are still up).
+# It takes the flags of launch.sh (--dispatch [--real-claude], --backends local). --seed (fill the run list, and reset
+# the mock tracker) and --down (remove the copy and its runs on stop) are for a session started by hand, never for the
+# saved start command. See the verify-sfct-shared skill, "A session with a person".
+.claude/skills/verify-sfct-shared/scripts/session.sh
+
 # Refill the wrapper's metrics database from every run.json the runner holds (it does this itself when the file is new)
 docker exec ticket-agent-wrapper-1 python -m ticket_agent.metrics rebuild
 

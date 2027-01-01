@@ -104,6 +104,36 @@ A switch between the two recreates the host and the runner, and `verify-sfct-dis
 `doctor.sh` names the stand-in's state when the copy has one: container health, which `claude` it runs, the commit its workspace copy started at, the sandboxes and snapshot commits it holds, the harness the product runs, and whether `hc` on the runner is paired.
 It is not a proof that a real lab host works: the fake `claude` has no model, and even the real one runs with no lab users, nix or firewall.
 
+## A session with a person
+
+`launch.sh` exits and leaves the web server (its own `setsid` process group) and the containers running.
+A browser that starts a page's server when the page stops answering, and stops it when the page goes idle, cannot stop what `launch.sh` left.
+`session.sh` is the same start as a foreground command that a launcher can stop:
+
+```bash
+$S/session.sh [--dispatch [--real-claude]] [--backends local] [--seed] [--down]
+```
+
+- It runs `launch.sh --web` with the flags it was given, and reuses a copy this skill already started.
+- `--seed` runs `scripts/seed-runs.sh` once the copy answers, so the run list and the metrics have data.
+  It adds twelve runs, so it needs room for twelve run starts under the copy's cap of 50 an hour, and it cancels open runs and resets the mock tracker.
+  `--seed` and `--down` are for a session started by hand: a saved start command runs again after every idle stop, so leave them off it.
+- It prints `session: web <url>` once the page answers, then waits.
+- On TERM, INT or HUP it stops the web server through the pidfile `cleanup.sh` uses (never by name or port) and exits 0.
+  The containers stay, so the next start takes seconds and keeps the runs. With `--down` it also runs `cleanup.sh --volumes`, which removes the containers, volumes and the copy's n8n key, and the runs with them.
+- If the web server or a container that ran at the start stops, it exits 1 and names it, after the same cleanup.
+  Without `--down`, a launcher that restarts its command then brings the page back: the containers are reused and the web server starts again. With `--down` the failure stop removes the copy, so the restart starts again from nothing.
+- It writes nothing outside the repository and the evidence directory, and prints no secret.
+
+Use it as the start command of any browser a person watches, for example a page opened with a saved start command:
+
+```bash
+$PWD/.claude/skills/verify-sfct-shared/scripts/session.sh
+```
+
+From nothing with the images cached the Start page answers in about 30 s. The copy uses about 740 MiB in containers and about 500 MiB for the web dev server, and the dev server reloads edits under `web/`.
+Whoever starts a session with no launcher to stop it ends it with TERM to the process group, and with `--down` when nothing should stay.
+
 ## Doctor
 
 Read-only.
@@ -185,7 +215,7 @@ Each domain skill has its own map for what it proves.
 
 | File | Use |
 | --- | --- |
-| `scripts/launch.sh`, `doctor.sh`, `run.sh`, `cleanup.sh`, `list-domains.sh`, `setup.sh` | the commands above |
+| `scripts/launch.sh`, `doctor.sh`, `run.sh`, `cleanup.sh`, `session.sh`, `list-domains.sh`, `setup.sh` | the commands above |
 | `scripts/secrets.sh` | the redacting filter and `--scan <dir>`, which fails when a secret value is in a file |
 | `scripts/publish-evidence.sh` | publish chosen screenshots and small logs to the `verify-evidence` branch and print commit-pinned links for a PR, see [reporting-evidence.md](reporting-evidence.md) |
 | `scripts/check-mr-body.sh` | lint a PR body draft: local paths, branch-pinned links, secrets, oversize bodies |
