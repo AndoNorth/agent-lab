@@ -34,8 +34,8 @@ def from_describe(described: str) -> str:
 
 def engine_version(repo: Path | None = None) -> str:
     """SFCT_ENGINE_VERSION if set, else git describe in `repo`, else UNKNOWN (no git or no checkout)."""
-    if given := os.environ.get("SFCT_ENGINE_VERSION", "").strip():
-        return given.removeprefix("v")
+    if given := os.environ.get("SFCT_ENGINE_VERSION", "").strip().removeprefix("v"):
+        return given
     cwd = repo or Path(__file__).resolve().parent
     try:
         out = subprocess.run(
