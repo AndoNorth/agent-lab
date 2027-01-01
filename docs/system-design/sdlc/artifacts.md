@@ -36,6 +36,7 @@ A team may add artifacts under its own prefix, such as `team-frontend/visual-dif
 
 | Artifact | Phase | Writer | State | Content |
 | -------- | ----- | ------ | ----- | ------- |
+| `baseline.json` | baseline | engine | built | The target's `verify` commands run on the pinned `base_sha` with no model: per command the exit code, result, duration and output tail, and a `complete` or `incomplete` status ([targets.md](../targets.md#baseline-of-the-base-commit)). |
 | `preflight.json` | preflight | engine | proposed | The ticket as read, the pinned `base_sha`, the checks and their results. |
 | `investigation.md` | investigate | session | designed | Findings with `file:line` citations, the task's `tag` and `size`, candidate directions, what is unknown. |
 | `feedback.vN.json` | investigate, shape | engine | designed | The free text and size override a person gave at the investigation or spec gate, read by the session that reruns. |

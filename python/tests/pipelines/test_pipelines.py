@@ -168,3 +168,15 @@ def test_a_spec_only_pipeline_needs_a_shape_step_and_may_not_go_on_to_the_build(
         agents,
     )
     assert not builds.runnable()
+
+
+# Intent (issue #174): a pipeline may list `baseline` after `prepare` and is still the runnable built-in flow.
+def test_a_pipeline_may_list_a_baseline_step_after_prepare():
+    steps = "\n".join(
+        f"  - type: {t}"
+        for t in ("fetch_ticket", "prepare", "baseline", *pipelines.BUILT_IN_FLOW[1:])
+    )
+    pipeline = pipelines.parse(f"id: with-baseline\nname: With baseline\nsteps:\n{steps}\n")
+
+    assert [s.type for s in pipeline.steps][:3] == ["fetch_ticket", "prepare", "baseline"]
+    assert pipeline.runnable()

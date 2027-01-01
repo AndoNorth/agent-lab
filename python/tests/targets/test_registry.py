@@ -185,3 +185,13 @@ def test_a_default_context_or_type_the_repo_does_not_list_is_refused():
         targets.parse(MR % (base % ("nope", "default_type: fix")))
     with pytest.raises(TargetError, match="mr.types"):
         targets.parse(MR % (base % ("web", "default_type: bug, types: [fix]")))
+
+
+# Intent (issue #174): a target may require a green base, and by default a red base only shows.
+def test_a_target_requires_a_green_base_only_when_it_says_so():
+    reg = targets.parse(
+        "targets:\n  - {id: a, name: A}\n  - {id: b, name: B, baseline: {require_green: true}}\n"
+    )
+
+    assert reg.get("a").baseline_require_green is False
+    assert reg.get("b").baseline_require_green is True

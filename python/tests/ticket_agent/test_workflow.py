@@ -3187,3 +3187,128 @@ async def test_a_run_with_an_mr_format_titles_and_opens_the_merge_request_by_it(
     open_mr = calls(n8n, "codehost-open-mr")[0]
     assert open_mr["title"] == "fix(factory): [#102] Sign webhook payloads with HMAC-SHA256"
     assert open_mr["body"].startswith("Closes #102.\n\nTicket:")
+
+
+def baselining(job_result, head):
+    """A runner that answers a baseline job with a stored `baseline.json` whose head is `head`."""
+
+    def result(job):
+        if job["kind"] != "baseline":
+            return job_result(job)
+        artifact = {"name": "baseline.json", "version": 1, "sha256": "0" * 64, "head": head}
+        return {
+            "outcome": "done",
+            "branch": job["repo"]["branch"],
+            "commit_count": 0,
+            "files_changed": [],
+            "usage": {},
+            "artifact": artifact,
+            "artifacts": [artifact],
+        }
+
+    return result
+
+
+# Intent (issue #174): a run records a baseline of its pinned base commit before any model step, and the person sees
+# at the plan gate how many checks were already red.
+async def test_a_baseline_runs_at_the_pinned_commit_before_any_model_step_and_is_shown_at_the_plan_gate(
+    skip_env, n8n_results, job_result
+):
+    head = {"status": "complete", "red": 2, "total": 5, "reused": False, "failing": ["make lint"]}
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(baselining(job_result, head))
+    runner.pins["mono"] = {"base_sha": "abc1234def5678", "ref": "refs/heads/main"}
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True, baseline=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert [r.step for r in view.steps][:4] == ["fetch_ticket", "prepare", "baseline", "plan"]
+    assert [j["kind"] for j in runner.started] == ["baseline"]
+    assert runner.started[0]["base_sha"] == "abc1234def5678"
+    assert view.gate["baseline"]["red"] == 2 and view.gate["baseline"]["total"] == 5
+
+
+async def test_a_run_with_nothing_to_baseline_says_so_at_the_plan_gate_and_goes_on(
+    skip_env, n8n_results, job_result
+):
+    def result(job):
+        if job["kind"] == "baseline":
+            return {
+                "outcome": "done",
+                "branch": "agent/x",
+                "commit_count": 0,
+                "files_changed": [],
+                "usage": {},
+                "summary": "no commands",
+            }
+        return job_result(job)
+
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True, baseline=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert view.gate["baseline"]["status"] == "none"
+
+
+async def test_a_run_without_the_baseline_flag_starts_no_baseline_job_and_its_gate_has_no_baseline(
+    skip_env, n8n_results, job_result
+):
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(job_result)
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, PLAN_GATE)
+        await handle.cancel()
+    assert "baseline" not in [r.step for r in view.steps]
+    assert "baseline" not in view.gate
+    assert all(j["kind"] != "baseline" for j in runner.started)
+
+
+async def test_a_target_that_requires_a_green_base_fails_the_run_on_a_red_one(
+    skip_env, n8n_results, job_result, tmp_path, monkeypatch
+):
+    registry = tmp_path / "targets.yaml"
+    registry.write_text(
+        "default: mono\ntargets:\n  - {id: mono, name: Mono, kind: real, project: g/mono,"
+        " verify: [make test], baseline: {require_green: true}}\n"
+    )
+    monkeypatch.setenv("SFCT_TARGETS_FILE", str(registry))
+    head = {
+        "status": "complete",
+        "red": 1,
+        "total": 1,
+        "reused": False,
+        "failing": ["make test"],
+        "require_green": True,
+    }
+    n8n = FakeIntegrationClient(results=n8n_results)
+    runner = FakeRunner(baselining(job_result, head))
+    runner.pins["mono"] = {"base_sha": "abc1234def5678"}
+    async with worker(skip_env, n8n, runner):
+        handle = await skip_env.client.start_workflow(
+            TicketToMrWorkflow.run,
+            RunInput("HOOK-102", "200k", target=TARGET, prepare=True, baseline=True),
+            id=RUN_ID,
+            task_queue=QUEUE,
+        )
+        view = await at_state(handle, RunState.FAILED)
+    row = next(r for r in view.steps if r.step == "baseline")
+    assert row.status == "failed" and "requires a green base" in row.last_error
+    assert [j["kind"] for j in runner.started] == ["baseline"]

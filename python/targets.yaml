@@ -11,7 +11,9 @@
 #               Empty means clone from the stack's SFCT_GIT_CLONE_URL.
 #   workdirs    suggestions for the Start page, relative to the repo root. A run may name any existing directory.
 #   pipeline    optional id of the pipeline a run on this target uses when the request names none.
-#   verify      optional commands for a run to execute from the repo root before it hands back, in order (recorded, not run yet).
+#   verify      optional commands, in order, from the repo root. A pipeline with a `baseline` step runs them on the pinned base commit
+#               before any model step and keeps the result as baseline.json. A session dispatched to a lab host is told to run them too.
+#   baseline    optional. `require_green: true` fails a run whose base commit is red on the verify commands.
 #   write       false means plan only: the run cannot push or open a merge request.
 #
 # Example (not active):

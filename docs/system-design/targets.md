@@ -52,7 +52,8 @@ The AI workspace carries the repos' context and skills, and the registry is a fa
 | `workdirs` | The working directories the Start page offers (`.` is the whole repo) |
 | `context` | Paths the first prompt tells the agent to read first, for example `AGENTS.md` |
 | `read_repos` | Other targets offered read only for context (recorded, not used yet) |
-| `verify` | Commands a run executes from the repo root before it hands back, in order (recorded, not run by the engine yet) |
+| `verify` | Commands a run executes from the repo root before it hands back, in order. A run whose pipeline lists `baseline` also runs them once on the pinned base commit with no model, and keeps the result as `baseline.json` (below) |
+| `baseline` | Optional. `require_green: true` fails a run whose base commit is red or unfinished on the `verify` commands. Off by default, so a red base is only shown at the plan and spec gates |
 | `mr` | Optional. How the merge request is written: `title` and `body_prefix` templates over `{key}`, `{number}`, `{title}`, `{type}`, `{context}` (any other placeholder is refused at load), `default_type`, `default_context`, `label_types` (issue label to type) and `types` and `contexts` (the allowed lists, copied from the target repo's rule because a deployment carries the registry alone; a plan value outside them is skipped). `type` and `context` come from a `Type:` or `Context:` line of the approved plan, else `type` from the labels, else the defaults. Without `mr` the title is `KEY: title` and the body is unchanged. A run that names no target uses the default target's `mr` block, though it still reaches the stack's default project |
 | `write` | `true` when the run may push and open a merge request. `false` means plan only |
 
@@ -132,3 +133,14 @@ The other repos a deployment names (for example its deploy and chart repos) are 
 - `python/agent_runner/models.py` (`Repo`), `python/agent_runner/jobs.py`, `python/agent_runner/workspace.py`
 - `workflows/lib-gitlab-request.json`, `stacks/ticket-agent/compose.yaml`
 - `per-run-token.md` in this directory, and in the deployment's docs its roster and mirror runbook
+
+### Baseline of the base commit
+
+A pipeline that lists `baseline` after `prepare` runs a runner job with no model before any model step.
+The job clones the pinned `base_sha`, runs each `verify` command through a shell from the repo root with a minimal environment (no runner secret), and stores the engine-written artifact `baseline.json`.
+It holds, per command, the exit code, a result of `pass`, `fail` (exited non-zero), `crash` (killed, or the shell could not run it) or `timeout`, the duration and the output tail.
+`status` is `complete` when every command finished, and `incomplete` when one crashed or timed out.
+Only a complete baseline is cached, by target, `base_sha` and a hash of the command list, and the next run of the same three reuses it (`reused: true`).
+The plan and spec gates carry the result: how many checks are already red, that the baseline is incomplete, or that there is no baseline (no `verify` commands, no pinned commit, or the job failed).
+None of these fails the run unless the target sets `baseline.require_green`.
+Not built yet: a `junit` parser for the failing check names (a check is one command, scored by exit code), and scoring a run against the baseline (the `validate` step, slice B1).

@@ -8,6 +8,7 @@ import httpx
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+import targets
 from agent_runner import confidence as auto_confidence
 from agent_runner.spec import AUTO_THRESHOLD, check_spec_json, render_md
 from engine_version import engine_version
@@ -26,6 +27,8 @@ _PLAN_KEYS = {"plan": ("plan_md", "confidence"), "questions": ("questions",), "b
 _MR_KEYS = ("id", "url", "branch", "state", "head_sha")
 # The preflight script only inspects the host, so it gets far less than a model session.
 PREFLIGHT_TIMEOUT_S = 120
+# Each verify command of a baseline gets this long. A suite that needs more is recorded `incomplete`.
+BASELINE_TIMEOUT_S = 1200
 # A run's workspace events keep the newest this many, well under the artifact store's size limit at 500 characters a text.
 MAX_WORKSPACE_EVENTS = 100
 _RESULT_KEYS = ("outcome", "branch", "commit_count", "files_changed", "usage")
@@ -41,6 +44,13 @@ _CONFIDENCE = {"high": 0.9, "medium": 0.6, "low": 0.3}
 def _project(target: dict | None) -> dict:
     """The code host project for a call, when the run's target names one. Without it the n8n default project applies."""
     return {"project": target["project"]} if target and target.get("project") else {}
+
+
+def _require_green(target: dict | None) -> bool:
+    try:
+        return bool(target) and targets.load().get(target["id"]).baseline_require_green
+    except targets.TargetError:
+        return False
 
 
 def _repo(base: str, branch: str, target: dict | None) -> dict:
@@ -372,7 +382,7 @@ class Activities:
     async def _run_job(self, run_id: str, job_id: str, job: dict) -> dict:
         """Starts a runner job and polls it to its result."""
         # A job on its own Claude token never goes through the gateway, so the shared limit and its allowance do not apply.
-        if not job.get("secret_handle") and job.get("kind") != "preflight":
+        if not job.get("secret_handle") and job.get("kind") not in ("preflight", "baseline"):
             await self._admit(run_id, job_id, job["limits"]["max_tokens"])
         try:
             await self._runner.start(job)
@@ -423,6 +433,51 @@ class Activities:
             return pin
         except IntegrationError as err:
             raise to_application_error(err) from err
+
+    @activity.defn
+    async def baseline(self, run_id: str, job_id: str, target: dict | None) -> dict:
+        """Runs the target's verify commands on the pinned commit with no model and stores `baseline.json`. A red base is a
+        result. `status` is `none` when there was nothing to run and `unavailable` when the job could not take it, and the
+        run goes on either way, unless the target requires a green base (`require_green`)."""
+        require = _require_green(target)
+        if not target:
+            return {"status": "none", "reason": "the run has no target", "require_green": require}
+        try:
+            pin = await self._runner.artifact(run_id, "run.json")
+        except IntegrationError as err:
+            raise to_application_error(err) from err
+        base_sha = json.loads(pin["content"]).get("base_sha") if pin else None
+        if not base_sha:
+            return {
+                "status": "none",
+                "reason": "the run has no pinned commit",
+                "require_green": require,
+            }
+        job = {
+            "job_id": job_id,
+            "run_id": run_id,
+            "kind": "baseline",
+            "repo": _repo("main", f"agent/{job_id}"[:100], target),
+            "ticket": {},
+            "plan_md": "",
+            "base_sha": base_sha,
+            "limits": {"max_tokens": 1, "timeout_s": BASELINE_TIMEOUT_S},
+        }
+        result = await self._run_job(run_id, job_id, job)
+        if result.get("outcome") != "done":
+            failure = result.get("failure") or {}
+            return {
+                "status": "unavailable",
+                "reason": failure.get("message") or "the baseline job failed",
+                "require_green": require,
+            }
+        if not result.get("artifact"):
+            return {
+                "status": "none",
+                "reason": result.get("summary") or "no verify commands",
+                "require_green": require,
+            }
+        return {**result["artifact"]["head"], "artifact": result["artifact"]["name"]}
 
     @activity.defn
     async def investigate(
@@ -1015,6 +1070,7 @@ class Activities:
             self.record_reopens,
             self.record_run,
             self.preflight,
+            self.baseline,
             self.plan_session,
             self.implement,
             self.open_mr,

@@ -74,9 +74,12 @@ class JobRequest(BaseModel):
     claude_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
     # A plan job reads the checkout and answers with a plan, and publishes nothing.
     # A preflight job runs the workspace's own preflight script on the lab host, with no model and no checkout.
+    # A baseline job runs the target's verify commands at `base_sha` with no model and stores `baseline.json`.
     # An investigate job is read only like a plan job: it works from `base_sha`, answers with `investigation.md`, and the
     # runner stores that as a session artifact of the run.
-    kind: Literal["implement", "plan", "preflight", "investigate", "shape"] = "implement"
+    kind: Literal["implement", "plan", "preflight", "investigate", "shape", "baseline"] = (
+        "implement"
+    )
     digest: dict | None = None
     base_sha: str | None = Field(default=None, pattern=r"^[0-9a-f]{7,64}$")
     # A shape job after the spec gate sent the spec back: revise the spec and open no new decisions.
