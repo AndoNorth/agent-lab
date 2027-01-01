@@ -78,6 +78,10 @@
 # `up` creates the network the stacks share (SFCT_NETWORK) when it is missing, and `down` removes that network again once
 # no container, running or stopped, is on it. An `ai-atm` made by hand with `docker network create` is left in place.
 #
+# `up` of an isolated copy records this checkout's path on the volume agent-lab-checkout<suffix>
+# (scripts/lib/stack-checkout.sh). `down` keeps it with the copy's other volumes, and the verify skill's prune-stale.sh
+# reads it to remove them once the checkout is deleted.
+#
 # Switching profile or either backend recreates the Temporal volume, so the run list never mixes histories
 # whose ticket ids and branches belong to different systems. It refuses while a run is still going,
 # unless --force is given.
@@ -103,6 +107,7 @@ SFCT_N8N_ENV_FILE="${SFCT_N8N_ENV_FILE:-$ROOT/stacks/n8n/.env}"
 SFCT_AGENT_ENV_FILE="${SFCT_AGENT_ENV_FILE:-$ROOT/stacks/ticket-agent/.env}"
 source "$ROOT/scripts/lib/env-names.sh"
 source "$ROOT/scripts/lib/stack-network.sh"
+source "$ROOT/scripts/lib/stack-checkout.sh"
 reject_old_env_names "$SFCT_N8N_ENV_FILE" "$SFCT_AGENT_ENV_FILE"
 STATE_FILE="$ROOT/stacks/.stack-state$SUFFIX"
 SFCT_WRAPPER_PORT="${SFCT_WRAPPER_PORT:-8100}"
@@ -438,6 +443,7 @@ case "$ACTION" in
     use_local_backends
     use_jira_tracker
     stack_network_create "$SFCT_NETWORK"
+    [ -z "$SUFFIX" ] || stack_checkout_record "$SUFFIX" "$ROOT"
     want="profile=$PROFILE_NAME
 tracker=$SFCT_TRACKER_BACKEND
 codehost=$SFCT_CODEHOST_BACKEND"

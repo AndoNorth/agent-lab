@@ -64,6 +64,7 @@ stacks/**                                   area=stacks-scripts verify=workflow
 scripts/**                                  area=stacks-scripts
 scripts/stack.sh                            verify=workflow
 scripts/lib/stack-network.sh                verify=workflow
+scripts/lib/stack-checkout.sh               verify=workflow
 scripts/check-ports.sh                      verify=ports
 scripts/check-ticket-agent.sh               verify=workflow
 scripts/seed-runs.sh                        verify=workflow

@@ -4,7 +4,7 @@
 
 - Stopping the isolated stack this skill started, through `scripts/stack.sh <profile> down`.
 - Stopping the web app (its whole process group) and the chrome-devtools-axi session.
-- Optionally removing the volumes of the copy (`--volumes`).
+- Optionally removing the volumes of the copy (`--volumes`), with the `agent-lab-checkout<suffix>` volume that records its checkout.
 - Keeping the evidence, always.
 
 ## How to get to it (user POV)
@@ -30,3 +30,4 @@ Afterwards `docker ps` shows no container of the suffix, and `$SFCT_VERIFY_EVIDE
   With no record it prints `cleanup: no stack started by this skill for <suffix>`, or `... exist but this skill did not start them, left alone`, and stops nothing.
 - The web app is stopped only when the pid in its pidfile is a process group leader that this skill started.
 - `--volumes` deletes the copy's database and Temporal history, so the next launch starts from nothing.
+- Without `--volumes` the volumes stay for the next launch. Once the checkout is deleted, `prune-stale.sh`, which every `launch.sh` runs, removes them.

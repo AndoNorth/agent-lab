@@ -384,6 +384,8 @@ export SFCT_N8N_URL=http://localhost:15678 SFCT_MOCK_ADMIN_DIRECT_URL=http://loc
 
 `./scripts/stack.sh mock down` with the same variables stops the copy and removes its network, which `up` created.
 Each network holds a subnet of Docker's address pools, so copies left up or stopped without `down` keep theirs, and enough of them stop a new copy from starting.
+`down` keeps the copy's volumes, and `up` records the checkout they belong to on one more volume, `agent-lab-checkout<suffix>`, which `down` keeps too.
+Once that checkout is deleted, the verify skill's `prune-stale.sh` removes a `-v<6 hex>` copy's volumes with it.
 
 ### Known limits of this slice
 
