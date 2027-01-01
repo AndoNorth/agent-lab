@@ -13,6 +13,7 @@ Each level goes deeper and links to the next, and a fact lives on one page that 
 
 [glossary.md](glossary.md) defines the project's own terms, so use it when a word could mean more than one thing.
 [diagrams/](diagrams/) holds the draw.io sources and exports that the pages above embed.
+[system-design/software-factory-alignment/](system-design/software-factory-alignment/README.md) holds the alignment report between this factory and two reference kits, with the handoff note.
 [scripts/README.md](../scripts/README.md) catalogues the scripts, and lives with them.
 
 ## Component READMEs
