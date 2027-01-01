@@ -1,8 +1,9 @@
 # The checkout an isolated copy of the stacks belongs to, recorded on an empty volume, agent-lab-checkout<suffix>.
-# `stack.sh up` records it and `stack.sh down` keeps it, as `down` keeps the copy's data volumes.
-# Docker Compose labels its volumes with the project but no working directory, and the suffix is a one-way hash of the
-# checkout path, so once a stopped copy's containers are gone this label is the only thing that says whose its volumes
-# are. prune-stale.sh of the verify skill reads it to remove the volumes of a checkout that was deleted.
+# `stack.sh up` records it and `stack.sh down` keeps it, as `down` keeps the copy's data volumes and built images.
+# Docker Compose labels its volumes and images with the project but no working directory, and the suffix is a one-way
+# hash of the checkout path, so once a stopped copy's containers are gone this label is the only thing that says whose
+# its volumes and images are. prune-stale.sh of the verify skill reads it to remove them once the checkout is deleted,
+# and removes the record last.
 # It is not a label on the compose volumes: Docker cannot relabel a volume, and Compose offers to recreate, losing its
 # data, every existing volume whose labels differ from its compose file.
 # Source this file, do not run it. scripts/test-prune-stale.sh tests it through prune-stale.sh.

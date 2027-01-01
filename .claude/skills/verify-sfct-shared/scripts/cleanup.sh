@@ -4,12 +4,12 @@
 # a project or a server this skill has no record of starting.
 # Usage: cleanup.sh [--keep-stack] [--volumes]
 #   --keep-stack  stop the browser and the web app only, leave the stacks up for the next run
-#   --volumes     also remove the volumes of the stack (its Temporal history, its n8n database and the bare repo) and
-#                 the volume that records its checkout. Without it they stay for the next launch, and once the checkout
-#                 is deleted prune-stale.sh, which every launch.sh runs, removes them
+#   --volumes     also remove the volumes of the stack (its Temporal history, its n8n database and the bare repo).
+#                 Without it they stay for the next launch. Either way the images the stack built and the volume that
+#                 records its checkout stay, and once the checkout is deleted prune-stale.sh, which every launch.sh
+#                 runs, removes what is left
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
-source "$SFCT_VERIFY_REPO_ROOT/scripts/lib/stack-checkout.sh"
 
 keep_stack=0 volumes=""
 for arg in "$@"; do
@@ -53,10 +53,10 @@ elif verify_stack_is_ours; then
 		rm -f "$SFCT_VERIFY_OWNED_FILE"
 		echo "cleanup: stopped the stacks of $SFCT_STACK_SUFFIX"
 		if [ -n "$volumes" ]; then
+			# Not the checkout record: without it nothing says whose the images left behind are, and they would never go.
 			for project in $(verify_projects); do
 				docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
 			done
-			stack_checkout_forget "$SFCT_STACK_SUFFIX"
 			echo "cleanup: removed the volumes of $(verify_projects | tr ' ' ',')"
 			# The key belongs to the n8n volume just removed, and only this suffix's file goes.
 			rm -f "$(verify_n8n_key_file)" "$(verify_n8n_mcp_token_file)" && echo "cleanup: removed the n8n API key file of $SFCT_STACK_SUFFIX"
