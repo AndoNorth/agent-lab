@@ -121,5 +121,6 @@ workspaces/**/*.md                          area=workspace-template verify=works
 .claude/skills/verify-sfct-shared/scripts/run.sh      verify=ports
 .claude/skills/verify-sfct-shared/scripts/cleanup.sh  verify=ports
 .claude/skills/verify-sfct-shared/scripts/prune-stale.sh verify=ports
+.claude/skills/verify-sfct-shared/scripts/session.sh verify=ports
 .claude/skills/verify-sfct-shared/lib/**              verify=web
 .claude/skills/verify-sfct-shared/playwright.config.ts verify=web
