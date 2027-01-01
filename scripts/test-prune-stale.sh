@@ -88,8 +88,8 @@ count() { # resources of a suffix still there
 
 make_stack "$gone" "$work/deleted-worktree"
 make_stack "$kept" "$work/worktree"
-# Stacks stopped by cleanup.sh without --volumes: their checkout deleted, still there, and deleted from before stack.sh
-# recorded it, when nothing says whose the volumes are.
+# Stacks stopped by cleanup.sh without --volumes, which leaves only their volumes: one whose checkout is deleted, one
+# whose checkout is still there, and one whose checkout is deleted but was never recorded, as by a stack.sh before it.
 make_stack "$downed" "$work/downed-worktree"
 make_stack "$parked" "$work/parked-worktree"
 make_stack "$unrecorded" "$work/unrecorded-worktree" unrecorded
