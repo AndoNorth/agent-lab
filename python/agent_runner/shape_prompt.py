@@ -5,6 +5,7 @@ workspace agent definition the session runs under.
 """
 
 from agent_runner.refusal import refusal_note
+from agent_runner.ticket_text import ticket_block
 
 _FORMAT = """Write these files into .factory/out/ with the Write tool, and write no other file:
 
@@ -113,7 +114,7 @@ def build_shape_prompt(
         "You are shaping a ticket into a spec, from the investigation in .factory/investigation.md, against the "
         f"repository in the current directory, which is checked out at commit {base_sha}. You may read it with "
         "Read, Glob and Grep, and you may write only the files under .factory/out. Do not write code.",
-        f"Ticket {ticket.get('key') or ticket.get('id')}: {ticket.get('title', '')}\n\n{ticket.get('body') or ''}".strip(),
+        ticket_block(ticket),
     ]
     if revise:
         parts.append(_REVISE)

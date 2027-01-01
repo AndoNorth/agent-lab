@@ -5,6 +5,7 @@ workspace agent definition the session runs under.
 """
 
 from agent_runner.refusal import refusal_note
+from agent_runner.ticket_text import ticket_block
 
 _FORMAT = """Write your findings to the file .factory/out/investigation.md with the Write tool, and write no other file.
 The file starts with a front matter block:
@@ -28,16 +29,13 @@ def build_investigate_prompt(
     feedback: str | None,
     errors: dict[str, list[str]] | None,
 ) -> str:
-    criteria = "\n".join(f"- {c}" for c in ticket.get("acceptance_criteria") or [])
     parts = [
         "You are investigating a ticket against the repository in the current directory, which is checked out at "
         f"commit {base_sha}. You may read it with Read, Glob and Grep, and the only file you may write is .factory/out/investigation.md. "
         "Do not write a plan or code. Report what the code does today and what the ticket would touch. "
         "The file .factory/in-flight.json lists the other runs in flight, read it before you answer.",
-        f"Ticket {ticket.get('key') or ticket.get('id')}: {ticket.get('title', '')}\n\n{ticket.get('body') or ''}".strip(),
+        ticket_block(ticket),
     ]
-    if criteria:
-        parts.append(f"Acceptance criteria:\n{criteria}")
     if feedback:
         parts.append(f"The reviewer sent the earlier findings back, address this:\n{feedback}")
     if errors:

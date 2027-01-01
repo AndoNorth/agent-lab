@@ -1,5 +1,7 @@
 import json
 
+from agent_runner.ticket_text import ticket_block
+
 _FORMAT = (
     'Reply with one JSON object and nothing else: {"outcome": "plan", "plan_md": "<markdown plan>", '
     '"confidence": "high" | "medium" | "low"}.'
@@ -27,14 +29,11 @@ def build_plan_prompt(
     answers: list[dict] | None,
     allow_questions: bool,
 ) -> str:
-    criteria = "\n".join(f"- {c}" for c in ticket.get("acceptance_criteria") or [])
     parts = [
         "You are planning a change to the repository in the current directory. You may read it "
         "with Read, Glob and Grep, and nothing else: do not edit any file. Write an implementation plan, not code.",
-        f"Ticket {ticket.get('key') or ticket.get('id')}: {ticket.get('title', '')}\n\n{ticket.get('body') or ''}".strip(),
+        ticket_block(ticket),
     ]
-    if criteria:
-        parts.append(f"Acceptance criteria:\n{criteria}")
     if files := digest.get("files"):
         parts.append("Files in the repository:\n" + "\n".join(f"- {f}" for f in files))
     if digest.get("readme"):

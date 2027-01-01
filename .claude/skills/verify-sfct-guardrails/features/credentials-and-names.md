@@ -7,6 +7,8 @@
 - The credential is passed inline to the publish step and never written to its config.
 - The runner refuses a Claude subscription token (`CLAUDE_CODE_OAUTH_TOKEN`).
 - The runner guard and the tool-call trace.
+- Ticket text is data: each of the four step prompts (investigate, shape, plan, implement) carries the framing sentence, then the ticket in a fenced block headed "untrusted text from the tracker", with a one-line capped title and hidden comments and characters shown as escapes.
+  This lowers the chance that a step obeys a ticket and is not a boundary: the boundaries are the read-only steps, the grants and the agent holding no credential.
 
 ## How to get to it (user POV)
 
