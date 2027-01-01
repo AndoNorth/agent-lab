@@ -200,11 +200,12 @@ if ! $SKIP_RUN; then
   check "the trace lists the tool calls, each with its arguments, and results with output" "$(jq -r '[.entries[] | select(.kind == "tool_call")] as $c | ($c | length) > 0 and all($c[]; .args != null and (.summary | length) > 0) and any(.entries[]; .kind == "tool_result")' <<<"$TRACE")"
   check "an edit is among the tool calls" "$(jq -r 'any(.entries[]; .kind == "tool_call" and (.category == "edit" or .category == "write"))' <<<"$TRACE")"
   # The edit check above passes a run whose edits to the tests went through while its edits to the source were refused, and
-  # such a run still opens a pull request, with the new tests and without the fix. Each implement row's tool_use counts the
-  # allow list's refusals over every call, where the trace keeps 500 entries. A row marked refused_partial ended before its
-  # result line named them, so it cannot show that no edit was refused.
+  # such a run still opens a pull request, with the new tests and without the fix. Each implement row's detail.tool_use counts
+  # the allow list's refusals over every call, where the trace keeps 500 entries. The run view has it under detail only: a
+  # top-level tool_use is on the rows of the run's end record (run.json), never in the view. A row marked refused_partial ended
+  # before its result line named them, so it cannot show that no edit was refused.
   REFUSED_EDITS="$(jq -r '[.steps[] | select(.step == "implement")] as $rows
-    | if ($rows | length) == 0 then ["no implement step"] else [$rows[] | .tool_use
+    | if ($rows | length) == 0 then ["no implement step"] else [$rows[] | .detail.tool_use
         | if . == null then "no tool use recorded" elif .refused_partial then "refusals not known"
           else .refused // {} | to_entries[] | select(.key | test("^allow:(Edit|MultiEdit|NotebookEdit|Write)$")) | "\(.key) \(.value)" end] end
     | join(", ")' <<<"$VIEW" || echo "the run view could not be read")"
