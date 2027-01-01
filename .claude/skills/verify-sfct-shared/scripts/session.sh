@@ -6,9 +6,9 @@
 #
 # Usage: session.sh [--dispatch [--real-claude]] [--backends local] [--seed] [--down]
 #   --dispatch, --real-claude, --backends local   passed to launch.sh, which reuses a copy this skill already started
-#   --seed   run scripts/seed-runs.sh once the copy answers, so the run list and the metrics have data. It raises the
-#            run-start cap of a copy this script starts to 50 an hour, which twelve runs need; a copy that is already
-#            up keeps its cap, so the seed fails there until a --down session has removed it
+#   --seed   run scripts/seed-runs.sh once the copy answers, so the run list and the metrics have data. It adds twelve
+#            runs, so it needs room for twelve run starts under the copy's cap of 50 an hour. It also cancels open runs
+#            and resets the mock tracker, so use it on a session started by hand, never on a saved start command
 #   --down   on stop also run cleanup.sh --volumes. Without it the containers and volumes stay, so the next start takes
 #            seconds and keeps the runs
 # Prints the web URL once it answers, then waits. It exits 0 on TERM, INT or HUP after stopping the web server, and
@@ -42,7 +42,6 @@ stop_session() {
 # Set before launch.sh starts, so a stop during a slow start still removes the web server that start made.
 trap 'echo "session: told to stop"; stop_session 0' TERM INT HUP
 
-[ "$seed" = 0 ] || export SFCT_RATE_CAP_PER_HOUR="${SFCT_RATE_CAP_PER_HOUR:-50}"
 "$S/launch.sh" --web "${launch_args[@]}" || { echo "session: launch.sh failed, nothing to watch" >&2; stop_session 1; }
 if [ "$seed" = 1 ]; then
 	"$SFCT_VERIFY_REPO_ROOT/scripts/seed-runs.sh" || { echo "session: seed-runs.sh failed" >&2; stop_session 1; }

@@ -116,12 +116,13 @@ $S/session.sh [--dispatch [--real-claude]] [--backends local] [--seed] [--down]
 
 - It runs `launch.sh --web` with the flags it was given, and reuses a copy this skill already started.
 - `--seed` runs `scripts/seed-runs.sh` once the copy answers, so the run list and the metrics have data.
-  It starts a new copy with a run-start cap of 50 an hour, which the twelve runs need; a copy that is already up keeps its cap, so seed after a `--down` stop.
+  It adds twelve runs, so it needs room for twelve run starts under the copy's cap of 50 an hour, and it cancels open runs and resets the mock tracker.
+  `--seed` and `--down` are for a session started by hand: a saved start command runs again after every idle stop, so leave them off it.
 - It prints `session: web <url>` once the page answers, then waits.
 - On TERM, INT or HUP it stops the web server through the pidfile `cleanup.sh` uses (never by name or port) and exits 0.
   The containers stay, so the next start takes seconds and keeps the runs. With `--down` it also runs `cleanup.sh --volumes`, which removes the containers, volumes and the copy's n8n key, and the runs with them.
 - If the web server or a container that ran at the start stops, it exits 1 and names it, after the same cleanup.
-  A launcher that restarts its command then brings the page back: the containers are reused and the web server starts again.
+  Without `--down`, a launcher that restarts its command then brings the page back: the containers are reused and the web server starts again. With `--down` the failure stop removes the copy, so the restart starts again from nothing.
 - It writes nothing outside the repository and the evidence directory, and prints no secret.
 
 Use it as the start command of any browser a person watches, for example a page opened with a saved start command:
