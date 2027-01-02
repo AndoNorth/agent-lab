@@ -2079,7 +2079,9 @@ def test_the_scope_is_a_real_transient_scope_the_sampler_reads_back_to_its_run(t
     sfct-<job_id>-<attempt>.scope, the name the sampler's `read_scopes` finds, and the pid file is the session's own."""
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
-    unit = "sfct-run-7-0123abcd-plan-1-beef"
+    # A run id of its own, so two suites starting together on one computer never ask systemd for the same unit.
+    run_id = f"run-7-{uuid.uuid4().hex[:8]}"
+    unit = f"sfct-{run_id}-plan-1-beef"
     inner = "echo $$ > pid; cat /proc/self/cgroup > cgroup"
 
     done = subprocess.run(
@@ -2088,5 +2090,17 @@ def test_the_scope_is_a_real_transient_scope_the_sampler_reads_back_to_its_run(t
 
     assert done.returncode == 0, done.stderr
     assert (sandbox / "cgroup").read_text().strip().endswith(f"/{unit}.scope")
-    assert run_id_of_scope(f"{unit}.scope") == "run-7-0123abcd"
+    assert run_id_of_scope(f"{unit}.scope") == run_id
     assert (sandbox / "pid").read_text().strip().isdigit()
+
+
+async def test_a_preflight_that_dies_names_the_error_the_launcher_left(tmp_path):
+    """Intent: a scope systemd refuses fails a run's first hc job, the preflight, and the launcher's message in the
+    sandbox's stderr file must reach the run page as the session path's does."""
+    fake = FakeHc(exit_code=None, alive=False)
+    h = harness(fake)
+
+    out = await h.run(preflight_input(tmp_path))
+
+    assert out.outcome == "failed"
+    assert out.failure.message == "the preflight ended without a result: claude: some error"

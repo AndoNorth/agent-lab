@@ -736,8 +736,15 @@ class HcDispatchHarness:
             await self._rx(f"cat {d}/out 2>/dev/null || true", step="read the preflight")
         ).decode(errors="replace")
         if died:
+            # A launcher that failed (a scope systemd refused) leaves its message here, not in the script's `out`.
+            tail = await self._rx(
+                f"tail -c {ERROR_TAIL} {d}/stderr 2>/dev/null || true", step="read stderr"
+            )
+            message = tail.decode(errors="replace").strip()
             return _failed(
-                "harness_error", "the preflight ended without a result", log_tail=text[-1500:]
+                "harness_error",
+                "the preflight ended without a result" + (f": {message}" if message else ""),
+                log_tail=text[-1500:],
             )
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
         if code == "0":
