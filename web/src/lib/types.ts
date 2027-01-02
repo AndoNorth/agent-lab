@@ -515,3 +515,44 @@ export interface TicketView {
   group?: string
   sprint?: string
 }
+
+/** One number as the metrics API answers it. `partial` means part of what it covers has no data, so it reads as missing and never as zero. */
+export interface Metric<T = number> {
+  value: T | null
+  unit: string
+  better: 'up' | 'down' | 'neither'
+  source: string
+  partial: boolean
+}
+
+/** A step row of `GET /webhook/run-metrics`, the same step rows the run view holds, as the metrics index stored them. */
+export interface MetricsStep {
+  step: Step
+  iteration: number
+  status: StepStatus
+  attempts: number
+  started_at: string | null
+  duration_ms: number | null
+  tokens: number
+  cost_usd: number
+  last_error: string | null
+  job_id: string | null
+  ledger_input_tokens: number | null
+  ledger_output_tokens: number | null
+}
+
+/** `GET /webhook/run-metrics?id=`: one run from the metrics index, or from its live view when the run is in flight. */
+export interface RunMetrics {
+  run_id: string
+  outcome: string
+  source: 'run_json' | 'step_rows'
+  recorded_at: string | null
+  steps: MetricsStep[]
+  gate_waits: { step: Step; iteration: number; duration_ms: number }[]
+  tokens: Metric
+  cost_usd: Metric
+  ledger: { input_tokens: Metric; output_tokens: Metric } | null
+  /** Not served yet: the resource peak is a later story, and the sampler reads `offline` until it is. */
+  resource_peak: unknown
+  sampler: string
+}

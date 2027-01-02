@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { canCancel } from '@/lib/actions'
-import { useRun } from '@/lib/queries'
+import { useRun, useRunMetrics } from '@/lib/queries'
 import { formatDuration } from '@/lib/format'
 import { runTimes, STEP_LABELS } from '@/lib/steps'
 import type { RunView } from '@/lib/types'
 import { useNarrow } from '@/lib/useNarrow'
 import { ActionPanel } from './ActionPanel'
 import { ArtifactsPanel } from './ArtifactsPanel'
+import { BreakdownPanel } from './BreakdownPanel'
 import { CancelRun } from './CancelRun'
 import { CiPanel } from './CiPanel'
 import { GuardrailPanel, PauseRun } from './GuardrailPanel'
@@ -54,11 +55,26 @@ export function RunPage() {
   const { id = '' } = useParams()
   const run = useRun(id)
   const narrow = useNarrow()
+  const gone = run.error instanceof ApiError && run.error.status === 404
+  // A run whose workflow is gone answers 404 here, but an ended one is still in the metrics index.
+  const metrics = useRunMetrics(id, run.isError && !run.data && gone)
 
   if (run.isPending) return <p className="text-muted-foreground">Loading run...</p>
 
   if (run.isError && !run.data) {
-    const notFound = run.error instanceof ApiError && run.error.status === 404
+    const notFound = gone
+    if (notFound && metrics.data) {
+      return (
+        <div className="flex flex-col gap-4">
+          <Breadcrumb current={id} />
+          <h1 className="text-[15px] font-bold">{id}</h1>
+          <p role="status" className="text-[11px] text-muted-foreground">
+            This run has ended and its workflow is gone, so only its recorded steps are shown.
+          </p>
+          <BreakdownPanel source={metrics.data} />
+        </div>
+      )
+    }
     return (
       <div className="flex flex-col gap-4">
         <Breadcrumb current={id} />
@@ -182,6 +198,8 @@ export function RunPage() {
               budgetStopped={view.state === 'BUDGET_EXCEEDED'}
             />
           ) : null}
+
+          <BreakdownPanel source={view} />
 
           <UsagePanel view={view} />
 

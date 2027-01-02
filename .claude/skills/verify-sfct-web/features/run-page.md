@@ -9,6 +9,7 @@
 - Approve the merge request: the run ends COMPLETED, and the result links the pull request.
 - Step state and spend shown while the run goes.
 - The header totals: `Agent worked` (every step except the gates and answers) and `Waited on a person` (approve plan, review MR, answer).
+- The breakdown panel under the timeline: time, token and cost bars by step, naming the largest step of each; the time bar's waiting part (hatched) equals the header's `Waited on a person`.
 
 ## How to get to it (user POV)
 

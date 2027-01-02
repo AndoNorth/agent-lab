@@ -9,6 +9,7 @@ import type {
   FigureNote,
   GateAction,
   Preset,
+  RunMetrics,
   RunState,
   RunSummary,
   RunView,
@@ -151,6 +152,16 @@ export function useRun(id: string) {
     retry: retryNetworkErrors,
     refetchInterval: (query) =>
       query.state.data && isTerminal(query.state.data.state) ? false : 2000,
+  })
+}
+
+/** A run's metrics, read once: the run page asks only when the run view is gone, and the answer of an ended run does not change. */
+export function useRunMetrics(id: string, enabled = true) {
+  return useQuery<RunMetrics>({
+    queryKey: ['run-metrics', id],
+    queryFn: () => api.runMetrics(id),
+    enabled,
+    retry: retryNetworkErrors,
   })
 }
 

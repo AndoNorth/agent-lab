@@ -11,6 +11,7 @@ import type {
   Preset,
   Profile,
   Rate,
+  RunMetrics,
   RunState,
   RunSummary,
   RunSync,
@@ -107,6 +108,9 @@ export const api = {
     }),
   runs: () => request<RunSummary[]>('/webhook/runs'),
   run: (id: string) => request<RunView>(`/webhook/run?id=${encodeURIComponent(id)}`),
+  /** One run from the metrics index. It answers for an ended run whose workflow is gone, where `run` answers 404. */
+  runMetrics: (id: string) =>
+    request<RunMetrics>(`/webhook/run-metrics?id=${encodeURIComponent(id)}`),
   runTrace: (id: string, step: string, iteration: number) =>
     request<{ entries: TraceEntry[] }>(
       `/webhook/run-trace?id=${encodeURIComponent(id)}&step=${encodeURIComponent(step)}&iteration=${iteration}`,

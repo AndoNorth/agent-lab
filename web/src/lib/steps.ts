@@ -55,7 +55,7 @@ export function stepPosition(step: Step): string {
 }
 
 // Steps where the run waits on a person: a gate, or the answer to a question the agent asked.
-const WAITING: Step[] = [
+export const WAITING: Step[] = [
   'approve_investigation',
   'answer_decisions',
   'approve_spec',
