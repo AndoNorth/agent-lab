@@ -16,5 +16,6 @@ The map of what `verify-sfct-web` proves.
 | The Tracker and MR strip on a GitLab merge request | [tracker-strip-gitlab.md](tracker-strip-gitlab.md) |
 | A read-only tracker (JIRA) | [read-only-tracker.md](read-only-tracker.md) |
 | A ticket by someone outside the repo (refused) | [refused-ticket.md](refused-ticket.md) |
+| Border colours: a colour utility wins over the default border colour, and a plain border keeps it | the test "Border colours" in `verify.spec.ts` |
 
 Cross-cutting checks in every journey: no console error, no failed request, no horizontal scroll at 390px.
