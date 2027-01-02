@@ -62,11 +62,11 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 3. Tar the working files into the worktree, skipping symlinks.
 4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.
 5. Start `claude -p` through `hc run --bg`, which reads the file into the child environment and deletes it first.
-   `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` point Claude Code's own state for the session (`.claude.json`, its backups, synced account settings, project memory, the session folders and its temp folder) at `.claude-session/` in the worktree, so none of it is left in the lab user's home or `/tmp`.
-   With Bash on, `TMPDIR` points there too, because the bubblewrap sandbox makes its sockets under it. That sandbox still leaves an empty file or folder in the lab user's home for each shell startup file and credential store it masks that was not there, such as `~/.bash_profile`, `~/.gitconfig`, `~/.npmrc` and `~/.config/gh`.
+   `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_TMPDIR` point Claude Code's own state for the session (`.claude.json`, its backups, synced account settings, project memory and the session folders) at `.claude-session/` in the worktree, and its temp folder at `${TMPDIR:-/tmp}/<session name>`, a folder the session creates with a plain `mkdir` (it fails if the folder already exists, since other local users can write there) and that clean-up removes. The temp folder is not under the worktree because its bubblewrap bridge sockets need a short path: a unix socket path is cut at 107 bytes. None of it is left in the lab user's home or `/tmp` afterwards.
+   With Bash on, `TMPDIR` points at that temp folder too, because the bubblewrap sandbox makes its sockets under it. That sandbox still leaves an empty file or folder in the lab user's home for each shell startup file and credential store it masks that was not there, such as `~/.bash_profile`, `~/.gitconfig`, `~/.npmrc` and `~/.config/gh`.
    An empty `~/.bash_profile` stops a login shell of the lab user from reading `~/.profile`. `hc` runs its commands from its own server, which no login shell starts.
 6. Wait with a `timeout` wrapper and a `kill -0` liveness probe on a pid file.
-7. Tar the result back, skipping symlinks, and remove the worktree and any staged file.
+7. Tar the result back, skipping symlinks, and remove the worktree, the session's temp folder and any staged file.
 
 `claude` writes `--output-format stream-json --verbose` events to a file on the core.
 The harness reads that file after the session and replays it into the run trace, so the run view shows each tool call and the tool count.
@@ -81,7 +81,7 @@ A bare `Edit,Write` approval would let a session change any file the lab user ca
 Claude Code applies that rule to Write and to the output redirect of a listed command as well, and takes its `./` path from the session's folder, the sandbox root.
 `--disallowedTools` refuses Read, Glob and Grep under `/proc`, where the session's own environment holds the token, in `$XDG_RUNTIME_DIR`, where every job's token and prompt wait until that job's session starts, and in the lab user's credential stores: `~/.ssh`, `~/.gnupg`, `~/.claude`, `~/.claude.json`, `~/.config`, `~/.local`, `~/.netrc`, `~/.git-credentials`, `~/.aws`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.pypirc` and the shell histories (`DENIED_READS` in `hc_dispatch.py`).
 The session's shell fills in `$XDG_RUNTIME_DIR`, because only the lab host knows where it is.
-It also refuses every worktree's `.claude-session/`, its own included, which holds what `~/.claude` held before.
+It also refuses every worktree's `.claude-session/`, its own included, which holds what `~/.claude` held before, and every session's temp folder under the lab user's temp folder (`sfct-*`).
 The rest of the home folder stays readable, because the sandbox is under `~/.lab/worktrees` and a deny rule wins over every allow rule, so a rule for the whole home folder would refuse the session its own files.
 The token is never in argv, logs, exceptions, results or Temporal history, and a per-job redactor scrubs the whole job result.
 

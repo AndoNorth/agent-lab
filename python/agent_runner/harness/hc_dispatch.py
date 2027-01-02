@@ -620,7 +620,8 @@ class HcDispatchHarness:
         # project and local settings load, the token is required (never a fallback to the user's login), and the
         # lab-side `timeout` ends a session the runner can no longer reach.
         # With SCRUB, claude makes its sandbox's sockets and a claude-<uid> folder under TMPDIR rather than
-        # CLAUDE_CODE_TMPDIR, so TMPDIR points into the sandbox too, and so does the tests' own temp folder. It also
+        # CLAUDE_CODE_TMPDIR, so TMPDIR points at the session's own temp folder too (`$C`, see SESSION_TMP), and so
+        # does the tests' own temp folder. It also
         # leaves empty files and folders in the lab user's home for the credential stores its sandbox masks.
         bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$C"; ' if bash else ""
         session = (
@@ -628,7 +629,10 @@ class HcDispatchHarness:
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
-            f'S="$PWD/{SESSION_STATE}"; TB="{SESSION_TMP}"; C="$TB/{n}"; (umask 077; mkdir -p "$S/config" "$C"); '
+            f'S="$PWD/{SESSION_STATE}"; TB="{SESSION_TMP}"; C="$TB/{n}"; '
+            # The temp folder is in a folder other local users can write to, and its name is in `ps`: a plain mkdir
+            # refuses a folder someone made first, where `mkdir -p` would accept it.
+            f'(umask 077; mkdir -p "$S/config" && mkdir "$C") || {{ echo "the session temp folder could not be created" >&2; echo 1 > exitcode; exit 1; }}; '
             'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$C"; '
             f"{bash_env}"
             f"{nix_step}"

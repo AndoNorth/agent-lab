@@ -1151,6 +1151,8 @@ class LabHost(FakeHc):
         self.runtime.mkdir(parents=True, mode=0o700)
         self.session_dir = root / "session"
         self.session_dir.mkdir()
+        self.temp = root / "tmp"
+        self.temp.mkdir()
         self.bin = root / "bin"
         self.bin.mkdir()
         for name, body in (
@@ -1167,6 +1169,7 @@ class LabHost(FakeHc):
             "HOME": LAB_HOME,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "XDG_RUNTIME_DIR": str(self.runtime),
+            "TMPDIR": str(self.temp),
         }
         run = subprocess.run(
             ["sh", "-c", script], input=stdin, env=env, cwd=cwd, capture_output=True, check=True
@@ -1345,14 +1348,15 @@ async def test_a_session_may_edit_and_write_only_under_its_work_project(tmp_path
 async def test_a_session_may_not_read_its_own_or_another_runs_claude_code_state(tmp_path):
     """Intent: moving Claude Code's state from ~/.claude into the sandbox keeps it as unreadable to the session as it
     was there, for its own session and for a run beside it."""
-    sandbox, rules = await sandbox_and_denied_reads(tmp_path)
+    host = LabHost(tmp_path / "lab")
+    sandbox, rules = await sandbox_and_denied_reads(tmp_path, host)
     beside = f"{LAB_HOME}/.lab/worktrees/run-8-89abcdef/plan-1-0123"
 
     for path in (
         f"{sandbox}/.claude-session/config/.claude.json",
         f"{sandbox}/.claude-session/config/backups/.claude.json.backup.1798648377533",
         f"{beside}/.claude-session/config/policy-limits.json",
-        "/tmp/sfct-89abcdef-plan-1-0123/claude-1000",
+        f"{host.temp}/sfct-89abcdef-plan-1-0123/claude-1000",
     ):
         assert any(refuses(r, path) for r in rules), path
 
@@ -2120,3 +2124,25 @@ async def test_claudes_temp_folder_is_short_enough_for_its_bridge_sockets(tmp_pa
     assert 'TB="${TMPDIR:-/tmp}"' in script
     folder = re.search(r'C="\$TB/(\S+?)"', script).group(1)
     assert len(f"/tmp/{folder}/claude-1000") <= 70
+
+
+async def test_a_session_refuses_a_temp_folder_someone_made_first(tmp_path, monkeypatch):
+    """Intent: the session's temp folder is in a folder other local users can write to, with its name in `ps`. A
+    folder already there was not made by this session, so the session must end instead of using it."""
+    attempt = uuid.UUID(int=0xBEEF << 112)
+    monkeypatch.setattr(hc_dispatch.uuid, "uuid4", lambda: attempt)
+    host = LabHost(tmp_path / "lab")
+    planted = host.temp / f"sfct-3f9a1c2b-implement-1-{attempt.hex[:4]}"
+    planted.mkdir()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-7-3f9a1c2b", "run-7-3f9a1c2b-implement-1"
+
+    with pytest.raises(
+        subprocess.CalledProcessError
+    ) as ended:  # the session shell exits 1 before claude starts
+        await harness(host).run(inp)
+
+    assert ended.value.returncode == 1
+    assert (host.session_dir / "exitcode").read_text().strip() == "1"
+    assert b"could not be created" in ended.value.stderr
+    assert not (host.session_dir / "argv").exists()
