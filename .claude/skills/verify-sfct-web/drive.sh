@@ -110,6 +110,8 @@ axi_shot completed
 axi_click 'nav[aria-label=Main] a[href="/runs"]'
 axi_wait_for "location.pathname === '/runs'"
 axi_wait_for "document.body.textContent.includes('$run_id')"
+# The list shows the run from its cached read until the next poll lands, so wait for the row to say Completed.
+axi_wait_for "[...document.querySelectorAll('ul[aria-label=Runs] a')].some((a) => a.textContent.includes('$run_id') && a.textContent.includes('Completed'))"
 axi_check "the run is listed as Completed" "$(axi_js "[...document.querySelectorAll('ul[aria-label=Runs] a')].find((a) => a.textContent.includes('$run_id')).textContent.includes('Completed')")" "true"
 axi_shot run-list
 
