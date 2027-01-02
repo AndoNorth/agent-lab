@@ -22,7 +22,7 @@ source "$here/../verify-sfct-shared/scripts/env.sh"
 source "$here/lib.sh"
 [ -n "$runner" ] && [ -n "$host" ] || { echo "verify: no agent-runner or dispatch-host container for $SFCT_STACK_SUFFIX" >&2; exit 1; }
 
-API=/tmp/sfct-scripted-api
+API=/tmp/scripted-api-stand-in
 PORT=8765
 api_down() { on_host sh -c "[ -s $API/pid ] && kill \"\$(cat $API/pid)\" 2>/dev/null; rm -f $API/pid; true"; }
 # The API keeps the one session's state, so each job gets a fresh one.
