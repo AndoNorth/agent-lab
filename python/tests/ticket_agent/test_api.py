@@ -859,6 +859,43 @@ def test_the_sampler_posts_a_report_and_the_resources_route_answers_it(client, m
     assert client.get("/metrics/resources?by=pod", headers=HEADERS).status_code == 422
 
 
+def test_a_runs_metrics_carry_the_sampled_peak_and_it_is_null_for_a_run_with_no_samples(
+    client, service, metrics
+):
+    """#293: the run metrics peak is the `by=run` peak of the same run, for a run in flight."""
+    view = RunView(RUN, RunState.AWAITING_PLAN_APPROVAL, new_budget("200k"))
+    service.views[RUN] = view
+    before = client.get(f"/runs/{RUN}/metrics", headers=HEADERS).json()
+    body = {
+        "at": time.time(),
+        "host": {"method": "proc", "cpu_pct": 25.0, "mem_bytes": 2**30, "mem_total_bytes": 2**33},
+        "scopes": [
+            {
+                "scope": f"sfct-{RUN}-plan-1-9f3e.scope",
+                "run_id": RUN,
+                "method": "scope",
+                "cpu_pct": 5.0,
+                "mem_bytes": 2**28,
+            }
+        ],
+    }
+    client.post("/metrics/samples", json=body, headers=HEADERS)
+
+    after = client.get(f"/runs/{RUN}/metrics", headers=HEADERS).json()
+    by_run = client.get("/metrics/resources?window=1h&by=run", headers=HEADERS).json()["runs"][0]
+
+    assert before["resource_peak"] is None and before["sampler"] == "offline"
+    assert after["sampler"] == "online"
+    assert (
+        after["resource_peak"]["cpu_pct"]["value"],
+        after["resource_peak"]["mem_bytes"]["value"],
+    ) == (
+        by_run["peak"]["cpu_pct"],
+        by_run["peak"]["mem_bytes"],
+    )
+    assert after["resource_peak"]["methods"] == ["scope"]
+
+
 def test_the_latest_snapshot_answers_by_both_paths_and_is_a_404_before_one_exists(
     client, metrics, tmp_path
 ):

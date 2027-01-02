@@ -26,6 +26,33 @@ beforeEach(() => {
 const metrics = metricsAnswer as unknown as RunMetrics
 
 describe('RunPage', () => {
+  it("shows a live run's sampled peak, read from its run metrics", async () => {
+    vi.mocked(api.run).mockResolvedValue(runView())
+    vi.mocked(api.runMetrics).mockResolvedValue({
+      ...metrics,
+      resource_peak: {
+        cpu_pct: {
+          value: 12.5,
+          unit: 'percent',
+          better: 'down',
+          source: 'sampler',
+          partial: false,
+        },
+        mem_bytes: {
+          value: 3 * 1024 ** 2,
+          unit: 'bytes',
+          better: 'down',
+          source: 'sampler',
+          partial: false,
+        },
+        methods: ['workdir'],
+      },
+    })
+    renderAt('/runs/run-2-aaaaaaaa')
+
+    expect(await screen.findByTestId('breakdown-peak')).toHaveTextContent('12.5% CPU, 3.0 MiB')
+  })
+
   it('renders a completed run', async () => {
     vi.mocked(api.run).mockResolvedValue(runView())
     renderAt('/runs/run-2-aaaaaaaa')

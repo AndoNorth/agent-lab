@@ -9,6 +9,7 @@ import type {
   FigureNote,
   GateAction,
   Preset,
+  ResourcePeak,
   RunMetrics,
   RunState,
   RunSummary,
@@ -162,6 +163,21 @@ export function useRunMetrics(id: string, enabled = true) {
     queryFn: () => api.runMetrics(id),
     enabled,
     staleTime: Infinity,
+    retry: retryNetworkErrors,
+  })
+}
+
+/** A run's sampled CPU and memory peak. A run in flight is re-read, since its peak can still rise. */
+export function useRunPeak(id: string, state: RunState | undefined) {
+  const inFlight = state !== undefined && !isTerminal(state)
+  return useQuery<RunMetrics, Error, ResourcePeak | null>({
+    queryKey: ['run-peak', id],
+    queryFn: () => api.runMetrics(id),
+    // Asked only once the run view exists: a run whose workflow is gone is read through useRunMetrics.
+    enabled: state !== undefined,
+    select: (answer) => answer?.resource_peak ?? null,
+    refetchInterval: inFlight ? 15_000 : false,
+    staleTime: inFlight ? 0 : Infinity,
     retry: retryNetworkErrors,
   })
 }

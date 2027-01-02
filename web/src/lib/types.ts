@@ -554,7 +554,15 @@ export interface RunMetrics {
   tokens: Metric
   cost_usd: Metric
   ledger: { input_tokens: Metric; output_tokens: Metric } | null
-  /** Not served yet: the resource peak is a later story, and the sampler reads `offline` until it is. */
-  resource_peak: unknown
-  sampler: string
+  /** The peak CPU and memory of the run's sampled scopes, or null when the sampler stored none for it. */
+  resource_peak: ResourcePeak | null
+  /** `online` while the host sampler has reported within the last minute. */
+  sampler: 'online' | 'offline'
+}
+
+export interface ResourcePeak {
+  cpu_pct: Metric
+  mem_bytes: Metric
+  /** How the sampler measured it: `scope` for a systemd scope, `workdir` for processes working in the run's folder. */
+  methods: string[]
 }

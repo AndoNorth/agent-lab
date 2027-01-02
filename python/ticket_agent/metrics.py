@@ -885,7 +885,7 @@ def run_answer(
         }
         if ledger_in or ledger_out
         else None,
-        # The host sampler is a later story: until it reports, a run has no resource peak.
+        # The API layer fills these from the host sampler's samples, which this module does not read.
         "resource_peak": None,
         "sampler": "offline",
     }
