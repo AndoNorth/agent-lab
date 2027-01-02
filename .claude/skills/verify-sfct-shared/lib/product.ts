@@ -151,16 +151,25 @@ export async function whileSampling(runId: string, body: () => Promise<void>): P
 		"uv",
 		["run", "--frozen", "python", "-m", "ticket_agent.sampler", "--worktrees", root, "--claude-logs", join(root, "no-claude-logs"), "--interval", "2"],
 		{
-			cwd: resolve(process.cwd(), "python"),
+			cwd: resolve(import.meta.dirname, "../../../../python"),
 			env: { ...process.env, SFCT_WRAPPER_URL: `http://localhost:${process.env.SFCT_WRAPPER_PORT}` },
 			stdio: "ignore",
 		},
 	);
-	try {
-		await body();
-	} finally {
+	const stop = (): void => {
 		busy.kill("SIGKILL");
 		sampler.kill("SIGTERM");
+	};
+	// The busy loop pins a CPU core, so it must not outlive a worker that a timeout or a crash ends before `finally` runs.
+	process.once("exit", stop);
+	const failed = new Promise<never>((_, reject) => {
+		for (const child of [busy, sampler]) child.once("error", (err) => reject(new Error(`could not start ${child.spawnargs[0]}: ${err.message}`)));
+	});
+	try {
+		await Promise.race([body(), failed]);
+	} finally {
+		process.off("exit", stop);
+		stop();
 		rmSync(root, { recursive: true, force: true });
 	}
 }

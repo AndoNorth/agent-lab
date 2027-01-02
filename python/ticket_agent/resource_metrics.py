@@ -185,10 +185,11 @@ def sampler_state(store: MetricsStore) -> tuple[float | None, bool]:
 def run_resources(store: MetricsStore, run_id: str, ended: bool) -> dict:
     """A run's `resource_peak` and the `sampler` state, for `GET /runs/{run_id}/metrics`.
 
-    The peak is built as `by=run` builds it: each scope's maximum in a 15 s slot, summed across the run's scopes in that
-    slot, then the highest slot for CPU and for memory. Hours whose raw samples were pruned come from the rollups, so a
-    run older than the raw retention keeps a peak at the coarser hourly slots. A run in flight is `partial` while the
-    sampler is offline, since readings after the last report are missing; an ended run's peak is whole.
+    The peak is built as `by=run` builds it for `window=1h`: each scope's maximum in a 15 s slot, summed across the run's
+    scopes in that slot, then the highest slot for CPU and for memory. `by=run` at 24h or longer uses coarser slots and
+    can answer higher. Hours whose raw samples were pruned come from the rollups, at hourly slots. A run in flight is
+    `partial` while the sampler is offline, since readings after the last report are missing. An ended run's peak is never
+    marked partial, even when the sampler missed part of its span.
     """
     _, online = sampler_state(store)
     raw = store.rows("SELECT * FROM samples WHERE run_id = ? ORDER BY ts", (run_id,))

@@ -190,6 +190,8 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 			ev.check("the peak line names the sampling method", text.includes("Sampled by workdir"), true);
 			expect(api.resource_peak?.cpu_pct.value).toBeGreaterThan(0);
 			ev.check("the CPU on the page is the API's peak, to one decimal", text.includes(`${api.resource_peak?.cpu_pct.value.toFixed(1)}% CPU`), true);
+			const mib = (api.resource_peak?.mem_bytes.value ?? 0) / 1024 ** 2;
+			ev.check("the memory on the page is the API's mem_bytes, in MiB", text.includes(`${mib.toFixed(1)} MiB`) || text.includes(`${Math.round(mib)} MiB`), true);
 			await ev.shot(page, "run-peak", { fullPage: true });
 		});
 	});
