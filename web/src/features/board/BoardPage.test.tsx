@@ -39,7 +39,16 @@ beforeEach(() => {
   vi.resetAllMocks()
   restoreDefaults(api as never)
   vi.mocked(api.tickets).mockResolvedValue([ticket('HOOK-101'), ticket('HOOK-102')])
-  vi.mocked(api.runs).mockResolvedValue([waiting])
+  vi.mocked(api.runs).mockResolvedValue([
+    waiting,
+    {
+      ...waiting,
+      run_id: 'run-HOOK-103-bbbbbbbb',
+      ticket_id: 'HOOK-103',
+      ticket_key: 'HOOK-103',
+      state: 'RUNNING',
+    },
+  ])
 })
 
 describe('BoardPage', () => {
