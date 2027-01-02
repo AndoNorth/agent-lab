@@ -137,6 +137,17 @@ export async function cancelOpenRuns(): Promise<void> {
 export const runMetrics = (id: string): Promise<{ resource_peak: { cpu_pct: { value: number }; mem_bytes: { value: number }; methods: string[] } | null; sampler: string }> =>
 	getJson(`${base()}/webhook/run-metrics?id=${encodeURIComponent(id)}`);
 
+/** `GET /metrics/resources?by=run` on the copy's wrapper, which no n8n webhook serves: each run's own peak. */
+export async function runPeakByRun(runId: string): Promise<{ cpu_pct: number; mem_bytes: number } | undefined> {
+	const res = await fetch(`http://localhost:${process.env.SFCT_WRAPPER_PORT}/metrics/resources?window=1h&by=run`, {
+		headers: { "X-Integration-Key": process.env.SFCT_INTEGRATION_KEY as string },
+		signal: AbortSignal.timeout(30_000),
+	});
+	if (!res.ok) throw new Error(`GET /metrics/resources answered ${res.status}`);
+	const body = (await res.json()) as { runs: { run_id: string; peak: { cpu_pct: number; mem_bytes: number } }[] };
+	return body.runs.find((r) => r.run_id === runId)?.peak;
+}
+
 /**
  * Runs `body` while the real host sampler reports to this copy's wrapper and a real process works in a folder named
  * for the run under the sampler's worktree root, as the factory's runs do. The sampler, the process and the folder are

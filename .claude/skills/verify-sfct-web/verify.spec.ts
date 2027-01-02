@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runMetrics, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runMetrics, runPeakByRun, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -183,6 +183,7 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 			ev.json("run-metrics-with-peak", api);
 			ev.check("the sampler is online on the run metrics", api.sampler, "online");
 			ev.check("the process is sampled by its folder", api.resource_peak?.methods, ["workdir"]);
+			ev.check("the run metrics peak equals /metrics/resources?by=run for the run", { cpu_pct: api.resource_peak?.cpu_pct.value, mem_bytes: api.resource_peak?.mem_bytes.value }, await runPeakByRun(runId));
 			await page.reload();
 			const peak = page.getByTestId("breakdown-peak");
 			await expect(peak).toBeVisible();
