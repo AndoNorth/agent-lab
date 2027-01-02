@@ -22,7 +22,10 @@ function watch(page: Page): void {
 
 // Polls the product's API, the second view beside the page, until the run is in the state.
 async function apiReaches(runId: string, state: string, seconds = 90) {
-	await expect.poll(async () => (await runView(runId)).state, { timeout: seconds * 1000, intervals: [1000] }).toBe(state);
+	// The API answers 503 while Temporal cannot be reached for a moment, as it can around a cancel; that is not a state yet.
+	await expect
+		.poll(async () => (await runView(runId).catch((err: Error) => (/answered 503$/.test(err.message) ? { state: "unreachable" } : Promise.reject(err)))).state, { timeout: seconds * 1000, intervals: [1000] })
+		.toBe(state);
 	return runView(runId);
 }
 
