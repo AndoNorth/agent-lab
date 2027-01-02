@@ -195,7 +195,7 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 	});
 
 	await ev.step("The run list shows the run, and its filter finds it", async () => {
-		await page.getByRole("link", { name: "Runs", exact: true }).click();
+		await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Runs", exact: true }).click();
 		await expect(page).toHaveURL(/\/runs$/);
 		const row = page.getByRole("link").filter({ hasText: runId });
 		await expect(row).toBeVisible();
