@@ -183,16 +183,33 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 			ev.json("run-metrics-with-peak", api);
 			ev.check("the sampler is online on the run metrics", api.sampler, "online");
 			ev.check("the process is sampled by its folder", api.resource_peak?.methods, ["workdir"]);
-			ev.check("the run metrics peak equals /metrics/resources?by=run for the run", { cpu_pct: api.resource_peak?.cpu_pct.value, mem_bytes: api.resource_peak?.mem_bytes.value }, await runPeakByRun(runId));
+			// A read of each with no sample landing between them: the sampler keeps reporting, so retry until they are consecutive.
+			const same = { run: api.resource_peak, byRun: await runPeakByRun(runId) };
+			await expect
+				.poll(async () => {
+					const before = (await runMetrics(runId)).resource_peak;
+					const byRun = await runPeakByRun(runId);
+					const later = (await runMetrics(runId)).resource_peak;
+					same.run = before;
+					same.byRun = byRun;
+					return before?.cpu_pct.value === later?.cpu_pct.value && before?.mem_bytes.value === later?.mem_bytes.value;
+				}, { timeout: 30_000, intervals: [500] })
+				.toBe(true);
+			ev.check("the run metrics peak equals /metrics/resources?by=run for the run", { cpu_pct: same.run?.cpu_pct.value, mem_bytes: same.run?.mem_bytes.value }, same.byRun);
 			await page.reload();
 			const peak = page.getByTestId("breakdown-peak");
 			await expect(peak).toBeVisible();
 			const text = (await peak.textContent()) ?? "";
 			ev.check("the peak line names the sampling method", text.includes("Sampled by workdir"), true);
 			expect(api.resource_peak?.cpu_pct.value).toBeGreaterThan(0);
-			ev.check("the CPU on the page is the API's peak, to one decimal", text.includes(`${api.resource_peak?.cpu_pct.value.toFixed(1)}% CPU`), true);
-			const mib = (api.resource_peak?.mem_bytes.value ?? 0) / 1024 ** 2;
-			ev.check("the memory on the page is the API's mem_bytes, in MiB", text.includes(`${mib.toFixed(1)} MiB`) || text.includes(`${Math.round(mib)} MiB`), true);
+			// The sampler keeps reporting, so the peak can rise between reads: the page's value lies between the API's read
+			// before the reload and its read after it, both monotone.
+			const after = await runMetrics(runId);
+			const cpu = Number(/([\d.]+)% CPU/.exec(text)?.[1]);
+			const mib = Number(/([\d.]+) MiB/.exec(text)?.[1]);
+			const within = (shown: number, lo: number, hi: number, tol: number): boolean => shown >= lo - tol && shown <= hi + tol;
+			ev.check("the CPU on the page lies between the API's peak before and after", within(cpu, api.resource_peak?.cpu_pct.value ?? NaN, after.resource_peak?.cpu_pct.value ?? NaN, 0.05), true);
+			ev.check("the memory on the page lies between the API's mem_bytes before and after, in MiB", within(mib, (api.resource_peak?.mem_bytes.value ?? NaN) / 1024 ** 2, (after.resource_peak?.mem_bytes.value ?? NaN) / 1024 ** 2, 0.05), true);
 			await ev.shot(page, "run-peak", { fullPage: true });
 		});
 	});
