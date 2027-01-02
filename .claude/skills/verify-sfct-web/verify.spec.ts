@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runMetrics, runPeakByRun, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -172,8 +172,50 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		await ev.shot(page, "completed", { fullPage: true });
 	});
 
+	await ev.step("The run page shows the run's CPU and memory peak once the sampler reports a process working in its folder", async () => {
+		await page.reload();
+		await expect(page.getByTestId("breakdown-time-largest")).toBeVisible();
+		ev.check("no peak line while no sample names the run", await page.getByTestId("breakdown-peak").count(), 0);
+		ev.check("the API's resource_peak is null without samples", (await runMetrics(runId)).resource_peak, null);
+		await whileSampling(runId, async () => {
+			await expect.poll(async () => (await runMetrics(runId)).resource_peak !== null, { timeout: 60_000, intervals: [1000] }).toBe(true);
+			const api = await runMetrics(runId);
+			ev.json("run-metrics-with-peak", api);
+			ev.check("the sampler is online on the run metrics", api.sampler, "online");
+			ev.check("the process is sampled by its folder", api.resource_peak?.methods, ["workdir"]);
+			// A read of each with no sample landing between them: the sampler keeps reporting, so retry until they are consecutive.
+			const same = { run: api.resource_peak, byRun: await runPeakByRun(runId) };
+			await expect
+				.poll(async () => {
+					const before = (await runMetrics(runId)).resource_peak;
+					const byRun = await runPeakByRun(runId);
+					const later = (await runMetrics(runId)).resource_peak;
+					same.run = before;
+					same.byRun = byRun;
+					return before?.cpu_pct.value === later?.cpu_pct.value && before?.mem_bytes.value === later?.mem_bytes.value;
+				}, { timeout: 30_000, intervals: [500] })
+				.toBe(true);
+			ev.check("the run metrics peak equals /metrics/resources?by=run for the run", { cpu_pct: same.run?.cpu_pct.value, mem_bytes: same.run?.mem_bytes.value }, same.byRun);
+			await page.reload();
+			const peak = page.getByTestId("breakdown-peak");
+			await expect(peak).toBeVisible();
+			const text = (await peak.textContent()) ?? "";
+			ev.check("the peak line names the sampling method", text.includes("Sampled by workdir"), true);
+			expect(api.resource_peak?.cpu_pct.value).toBeGreaterThan(0);
+			// The sampler keeps reporting, so the peak can rise between reads: the page's value lies between the API's read
+			// before the reload and its read after it, both monotone.
+			const after = await runMetrics(runId);
+			const cpu = Number(/([\d.]+)% CPU/.exec(text)?.[1]);
+			const mib = Number(/([\d.]+) MiB/.exec(text)?.[1]);
+			const within = (shown: number, lo: number, hi: number, tol: number): boolean => shown >= lo - tol && shown <= hi + tol;
+			ev.check("the CPU on the page lies between the API's peak before and after", within(cpu, api.resource_peak?.cpu_pct.value ?? NaN, after.resource_peak?.cpu_pct.value ?? NaN, 0.05), true);
+			ev.check("the memory on the page lies between the API's mem_bytes before and after, in MiB", within(mib, (api.resource_peak?.mem_bytes.value ?? NaN) / 1024 ** 2, (after.resource_peak?.mem_bytes.value ?? NaN) / 1024 ** 2, 0.05), true);
+			await ev.shot(page, "run-peak", { fullPage: true });
+		});
+	});
+
 	await ev.step("The run list shows the run, and its filter finds it", async () => {
-		await page.getByRole("link", { name: "Runs", exact: true }).click();
+		await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Runs", exact: true }).click();
 		await expect(page).toHaveURL(/\/runs$/);
 		const row = page.getByRole("link").filter({ hasText: runId });
 		await expect(row).toBeVisible();

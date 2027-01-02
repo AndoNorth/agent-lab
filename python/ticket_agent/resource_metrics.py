@@ -176,13 +176,68 @@ def _claude_share(store: MetricsStore, since: float) -> dict:
     )
 
 
+def sampler_state(store: MetricsStore) -> tuple[float | None, bool]:
+    """The time of the host's last report, and whether it is recent enough to count as online."""
+    last = store.rows("SELECT MAX(ts) AS ts FROM samples WHERE scope = ?", (HOST,))[0]["ts"]
+    return last, last is not None and store.now() - last <= OFFLINE_S
+
+
+def run_resources(store: MetricsStore, run_id: str, ended: bool) -> dict:
+    """A run's `resource_peak` and the `sampler` state, for `GET /runs/{run_id}/metrics`.
+
+    The peak is built as `by=run` builds it for `window=1h`: each scope's maximum in a 15 s slot, summed across the run's
+    scopes in that slot, then the highest slot for CPU and for memory. `by=run` at 24h or longer uses coarser slots and
+    can answer higher. Hours whose raw samples were pruned come from the rollups, at hourly slots. A run in flight is
+    `partial` while the sampler is offline, since readings after the last report are missing. An ended run's peak is never
+    marked partial, even when the sampler missed part of its span.
+    """
+    _, online = sampler_state(store)
+    raw = store.rows("SELECT * FROM samples WHERE run_id = ? ORDER BY ts", (run_id,))
+    first_raw = raw[0]["ts"] if raw else float("inf")
+    rolled = store.rows(
+        "SELECT hour_ts, scope, method, cpu_max, mem_max FROM rollups"
+        " WHERE run_id = ? AND hour_ts + 3600 <= ?",
+        (run_id, first_raw),
+    )
+    scopes: dict[tuple[float, str], list] = {}
+    for r in raw:
+        slot = scopes.setdefault((int(r["ts"] // 15) * 15, r["scope"]), [0.0, 0, set()])
+        slot[0] = max(slot[0], r["cpu_pct"])
+        slot[1] = max(slot[1], r["mem_bytes"])
+        slot[2].add(r["method"])
+    for r in rolled:
+        scopes[(r["hour_ts"], r["scope"])] = [r["cpu_max"], r["mem_max"], {r["method"]}]
+    slots: dict[float, list] = {}
+    for (ts, _), (cpu, mem, methods) in scopes.items():
+        slot = slots.setdefault(ts, [0.0, 0, set()])
+        slot[0] += cpu
+        slot[1] += mem
+        slot[2] |= methods
+    peak = None
+    if slots:
+        partial = not ended and not online
+        peak = {
+            "cpu_pct": metric(
+                round(max(s[0] for s in slots.values()), 3),
+                "percent",
+                "down",
+                "sampler",
+                partial=partial,
+            ),
+            "mem_bytes": metric(
+                max(s[1] for s in slots.values()), "bytes", "down", "sampler", partial=partial
+            ),
+            "methods": sorted(set().union(*(s[2] for s in slots.values()))),
+        }
+    return {"resource_peak": peak, "sampler": "online" if online else "offline"}
+
+
 def resources(store: MetricsStore, window: str, by: str = "host") -> dict:
     """Host series, factory series and, for `by=run`, each run's series, with the shares and the sampling method."""
     since = store.now() - window_s(window)
     if by not in BY:
         raise InvalidQuery("invalid_by", BY)
-    last = store.rows("SELECT MAX(ts) AS ts FROM samples WHERE scope = ?", (HOST,))[0]["ts"]
-    online = last is not None and store.now() - last <= OFFLINE_S
+    last, online = sampler_state(store)
     points = _points(store, window, since)
     host_pts = [p for p in points if p["scope"] == HOST]
     scope_pts = [p for p in points if p["scope"] != HOST]

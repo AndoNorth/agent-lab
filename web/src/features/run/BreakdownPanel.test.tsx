@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vite-plus/test'
 import { breakdown } from '@/lib/breakdown'
-import type { RunMetrics, RunView } from '@/lib/types'
+import type { ResourcePeak, RunMetrics, RunView } from '@/lib/types'
 import metricsAnswer from '@/test/captured/run-metrics-completed.json'
 import viewSteps from '@/test/captured/run-view-steps-completed.json'
 import { runView } from '@/test/fixtures'
@@ -55,6 +55,42 @@ describe('BreakdownPanel', () => {
     render(<BreakdownPanel source={partial} />)
     expect(screen.getByTestId('breakdown-tokens-missing')).toBeInTheDocument()
     expect(screen.queryByTestId('breakdown-tokens-bar')).not.toBeInTheDocument()
+  })
+
+  // The shape of `resource_peak` as the wrapper answers it for a run with two sampled scopes in one slot (#293).
+  const peak: ResourcePeak = {
+    cpu_pct: { value: 50, unit: 'percent', better: 'down', source: 'sampler', partial: false },
+    mem_bytes: {
+      value: 4 * 1024 ** 3,
+      unit: 'bytes',
+      better: 'down',
+      source: 'sampler',
+      partial: false,
+    },
+    methods: ['scope', 'workdir'],
+  }
+
+  it("shows the run's CPU and memory peak and how it was sampled", () => {
+    render(<BreakdownPanel source={{ ...metrics, resource_peak: peak }} />)
+
+    expect(screen.getByTestId('breakdown-peak')).toHaveTextContent('50.0% CPU, 4.0 GiB')
+    expect(screen.getByTestId('breakdown-peak')).toHaveTextContent('Sampled by scope, workdir')
+  })
+
+  it('takes the peak of a run view from the caller, and shows it', () => {
+    render(<BreakdownPanel source={view} peak={peak} />)
+
+    expect(screen.getByTestId('breakdown-peak')).toHaveTextContent('50.0% CPU, 4.0 GiB')
+  })
+
+  it('shows no peak when it is null, partial or absent', () => {
+    const partial = { ...peak, cpu_pct: { ...peak.cpu_pct, partial: true } }
+    const { rerender } = render(<BreakdownPanel source={{ ...metrics, resource_peak: null }} />)
+    expect(screen.queryByTestId('breakdown-peak')).not.toBeInTheDocument()
+    rerender(<BreakdownPanel source={{ ...metrics, resource_peak: partial }} />)
+    expect(screen.queryByTestId('breakdown-peak')).not.toBeInTheDocument()
+    rerender(<BreakdownPanel source={view} />)
+    expect(screen.queryByTestId('breakdown-peak')).not.toBeInTheDocument()
   })
 
   it('draws no panel for a run with no timing yet', () => {

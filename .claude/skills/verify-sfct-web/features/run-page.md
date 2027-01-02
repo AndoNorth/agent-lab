@@ -10,6 +10,7 @@
 - Step state and spend shown while the run goes.
 - The header totals: `Agent worked` (every step except the gates and answers) and `Waited on a person` (approve plan, review MR, answer).
 - The breakdown panel under the timeline: time, token and cost bars by step, naming the largest step of each; the time bar's waiting part (hatched) equals the header's `Waited on a person`.
+- The resource peak under the bars: with no sample it shows nothing; with the real host sampler reporting to the copy and a process working in the run's folder, it shows the CPU and memory peak and the method, equal to the run-metrics answer (issue #293).
 
 ## How to get to it (user POV)
 

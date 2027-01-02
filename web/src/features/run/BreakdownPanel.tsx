@@ -1,7 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { breakdown, largestSentence, type Bar, type Segment } from '@/lib/breakdown'
-import { formatDuration } from '@/lib/format'
-import type { RunMetrics, RunView } from '@/lib/types'
+import { formatBytes, formatDuration } from '@/lib/format'
+import type { ResourcePeak, RunMetrics, RunView } from '@/lib/types'
 
 // Segments of one bar differ by step, drawn as shades of one hue; a step that waits on a person is hatched
 // instead, so it reads apart from worked steps without relying on colour.
@@ -100,8 +100,34 @@ function Row({
   )
 }
 
-/** Where a run's time, tokens and cost went, by step, from the run view's step rows or from a metrics answer. */
-export function BreakdownPanel({ source }: { source: RunView | RunMetrics }) {
+function Peak({ peak }: { peak: ResourcePeak | null | undefined }) {
+  // A gap is shown as no line: a partial or missing peak is never drawn as zero.
+  if (!peak || peak.cpu_pct.partial || peak.mem_bytes.partial) return null
+  if (peak.cpu_pct.value === null || peak.mem_bytes.value === null) return null
+  return (
+    <div className="flex flex-col gap-1" data-testid="breakdown-peak">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="font-semibold">Peak CPU and memory</span>
+        <span className="text-[11px] text-muted-foreground tabular-nums">
+          {peak.cpu_pct.value.toFixed(1)}% CPU, {formatBytes(peak.mem_bytes.value)}
+        </span>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Sampled by {peak.methods.join(', ')}</p>
+    </div>
+  )
+}
+
+/**
+ * Where a run's time, tokens and cost went, by step, from the run view's step rows or from a metrics answer, and the
+ * run's sampled CPU and memory peak. A metrics answer carries its own peak; a run view takes `peak` from the caller.
+ */
+export function BreakdownPanel({
+  source,
+  peak,
+}: {
+  source: RunView | RunMetrics
+  peak?: ResourcePeak | null
+}) {
   const metrics = 'outcome' in source
   const data = breakdown(
     source.steps,
@@ -129,6 +155,7 @@ export function BreakdownPanel({ source }: { source: RunView | RunMetrics }) {
           bar={data.cost}
           missing="No cost is recorded for this run."
         />
+        <Peak peak={metrics ? source.resource_peak : peak} />
       </CardContent>
     </Card>
   )

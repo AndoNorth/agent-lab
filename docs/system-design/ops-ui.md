@@ -193,7 +193,7 @@ For a run that has resource data it adds the peak CPU and memory of the run's sc
 Where each number comes from.
 For a live run, and for any run whose workflow is still readable, the step rows hold time, tokens and cost, so the panel needs no new API.
 For an ended run whose workflow is gone, and for the resource peak and the ledger total of any run, it reads `GET /runs/{run_id}/metrics`, whose fields the metrics design settles.
-A value the API marks `partial` is shown as missing, and a run with no timing yet shows no panel, as the working and waiting split behaves today.
+The panel adds the run's peak CPU and memory with the sampling methods when `resource_peak` is present, and nothing when it is null or marked `partial`. A value the API marks `partial` is shown as missing, and a run with no timing yet shows no panel, as the working and waiting split behaves today.
 
 ## Build stories
 

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ApiError, errorMessage } from '@/lib/api'
 import { canCancel } from '@/lib/actions'
-import { useRun, useRunMetrics } from '@/lib/queries'
+import { useRun, useRunMetrics, useRunPeak } from '@/lib/queries'
 import { formatDuration } from '@/lib/format'
 import { runTimes, STEP_LABELS } from '@/lib/steps'
 import type { RunView } from '@/lib/types'
@@ -62,6 +62,7 @@ export function RunPage() {
   if (!gone && run.error instanceof ApiError && run.error.status === 404) setGone(true)
   // A run whose workflow is gone answers 404 here, but an ended one is still in the metrics index.
   const metrics = useRunMetrics(id, gone && !run.data)
+  const peak = useRunPeak(id, run.data?.state)
 
   if (gone && !run.data) {
     if (metrics.isPending) return <p className="text-muted-foreground">Loading run...</p>
@@ -210,7 +211,7 @@ export function RunPage() {
             />
           ) : null}
 
-          <BreakdownPanel source={view} />
+          <BreakdownPanel source={view} peak={peak.data} />
 
           <UsagePanel view={view} />
 

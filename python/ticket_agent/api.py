@@ -26,6 +26,7 @@ from ticket_agent import snapshots as snapshot_mod
 from ticket_agent.config import Settings
 from ticket_agent.metrics import GROUPS, InvalidQuery, MetricsStore, index_run, job_id_of
 from ticket_agent.models import RunView
+from ticket_agent.resource_metrics import run_resources
 from ticket_agent.secrets import MAX_TTL_S, MAX_USES, SecretStore
 from ticket_agent.service import (
     RUN_ID,
@@ -184,6 +185,13 @@ def _live_answer(view: RunView, indexed: dict | None) -> dict:
         view.budget.spent_tokens,
         view.budget.cost_usd,
     )
+
+
+def _with_resources(store: MetricsStore, answer: dict) -> dict:
+    return {
+        **answer,
+        **run_resources(store, answer["run_id"], answer["outcome"] in metrics_mod.ENDED),
+    }
 
 
 def create_app() -> FastAPI:
@@ -531,17 +539,17 @@ def create_app() -> FastAPI:
         store = metrics_store(request)
         indexed = store.run(run_id) if RUN_ID.fullmatch(run_id) else None
         if indexed is not None and indexed["outcome"] in metrics_mod.ENDED:
-            return indexed
+            return _with_resources(store, indexed)
         try:
             view = await request.app.state.service.get(run_id)
         except WorkerUnavailable:
             if indexed is None:
                 raise
-            return indexed
+            return _with_resources(store, indexed)
         if view is not None and not view.degraded:
-            return _live_answer(view, indexed)
+            return _with_resources(store, _live_answer(view, indexed))
         if indexed is not None:
-            return indexed
+            return _with_resources(store, indexed)
         return JSONResponse(status_code=404, content={"error": "not_found"})
 
     @app.post(

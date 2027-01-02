@@ -12,7 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from ticket_agent.metrics import InvalidQuery, MetricsStore
-from ticket_agent.resource_metrics import Report, ingest, resources
+from ticket_agent.resource_metrics import Report, ingest, resources, run_resources
 
 RUN = "run-6-e5a58b29"
 T0 = 1_798_714_800.0  # 2026-12-31T11:00:00Z
@@ -174,6 +174,77 @@ def test_a_window_over_a_day_reads_the_hourly_rollup_folded_from_the_samples(sto
     assert host["cpu_pct"] == 30.0
     run = next(r for r in answer["runs"] if r["run_id"] == RUN)
     assert (run["series"][0]["cpu_pct"], run["peak"]["cpu_pct"]) == (7.5, 10.0)
+
+
+def test_a_runs_metrics_peak_equals_the_peak_the_by_run_series_answers_for_that_run(store):
+    """#293: `GET /runs/{run_id}/metrics` answers the peak of the sampler's stored samples for that run."""
+    fill(store)
+
+    by_run = next(r for r in resources(store, "1h", "run")["runs"] if r["run_id"] == RUN)
+    answer = run_resources(store, RUN, ended=True)
+
+    peak = answer["resource_peak"]
+    assert (peak["cpu_pct"]["value"], peak["mem_bytes"]["value"]) == (10.0, 2 * GIB)
+    assert (peak["cpu_pct"]["value"], peak["mem_bytes"]["value"]) == (
+        by_run["peak"]["cpu_pct"],
+        by_run["peak"]["mem_bytes"],
+    )
+    assert (peak["cpu_pct"]["unit"], peak["mem_bytes"]["unit"]) == ("percent", "bytes")
+    assert peak["methods"] == ["scope"]
+    assert answer["sampler"] == "online"
+
+
+def test_a_run_peak_sums_the_scopes_sampled_in_the_same_slot_and_lists_every_method(store):
+    ingest(
+        store,
+        report(
+            T0,
+            50.0,
+            8 * GIB,
+            [scope_point(RUN, 30.0, 1 * GIB), scope_point(RUN, 20.0, 3 * GIB, "workdir")],
+        ),
+    )
+
+    peak = run_resources(store, RUN, ended=True)["resource_peak"]
+
+    assert (peak["cpu_pct"]["value"], peak["mem_bytes"]["value"]) == (50.0, 4 * GIB)
+    assert peak["methods"] == ["scope", "workdir"]
+
+
+def test_a_run_with_no_samples_has_no_peak_and_the_sampler_state_is_still_answered(store):
+    fill(store)
+
+    answer = run_resources(store, "run-99-bbbbbbbb", ended=True)
+
+    assert answer == {"resource_peak": None, "sampler": "online"}
+    assert run_resources(MetricsStore(clock=lambda: T0), RUN, ended=False) == {
+        "resource_peak": None,
+        "sampler": "offline",
+    }
+
+
+def test_a_run_in_flight_is_partial_once_the_sampler_went_offline_and_an_ended_run_is_not():
+    late = MetricsStore(clock=lambda: T0 + 61 + 15)
+    fill(late)
+
+    live = run_resources(late, RUN, ended=False)
+    ended = run_resources(late, RUN, ended=True)
+
+    assert live["sampler"] == "offline"
+    assert (
+        live["resource_peak"]["cpu_pct"]["partial"],
+        live["resource_peak"]["mem_bytes"]["partial"],
+    ) == (True, True)
+    assert ended["resource_peak"]["cpu_pct"]["partial"] is False
+
+
+def test_a_run_whose_raw_samples_were_pruned_keeps_its_peak_from_the_hourly_rollup(store):
+    fill(store)
+    store.write([("DELETE FROM samples WHERE run_id = ?", (RUN,))])
+
+    peak = run_resources(store, RUN, ended=True)["resource_peak"]
+
+    assert (peak["cpu_pct"]["value"], peak["mem_bytes"]["value"]) == (10.0, 2 * GIB)
 
 
 def test_samples_survive_a_schema_change_that_drops_the_run_tables(tmp_path):
