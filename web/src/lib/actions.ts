@@ -1,5 +1,5 @@
 import { ApiError, errorMessage } from './api'
-import type { GateAction, RunState } from './types'
+import type { Gate, GateAction, RunState } from './types'
 
 export interface ActionSpec {
   action: GateAction
@@ -41,6 +41,42 @@ export function canCancel(state: RunState): boolean {
 
 export function actionsFor(state: RunState): ActionSpec[] {
   return BY_STATE[state] ?? []
+}
+
+/**
+ * The gate's actions that the engine will still take. After the last rework the findings or spec can only be
+ * approved, and a spec with problems in its factory block cannot be approved, so the run page hides those buttons.
+ */
+export function gateActionsFor(state: RunState, gate: Gate | null): ActionSpec[] {
+  return actionsFor(state).filter(
+    (spec) =>
+      !(
+        spec.action === 'request_changes' &&
+        gate?.kind === 'investigation' &&
+        gate.reworks_left === 0
+      ) &&
+      !(spec.action === 'request_changes' && gate?.kind === 'spec' && gate.revisions_left === 0) &&
+      !(spec.action === 'approve_spec' && gate?.kind === 'spec' && gate.problems.length > 0),
+  )
+}
+
+/** What a gate state waits for, in the words of a heading. */
+export function waitingOnWhat(state: RunState): string {
+  return state === 'AWAITING_INVESTIGATION_APPROVAL'
+    ? 'investigation'
+    : state === 'AWAITING_SPEC_APPROVAL'
+      ? 'spec'
+      : state === 'AWAITING_PLAN_APPROVAL'
+        ? 'plan'
+        : 'merge request'
+}
+
+/** The kind of gate an approval action reads, so a peek can tell its own gate from the next one. */
+export const GATE_OF_APPROVAL: Partial<Record<GateAction, Gate['kind']>> = {
+  approve_investigation: 'investigation',
+  approve_spec: 'spec',
+  approve_plan: 'plan',
+  approve_mr: 'mr',
 }
 
 /** What pressing a button on a board card does. Nothing here approves or starts with the press itself. */

@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { busyRunId, errorMessage, startRefusal } from '@/lib/api'
-import { useStartRun } from '@/lib/queries'
+import { useStartRun, useTargets } from '@/lib/queries'
 import { PRESETS, type Preset, type RunSummary, type TicketSummary } from '@/lib/types'
-import { Mark, StartWarning } from '@/features/start/marks'
+import { EarlierMarks, StartWarning } from '@/features/start/marks'
 import { startWarningFor } from '@/lib/startWarning'
 
 /**
@@ -24,6 +24,14 @@ export function StartPanel({
   const [preset, setPreset] = useState<Preset | null>(null)
   const warning = startWarningFor(ticket, earlier)
   const busy = busyRunId(start.error)
+  // As on the Start page: with more than one repo the default one is sent, with its working directory, and a
+  // read-only one is refused. Without a target the run would go to the stack's own project, with no pinned commit.
+  const targets = useTargets().data
+  const target =
+    targets && targets.targets.length > 1
+      ? (targets.targets.find((t) => t.id === targets.default) ?? null)
+      : null
+  const readOnly = target !== null && !target.write
 
   return (
     <div className="flex flex-col gap-3">
@@ -31,16 +39,9 @@ export function StartPanel({
         <span className="font-semibold">{ticket.key}</span>{' '}
         <span className="ml-2">{ticket.title}</span>
       </p>
-      {ticket.stale || earlier.has(ticket.id) ? (
-        <p className="flex flex-wrap gap-2">
-          {ticket.stale ? (
-            <Mark title="Not confirmed by the tracker: the last answer it gave">cache only</Mark>
-          ) : null}
-          {earlier.has(ticket.id) ? (
-            <Mark title="This ticket has a finished run">run before</Mark>
-          ) : null}
-        </p>
-      ) : null}
+      <p className="flex flex-wrap gap-2 empty:hidden">
+        <EarlierMarks ticket={ticket} earlier={earlier} />
+      </p>
       <fieldset aria-label="Budget preset" className="flex flex-col gap-1.5">
         {(Object.keys(PRESETS) as Preset[]).map((key) => (
           <label
@@ -72,6 +73,12 @@ export function StartPanel({
       ) : (
         <p className="text-[11px] text-muted-foreground">Choose a budget to enable Start.</p>
       )}
+      {readOnly ? (
+        <p role="status" className="text-[11px] text-muted-foreground">
+          The default repo is read only, so a run cannot start on it. Choose another repo on the
+          Start page.
+        </p>
+      ) : null}
       {warning ? <StartWarning warning={warning} /> : null}
       {busy ? (
         <p role="alert" className="text-s-fail">
@@ -87,9 +94,17 @@ export function StartPanel({
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button
-          disabled={preset === null || start.isPending}
+          disabled={preset === null || start.isPending || readOnly}
           onClick={() =>
-            preset && start.mutate({ ticketId: ticket.id, preset }, { onSuccess: onStarted })
+            preset &&
+            start.mutate(
+              {
+                ticketId: ticket.id,
+                preset,
+                ...(target ? { target: target.id, workdir: '.' } : {}),
+              },
+              { onSuccess: onStarted },
+            )
           }
         >
           {start.isPending ? 'Starting...' : 'Start run'}

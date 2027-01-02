@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { actionError, cardActionsFor, type CardAction } from '@/lib/actions'
 import type { BoardCard } from '@/lib/board'
 import { useAct } from '@/lib/queries'
@@ -83,7 +84,7 @@ export function CardActions({
             key={spec.label}
             aria-label={name}
             to={`/runs/${run?.run_id}#action`}
-            className="inline-flex h-7 items-center rounded-md border border-primary bg-primary px-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-primary-foreground hover:opacity-90"
+            className={buttonVariants()}
           >
             {spec.label}
           </Link>

@@ -12,7 +12,10 @@ export function SidePanel({
   children: React.ReactNode
 }) {
   const opener = useRef<Element | null>(document.activeElement)
+  const panel = useRef<HTMLElement>(null)
   useEffect(() => {
+    // Focus moves in unless a child, such as the peek's Approve, has already taken it, so Escape works at once.
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus()
     const previous = opener.current
     return () => {
       if (previous instanceof HTMLElement) previous.focus()
@@ -20,9 +23,11 @@ export function SidePanel({
   }, [])
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       role="dialog"
       aria-label={title}
-      className="fixed inset-y-0 right-0 z-10 flex w-full max-w-lg flex-col gap-3 overflow-auto border-l border-border bg-card p-4 shadow-lg"
+      className="fixed inset-y-0 right-0 z-10 flex w-full max-w-lg flex-col gap-3 overflow-auto outline-none border-l border-border bg-card p-4 shadow-lg"
       onKeyDown={(event) => {
         if (event.key === 'Escape') onClose()
       }}

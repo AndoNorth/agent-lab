@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { actionError } from '@/lib/actions'
+import { actionError, GATE_OF_APPROVAL, gateActionsFor } from '@/lib/actions'
 import { useAct, useRun } from '@/lib/queries'
 import type { GateAction, RunView, Size } from '@/lib/types'
 import { GateContent } from '@/features/run/ActionPanel'
@@ -14,12 +14,15 @@ export function ApprovePeek({
   runId,
   action,
   label,
+  onSend,
   onDone,
   onError,
 }: {
   runId: string
   action: GateAction
   label: string
+  /** Called when Approve is pressed, so the card drops an earlier refusal. */
+  onSend: () => void
   onDone: () => void
   onError: (message: string) => void
 }) {
@@ -27,13 +30,16 @@ export function ApprovePeek({
   const act = useAct(runId)
   const [size, setSize] = useState<Size | null>(null)
   // The peek keeps showing what the person opened it to read, so a run that moves on meanwhile is refused by the
-  // engine on Approve (409) and not quietly swapped for other content.
+  // engine on Approve (409) and not quietly swapped for the next gate under this gate's button.
   const [read, setRead] = useState<RunView | null>(null)
-  if (run.data?.gate && run.data !== read) setRead(run.data)
+  if (run.data?.gate?.kind === GATE_OF_APPROVAL[action] && run.data !== read)
+    setRead(run.data ?? null)
   const view = read
   const gate = view?.gate
-  // The engine refuses an approval while the factory block has problems, so the button says so first.
-  const blocked = action === 'approve_spec' && gate?.kind === 'spec' && gate.problems.length > 0
+  // The engine refuses an approval that the run page does not offer, such as a spec with problems in its factory block.
+  const blocked = view
+    ? !gateActionsFor(view.state, gate ?? null).some((a) => a.action === action)
+    : false
 
   if (run.isError && !view) {
     return (
@@ -55,12 +61,13 @@ export function ApprovePeek({
         <Button
           autoFocus
           disabled={act.isPending || blocked}
-          onClick={() =>
+          onClick={() => {
+            onSend()
             act.mutate(
               { action, ...(size && action === 'approve_investigation' ? { size } : {}) },
               { onSuccess: onDone, onError: (error) => onError(actionError(error)) },
             )
-          }
+          }}
         >
           {act.isPending ? 'Sending...' : label}
         </Button>

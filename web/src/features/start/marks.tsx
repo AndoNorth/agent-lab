@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import type { RunSummary } from '@/lib/types'
 import type { StartWarningFacts } from '@/lib/startWarning'
 
 export function Mark({ title, children }: { title: string; children: React.ReactNode }) {
@@ -30,5 +31,25 @@ export function StartWarning({ warning }: { warning: StartWarningFacts }) {
         </p>
       ) : null}
     </div>
+  )
+}
+
+/** The marks of an issue in a list: not confirmed by the tracker, or run before. Draws nothing for a plain issue. */
+export function EarlierMarks({
+  ticket,
+  earlier,
+}: {
+  ticket: { id: string; stale?: boolean }
+  earlier: Map<string, RunSummary[]>
+}) {
+  return (
+    <>
+      {ticket.stale ? (
+        <Mark title="Not confirmed by the tracker: the last answer it gave">cache only</Mark>
+      ) : null}
+      {earlier.has(ticket.id) ? (
+        <Mark title="This ticket has a finished run">run before</Mark>
+      ) : null}
+    </>
   )
 }

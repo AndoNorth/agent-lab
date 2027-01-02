@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { actionsFor, canCancel, cardActionsFor } from '@/lib/actions'
+import { actionsFor, canCancel, cardActionsFor, gateActionsFor } from '@/lib/actions'
 import type { RunState } from '@/lib/types'
 
 describe('actionsFor', () => {
@@ -87,5 +87,46 @@ describe('cardActionsFor', () => {
         if (action.kind === 'act') expect(action.action).not.toMatch(/^approve_/)
       }
     }
+  })
+})
+
+describe('gateActionsFor', () => {
+  it('hides Send back once the spec has no revisions left, as the run page does', () => {
+    const gate = {
+      kind: 'spec',
+      open: [],
+      revisions_left: 0,
+      problems: [],
+      overlaps: [],
+      artifacts: [],
+    } as const
+    expect(gateActionsFor('AWAITING_SPEC_APPROVAL', gate).map((a) => a.action)).toEqual([
+      'approve_spec',
+    ])
+  })
+
+  it('hides Approve spec while the factory block has problems', () => {
+    const gate = {
+      kind: 'spec',
+      open: [],
+      revisions_left: 2,
+      problems: ['no domains'],
+      overlaps: [],
+      artifacts: [],
+    } as const
+    expect(gateActionsFor('AWAITING_SPEC_APPROVAL', gate).map((a) => a.action)).toEqual([
+      'request_changes',
+    ])
+  })
+
+  it('hides Send back once the investigation has no reworks left', () => {
+    const gate = {
+      kind: 'investigation',
+      artifact: { name: 'i.md', version: 1, sha256: 'x' },
+      reworks_left: 0,
+    } as const
+    expect(gateActionsFor('AWAITING_INVESTIGATION_APPROVAL', gate).map((a) => a.action)).toEqual([
+      'approve_investigation',
+    ])
   })
 })

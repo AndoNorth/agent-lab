@@ -16,7 +16,7 @@ import {
   useTrackerViews,
 } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
-import { Mark, StartWarning } from './marks'
+import { EarlierMarks, StartWarning } from './marks'
 import { runsByTicket, startWarningFor } from '@/lib/startWarning'
 import {
   CLAUDE_EFFORTS,
@@ -451,16 +451,7 @@ export function StartPage() {
                   <Ticket ticketKey={ticket.key} title={ticket.title} />
                   {/* Always rendered so the columns line up; on a narrow screen it is the row's second line. */}
                   <span className="order-4 col-start-2 flex flex-wrap gap-x-2 empty:hidden md:order-none md:col-start-auto">
-                    <>
-                      {ticket.stale ? (
-                        <Mark title="Not confirmed by the tracker: the last answer it gave">
-                          cache only
-                        </Mark>
-                      ) : null}
-                      {earlier.has(ticket.id) ? (
-                        <Mark title="This ticket has a finished run">run before</Mark>
-                      ) : null}
-                    </>
+                    <EarlierMarks ticket={ticket} earlier={earlier} />
                   </span>
                   <span className="hidden text-[11px] text-muted-foreground md:block">
                     {details(ticket)}

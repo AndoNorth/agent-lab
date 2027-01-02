@@ -3,8 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import type { RunSummary, TicketSummary } from '@/lib/types'
-import { awaitingPlan } from '@/test/fixtures'
-import { restoreDefaults } from '@/test/mockApi'
+import {
+  awaitingInvestigation,
+  awaitingMr,
+  awaitingPlan,
+  awaitingSpec,
+  investigationGate,
+  specGate,
+} from '@/test/fixtures'
+import { restoreDefaults, sandboxOnly } from '@/test/mockApi'
 import { renderAt } from '@/test/render'
 
 vi.mock('@/lib/api', async (importActual) => {
@@ -200,6 +207,136 @@ describe('BoardPage', () => {
         'href',
         '/runs/run-HOOK-102-aaaaaaaa#action',
       )
+    })
+
+    // Source: the careful review of #213 (findings 1 to 6).
+    it("opens Start on a second card without carrying the first card's preset", async () => {
+      vi.mocked(api.tickets).mockResolvedValue([ticket('HOOK-101'), ticket('HOOK-104')])
+      const user = userEvent.setup()
+      renderAt('/board')
+
+      await user.click(await screen.findByRole('button', { name: 'Start HOOK-101' }))
+      await user.click(await screen.findByRole('radio', { name: '200k tokens' }))
+      await user.click(screen.getByRole('button', { name: 'Start HOOK-104' }))
+
+      const panel = await screen.findByRole('dialog', { name: 'Start HOOK-104' })
+      for (const radio of within(panel).getAllByRole('radio')) expect(radio).not.toBeChecked()
+      expect(within(panel).getByRole('button', { name: 'Start run' })).toBeDisabled()
+    })
+
+    it('keeps the plan under a plan Approve when the run moves on to the merge request gate', async () => {
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Approve HOOK-102' }))
+      const peek = await screen.findByRole('dialog')
+      await within(peek).findByText(/Sign the body with HMAC-SHA256/)
+
+      vi.mocked(api.run).mockResolvedValue(awaitingMr({ run_id: plan.run_id }))
+      await vi.waitFor(() => expect(vi.mocked(api.run).mock.calls.length).toBeGreaterThan(1), {
+        timeout: 5000,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 2500))
+
+      expect(within(peek).getByText(/Sign the body with HMAC-SHA256/)).toBeInTheDocument()
+      expect(within(peek).queryByText(/files changed/)).not.toBeInTheDocument()
+      await user.click(within(peek).getByRole('button', { name: 'Approve' }))
+      expect(api.act).toHaveBeenCalledWith(plan.run_id, 'approve_plan', undefined)
+    })
+
+    it('clears a refusal on the card when a later approval is sent', async () => {
+      vi.mocked(api.act)
+        .mockRejectedValueOnce(new ApiError(409, { state: 'AWAITING_MR_REVIEW' }))
+        .mockResolvedValueOnce({ state: 'AWAITING_MR_REVIEW' })
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Approve HOOK-102' }))
+      await user.click(await screen.findByRole('button', { name: 'Approve' }))
+      await screen.findAllByText(/no longer applies/)
+      await user.click(screen.getByRole('button', { name: 'Approve' }))
+
+      await vi.waitFor(() =>
+        expect(screen.queryByText(/no longer applies/)).not.toBeInTheDocument(),
+      )
+    })
+
+    it('says a spec was sent back as often as allowed instead of taking feedback', async () => {
+      vi.mocked(api.runs).mockResolvedValue([{ ...waiting, state: 'AWAITING_SPEC_APPROVAL' }])
+      vi.mocked(api.run).mockResolvedValue(
+        awaitingSpec({ run_id: waiting.run_id, gate: { ...specGate, revisions_left: 0 } }),
+      )
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Send back HOOK-102' }))
+
+      expect(await screen.findByText(/sent back as often as allowed/)).toBeInTheDocument()
+      expect(screen.queryByLabelText('Feedback')).not.toBeInTheDocument()
+    })
+
+    it('still takes feedback for an investigation with reworks left', async () => {
+      vi.mocked(api.runs).mockResolvedValue([
+        { ...waiting, state: 'AWAITING_INVESTIGATION_APPROVAL' },
+      ])
+      vi.mocked(api.run).mockResolvedValue(
+        awaitingInvestigation({
+          run_id: waiting.run_id,
+          gate: { ...investigationGate, reworks_left: 1 },
+        }),
+      )
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Send back HOOK-102' }))
+
+      expect(await screen.findByLabelText('Feedback')).toBeInTheDocument()
+    })
+
+    it('moves focus into the Start panel so Escape closes it', async () => {
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Start HOOK-101' }))
+      const panel = await screen.findByRole('dialog', { name: 'Start HOOK-101' })
+
+      expect(panel).toHaveFocus()
+      await user.keyboard('{Escape}')
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('starts on the default target when there is more than one, as the Start page does', async () => {
+      vi.mocked(api.targets).mockResolvedValue({
+        default: 'acme',
+        targets: [
+          ...sandboxOnly.targets,
+          { id: 'acme', name: 'Acme', kind: 'real', workdirs: ['.'], write: true },
+        ],
+      })
+      vi.mocked(api.startRun).mockResolvedValue({ run_id: 'run-HOOK-101-new' } as never)
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Start HOOK-101' }))
+      await user.click(await screen.findByRole('radio', { name: '100k tokens' }))
+      await user.click(screen.getByRole('button', { name: 'Start run' }))
+
+      expect(api.startRun).toHaveBeenCalledWith('HOOK-101', '100k', {
+        target: 'acme',
+        workdir: '.',
+      })
+    })
+
+    it('refuses to start on a read-only default target', async () => {
+      vi.mocked(api.targets).mockResolvedValue({
+        default: 'ro',
+        targets: [
+          ...sandboxOnly.targets,
+          { id: 'ro', name: 'Ro', kind: 'real', workdirs: ['.'], write: false },
+        ],
+      })
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Start HOOK-101' }))
+      await user.click(await screen.findByRole('radio', { name: '100k tokens' }))
+
+      expect(await screen.findByText(/default repo is read only/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Start run' })).toBeDisabled()
     })
   })
 })

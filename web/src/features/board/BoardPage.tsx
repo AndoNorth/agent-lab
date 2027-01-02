@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { StateBadge } from '@/components/StateBadge'
 import { Button } from '@/components/ui/button'
-import { actionError, feedbackCopy } from '@/lib/actions'
+import { actionError, feedbackCopy, gateActionsFor, waitingOnWhat } from '@/lib/actions'
 import { errorMessage } from '@/lib/api'
 import {
   BOARD_COLUMNS,
@@ -14,9 +14,8 @@ import {
   type DoneWindow,
 } from '@/lib/board'
 import { formatAge } from '@/lib/format'
-import { useAct, useRuns, useTickets } from '@/lib/queries'
+import { useAct, useRun, useRuns, useTickets } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
-import type { RunState } from '@/lib/types'
 import { useNow } from '@/lib/useNow'
 import { FeedbackDialog } from '@/features/run/FeedbackDialog'
 import { runsByTicket } from '@/lib/startWarning'
@@ -114,12 +113,28 @@ function CardFeedback({
 }) {
   const run = panel.card.run!
   const act = useAct(run.run_id)
+  const view = useRun(run.run_id).data
+  // The run page hides Send back after the last rework, and a card cannot know that until the run is read.
+  if (view && !gateActionsFor(view.state, view.gate).some((a) => a.action === panel.action)) {
+    return (
+      <SidePanel title="Nothing to send back" onClose={onClose}>
+        <p role="status">
+          {view.state === 'AWAITING_INVESTIGATION_APPROVAL'
+            ? 'The findings were sent back as often as allowed. Approve them or cancel the run.'
+            : view.state === 'AWAITING_SPEC_APPROVAL'
+              ? 'The spec was sent back as often as allowed. Approve it or cancel the run.'
+              : 'The run has moved on, so there is nothing to send back.'}
+        </p>
+      </SidePanel>
+    )
+  }
   return (
     <FeedbackDialog
       {...feedbackCopy(run.state, panel.action)}
       pending={act.isPending}
       error={act.isError ? actionError(act.error) : null}
-      onSubmit={(feedback) =>
+      onSubmit={(feedback) => {
+        onNotice(panel.card.id, null)
         act.mutate(
           { action: panel.action, feedback },
           {
@@ -127,20 +142,10 @@ function CardFeedback({
             onError: (error) => onNotice(panel.card.id, actionError(error)),
           },
         )
-      }
+      }}
       onCancel={onClose}
     />
   )
-}
-
-function waitingOnWhat(state: RunState): string {
-  return state === 'AWAITING_INVESTIGATION_APPROVAL'
-    ? 'the investigation'
-    : state === 'AWAITING_SPEC_APPROVAL'
-      ? 'the spec'
-      : state === 'AWAITING_PLAN_APPROVAL'
-        ? 'the plan'
-        : 'the merge request'
 }
 
 export function BoardPage() {
@@ -242,31 +247,46 @@ export function BoardPage() {
         </div>
       ) : null}
       {panel?.kind === 'start' && startTicket ? (
-        <SidePanel title={`Start ${panel.card.key}`} onClose={() => setPanel(null)}>
+        <SidePanel
+          key={`start-${panel.card.id}`}
+          title={`Start ${panel.card.key}`}
+          onClose={() => setPanel(null)}
+        >
           <StartPanel ticket={startTicket} earlier={earlier} onStarted={() => setPanel(null)} />
         </SidePanel>
       ) : null}
       {panel?.kind === 'peek' && panel.card.run ? (
         <SidePanel
-          title={`Review ${waitingOnWhat(panel.card.run.state)} of ${panel.card.key}`}
+          key={`peek-${panel.card.id}`}
+          title={`Review the ${waitingOnWhat(panel.card.run.state)} of ${panel.card.key}`}
           onClose={() => setPanel(null)}
         >
           <ApprovePeek
             runId={panel.card.run.run_id}
             action={panel.action}
             label={panel.label}
+            onSend={() => setNotice(panel.card.id, null)}
             onDone={() => setPanel(null)}
             onError={(message) => setNotice(panel.card.id, message)}
           />
         </SidePanel>
       ) : null}
       {panel?.kind === 'extend' && panel.card.run ? (
-        <SidePanel title={`Extend the budget of ${panel.card.key}`} onClose={() => setPanel(null)}>
+        <SidePanel
+          key={`extend-${panel.card.id}`}
+          title={`Extend the budget of ${panel.card.key}`}
+          onClose={() => setPanel(null)}
+        >
           <ExtendPeek runId={panel.card.run.run_id} />
         </SidePanel>
       ) : null}
       {panel?.kind === 'feedback' && panel.card.run ? (
-        <CardFeedback panel={panel} onClose={() => setPanel(null)} onNotice={setNotice} />
+        <CardFeedback
+          key={panel.card.id}
+          panel={panel}
+          onClose={() => setPanel(null)}
+          onNotice={setNotice}
+        />
       ) : null}
     </div>
   )
