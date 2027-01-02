@@ -188,3 +188,7 @@ export async function whileSampling(runId: string, body: () => Promise<void>): P
 		rmSync(root, { recursive: true, force: true });
 	}
 }
+
+/** `GET /webhook/metrics?group=<group>&window=<window>`: one group of the metrics API, as the flow strip and /resources read it. */
+export const metricsGroup = (group: "summary" | "flow" | "cost" | "resources", window: string): Promise<any> =>
+	getJson(`${base()}/webhook/metrics?group=${group}&window=${window}`);

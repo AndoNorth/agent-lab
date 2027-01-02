@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
-import { actOnRun, cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runMetrics, runPeakByRun, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
+import { actOnRun, cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, metricsGroup, runMetrics, runPeakByRun, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -507,6 +507,73 @@ async function startFromHome(page: Page, ticketId: string, beforeStart?: () => P
 	await page.waitForURL(/\/runs\/[^/]+$/);
 	return new URL(page.url()).pathname.split("/").pop() as string;
 }
+
+test("The flow strip and /resources: the tiles and blocks equal the metrics API, and the share tiles say the host has not reported while no sampler runs", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(180_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	const strip = page.getByRole("navigation", { name: "Flow strip" });
+	const pct = (v: number | null): string => (v === null ? "No data" : `${Math.round(v * 100)}%`);
+	const usd = (v: number | null): string => (v === null ? "No data" : `$${v.toFixed(2)}`);
+	const tileValue = (name: string) => strip.getByRole("link", { name }).locator("span").nth(1);
+
+	await ev.step("The board's strip shows the in-flight split and first-pass success of group=flow and group=summary", async () => {
+		const [flow, summary] = await Promise.all([metricsGroup("flow", "24h"), metricsGroup("summary", "24h")]);
+		ev.json("metrics-flow-24h", flow);
+		ev.json("metrics-summary-24h", summary);
+		await page.goto("/board");
+		await expect(strip).toBeVisible();
+		const split = flow.runs_in_flight;
+		await expect(strip.getByRole("link", { name: "Runs in flight" })).toContainText(`${split.running.value} running, ${split.waiting_on_you.value} waiting on you, ${split.in_review.value} in review`);
+		ev.check("runs in flight on the tile equal group=summary", await tileValue("Runs in flight").textContent(), String(summary.flow.runs_in_flight.value));
+		ev.check("first-pass success on the tile equals group=summary", await tileValue("First-pass success").textContent(), pct(summary.flow.first_pass_success.value));
+		for (const name of ["Runs in flight", "First-pass success", "Factory CPU and memory share", "Claude share"]) {
+			ev.check(`the ${name} tile links to /resources`, await strip.getByRole("link", { name }).getAttribute("href"), "/resources");
+		}
+	});
+
+	await ev.step("With no sampler reporting, the two share tiles say the host has not reported and the flow tiles stay", async () => {
+		// A sampler an earlier journey ran reads as offline a minute after its last report.
+		await expect.poll(async () => (await metricsGroup("resources", "24h")).sampler, { timeout: 90_000, intervals: [2000] }).toBe("offline");
+		await page.goto("/board");
+		await expect(strip.getByText("The host has not reported")).toHaveCount(2);
+		ev.check("share tiles on the board that name the host as not reporting", await strip.getByText("The host has not reported").count(), 2);
+		await expect(strip.getByRole("link", { name: "Runs in flight" })).toContainText("running");
+		await expect(strip.getByRole("link", { name: "First-pass success" })).toBeVisible();
+		await ev.shot(page, "flow-strip-offline");
+	});
+
+	await ev.step("A tile opens /resources, whose Resources item is in the header", async () => {
+		await strip.getByRole("link", { name: "First-pass success" }).click();
+		await expect(page).toHaveURL(/\/resources$/);
+		await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Resources" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Resources", exact: true })).toBeVisible();
+		const options = await page.getByRole("combobox", { name: "Window" }).locator("option").allTextContents();
+		ev.check("the window selector offers the five windows", options, ["1 hour", "24 hours", "7 days", "30 days", "90 days"]);
+	});
+
+	for (const [window, label] of [["24h", "24 hours"], ["30d", "30 days"]] as const) {
+		await ev.step(`The flow and cost blocks of ${label} equal group=flow and group=cost`, async () => {
+			await page.getByRole("combobox", { name: "Window" }).selectOption(window);
+			const [flow, cost] = await Promise.all([metricsGroup("flow", window), metricsGroup("cost", window)]);
+			ev.json(`metrics-flow-${window}`, flow);
+			ev.json(`metrics-cost-${window}`, cost);
+			const block = page.getByRole("region", { name: "Flow", exact: true });
+			const perPr = cost.cost_per_merged_pr;
+			const tile = block.locator("div", { has: page.getByText("Cost per merged PR", { exact: true }) }).last();
+			await expect(tile).toContainText(usd(perPr.value));
+			if (perPr.value === null) await expect(tile).toContainText("No run merged in the window");
+			else await expect(tile).toContainText(`${perPr.merged_prs} merged`);
+			const gates = (flow.gate_waits as { step: string; p90_ms: { value: number | null } }[]).filter((g) => g.p90_ms.value !== null);
+			await expect(page.locator("[data-gate]")).toHaveCount(gates.length);
+			ev.check(`gate bars of ${label} equal the gates of group=flow`, await page.locator("[data-gate]").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.gate)), gates.map((g) => g.step));
+			await ev.shot(page, `resources-${window}`, { fullPage: true });
+		});
+	}
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
 
 test("A ticket by someone outside the repo: Start shows why it cannot start, cannot pick it, and the server refuses its start", async ({ page }) => {
 	test.skip(readOnlyTracker, "the stack runs the JIRA tracker, which has no issue authors");

@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 import type {
   Size,
   FailureMode,
+  MetricsWindow,
   FailureTarget,
   DecisionAnswer,
   FigureNote,
@@ -405,4 +406,17 @@ export function useDevActions() {
       onSettled: refresh,
     }),
   }
+}
+
+/** One metrics group over a window, re-read every 30 seconds because the flow numbers move as runs do. */
+export function useMetrics<G extends 'summary' | 'flow' | 'cost' | 'resources'>(
+  group: G,
+  window: MetricsWindow,
+) {
+  return useQuery({
+    queryKey: ['metrics', group, window],
+    queryFn: () => api.metrics(group, window),
+    refetchInterval: 30_000,
+    retry: retryNetworkErrors,
+  })
 }

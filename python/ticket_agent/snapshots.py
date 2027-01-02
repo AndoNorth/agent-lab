@@ -47,9 +47,6 @@ def build(store: MetricsStore, month: str) -> tuple[dict, str]:
     flow = part.flow(WINDOW, None)
     cost = part.cost(WINDOW, "run")
     workspace = part.workspace(WINDOW)
-    done = [
-        r["cost_usd"] for r in part.rows("SELECT cost_usd FROM runs WHERE outcome = 'COMPLETED'")
-    ]
     resources = resource_metrics.resources(part, WINDOW, "host")
     series = resources["host"]["series"]
     reasons = sorted(workspace["failure_reasons"], key=lambda r: -r["rows"]["value"])[:TOP_REASONS]
@@ -67,14 +64,8 @@ def build(store: MetricsStore, month: str) -> tuple[dict, str]:
             "tokens": cost["tokens"],
             "cost_usd": cost["cost_usd"],
             "cost_per_run": cost["cost_per_run"],
-            # A run that completed is one that merged, so this is the cost of those runs over their count.
-            "cost_per_merged_pr": metric(
-                round(sum(done) / len(done), 6) if done else None,
-                "usd",
-                "down",
-                "run_json",
-                merged_prs=len(done),
-            ),
+            # A run that completed is one that merged; /metrics/cost serves the same value.
+            "cost_per_merged_pr": cost["cost_per_merged_pr"],
         },
         "workspace": {
             "preflight_failures": workspace["preflight_failures"]["count"],
