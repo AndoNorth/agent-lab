@@ -4,6 +4,7 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
 import { BoardPage } from '@/features/board/BoardPage'
 import { DevDrawer } from '@/features/dev/DevDrawer'
+import { ResourcesPage } from '@/features/resources/ResourcesPage'
 import { RunPage } from '@/features/run/RunPage'
 import { RunListPage } from '@/features/runs/RunListPage'
 import { StartPage } from '@/features/start/StartPage'
@@ -101,6 +102,7 @@ function Layout() {
             count={waiting}
             countLabel={`${waiting} waiting on you`}
           />
+          <NavItem to="/resources" label="Resources" count={0} countLabel="" />
           <NavItem to="/runs" label="Runs" count={open} countLabel={`${open} open`} />
         </nav>
         <div className="flex items-center gap-3">
@@ -134,6 +136,7 @@ export function AppRoutes() {
       <Route element={<Layout />}>
         <Route index element={<StartPage />} />
         <Route path="board" element={<BoardPage />} />
+        <Route path="resources" element={<ResourcesPage />} />
         <Route path="runs" element={<RunListPage />} />
         <Route path="runs/:id" element={<RunPage />} />
       </Route>

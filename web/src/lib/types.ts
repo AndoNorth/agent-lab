@@ -566,3 +566,44 @@ export interface ResourcePeak {
   /** How the sampler measured it: `scope` for a systemd scope, `workdir` for processes working in the run's folder. */
   methods: string[]
 }
+
+/** The five windows `GET /webhook/metrics` accepts. */
+export type MetricsWindow = '1h' | '24h' | '7d' | '30d' | '90d'
+
+/** One gate's or step's duration over the window. */
+export interface StepDuration {
+  step: Step
+  rows: number
+  p50_ms: Metric
+  p90_ms: Metric
+  total_ms?: Metric
+}
+
+/** `GET /webhook/metrics?group=flow`. Only the fields the web app reads are typed. */
+export interface MetricsFlow {
+  window: string
+  runs: Metric
+  runs_in_flight: Record<'running' | 'waiting_on_you' | 'in_review' | 'unknown' | 'total', Metric>
+  first_pass_success: Metric & { ended_runs?: number }
+  send_backs: { total: Metric; per_run: Metric }
+  gate_waits: StepDuration[]
+}
+
+/** `GET /webhook/metrics?group=cost`. Only the fields the web app reads are typed. */
+export interface MetricsCost {
+  window: string
+  cost_usd: Metric
+  cost_per_run: Metric
+  /** The mean cost of the runs that merged, the same value the monthly snapshot holds. */
+  cost_per_merged_pr: Metric & { merged_prs: number }
+}
+
+/** `GET /webhook/metrics?group=resources`. Only the fields the strip reads are typed. */
+export interface MetricsResources {
+  window: string
+  /** `offline` means the host has not reported lately, so every resource number is a gap. */
+  sampler: 'online' | 'offline'
+  last_report_at: string | null
+  factory: { cpu_share: Metric; memory_share: Metric }
+  claude_share: Metric & { factory_tokens: number; other_tokens: number }
+}

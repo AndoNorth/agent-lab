@@ -131,3 +131,35 @@ def test_a_month_ends_where_the_next_begins(month, end):
         snapshots.month_bounds(month)[1]
         == datetime.fromisoformat(end).replace(tzinfo=UTC).timestamp()
     )
+
+
+def test_cost_per_merged_pr_on_the_cost_route_is_the_snapshots_for_the_same_runs(tmp_path):
+    """Issue #215: the page and the monthly snapshot must agree, so the route serves the snapshot's rule."""
+    # Run-15 was cancelled, and its dear cost must stay out of the mean of the three runs that merged.
+    store = seeded(
+        **{
+            "run-1-4cb56394": {"cost_usd": 0.30},
+            "run-6-e5a58b29": {"cost_usd": 0.60},
+            "run-16-66d5cabf": {"cost_usd": 0.90},
+            "run-15-2eaf59d7": {"cost_usd": 5.0},
+        }
+    )
+
+    snapshots.write_due(store, tmp_path)
+
+    snap = json.loads((tmp_path / "metrics-snapshot-2026-12.json").read_text())
+    served = store.cost("90d")["cost_per_merged_pr"]
+    assert served == snap["cost"]["cost_per_merged_pr"]
+    assert served["value"] == 0.6
+    assert served["merged_prs"] == 3
+    assert served["partial"] is False
+
+
+def test_cost_per_merged_pr_with_no_merged_run_is_null_not_zero():
+    store = seeded(**{r: {"outcome": "CANCELLED"} for r in SEEDED})
+
+    served = store.cost("90d")["cost_per_merged_pr"]
+
+    assert served["value"] is None
+    assert served["partial"] is False
+    assert served["merged_prs"] == 0

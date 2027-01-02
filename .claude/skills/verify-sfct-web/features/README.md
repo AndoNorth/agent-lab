@@ -11,7 +11,7 @@ The map of what `verify-sfct-web` proves.
 | Claude run options (model and reasoning effort) | [claude-options.md](claude-options.md) |
 | The run page and its two gates | [run-page.md](run-page.md) |
 | The run list | [run-list.md](run-list.md) |
-| The board | [board.md](board.md) |
+| The board, its flow strip and `/resources` | [board.md](board.md) |
 | A failed run: Restart and Cancel | [failed-run.md](failed-run.md) |
 | The Tracker and MR strip on a GitLab merge request | [tracker-strip-gitlab.md](tracker-strip-gitlab.md) |
 | A read-only tracker (JIRA) | [read-only-tracker.md](read-only-tracker.md) |

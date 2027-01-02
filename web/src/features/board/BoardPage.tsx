@@ -17,6 +17,7 @@ import { formatAge } from '@/lib/format'
 import { useAct, useRun, useRuns, useTickets } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
 import { useNow } from '@/lib/useNow'
+import { FlowStrip } from '@/features/resources/FlowStrip'
 import { FeedbackDialog } from '@/features/run/FeedbackDialog'
 import { runsByTicket } from '@/lib/startWarning'
 import { CardActions, type Panel } from './CardActions'
@@ -187,6 +188,7 @@ export function BoardPage() {
           Refresh
         </Button>
       </div>
+      <FlowStrip />
       {runs.isPending || tickets.isPending ? (
         <p className="text-muted-foreground">Loading the board...</p>
       ) : null}

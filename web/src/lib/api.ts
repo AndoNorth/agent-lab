@@ -11,6 +11,10 @@ import type {
   Preset,
   Profile,
   Rate,
+  MetricsCost,
+  MetricsFlow,
+  MetricsResources,
+  MetricsWindow,
   RunMetrics,
   RunState,
   RunSummary,
@@ -50,6 +54,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 const SECRET_USES = 8
 const SECRET_TTL_S = 3600
+
+interface MetricGroups {
+  flow: MetricsFlow
+  cost: MetricsCost
+  resources: MetricsResources
+}
 
 export const api = {
   profile: () => request<Profile>('/webhook/profile'),
@@ -111,6 +121,9 @@ export const api = {
   /** One run from the metrics index. It answers for an ended run whose workflow is gone, where `run` answers 404. */
   runMetrics: (id: string) =>
     request<RunMetrics>(`/webhook/run-metrics?id=${encodeURIComponent(id)}`),
+  /** One group of the metrics API, read through the webhook, over a window. */
+  metrics: <G extends keyof MetricGroups>(group: G, window: MetricsWindow) =>
+    request<MetricGroups[G]>(`/webhook/metrics?group=${group}&window=${window}`),
   runTrace: (id: string, step: string, iteration: number) =>
     request<{ entries: TraceEntry[] }>(
       `/webhook/run-trace?id=${encodeURIComponent(id)}&step=${encodeURIComponent(step)}&iteration=${iteration}`,
