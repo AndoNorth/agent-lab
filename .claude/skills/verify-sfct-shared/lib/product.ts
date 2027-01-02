@@ -155,7 +155,8 @@ export const runPeakByRun = async (runId: string): Promise<{ cpu_pct: number; me
 /**
  * Runs `body` while the real host sampler reports to this copy's wrapper and a real process works in a folder named
  * for the run under the sampler's worktree root, as the factory's runs do. The sampler, the process and the folder are
- * stopped and removed afterwards, whatever `body` does.
+ * stopped and removed afterwards, whatever `body` does. A sampler that exits before then fails `body` at once with the
+ * end of what it printed, since no sample will come.
  */
 export async function whileSampling(runId: string, body: () => Promise<void>): Promise<void> {
 	const root = mkdtempSync(join(tmpdir(), "sfct-verify-worktrees-"));
@@ -168,10 +169,17 @@ export async function whileSampling(runId: string, body: () => Promise<void>): P
 		{
 			cwd: resolve(import.meta.dirname, "../../../../python"),
 			env: { ...process.env, SFCT_WRAPPER_URL: `http://localhost:${process.env.SFCT_WRAPPER_PORT}` },
-			stdio: "ignore",
+			stdio: ["ignore", "ignore", "pipe"],
 		},
 	);
+	// Read all along, or the sampler blocks once the pipe fills; only the end is kept for the failure message.
+	let printed = "";
+	sampler.stderr.on("data", (chunk: Buffer) => {
+		printed = (printed + chunk.toString()).slice(-2000);
+	});
+	let stopping = false;
 	const stop = (): void => {
+		stopping = true;
 		busy.kill("SIGKILL");
 		sampler.kill("SIGTERM");
 	};
@@ -179,6 +187,9 @@ export async function whileSampling(runId: string, body: () => Promise<void>): P
 	process.once("exit", stop);
 	const failed = new Promise<never>((_, reject) => {
 		for (const child of [busy, sampler]) child.once("error", (err) => reject(new Error(`could not start ${child.spawnargs[0]}: ${err.message}`)));
+		sampler.once("close", (code, signal) => {
+			if (!stopping) reject(new Error(`the sampler exited (${signal ?? `code ${code}`}) before the step ended: ${printed.trim() || "it printed nothing"}`));
+		});
 	});
 	try {
 		await Promise.race([body(), failed]);

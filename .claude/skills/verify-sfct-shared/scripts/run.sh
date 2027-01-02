@@ -81,6 +81,7 @@ declare -A results
 if [ -f "$skill_dir/prepare.sh" ]; then
 	step "prepare" "$skill_dir/prepare.sh" "${args[@]}" || { status=1; for d in "${drivers[@]}"; do results[$d]=skipped; done; drivers=(); }
 fi
+verify_load_key
 for d in "${drivers[@]}"; do
 	case "$d" in
 		script) step "script" "$skill_dir/verify.sh" "${args[@]}" ;;

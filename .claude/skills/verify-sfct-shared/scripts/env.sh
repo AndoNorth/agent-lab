@@ -60,10 +60,15 @@ _verify_env_value() { # <file> <NAME>
 	[ -f "$1" ] || return 0
 	{ grep -E "^$2=" "$1" || true; } | tail -n1 | cut -d= -f2-
 }
-if [ -z "${SFCT_INTEGRATION_KEY:-}" ] && [ -n "${SFCT_N8N_ENV_FILE:-}" ]; then
-	SFCT_INTEGRATION_KEY="$(_verify_env_value "$SFCT_N8N_ENV_FILE" SFCT_INTEGRATION_KEY)"
-	export SFCT_INTEGRATION_KEY
-fi
+# On a first launch the env file does not exist yet when this is sourced: launch.sh makes it, so run.sh calls this
+# again after prepare.sh, or the drivers inherit no key.
+verify_load_key() {
+	if [ -z "${SFCT_INTEGRATION_KEY:-}" ] && [ -n "${SFCT_N8N_ENV_FILE:-}" ]; then
+		SFCT_INTEGRATION_KEY="$(_verify_env_value "$SFCT_N8N_ENV_FILE" SFCT_INTEGRATION_KEY)"
+		export SFCT_INTEGRATION_KEY
+	fi
+}
+verify_load_key
 
 # One browser binary for Playwright and chrome-devtools-axi: the newest Chromium Playwright installed, else the one named.
 if [ -z "${SFCT_VERIFY_CHROME:-}" ]; then
