@@ -769,7 +769,7 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
     assert "Bash(python -m pytest:*)" in approved
     exported = _exported_before_claude(script)
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1" in exported
-    assert "TMPDIR=$S/tmp" in exported
+    assert "TMPDIR=$C" in exported
 
 
 def _agent_lab_verify() -> tuple[str, ...]:
@@ -1352,7 +1352,7 @@ async def test_a_session_may_not_read_its_own_or_another_runs_claude_code_state(
         f"{sandbox}/.claude-session/config/.claude.json",
         f"{sandbox}/.claude-session/config/backups/.claude.json.backup.1798648377533",
         f"{beside}/.claude-session/config/policy-limits.json",
-        f"{beside}/.claude-session/tmp/claude-1000",
+        "/tmp/sfct-89abcdef-plan-1-0123/claude-1000",
     ):
         assert any(refuses(r, path) for r in rules), path
 
@@ -2104,3 +2104,19 @@ async def test_a_preflight_that_dies_names_the_error_the_launcher_left(tmp_path)
 
     assert out.outcome == "failed"
     assert out.failure.message == "the preflight ended without a result: claude: some error"
+
+
+async def test_claudes_temp_folder_is_short_enough_for_its_bridge_sockets(tmp_path):
+    """Intent: issue #191 nested each sandbox one folder deeper, and claude's Bash sandbox then failed to start ("Failed
+    to create bridge sockets") in the --bash-sandbox journey, because a unix socket path is cut at 107 bytes. On main
+    its temp folder path held 70 bytes with `/claude-<uid>`; it must not be longer than that for the longest names."""
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-bash-sandbox-3f9a1c2b", "run-bash-sandbox-3f9a1c2b-investigate-12"
+
+    await harness(fake).run(inp)
+
+    script = session_of(fake.calls)
+    assert 'TB="${TMPDIR:-/tmp}"' in script
+    folder = re.search(r'C="\$TB/(\S+?)"', script).group(1)
+    assert len(f"/tmp/{folder}/claude-1000") <= 70

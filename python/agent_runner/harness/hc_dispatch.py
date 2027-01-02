@@ -56,10 +56,15 @@ SANDBOX_ROOT = ".lab/worktrees"
 # Left to itself, claude 2.1.301 writes ~/.claude.json and ~/.claude (backups of that file, the account's synced policy
 # and settings, project memory and a folder per session) and /tmp/claude-<uid>. On a lab host those outlive the run,
 # pile up and are read by the sessions of later runs. CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR point them at this
-# folder of the sandbox instead, which goes with the sandbox. Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
+# folder of the sandbox instead, which goes with the sandbox, except its temp folder (see SESSION_TMP). Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
 # folder shared by every session of the user that its own socket leaves empty on exit; moving it would mean changing
 # XDG_RUNTIME_DIR, where programs the session runs through Bash look for their own sockets.
 SESSION_STATE = ".claude-session"
+# Claude Code's temp folder holds its bubblewrap bridge sockets, and a unix socket path is cut at 107 bytes. Under the
+# sandbox the path (home, `.lab/worktrees/<run_id>/<step>-<n>-<attempt>/.claude-session/tmp/claude-<uid>/...`) is
+# longer than that once a run id names the folder, and every Bash command then fails to start. It lives instead in a
+# folder named for the session under the lab user's temp folder, which cleanup removes.
+SESSION_TMP = "${TMPDIR:-/tmp}"
 # Where a session could read a credential from: every process environment under /proc (its own holds the run token), the
 # lab user's runtime folder and the credential stores in the lab user's home. The sandbox is under that home too, and
 # Claude Code puts a deny rule above any allow rule, so denying the whole home folder would refuse the session its own
@@ -77,6 +82,8 @@ DENIED_READS = ",".join(
         "~/.gnupg/**",
         "~/.claude/**",
         "~/.claude.json",
+        # Another session's temp folder (`$TB` is the lab user's temp folder, set before the session starts): its name is the session's, `sfct-<run hex>-<step>-<n>-<attempt>`.
+        "/$TB/sfct-*/**",
         # Two folders down: the run's folder, then the job's.
         f"~/{SANDBOX_ROOT}/*/*/{SESSION_STATE}/**",
         "~/.config/**",
@@ -615,14 +622,14 @@ class HcDispatchHarness:
         # With SCRUB, claude makes its sandbox's sockets and a claude-<uid> folder under TMPDIR rather than
         # CLAUDE_CODE_TMPDIR, so TMPDIR points into the sandbox too, and so does the tests' own temp folder. It also
         # leaves empty files and folders in the lab user's home for the credential stores its sandbox masks.
-        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$S/tmp"; ' if bash else ""
+        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$C"; ' if bash else ""
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; echo $$ > pid; '
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
-            f'S="$PWD/{SESSION_STATE}"; (umask 077; mkdir -p "$S/config" "$S/tmp"); '
-            'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$S/tmp"; '
+            f'S="$PWD/{SESSION_STATE}"; TB="{SESSION_TMP}"; C="$TB/{n}"; (umask 077; mkdir -p "$S/config" "$C"); '
+            'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$C"; '
             f"{bash_env}"
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
@@ -806,7 +813,7 @@ class HcDispatchHarness:
         ws = shlex.quote(self._template)
         # The staged files go first: they are the only thing of value in the sandbox.
         script = (
-            f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; '
+            f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; rm -rf "{SESSION_TMP}/{n}"; '
             f"{f'git -C {ws} worktree remove --force {shlex.quote(sb.dir)} 2>/dev/null; rm -rf {shlex.quote(sb.dir)}; ' if sb.dir else ''}"
             # Only an empty run folder goes: another job of the run may still hold its own folder in it.
             f"{f'rmdir {shlex.quote(sb.run_dir)} 2>/dev/null; ' if sb.dir else ''}"
