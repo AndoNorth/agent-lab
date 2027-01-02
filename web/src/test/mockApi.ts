@@ -68,6 +68,7 @@ export function apiMock() {
     postSecret: vi.fn(),
     runs: vi.fn().mockResolvedValue([]),
     run: vi.fn(),
+    runMetrics: vi.fn(),
     runSync: vi.fn().mockResolvedValue(inSync),
     runTrace: vi.fn().mockResolvedValue({ entries: [] }),
     artifacts: vi.fn().mockResolvedValue({ run_id: 'run-2-aaaaaaaa', artifacts: [] }),

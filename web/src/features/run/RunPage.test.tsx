@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
 import { isTerminal, retryNetworkErrors } from '@/lib/queries'
-import type { RunSummary } from '@/lib/types'
+import type { RunMetrics, RunSummary } from '@/lib/types'
+import metricsAnswer from '@/test/captured/run-metrics-completed.json'
 import { awaitingAnswer, awaitingMr, awaitingPlan, runView, stepRow } from '@/test/fixtures'
 import { renderAt } from '@/test/render'
 
@@ -16,8 +17,13 @@ vi.mock('@/lib/api', async (importActual) => {
 beforeEach(() => {
   vi.mocked(api.run).mockReset()
   vi.mocked(api.act).mockReset()
+  vi.mocked(api.runMetrics)
+    .mockReset()
+    .mockRejectedValue(new ApiError(404, { error: 'not_found' }))
   vi.mocked(api.runs).mockReset().mockResolvedValue([])
 })
+
+const metrics = metricsAnswer as unknown as RunMetrics
 
 describe('RunPage', () => {
   it('renders a completed run', async () => {
@@ -516,5 +522,41 @@ describe('the Runs count after a run action', () => {
     )
     await waitFor(() => expect(vi.mocked(api.runs).mock.calls.length).toBeGreaterThan(before))
     expect(screen.getByLabelText('1 open')).toBeInTheDocument()
+  })
+
+  it('reads the metrics of an ended run whose workflow is gone, and draws the panel from them', async () => {
+    vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    vi.mocked(api.runMetrics).mockResolvedValue(metrics)
+    renderAt('/runs/run-2-6f163494')
+
+    expect(await screen.findByTestId('breakdown-time-largest')).toHaveTextContent(
+      'Approve plan took 34% of the time',
+    )
+    expect(api.runMetrics).toHaveBeenCalledWith('run-2-6f163494')
+    expect(screen.queryByText(/was not found/)).not.toBeInTheDocument()
+  })
+
+  it('shows no not-found alert while the metrics of a gone run are still being read', async () => {
+    vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    let answer: (value: RunMetrics) => void = () => {}
+    vi.mocked(api.runMetrics).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderAt('/runs/run-2-6f163494')
+
+    expect(await screen.findByText('Loading run...')).toBeInTheDocument()
+    await waitFor(() => expect(api.runMetrics).toHaveBeenCalled())
+    expect(screen.getByText('Loading run...')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    answer(metrics)
+    expect(await screen.findByTestId('breakdown-time-largest')).toBeInTheDocument()
+    expect(api.runMetrics).toHaveBeenCalledTimes(1)
+  })
+
+  it('still says not found when the metrics do not know the run either', async () => {
+    vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    vi.mocked(api.runMetrics).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    renderAt('/runs/run-9-deadbeef')
+
+    expect(await screen.findByText('Run run-9-deadbeef was not found.')).toBeInTheDocument()
+    expect(api.runMetrics).toHaveBeenCalledWith('run-9-deadbeef')
   })
 })

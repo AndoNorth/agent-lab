@@ -1,4 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
+import { STEP_LABELS } from "../../../web/src/lib/steps";
+import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
 import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
@@ -158,6 +160,14 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		await expect(page.getByText(/^Agent worked /)).toBeVisible();
 		await expect(page.getByText(/^Waited on a person /)).toBeVisible();
 		ev.check("warnings on the Tracker and MR strip", await page.getByRole("list", { name: "Warnings" }).count(), 0);
+		const waited = page.getByTestId("breakdown-time-waiting");
+		await expect(page.getByRole("heading", { name: "Where the time and tokens went" })).toBeVisible();
+		const headerWaited = (await page.getByText(/^Waited on a person /).textContent()) ?? "";
+		ev.check("the time bar's waiting part equals the header's Waited on a person", ((await waited.textContent()) ?? "").replace(/^Hatched: w/, "W"), headerWaited);
+		const byStep = new Map<string, number>();
+		for (const r of view.steps as { step: string; tokens: number }[]) byStep.set(r.step, (byStep.get(r.step) ?? 0) + r.tokens);
+		const [biggest] = [...byStep].sort((x, y) => y[1] - x[1])[0];
+		ev.check("the tokens bar names the largest step of the API's rows", ((await page.getByTestId("breakdown-tokens-largest").textContent()) ?? "").startsWith(`${STEP_LABELS[biggest as Step]} took `), true);
 		ev.json("run-final", view);
 		await ev.shot(page, "completed", { fullPage: true });
 	});
