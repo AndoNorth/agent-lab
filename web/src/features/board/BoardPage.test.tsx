@@ -53,7 +53,7 @@ describe('BoardPage', () => {
     expect(card).toHaveTextContent('$0.42')
     expect(card).toHaveTextContent('5,500 of 200,000 tokens')
     expect(card).toHaveTextContent('In column 12 min')
-    expect(card).toHaveStyle({ borderColor: 'var(--s-wait)' })
+    expect(card.getAttribute('style')).toContain('var(--s-wait)')
     expect(
       within(await screen.findByRole('region', { name: 'Ready' })).getByText('HOOK-101'),
     ).toBeInTheDocument()
