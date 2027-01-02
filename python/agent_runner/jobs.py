@@ -858,6 +858,7 @@ class JobManager:
             context=self._target_context(req),
             verify=self._target_verify(req),
             run_id=req.run_id,
+            job_id=req.job_id,
         )
         try:
             if run_as is not None:

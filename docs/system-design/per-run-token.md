@@ -57,7 +57,7 @@ n8n is the UI API layer and the tracker and code host adapter, and it does not h
 `agent_runner/harness/hc_dispatch.py` then does the following:
 
 1. Pair the `hc` machine once, with `hc machine add --via "ssh ..."` using the dedicated key.
-2. Take a flock on the workspace, snapshot it into git and add a worktree at `~/.lab/worktrees/j<hex>`.
+2. Take a flock on the workspace, snapshot it into git and add a worktree at `~/.lab/worktrees/<run_id>/<step>-<n>-<attempt>`, on the branch `run/<job_id>-<attempt>`.
    With `SFCT_HC_WORKSPACE_SOURCE` set, a run's first job first builds the workspace inside the same flock and pins the commit it cut from, and the run's later jobs cut from that commit.
 3. Tar the working files into the worktree, skipping symlinks.
 4. Pipe the token over stdin into a 0600 file in `$XDG_RUNTIME_DIR`.

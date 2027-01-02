@@ -77,7 +77,8 @@ DENIED_READS = ",".join(
         "~/.gnupg/**",
         "~/.claude/**",
         "~/.claude.json",
-        f"~/{SANDBOX_ROOT}/*/{SESSION_STATE}/**",
+        # Two folders down: the run's folder, then the job's.
+        f"~/{SANDBOX_ROOT}/*/*/{SESSION_STATE}/**",
         "~/.config/**",
         "~/.local/**",
         "~/.netrc",
@@ -146,6 +147,8 @@ PINS_DIR = "sfct-runs"
 PIN_KEEP_DAYS = 30
 # The run id names the run's pin file, so it is held to a file name alphabet with no leading dot.
 _RUN_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
+# `<run_id>-<step>-<n>`, the job id the workflow builds. The step is split off by the run id the job carries.
+_JOB_ID = re.compile(r"(?P<run>[A-Za-z0-9_-][A-Za-z0-9._-]{0,127})-(?P<step>[a-z_]+)-(?P<n>\d+)")
 NO_TOKEN_EXIT = 97
 # What GNU `timeout` exits with when it ends the command at its deadline.
 TIMEOUT_EXIT = 124
@@ -464,13 +467,18 @@ class HcDispatchHarness:
             return _failed(
                 "harness_error", "the reasoning effort is not one of " + ", ".join(EFFORTS)
             )
-        if self._source and not _RUN_ID.fullmatch(inp.run_id):
+        job = _JOB_ID.fullmatch(inp.job_id)
+        if not _RUN_ID.fullmatch(inp.run_id) or not job or job["run"] != inp.run_id:
             return _failed(
-                "harness_error", "building the workspace at run start needs a valid run id"
+                "harness_error",
+                "naming the sandbox needs a valid run id and a job id of that run (<run_id>-<step>-<n>)",
             )
         started = asyncio.get_running_loop().time()
-        name = "j" + uuid.uuid4().hex[:12]
-        sandbox = _Sandbox(name)
+        # The attempt suffix keeps a retried job's names apart from what a lost or half-cleaned attempt left.
+        attempt = uuid.uuid4().hex[:4]
+        sandbox = _Sandbox(
+            f"sfct-{inp.job_id}-{attempt}", inp.run_id, f"{job['step']}-{job['n']}-{attempt}"
+        )
         try:
             out = await self._dispatch(inp, sandbox, started)
         except _StepFailed as err:
@@ -489,7 +497,8 @@ class HcDispatchHarness:
             .decode()
             .strip()
         )
-        sb.dir = f"{base}/{sb.name}"
+        sb.run_dir = f"{base}/{sb.run_id}"
+        sb.dir = f"{sb.run_dir}/{sb.folder}"
         d, ws, n = shlex.quote(sb.dir), shlex.quote(self._template), sb.name
         g = "git -c user.name=lab -c user.email=lab@localhost"
         # Jobs share the template repo, so the snapshot and worktree add run one at a time. A commit is made only
@@ -512,14 +521,14 @@ class HcDispatchHarness:
                 f"find {shlex.quote(pins)} -type f -mtime +{PIN_KEEP_DAYS} -delete 2>/dev/null || true; "
                 f"{script} {ws} --repo {shlex.quote(self._source)}{layer}; {snapshot}"
                 f"mkdir -p {shlex.quote(pins)}; git rev-parse HEAD > {pin}; fi; "
-                f'{g} worktree add -q -b run/{n} {d} "$(cat {pin})"'
+                f'{g} worktree add -q -b run/{sb.branch} {d} "$(cat {pin})"'
             )
             # The lock wait and the build both fall inside this one call.
             timeout: float | None = LOCK_WAIT_S + STEP_TIMEOUT_S
         else:
-            prepare, cut, timeout = "", f"{snapshot}{g} worktree add -q -b run/{n} {d}", None
+            prepare, cut, timeout = "", f"{snapshot}{g} worktree add -q -b run/{sb.branch} {d}", None
         await self._rx(
-            f"set -e; mkdir -p {shlex.quote(base)}; {prepare}cd {ws}; "
+            f"set -e; mkdir -p {shlex.quote(sb.run_dir)}; {prepare}cd {ws}; "
             f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
             f"{cut} ) 9>{lock}; mkdir -p {d}/work/project",
             step="create the sandbox",
@@ -616,7 +625,7 @@ class HcDispatchHarness:
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", session,
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(n, session),
             step="start the session",
         )  # fmt: skip
         sb.started = True
@@ -704,7 +713,7 @@ class HcDispatchHarness:
             f"timeout {int(deadline)}s bash .claude/preflight.sh worker > out 2>&1; echo $? > exitcode"
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", script,
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(n, script),
             step="start the preflight",
         )  # fmt: skip
         sb.started = True
@@ -785,14 +794,22 @@ class HcDispatchHarness:
         script = (
             f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; '
             f"{f'git -C {ws} worktree remove --force {shlex.quote(sb.dir)} 2>/dev/null; rm -rf {shlex.quote(sb.dir)}; ' if sb.dir else ''}"
-            f"git -C {ws} worktree prune 2>/dev/null; git -C {ws} branch -D run/{n} >/dev/null 2>&1; true"
+            # Only an empty run folder goes: another job of the run may still hold its own folder in it.
+            f"{f'rmdir {shlex.quote(sb.run_dir)} 2>/dev/null; ' if sb.dir else ''}"
+            f"git -C {ws} worktree prune 2>/dev/null; git -C {ws} branch -D run/{sb.branch} >/dev/null 2>&1; true"
         )
         await self._quiet(self._rx(script, step="clean up the sandbox"))
 
 
 class _Sandbox:
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, run_id: str, folder: str) -> None:
+        # The session name, and the scope's unit name without its suffix.
         self.name = name
+        self.run_id = run_id
+        # The job's own folder under the run's, and the branch: both end in the attempt suffix of the name.
+        self.folder = folder
+        self.branch = name.removeprefix("sfct-")
+        self.run_dir = ""
         self.dir = ""
         self.started = False
         # `.workspace-build.json` read from the sandbox once it is cut, None when the copy holds none.
@@ -808,6 +825,20 @@ def _build(raw: bytes) -> dict | None:
     if not isinstance(data, dict) or not data.get("layer") or not data.get("commit"):
         return None
     return data
+
+
+def _in_scope(name: str, script: str) -> str:
+    """Wraps a session's script so it runs in one transient scope named `<name>.scope` where the user has a service
+    manager, which is what the sampler reads a run's CPU and memory from. Where there is none, the script runs as its
+    own process-group leader (setsid -w keeps the wrapper alive so `hc` still sees the session run), and the pid the
+    script writes is the group's root."""
+    return (
+        f"J={shlex.quote(script)}; "
+        "if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then "
+        f'exec systemd-run --user --scope --quiet --collect --unit={name} sh -c "$J"; '
+        'elif command -v setsid >/dev/null 2>&1; then exec setsid -w sh -c "$J"; '
+        'else exec sh -c "$J"; fi'
+    )
 
 
 def _probe(d: str) -> str:

@@ -11,6 +11,7 @@ run sees what a real session would have left.
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,6 +20,9 @@ import uuid
 # The model ids claude 2.1.337 names in its init event for these aliases. Like the real binary, any other name is used
 # as given.
 ALIASES = {"haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5"}
+
+
+SIGHTINGS = os.path.expanduser("~/.lab/verify/sightings.jsonl")
 
 
 def emit(event: dict) -> None:
@@ -44,6 +48,29 @@ def write_state() -> None:
     os.makedirs(os.path.join(temp, f"claude-{os.getuid()}"), exist_ok=True)
 
 
+def record_sighting() -> None:
+    """Appends what a real session's surroundings are while it runs, for the verifier to read once the sandbox is gone:
+    its folder, the branch checked out there, the names of the `hc` sessions, the process group it runs in and the
+    root pid the harness wrote in the sandbox. One JSON line per session, in a folder the harness never touches."""
+    listed = subprocess.run(["hc", "ls", "--all"], capture_output=True, text=True, check=False).stdout
+    try:
+        root = int(open("pid", encoding="utf-8").read())
+    except (OSError, ValueError):
+        root = None
+    line = {
+        "cwd": os.getcwd(),
+        "branch": subprocess.run(
+            ["git", "branch", "--show-current"], capture_output=True, text=True, check=False
+        ).stdout.strip(),
+        "sessions": sorted(set(re.findall(r"sfct-[A-Za-z0-9._-]+", listed))),
+        "pgrp": os.getpgrp(),
+        "root_pid": root,
+    }
+    os.makedirs(os.path.dirname(SIGHTINGS), exist_ok=True)
+    with open(SIGHTINGS, "a", encoding="utf-8") as f:
+        f.write(json.dumps(line) + "\n")
+
+
 def tool(args: list[str]) -> str:
     return args[args.index("--tools") + 1] if "--tools" in args else ""
 
@@ -57,6 +84,7 @@ def main(args: list[str]) -> int:
         print("fake-claude: CLAUDE_CODE_OAUTH_TOKEN is not set", file=sys.stderr)
         return 1
     write_state()
+    record_sighting()
     prompt = sys.stdin.read()
     model = args[args.index("--model") + 1] if "--model" in args else "fake-claude"
     usage = {"input_tokens": 120, "output_tokens": 40, "cache_read_input_tokens": 0}
