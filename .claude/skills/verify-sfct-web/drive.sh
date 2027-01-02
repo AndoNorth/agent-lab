@@ -118,8 +118,8 @@ axi_shot run-list
 # The board: the completed run is a card in Done, and the Board item is in the header.
 axi_click 'nav[aria-label=Main] a[href="/board"]'
 axi_wait_for "location.pathname === '/board'"
-axi_wait_for "document.querySelector('section[aria-label=Done] li[data-card=\"HOOK-102\"]') !== null"
-axi_check "the run is a card in Done" "$(axi_js "document.querySelector('section[aria-label=Done]').textContent.includes('Completed')")" "true"
+axi_wait_for "document.querySelector('section[aria-label=Done] a[href=\"/runs/$run_id\"]') !== null"
+axi_check "the run is a card in Done" "$(axi_js "document.querySelector('section[aria-label=Done] a[href=\"/runs/$run_id\"]').textContent.includes('Completed')")" "true"
 axi_shot board
 
 # A failed run: a pull request outage that outlasts the five attempts fails it at Open MR, and it waits for the person.
