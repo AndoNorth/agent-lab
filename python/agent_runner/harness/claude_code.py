@@ -10,6 +10,7 @@ from agent_runner.env import harness_home
 from agent_runner.harness import AdapterInput, AdapterOutput, HarnessUnavailable
 from agent_runner.models import Failure, Usage
 from agent_runner.plan_prompt import format_answers
+from agent_runner.ticket_text import ticket_block
 from agent_runner.trace import TraceEntry
 from providers.model import resolve_model
 
@@ -59,13 +60,10 @@ def build_prompt(
     if task.prompt is not None:
         return task.prompt
     ticket = task.ticket
-    criteria = "\n".join(f"- {c}" for c in ticket.get("acceptance_criteria") or [])
     parts = [
         "You are working in a checkout of a repository, in the current directory. Implement this ticket by editing the files.",
-        f"Ticket {ticket.get('key') or ticket.get('id')}: {ticket.get('title', '')}\n\n{ticket.get('body') or ''}".strip(),
+        ticket_block(ticket),
     ]
-    if criteria:
-        parts.append(f"Acceptance criteria:\n{criteria}")
     parts.append(f"Approved plan:\n{task.plan_md.strip()}")
     if task.branch_commits:
         parts.append(

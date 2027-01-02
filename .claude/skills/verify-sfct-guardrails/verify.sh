@@ -3,7 +3,7 @@
 #   1. scripts/check-env-names.sh: every variable this repository introduced is SFCT_*, and nothing outside the deploy
 #      script assigns GITHUB_TOKEN or GITLAB_TOKEN
 #   2. the unit tests that prove the harness gets no git token or remote, the runner refuses a Claude subscription, and
-#      the budget and guardrail rules of the workflow (python/tests)
+#      the budget and guardrail rules of the workflow, and the four step prompts fence ticket text as data (python/tests)
 #   3. scripts/check-guardrails.sh on the isolated mock stack: budget, pause, retries, the shared inference limit, Dev
 #      reset, the worker offline and the run-start cap. About 4.5 minutes. It stops the worker of this copy and starts it again.
 # Usage: verify.sh [--skip-offline] [--quick]
@@ -30,7 +30,7 @@ echo "== no git token in the harness environment, no subscription, the budget an
 	uv run --frozen pytest -q \
 		"tests/runner/test_jobs.py::test_the_harness_environment_and_workspace_hold_no_token_or_remote" \
 		"tests/runner/test_jobs.py::test_the_credential_is_passed_inline_and_never_written_to_the_publish_config" \
-		tests/runner/test_guard.py tests/runner/test_trace.py tests/ticket_agent/test_budget.py tests/ticket_agent/test_guardrails.py
+		tests/runner/test_guard.py tests/runner/test_trace.py tests/runner/test_ticket_text.py tests/ticket_agent/test_budget.py tests/ticket_agent/test_guardrails.py
 )
 
 [ "$quick" = 0 ] || { echo "verify: the guardrail checks that need no stack passed"; exit 0; }
