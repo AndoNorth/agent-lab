@@ -51,7 +51,10 @@ def write_state() -> None:
 def record_sighting() -> None:
     """Appends what a real session's surroundings are while it runs, for the verifier to read once the sandbox is gone:
     its folder, the branch checked out there, the names of the `hc` sessions, the process group it runs in and the
-    root pid the harness wrote in the sandbox. One JSON line per session, in a folder the harness never touches."""
+    root pid the harness wrote in the sandbox. One JSON line per session, in a folder the harness never touches and
+    only when the verifier made that folder, so any other use of the stand-in leaves no file."""
+    if not os.path.isdir(os.path.dirname(SIGHTINGS)):
+        return
     listed = subprocess.run(["hc", "ls", "--all"], capture_output=True, text=True, check=False).stdout
     try:
         root = int(open("pid", encoding="utf-8").read())
@@ -66,7 +69,6 @@ def record_sighting() -> None:
         "pgrp": os.getpgrp(),
         "root_pid": root,
     }
-    os.makedirs(os.path.dirname(SIGHTINGS), exist_ok=True)
     with open(SIGHTINGS, "a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
 

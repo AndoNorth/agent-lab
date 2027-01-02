@@ -45,7 +45,7 @@ start_run() { # starts a run on the ticket, with a new secret handle for the dum
 	echo "run $RUN_ID on ticket $TICKET_ID"
 }
 
-on_host rm -f /home/lab/.lab/verify/sightings.jsonl
+on_host sh -c 'mkdir -p /home/lab/.lab/verify && rm -f /home/lab/.lab/verify/sightings.jsonl'
 curl -fsS -m 30 -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
 for id in $(curl -fsS "$SFCT_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED") | not) | .run_id'); do
 	curl -fsS -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
@@ -111,7 +111,7 @@ for step in plan implement; do
 	job="$RUN_A-$step-1"
 	check "the $step session's worktree is ~/.lab/worktrees/<run_id>/$step-1-<attempt>" "$(jq -r '.cwd' <<<"$seen")" "/home/lab/.lab/worktrees/$RUN_A/$step-1-$attempt"
 	check "the $step session's branch is run/<job_id>-<attempt>" "$(jq -r '.branch' <<<"$seen")" "run/$job-$attempt"
-	check "the $step hc session is sfct-<job_id>-<attempt>" "$(jq -r --arg n "sfct-$job-$attempt" '.sessions | index($n) != null' <<<"$seen")" "true"
+	check "the $step hc session is sfct-<run id's last 8>-$step-1-<attempt> (hc allows 32 characters, so not the whole job id)" "$(jq -r --arg n "sfct-${RUN_A: -8}-$step-1-$attempt" '.sessions | index($n) != null' <<<"$seen")" "true"
 	check "the $step session runs as its own process-group leader on this host, which has no user service manager" "$(jq -r '.pgrp == .root_pid' <<<"$seen")" "true"
 done
 check "the two steps have different attempt suffixes" "$(jq -s '[.[].cwd | split("-") | last] | unique | length' <<<"$sightings")" "2"

@@ -1917,8 +1917,9 @@ async def test_the_copy_back_leaves_out_what_a_verify_command_builds(tmp_path):
 
 
 def cut_names(calls) -> tuple[str, str, str]:
-    """The session name, the worktree folder and the branch the sandbox-cutting script of a run made."""
-    session = next(a[a.index("--name") + 1] for a, _ in calls if a[0] == "run")
+    """The scope unit, the worktree folder and the branch the sandbox-cutting script of a run made."""
+    wrapped = next(a[-1] for a, _ in calls if a[0] == "run")
+    session = re.search(r"--unit=(\S+) ", wrapped).group(1)
     cut = next(a[-1] for a, _ in calls if "worktree add" in a[-1])
     branch, folder = re.search(r"worktree add -q -b run/(\S+) (\S+)", cut).groups()
     return session, folder, branch
@@ -1948,6 +1949,21 @@ async def test_every_name_of_a_job_parses_back_to_its_run_and_two_attempts_diffe
     assert len({names[0] for names in seen}) == 2
     assert len({names[1] for names in seen}) == 2
     assert len({names[2] for names in seen}) == 2
+
+
+@pytest.mark.parametrize("step", ["preflight", "plan", "implement", "investigate", "shape", "baseline"])
+async def test_the_hc_session_name_fits_the_32_characters_hc_allows_and_names_its_run(tmp_path, step):
+    """Intent: issue #191. `hc run --name` refuses over 32 characters (seen on the stand-in host: `bad name`), and the
+    full `sfct-<job_id>-<attempt>` is longer, so the session carries the run id's hex suffix."""
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-HOOK-102-3f9a1c2b", f"run-HOOK-102-3f9a1c2b-{step}-12"
+
+    await harness(fake).run(inp)
+
+    session = next(a[a.index("--name") + 1] for a, _ in fake.calls if a[0] == "run")
+    assert len(session) <= 32
+    assert re.fullmatch(rf"sfct-3f9a1c2b-{step[:9]}[a-z_]*-12-[0-9a-f]{{4}}", session)
 
 
 async def test_a_job_that_is_not_of_its_run_is_refused_before_any_hc_call(tmp_path):

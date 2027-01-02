@@ -477,7 +477,10 @@ class HcDispatchHarness:
         # The attempt suffix keeps a retried job's names apart from what a lost or half-cleaned attempt left.
         attempt = uuid.uuid4().hex[:4]
         sandbox = _Sandbox(
-            f"sfct-{inp.job_id}-{attempt}", inp.run_id, f"{job['step']}-{job['n']}-{attempt}"
+            f"sfct-{inp.job_id}-{attempt}",
+            inp.run_id,
+            f"{job['step']}-{job['n']}-{attempt}",
+            _session_name(inp.run_id, job["step"], job["n"], attempt),
         )
         try:
             out = await self._dispatch(inp, sandbox, started)
@@ -625,7 +628,7 @@ class HcDispatchHarness:
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(n, session),
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(sb.unit, session),
             step="start the session",
         )  # fmt: skip
         sb.started = True
@@ -713,7 +716,7 @@ class HcDispatchHarness:
             f"timeout {int(deadline)}s bash .claude/preflight.sh worker > out 2>&1; echo $? > exitcode"
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(n, script),
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(sb.unit, script),
             step="start the preflight",
         )  # fmt: skip
         sb.started = True
@@ -801,10 +804,19 @@ class HcDispatchHarness:
         await self._quiet(self._rx(script, step="clean up the sandbox"))
 
 
+def _session_name(run_id: str, step: str, n: str, attempt: str) -> str:
+    """The `hc` session name. `hc` refuses a name over 32 characters, which `sfct-<job_id>-<attempt>` always is, so the
+    session carries the last 8 characters of the run id (its hex suffix) and the step is cut to fit. The full job id
+    stays in the scope, the folder and the branch, which is where the sampler reads the run."""
+    head, tail = f"sfct-{run_id[-8:]}-", f"-{n}-{attempt}"
+    return head + step[: max(32 - len(head) - len(tail), 1)] + tail
+
+
 class _Sandbox:
-    def __init__(self, name: str, run_id: str, folder: str) -> None:
-        # The session name, and the scope's unit name without its suffix.
-        self.name = name
+    def __init__(self, name: str, run_id: str, folder: str, session: str) -> None:
+        # The scope's unit name without its suffix, the branch's name and the job's full tag.
+        self.unit = name
+        self.name = session
         self.run_id = run_id
         # The job's own folder under the run's, and the branch: both end in the attempt suffix of the name.
         self.folder = folder
