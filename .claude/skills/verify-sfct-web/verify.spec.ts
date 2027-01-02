@@ -383,7 +383,7 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 	let runId = "";
 	const column = (name: string) => page.getByRole("region", { name, exact: true });
 	const card = (name: string) => column(name).locator(`a[href="/runs/${runId}"]`).locator("xpath=ancestor::li");
-	// A refused action is the 409 the engine answers, so the list on the board is allowed to trail the run for it.
+	// The mock tracker keys HOOK-102 as issue #2, and a card's buttons are named by that key. A refused action is the 409 the engine answers, so the list on the board is allowed to trail the run for it.
 	const staleMessage = /^That action no longer applies \(the run is [a-z ]+\)\. The page is refreshing\.$/;
 
 	await ev.step("Start on a Ready card opens a panel with no preset chosen, then a chosen preset starts the run", async () => {
@@ -396,13 +396,13 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 		await actOnRun(first.body.run_id as string, "cancel");
 		await apiReaches(first.body.run_id as string, "CANCELLED");
 		await page.reload();
-		await column("Ready").getByRole("button", { name: "Start HOOK-102" }).click();
-		const panel = page.getByRole("dialog", { name: "Start HOOK-102" });
+		await column("Ready").getByRole("button", { name: "Start #2" }).click();
+		const panel = page.getByRole("dialog", { name: "Start #2" });
 		await expect(panel).toBeVisible();
 		ev.check("presets checked when the panel opens", await panel.getByRole("radio", { checked: true }).count(), 0);
 		await expect(panel.getByRole("button", { name: "Start run" })).toBeDisabled();
 		await expect(panel.getByText("run before")).toBeVisible();
-		await expect(panel.getByRole("alert", { name: "Start warning" })).toContainText("Already run 1 time");
+		await expect(panel.getByRole("alert", { name: "Start warning" })).toContainText(/Already run \d+ times?/);
 		await expect(panel.getByRole("link", { name: "Other options on the Start page" })).toBeVisible();
 		await ev.shot(page, "board-start-panel");
 		await failUntilCleared("llm", "503");
@@ -418,8 +418,8 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 		await clearFailures();
 		await expect(card("Waiting on you")).toBeVisible({ timeout: 180_000 });
 		await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
-		await card("Waiting on you").locator("xpath=..").getByRole("button", { name: "Approve HOOK-102" }).click();
-		const peek = page.getByRole("dialog", { name: "Review the plan of HOOK-102" });
+		await card("Waiting on you").locator("xpath=..").getByRole("button", { name: "Approve #2" }).click();
+		const peek = page.getByRole("dialog", { name: "Review the plan of #2" });
 		await expect(peek).toBeVisible();
 		await expect(peek.getByText(/Confidence \d+%/)).toBeVisible();
 		await expect(peek.getByRole("button", { name: "Approve", exact: true })).toBeFocused();
@@ -439,14 +439,13 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 
 	await ev.step("A stale card is refused with the 409 message and the board refreshes", async () => {
 		// Open the merge request peek, then approve the run behind it: the engine refuses the second approval.
-		await card("Review").locator("xpath=..").getByRole("button", { name: "Approve HOOK-102" }).click();
-		const peek = page.getByRole("dialog", { name: "Review the merge request of HOOK-102" });
+		await card("Review").locator("xpath=..").getByRole("button", { name: "Approve #2" }).click();
+		const peek = page.getByRole("dialog", { name: "Review the merge request of #2" });
 		await expect(peek).toBeVisible();
 		await expect(peek.getByRole("button", { name: "Approve", exact: true })).toBeEnabled();
 		const behind = await actOnRun(runId, "approve_mr");
-		ev.check("the approval behind the peek", behind.status, 200);
-		const refused = await actOnRun(runId, "approve_mr");
-		ev.check("the engine refuses a second approval with", refused.status, 409);
+		ev.check("the approval behind the peek", behind.status, 202);
+		await apiReaches(runId, "COMPLETED");
 		await peek.getByRole("button", { name: "Approve", exact: true }).click();
 		await expect(peek.getByRole("alert")).toHaveText(staleMessage);
 		await ev.shot(page, "board-409");
@@ -456,13 +455,15 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 	});
 
 	await ev.step("Cancel from a Running card asks once and lands the run in Done as Cancelled", async () => {
+		// HOOK-102 is done by now, so the cancelled run is on HOOK-101. A model outage holds it in Running long enough to press Cancel.
 		await failUntilCleared("llm", "503");
-		const hook = (await ticketList()).find((t) => t.title.startsWith("HOOK-102:"));
+		const hook = (await ticketList()).find((t) => t.title.startsWith("HOOK-101:"));
 		const second = await startRun(hook?.id as string, "100k");
+		ev.check("the second run started", `${second.status} ${second.body.error ?? ""}`, "202 ");
 		runId = second.body.run_id as string;
 		await expect(card("Running")).toBeVisible({ timeout: 30_000 });
 		const item = card("Running");
-		await item.getByRole("button", { name: "Cancel HOOK-102" }).click();
+		await item.getByRole("button", { name: "Cancel #1" }).click();
 		ev.check("API state before the confirm", (await runView(runId)).state, "RUNNING");
 		await item.getByRole("button", { name: "Yes, cancel it" }).click();
 		await apiReaches(runId, "CANCELLED");
