@@ -472,7 +472,12 @@ test("The board actions: Start from a card, approve the plan from a peek, a stal
 		await ev.shot(page, "board-cancelled");
 	});
 
-	ev.check("console errors, page errors and failed requests", problems.filter((p) => !/409/.test(p)), []);
+	// The refused approval is the 409 this journey makes on purpose. `problems` is shared by every journey, so the
+	// expected entry is taken out before the later journeys read it.
+	const refusals = problems.filter((p) => /status of 409/.test(p));
+	ev.check("the one refused approval is the only console error", refusals.length, 1);
+	for (const refusal of refusals) problems.splice(problems.indexOf(refusal), 1);
+	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
 // Tickets 7 and 8 of the mock are not sim:large, so a run on 7 reaches the merge request on its first implement job.
