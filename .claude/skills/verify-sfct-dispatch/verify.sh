@@ -112,7 +112,7 @@ for step in plan implement; do
 	check "the $step session's worktree is ~/.lab/worktrees/<run_id>/$step-1-<attempt>" "$(jq -r '.cwd' <<<"$seen")" "/home/lab/.lab/worktrees/$RUN_A/$step-1-$attempt"
 	check "the $step session's branch is run/<job_id>-<attempt>" "$(jq -r '.branch' <<<"$seen")" "run/$job-$attempt"
 	check "the $step hc session is sfct-<run id's last 8>-$step-1-<attempt> (hc allows 32 characters, so not the whole job id)" "$(jq -r --arg n "sfct-${RUN_A: -8}-$step-1-$attempt" '.sessions | index($n) != null' <<<"$seen")" "true"
-	check "the $step session runs as its own process-group leader on this host, which has no user service manager" "$(jq -r '.pgrp == .root_pid' <<<"$seen")" "true"
+	check "the $step session runs as its own process-group leader on this host, which has no user service manager" "$(jq -r '.root_pgrp == .root_pid' <<<"$seen")" "true"
 done
 check "the two steps have different attempt suffixes" "$(jq -s '[.[].cwd | split("-") | last] | unique | length' <<<"$sightings")" "2"
 

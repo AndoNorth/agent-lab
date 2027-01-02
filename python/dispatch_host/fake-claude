@@ -50,7 +50,7 @@ def write_state() -> None:
 
 def record_sighting() -> None:
     """Appends what a real session's surroundings are while it runs, for the verifier to read once the sandbox is gone:
-    its folder, the branch checked out there, the names of the `hc` sessions, the process group it runs in and the
+    its folder, the branch checked out there, the names of the `hc` sessions, the process group its session's shell leads and the
     root pid the harness wrote in the sandbox. One JSON line per session, in a folder the harness never touches and
     only when the verifier made that folder, so any other use of the stand-in leaves no file."""
     if not os.path.isdir(os.path.dirname(SIGHTINGS)):
@@ -66,7 +66,8 @@ def record_sighting() -> None:
             ["git", "branch", "--show-current"], capture_output=True, text=True, check=False
         ).stdout.strip(),
         "sessions": sorted(set(re.findall(r"sfct-[A-Za-z0-9._-]+", listed))),
-        "pgrp": os.getpgrp(),
+        # `timeout` puts claude in a group of its own, so the group that matters is the one the session's shell leads.
+        "root_pgrp": os.getpgid(root) if root else None,
         "root_pid": root,
     }
     with open(SIGHTINGS, "a", encoding="utf-8") as f:
