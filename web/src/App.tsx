@@ -52,6 +52,37 @@ function Banners() {
   )
 }
 
+function NavItem({
+  to,
+  label,
+  count,
+  countLabel,
+}: {
+  to: string
+  label: string
+  count: number
+  countLabel: string
+}) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
+      }
+    >
+      {label}
+      {count > 0 ? (
+        <span
+          aria-label={countLabel}
+          className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
+        >
+          {count}
+        </span>
+      ) : null}
+    </NavLink>
+  )
+}
+
 function Layout() {
   const [dev, setDev] = useState(false)
   const runs = useRuns().data ?? []
@@ -64,38 +95,13 @@ function Layout() {
           <Link to="/" className="whitespace-nowrap font-bold">
             <span className="text-primary">&gt;_</span> agent-lab
           </Link>
-          <NavLink
+          <NavItem
             to="/board"
-            className={({ isActive }) =>
-              `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
-            }
-          >
-            Board
-            {waiting > 0 ? (
-              <span
-                aria-label={`${waiting} waiting on you`}
-                className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
-              >
-                {waiting}
-              </span>
-            ) : null}
-          </NavLink>
-          <NavLink
-            to="/runs"
-            className={({ isActive }) =>
-              `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
-            }
-          >
-            Runs
-            {open > 0 ? (
-              <span
-                aria-label={`${open} open`}
-                className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
-              >
-                {open}
-              </span>
-            ) : null}
-          </NavLink>
+            label="Board"
+            count={waiting}
+            countLabel={`${waiting} waiting on you`}
+          />
+          <NavItem to="/runs" label="Runs" count={open} countLabel={`${open} open`} />
         </nav>
         <div className="flex items-center gap-3">
           <span

@@ -46,7 +46,6 @@ export interface BoardCard {
   /** A run's id, or `ticket:<id>` for an issue with no open run. */
   id: string
   column: BoardColumn
-  ticketId: string
   key: string
   title: string
   run: RunSummary | null
@@ -68,7 +67,6 @@ function runCard(run: RunSummary, ticket: TicketSummary | null): BoardCard {
   return {
     id: run.run_id,
     column: COLUMN_OF_STATE[run.state],
-    ticketId: run.ticket_id,
     key: run.title ? run.ticket_key : (ticket?.key ?? run.ticket_key),
     title: run.title || (ticket?.title ?? ''),
     run,
@@ -98,7 +96,6 @@ export function buildBoard(
       columns.ready.push({
         id: `ticket:${row.ticket.id}`,
         column: 'ready',
-        ticketId: row.ticket.id,
         key: row.ticket.key,
         title: row.ticket.title,
         run: null,
@@ -128,5 +125,7 @@ export function buildBoard(
 
 /** How many runs wait on a person, for the header. It follows the board's rule: the newest open run speaks for an issue. */
 export function waitingCount(runs: RunSummary[]): number {
-  return buildBoard([], runs, 0).waiting.length
+  return buildHomeRows([], runs).filter(
+    (row) => row.kind === 'run' && COLUMN_OF_STATE[row.run.state] === 'waiting',
+  ).length
 }

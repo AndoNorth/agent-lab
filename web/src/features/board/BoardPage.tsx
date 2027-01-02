@@ -16,7 +16,6 @@ import { formatAge } from '@/lib/format'
 import { useRuns, useTickets } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
 import { useNow } from '@/lib/useNow'
-import { cn } from '@/lib/utils'
 
 function tokens(card: BoardCard): string {
   const run = card.run
@@ -59,9 +58,8 @@ function CardBody({ card, now }: { card: BoardCard; now: number }) {
 }
 
 function BoardCardView({ card, now }: { card: BoardCard; now: number }) {
-  const className = cn(
-    'flex flex-col gap-1.5 rounded-md border bg-card px-3 py-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-  )
+  const className =
+    'flex flex-col gap-1.5 rounded-md border bg-card px-3 py-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
   return (
     <li data-card={card.key} data-column={card.column}>
       {/* A Ready issue has no run page, so its card opens the Start page, where a run begins. */}
