@@ -65,6 +65,7 @@ Run it after changing the session's Bash, its permissions, the stand-in's image 
 
 - the host's workspace is its own git copy of `workspace-template/`, with no sandbox yet, and the host's clone is at this checkout's HEAD
 - a run started with a dummy token through the secret handle and the `haiku` alias: Preflight done, the fake claude's plan on the gate, the plan step naming the model id the session reported (`claude-haiku-5-5`), its turns and as many tool calls as its trace holds, then after approval the implement step done with the same model id, an `Edit` call in the trace, the merge request open from the agent's branch, and the edit on that branch in the bare repo
+- the names a run's sessions have while they run, which the fake claude records: the worktree `~/.lab/worktrees/<run_id>/<step>-<n>-<attempt>`, the branch `run/<job_id>-<attempt>`, the `hc` session `sfct-<last 8 of the run id>-<step>-<n>-<attempt>`, and the session shell leading its own process group (the stand-in has no user service manager, so no scope is made there)
 - `hc` on the runner is paired with the stand-in
 - the first run's workspace is pinned at a build of the clone's HEAD, as its first job builds it
 - the run's `run.json` names the layer and the commit of its workspace build, with the tool inventory, and gives its plan and implement steps the agent their pipeline names, and the implement step its `tool_use` map

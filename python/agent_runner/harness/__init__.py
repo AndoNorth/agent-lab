@@ -65,6 +65,8 @@ class AdapterInput:
     verify: tuple[str, ...] = ()
     # Every job of one run carries the same id, so a harness can tell a run's first job from its later ones.
     run_id: str = ""
+    # `<run_id>-<step>-<n>`, the name of this one job. A retried attempt of a step reuses it.
+    job_id: str = ""
 
 
 @dataclass

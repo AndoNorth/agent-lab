@@ -22,9 +22,11 @@ from agent_runner.harness.hc_dispatch import (
     factory,
 )
 from targets import load as load_targets
+from ticket_agent.sampler import run_id_of_folder, run_id_of_scope
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
+RUN_ID = "run-HOOK-102-3f9a1c2b"
 HC_LIMIT = 8 * 1024 * 1024
 RESULT = {
     "type": "result",
@@ -104,7 +106,7 @@ class FakeHc:
             self.sessions.discard(args[-1].split("/")[-1])
             return 0, b""
         if "worktree remove" in script:
-            staged = re.search(r"rm -f (j[0-9a-f]+)\.tok", script)
+            staged = re.search(r"rm -f (sfct-\S+)\.tok", script)
             if staged:
                 self.sandboxes.clear()
                 self.files.clear()
@@ -120,7 +122,7 @@ class FakeHc:
         if hc_dispatch.WORKSPACE_SETTINGS in script:
             return 0, self.settings
         if "worktree add" in script:
-            self.sandboxes.add(re.search(r"run/(j[0-9a-f]+)", script).group(1))
+            self.sandboxes.add(re.search(r"run/(\S+) ", script).group(1))
             return 0, b""
         if ".transfer-in.tgz" in script:
             if "cat >" in script:
@@ -173,6 +175,13 @@ def harness(fake: FakeHc, template="/opt/agent-lab/workspace") -> HcDispatchHarn
     return h
 
 
+def session_of(calls) -> str:
+    """The script the session runs: the `hc run` call wraps it in the scope launcher, which holds it as `J='...'`."""
+    wrapped = next(a[-1] for a, _ in calls if a[0] == "run")
+    held = re.match(r"J=(.*?); if command -v", wrapped, re.S)
+    return shlex.split(held.group(1))[0]
+
+
 def adapter_input(
     work: Path, timeout_s=60.0, token: str | None = TOKEN, model: str | None = "claude-sonnet-4-5"
 ) -> AdapterInput:
@@ -188,6 +197,8 @@ def adapter_input(
         lambda p: None,
         run_token=token,
         claude_model=model,
+        run_id=RUN_ID,
+        job_id=f"{RUN_ID}-implement-1",
     )
 
 
@@ -313,7 +324,7 @@ async def test_the_usage_names_the_model_the_session_reports_not_the_alias_it_wa
 
     out = await harness(fake).run(adapter_input(tmp_path, model="haiku"))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "--model haiku " in script
     assert out.usage.model == "claude-haiku-5-5"
 
@@ -479,7 +490,7 @@ async def test_the_session_script_requires_the_staged_token_and_drops_other_cred
 
     await harness(fake).run(adapter_input(tmp_path))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert '[ -s "$T" ] ||' in script and "echo 97 > exitcode; exit 97" in script
     assert script.index('[ -s "$T" ]') < script.index("CLAUDE_CODE_OAUTH_TOKEN=$(cat")
     assert script.index("unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN") < script.index("claude -p")
@@ -497,7 +508,7 @@ async def test_the_session_ignores_the_lab_users_claude_settings(tmp_path):
 
     await harness(fake).run(adapter_input(tmp_path))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     for flag in (
         "--tools Read,Glob,Grep,Edit,Write",
         "--setting-sources project,local",
@@ -531,7 +542,7 @@ async def test_the_session_is_bounded_by_a_turn_limit_when_one_is_set(tmp_path):
 
     await harness(fake).run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "--max-turns 30" in script
 
 
@@ -540,7 +551,7 @@ async def test_the_session_is_bounded_by_a_lab_side_timeout(tmp_path):
 
     await harness(fake).run(adapter_input(tmp_path, timeout_s=600))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "timeout 590s claude -p" in script
 
 
@@ -718,7 +729,7 @@ async def _session_script(tmp_path, **kwargs):
     h = HcDispatchHarness(fake, machine="lab", template=str(tmp_path / "tpl"), **kwargs)
     h.poll_s = 0
     await h.run(adapter_input(tmp_path))
-    return next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    return session_of(fake.calls)
 
 
 def _staged_prompt(fake: FakeHc) -> str:
@@ -749,7 +760,7 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
 
     await h.run(adapter_input(tmp_path))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     words = shlex.split(script)
     approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
     prompt = _staged_prompt(fake)
@@ -758,7 +769,7 @@ async def test_a_bash_session_is_told_to_run_the_tests_and_its_commands_cannot_s
     assert "Bash(python -m pytest:*)" in approved
     exported = _exported_before_claude(script)
     assert "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1" in exported
-    assert "TMPDIR=$S/tmp" in exported
+    assert "TMPDIR=$C" in exported
 
 
 def _agent_lab_verify() -> tuple[str, ...]:
@@ -783,7 +794,7 @@ async def test_a_bash_session_is_told_the_targets_verify_commands_instead_of_the
 
     await h.run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     words = shlex.split(script)
     approved = words[words.index("--allowedTools") + 1 : words.index("--disallowedTools")]
     prompt = _staged_prompt(fake)
@@ -844,7 +855,7 @@ async def test_a_session_scoped_to_a_folder_is_given_only_the_verify_commands_th
 
     await h.run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     prompt = _staged_prompt(fake)
     assert "- `cd work/project/python && uv run --frozen pytest`" in prompt
     assert "- `cd work/project && make docs`" in prompt
@@ -890,7 +901,7 @@ async def test_a_session_without_bash_is_told_it_cannot_run_commands(tmp_path, b
 
     await h.run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     prompt = _staged_prompt(fake)
     assert "You cannot run commands" in prompt and "Run the tests with" not in prompt
     assert "Bash" not in shlex.split(script)[shlex.split(script).index("--tools") + 1]
@@ -922,7 +933,7 @@ async def test_nix_on_uses_the_observer_profile_for_a_read_only_step(tmp_path):
     inp.task.read_only = True
     await h.run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "#observer --command" in script and "#worker" not in script
 
 
@@ -934,7 +945,7 @@ async def test_a_read_only_step_with_an_out_folder_may_write_only_there(tmp_path
     inp.task.read_only, inp.task.out_dir = True, ".factory/out"
     await h.run(inp)
 
-    words = shlex.split(next(a[-1] for a, _ in fake.calls if a[0] == "run"))
+    words = shlex.split(session_of(fake.calls))
     start = words.index("--allowedTools") + 1
     assert words[start : words.index("--disallowedTools")] == [
         "Read,Glob,Grep",
@@ -1010,7 +1021,7 @@ async def test_the_reasoning_effort_is_passed_to_claude_and_recorded_in_the_usag
 
     out = await harness(fake).run(inp)
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "--effort high" in script
     assert out.usage.effort == "high"
 
@@ -1020,7 +1031,7 @@ async def test_no_effort_flag_is_sent_when_none_is_chosen(tmp_path):
 
     out = await harness(fake).run(adapter_input(tmp_path))
 
-    script = next(a[-1] for a, _ in fake.calls if a[0] == "run")
+    script = session_of(fake.calls)
     assert "--effort" not in script
     assert out.usage.effort == ""
 
@@ -1140,6 +1151,8 @@ class LabHost(FakeHc):
         self.runtime.mkdir(parents=True, mode=0o700)
         self.session_dir = root / "session"
         self.session_dir.mkdir()
+        self.temp = root / "tmp"
+        self.temp.mkdir()
         self.bin = root / "bin"
         self.bin.mkdir()
         for name, body in (
@@ -1156,6 +1169,7 @@ class LabHost(FakeHc):
             "HOME": LAB_HOME,
             "PATH": f"{self.bin}:{os.environ['PATH']}",
             "XDG_RUNTIME_DIR": str(self.runtime),
+            "TMPDIR": str(self.temp),
         }
         run = subprocess.run(
             ["sh", "-c", script], input=stdin, env=env, cwd=cwd, capture_output=True, check=True
@@ -1214,7 +1228,7 @@ async def test_a_session_may_read_its_own_sandbox(tmp_path):
     # rules held Read(~/**).
     sandbox, rules = await sandbox_and_denied_reads(tmp_path)
 
-    assert sandbox.startswith(f"{LAB_HOME}/.lab/worktrees/j")
+    assert sandbox.startswith(f"{LAB_HOME}/.lab/worktrees/{RUN_ID}/implement-1-")
     for path in (
         sandbox,
         f"{sandbox}/work/project",
@@ -1334,14 +1348,15 @@ async def test_a_session_may_edit_and_write_only_under_its_work_project(tmp_path
 async def test_a_session_may_not_read_its_own_or_another_runs_claude_code_state(tmp_path):
     """Intent: moving Claude Code's state from ~/.claude into the sandbox keeps it as unreadable to the session as it
     was there, for its own session and for a run beside it."""
-    sandbox, rules = await sandbox_and_denied_reads(tmp_path)
-    beside = f"{LAB_HOME}/.lab/worktrees/j0123456789ab"
+    host = LabHost(tmp_path / "lab")
+    sandbox, rules = await sandbox_and_denied_reads(tmp_path, host)
+    beside = f"{LAB_HOME}/.lab/worktrees/run-8-89abcdef/plan-1-0123"
 
     for path in (
         f"{sandbox}/.claude-session/config/.claude.json",
         f"{sandbox}/.claude-session/config/backups/.claude.json.backup.1798648377533",
         f"{beside}/.claude-session/config/policy-limits.json",
-        f"{beside}/.claude-session/tmp/claude-1000",
+        f"{host.temp}/sfct-89abcdef-plan-1-0123/claude-1000",
     ):
         assert any(refuses(r, path) for r in rules), path
 
@@ -1549,7 +1564,7 @@ class DispatchHostHc(FakeHc):
                 self.calls.append((list(args), stdin))
                 return proc.returncode, proc.stdout + proc.stderr
             if "worktree add" in script:
-                sandbox = Path(self.base) / re.search(r"run/(j[0-9a-f]+)", script).group(1)
+                sandbox = Path(re.search(r"run/\S+ (\S+)", script).group(1))
                 # A sandbox with no build in its history records an empty commit, for the test to report.
                 build = git_on_host(
                     self.env,
@@ -1575,6 +1590,7 @@ def job_of(tmp_path: Path, run_id: str) -> AdapterInput:
     work.mkdir(parents=True)
     inp = adapter_input(work)
     inp.run_id = run_id
+    inp.job_id = f"{run_id}-implement-1"
     return inp
 
 
@@ -1629,7 +1645,7 @@ async def test_a_bash_session_pre_approves_exactly_the_built_workspaces_allow_li
     out = await h.run(job_of(tmp_path, "run-9-bash"))
 
     assert out.outcome == "done"
-    words = shlex.split(next(a[-1] for a, _ in host.calls if a[0] == "run"))
+    words = shlex.split(session_of(host.calls))
     start = words.index("--allowedTools") + 1
     approved = words[start : words.index("--disallowedTools")]
     named = {
@@ -1902,3 +1918,231 @@ async def test_the_copy_back_leaves_out_what_a_verify_command_builds(tmp_path):
     with tarfile.open(tmp_path / "out.tgz") as tf:
         names = sorted(m.name for m in tf.getmembers() if not m.isdir())
     assert names == ["./README.md", "./python/pkg/m.py"]
+
+
+def cut_names(calls) -> tuple[str, str, str]:
+    """The scope unit, the worktree folder and the branch the sandbox-cutting script of a run made."""
+    wrapped = next(a[-1] for a, _ in calls if a[0] == "run")
+    session = re.search(r"--unit=(\S+) ", wrapped).group(1)
+    cut = next(a[-1] for a, _ in calls if "worktree add" in a[-1])
+    branch, folder = re.search(r"worktree add -q -b run/(\S+) (\S+)", cut).groups()
+    return session, folder, branch
+
+
+async def test_every_name_of_a_job_parses_back_to_its_run_and_two_attempts_differ(tmp_path):
+    """Intent: issue #191, the sampler finds a run by its scope name and worktree folder, so the names built here
+    must be ones `run_id_of_scope` and `run_id_of_folder` read back to the run id."""
+    seen = []
+    for attempt in ("a", "b"):
+        fake = FakeHc()
+        h = harness(fake)
+        (tmp_path / attempt).mkdir()
+        inp = adapter_input(tmp_path / attempt)
+        inp.run_id, inp.job_id = "run-HOOK-102-3f9a1c2b", "run-HOOK-102-3f9a1c2b-implement-2"
+        await h.run(inp)
+        seen.append(cut_names(fake.calls))
+
+    for session, folder, branch in seen:
+        suffix = session.rsplit("-", 1)[1]
+        assert re.fullmatch(r"[0-9a-f]{4}", suffix)
+        assert session == f"sfct-run-HOOK-102-3f9a1c2b-implement-2-{suffix}"
+        assert run_id_of_scope(f"{session}.scope") == "run-HOOK-102-3f9a1c2b"
+        assert folder == f"{BASE}/run-HOOK-102-3f9a1c2b/implement-2-{suffix}"
+        assert run_id_of_folder(folder, BASE) == "run-HOOK-102-3f9a1c2b"
+        assert branch == f"run-HOOK-102-3f9a1c2b-implement-2-{suffix}"
+    assert len({names[0] for names in seen}) == 2
+    assert len({names[1] for names in seen}) == 2
+    assert len({names[2] for names in seen}) == 2
+
+
+@pytest.mark.parametrize(
+    "step", ["preflight", "plan", "implement", "investigate", "shape", "baseline"]
+)
+async def test_the_hc_session_name_fits_the_32_characters_hc_allows_and_names_its_run(
+    tmp_path, step
+):
+    """Intent: issue #191. `hc run --name` refuses over 32 characters (seen on the stand-in host: `bad name`), and the
+    full `sfct-<job_id>-<attempt>` is longer, so the session carries the run id's hex suffix."""
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-HOOK-102-3f9a1c2b", f"run-HOOK-102-3f9a1c2b-{step}-12"
+
+    await harness(fake).run(inp)
+
+    session = next(a[a.index("--name") + 1] for a, _ in fake.calls if a[0] == "run")
+    assert len(session) <= 32
+    assert re.fullmatch(rf"sfct-3f9a1c2b-{step[:9]}[a-z_]*-12-[0-9a-f]{{4}}", session)
+
+
+async def test_a_job_that_is_not_of_its_run_is_refused_before_any_hc_call(tmp_path):
+    """Intent: issue #191, a job id that does not start with the run id would put a sandbox under the wrong run."""
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.job_id = "run-other-00000000-implement-1"
+
+    out = await harness(fake).run(inp)
+
+    assert out.outcome == "failed" and not fake.calls
+
+
+@needs_build_tools
+async def test_cleanup_of_one_job_leaves_a_sibling_job_of_the_same_run(tmp_path, checkout):
+    """Intent: issue #191, clean-up removes only the job's own folder and branch, and the run's folder once it is
+    empty. A folder another job of the run holds, a parallel or a lost one, must survive."""
+    host = DispatchHostHc(tmp_path)
+    workspace = tmp_path / "host" / "workspace"
+    h = building_harness(host, workspace, checkout)
+    run_id = "run-7-0123abcd"
+    sibling = Path(host.base) / run_id / "implement-2-beef"
+    (sibling / "work").mkdir(parents=True)
+    (sibling / "work" / "edit.txt").write_text("the sibling job's edit")
+
+    out = await h.run(job_of(tmp_path, run_id))
+
+    assert out.outcome == "done"
+    assert (sibling / "work" / "edit.txt").read_text() == "the sibling job's edit"
+    assert sorted(p.name for p in (Path(host.base) / run_id).iterdir()) == ["implement-2-beef"]
+    assert git_on_host(host.env, "-C", str(workspace), "branch", "--list", "run/*") == ""
+
+    shutil.rmtree(sibling)
+    await h.run(job_of(tmp_path, run_id))
+
+    assert not (Path(host.base) / run_id).exists()
+
+
+def scope_host(tmp_path: Path, systemd_run: str | None, systemctl: str | None = "exit 0") -> dict:
+    """A PATH holding only stand-ins for the user service manager's two commands, with sh and the basics from this machine."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("systemd-run", systemd_run), ("systemctl", systemctl)):
+        if body is not None:
+            (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+            (bin_dir / name).chmod(0o755)
+    return {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+
+def launch(
+    tmp_path: Path, env: dict, unit="sfct-run-7-0123abcd-plan-1-beef"
+) -> subprocess.CompletedProcess:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    inner = "echo $$ > pid; echo ran > ran"
+    return subprocess.run(
+        ["sh", "-c", hc_dispatch._in_scope(unit, inner)], cwd=sandbox, env=env, capture_output=True
+    )
+
+
+# Stand-in for `systemd-run --user --scope`: records the unit and execs the command, as the real one does in the same process.
+RUN_SCOPE = (
+    'for a in "$@"; do case "$a" in --unit=*) echo "${a#--unit=}" > ../unit;; esac; done; '
+    'while [ "$1" != sh ]; do shift; done; exec "$@"'
+)
+
+
+def test_a_session_on_a_host_with_a_user_service_manager_runs_in_the_job_scope(tmp_path):
+    """Intent: issue #191, one transient scope sfct-<job_id>-<attempt>.scope per job where a user service manager exists."""
+    launch(tmp_path, scope_host(tmp_path, RUN_SCOPE))
+
+    assert (tmp_path / "unit").read_text().strip() == "sfct-run-7-0123abcd-plan-1-beef"
+    assert (tmp_path / "sandbox" / "ran").exists()
+    assert (tmp_path / "sandbox" / "pid").read_text().strip().isdigit()
+
+
+def test_a_host_without_a_user_service_manager_runs_the_session_in_its_own_shell(tmp_path):
+    """Intent: issue #191, where no scope can be made the session starts as its own process-group leader."""
+    done = launch(tmp_path, scope_host(tmp_path, RUN_SCOPE, systemctl="exit 1"))
+
+    assert done.returncode == 0 and not (tmp_path / "unit").exists()
+    assert (tmp_path / "sandbox" / "ran").exists()
+
+
+def test_a_scope_systemd_refuses_leaves_a_pid_and_its_message_for_the_harness_to_read(tmp_path):
+    """Intent: a launcher that fails must not look like a live session. `_probe` reads a missing pid file as alive and
+    would hold the job for its whole timeout, so the pid is written before the launcher and its stderr is kept."""
+    launch(tmp_path, scope_host(tmp_path, 'echo "Failed to start transient scope" >&2; exit 1'))
+    sandbox = tmp_path / "sandbox"
+
+    assert not (sandbox / "ran").exists()
+    assert (sandbox / "pid").read_text().strip().isdigit()
+    assert "Failed to start transient scope" in (sandbox / "stderr").read_text()
+    probe = subprocess.run(["sh", "-c", _probe(str(sandbox))], capture_output=True, text=True)
+    assert probe.stdout.strip() == "dead"
+
+
+needs_user_service_manager = pytest.mark.skipif(
+    subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True).returncode != 0
+    if shutil.which("systemctl") and shutil.which("systemd-run")
+    else True,
+    reason="no user service manager on this machine",
+)
+
+
+@needs_user_service_manager
+def test_the_scope_is_a_real_transient_scope_the_sampler_reads_back_to_its_run(tmp_path):
+    """Intent: issue #191, with a real user service manager the session's processes sit in the cgroup
+    sfct-<job_id>-<attempt>.scope, the name the sampler's `read_scopes` finds, and the pid file is the session's own."""
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    # A run id of its own, so two suites starting together on one computer never ask systemd for the same unit.
+    run_id = f"run-7-{uuid.uuid4().hex[:8]}"
+    unit = f"sfct-{run_id}-plan-1-beef"
+    inner = "echo $$ > pid; cat /proc/self/cgroup > cgroup"
+
+    done = subprocess.run(
+        ["sh", "-c", hc_dispatch._in_scope(unit, inner)], cwd=sandbox, capture_output=True
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert (sandbox / "cgroup").read_text().strip().endswith(f"/{unit}.scope")
+    assert run_id_of_scope(f"{unit}.scope") == run_id
+    assert (sandbox / "pid").read_text().strip().isdigit()
+
+
+async def test_a_preflight_that_dies_names_the_error_the_launcher_left(tmp_path):
+    """Intent: a scope systemd refuses fails a run's first hc job, the preflight, and the launcher's message in the
+    sandbox's stderr file must reach the run page as the session path's does."""
+    fake = FakeHc(exit_code=None, alive=False)
+    h = harness(fake)
+
+    out = await h.run(preflight_input(tmp_path))
+
+    assert out.outcome == "failed"
+    assert out.failure.message == "the preflight ended without a result: claude: some error"
+
+
+async def test_claudes_temp_folder_is_short_enough_for_its_bridge_sockets(tmp_path):
+    """Intent: issue #191 nested each sandbox one folder deeper, and claude's Bash sandbox then failed to start ("Failed
+    to create bridge sockets") in the --bash-sandbox journey, because a unix socket path is cut at 107 bytes. On main
+    its temp folder path held 70 bytes with `/claude-<uid>`; it must not be longer than that for the longest names."""
+    fake = FakeHc()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-bash-sandbox-3f9a1c2b", "run-bash-sandbox-3f9a1c2b-investigate-12"
+
+    await harness(fake).run(inp)
+
+    script = session_of(fake.calls)
+    assert 'TB="${TMPDIR:-/tmp}"' in script
+    folder = re.search(r'C="\$TB/(\S+?)"', script).group(1)
+    assert len(f"/tmp/{folder}/claude-1000") <= 70
+
+
+async def test_a_session_refuses_a_temp_folder_someone_made_first(tmp_path, monkeypatch):
+    """Intent: the session's temp folder is in a folder other local users can write to, with its name in `ps`. A
+    folder already there was not made by this session, so the session must end instead of using it."""
+    attempt = uuid.UUID(int=0xBEEF << 112)
+    monkeypatch.setattr(hc_dispatch.uuid, "uuid4", lambda: attempt)
+    host = LabHost(tmp_path / "lab")
+    planted = host.temp / f"sfct-3f9a1c2b-implement-1-{attempt.hex[:4]}"
+    planted.mkdir()
+    inp = adapter_input(tmp_path)
+    inp.run_id, inp.job_id = "run-7-3f9a1c2b", "run-7-3f9a1c2b-implement-1"
+
+    with pytest.raises(
+        subprocess.CalledProcessError
+    ) as ended:  # the session shell exits 1 before claude starts
+        await harness(host).run(inp)
+
+    assert ended.value.returncode == 1
+    assert (host.session_dir / "exitcode").read_text().strip() == "1"
+    assert b"could not be created" in ended.value.stderr
+    assert not (host.session_dir / "argv").exists()

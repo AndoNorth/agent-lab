@@ -56,10 +56,15 @@ SANDBOX_ROOT = ".lab/worktrees"
 # Left to itself, claude 2.1.301 writes ~/.claude.json and ~/.claude (backups of that file, the account's synced policy
 # and settings, project memory and a folder per session) and /tmp/claude-<uid>. On a lab host those outlive the run,
 # pile up and are read by the sessions of later runs. CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR point them at this
-# folder of the sandbox instead, which goes with the sandbox. Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
+# folder of the sandbox instead, which goes with the sandbox, except its temp folder (see SESSION_TMP). Claude Code still makes $XDG_RUNTIME_DIR/cc-socks, one
 # folder shared by every session of the user that its own socket leaves empty on exit; moving it would mean changing
 # XDG_RUNTIME_DIR, where programs the session runs through Bash look for their own sockets.
 SESSION_STATE = ".claude-session"
+# Claude Code's temp folder holds its bubblewrap bridge sockets, and a unix socket path is cut at 107 bytes. Under the
+# sandbox the path (home, `.lab/worktrees/<run_id>/<step>-<n>-<attempt>/.claude-session/tmp/claude-<uid>/...`) is
+# longer than that once a run id names the folder, and every Bash command then fails to start. It lives instead in a
+# folder named for the session under the lab user's temp folder, which cleanup removes.
+SESSION_TMP = "${TMPDIR:-/tmp}"
 # Where a session could read a credential from: every process environment under /proc (its own holds the run token), the
 # lab user's runtime folder and the credential stores in the lab user's home. The sandbox is under that home too, and
 # Claude Code puts a deny rule above any allow rule, so denying the whole home folder would refuse the session its own
@@ -77,7 +82,10 @@ DENIED_READS = ",".join(
         "~/.gnupg/**",
         "~/.claude/**",
         "~/.claude.json",
-        f"~/{SANDBOX_ROOT}/*/{SESSION_STATE}/**",
+        # Another session's temp folder (`$TB` is the lab user's temp folder, set before the session starts): its name is the session's, `sfct-<run hex>-<step>-<n>-<attempt>`.
+        "/$TB/sfct-*/**",
+        # Two folders down: the run's folder, then the job's.
+        f"~/{SANDBOX_ROOT}/*/*/{SESSION_STATE}/**",
         "~/.config/**",
         "~/.local/**",
         "~/.netrc",
@@ -146,6 +154,8 @@ PINS_DIR = "sfct-runs"
 PIN_KEEP_DAYS = 30
 # The run id names the run's pin file, so it is held to a file name alphabet with no leading dot.
 _RUN_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}")
+# `<run_id>-<step>-<n>`, the job id the workflow builds. The step is split off by the run id the job carries.
+_JOB_ID = re.compile(r"(?P<run>[A-Za-z0-9_-][A-Za-z0-9._-]{0,127})-(?P<step>[a-z_]+)-(?P<n>\d+)")
 NO_TOKEN_EXIT = 97
 # What GNU `timeout` exits with when it ends the command at its deadline.
 TIMEOUT_EXIT = 124
@@ -464,13 +474,21 @@ class HcDispatchHarness:
             return _failed(
                 "harness_error", "the reasoning effort is not one of " + ", ".join(EFFORTS)
             )
-        if self._source and not _RUN_ID.fullmatch(inp.run_id):
+        job = _JOB_ID.fullmatch(inp.job_id)
+        if not _RUN_ID.fullmatch(inp.run_id) or not job or job["run"] != inp.run_id:
             return _failed(
-                "harness_error", "building the workspace at run start needs a valid run id"
+                "harness_error",
+                "naming the sandbox needs a valid run id and a job id of that run (<run_id>-<step>-<n>)",
             )
         started = asyncio.get_running_loop().time()
-        name = "j" + uuid.uuid4().hex[:12]
-        sandbox = _Sandbox(name)
+        # The attempt suffix keeps a retried job's names apart from what a lost or half-cleaned attempt left.
+        attempt = uuid.uuid4().hex[:4]
+        sandbox = _Sandbox(
+            f"sfct-{inp.job_id}-{attempt}",
+            inp.run_id,
+            f"{job['step']}-{job['n']}-{attempt}",
+            _session_name(inp.run_id, job["step"], job["n"], attempt),
+        )
         try:
             out = await self._dispatch(inp, sandbox, started)
         except _StepFailed as err:
@@ -489,7 +507,8 @@ class HcDispatchHarness:
             .decode()
             .strip()
         )
-        sb.dir = f"{base}/{sb.name}"
+        sb.run_dir = f"{base}/{sb.run_id}"
+        sb.dir = f"{sb.run_dir}/{sb.folder}"
         d, ws, n = shlex.quote(sb.dir), shlex.quote(self._template), sb.name
         g = "git -c user.name=lab -c user.email=lab@localhost"
         # Jobs share the template repo, so the snapshot and worktree add run one at a time. A commit is made only
@@ -512,14 +531,18 @@ class HcDispatchHarness:
                 f"find {shlex.quote(pins)} -type f -mtime +{PIN_KEEP_DAYS} -delete 2>/dev/null || true; "
                 f"{script} {ws} --repo {shlex.quote(self._source)}{layer}; {snapshot}"
                 f"mkdir -p {shlex.quote(pins)}; git rev-parse HEAD > {pin}; fi; "
-                f'{g} worktree add -q -b run/{n} {d} "$(cat {pin})"'
+                f'{g} worktree add -q -b run/{sb.branch} {d} "$(cat {pin})"'
             )
             # The lock wait and the build both fall inside this one call.
             timeout: float | None = LOCK_WAIT_S + STEP_TIMEOUT_S
         else:
-            prepare, cut, timeout = "", f"{snapshot}{g} worktree add -q -b run/{n} {d}", None
+            prepare, cut, timeout = (
+                "",
+                f"{snapshot}{g} worktree add -q -b run/{sb.branch} {d}",
+                None,
+            )
         await self._rx(
-            f"set -e; mkdir -p {shlex.quote(base)}; {prepare}cd {ws}; "
+            f"set -e; mkdir -p {shlex.quote(sb.run_dir)}; {prepare}cd {ws}; "
             f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
             f"{cut} ) 9>{lock}; mkdir -p {d}/work/project",
             step="create the sandbox",
@@ -597,16 +620,20 @@ class HcDispatchHarness:
         # project and local settings load, the token is required (never a fallback to the user's login), and the
         # lab-side `timeout` ends a session the runner can no longer reach.
         # With SCRUB, claude makes its sandbox's sockets and a claude-<uid> folder under TMPDIR rather than
-        # CLAUDE_CODE_TMPDIR, so TMPDIR points into the sandbox too, and so does the tests' own temp folder. It also
+        # CLAUDE_CODE_TMPDIR, so TMPDIR points at the session's own temp folder too (`$C`, see SESSION_TMP), and so
+        # does the tests' own temp folder. It also
         # leaves empty files and folders in the lab user's home for the credential stores its sandbox masks.
-        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$S/tmp"; ' if bash else ""
+        bash_env = f'export {SCRUB} {KEEP_CWD} TMPDIR="$C"; ' if bash else ""
         session = (
             f'T="$XDG_RUNTIME_DIR/{n}.tok"; P="$XDG_RUNTIME_DIR/{n}.prompt"; echo $$ > pid; '
             f'[ -s "$T" ] || {{ echo "no staged token" >&2; echo {NO_TOKEN_EXIT} > exitcode; exit {NO_TOKEN_EXIT}; }}; '
             'CLAUDE_CODE_OAUTH_TOKEN=$(cat "$T"); rm -f "$T"; export CLAUDE_CODE_OAUTH_TOKEN; '
             "unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; "
-            f'S="$PWD/{SESSION_STATE}"; (umask 077; mkdir -p "$S/config" "$S/tmp"); '
-            'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$S/tmp"; '
+            f'S="$PWD/{SESSION_STATE}"; TB="{SESSION_TMP}"; C="$TB/{n}"; '
+            # The temp folder is in a folder other local users can write to, and its name is in `ps`: a plain mkdir
+            # refuses a folder someone made first, where `mkdir -p` would accept it.
+            f'(umask 077; mkdir -p "$S/config" && mkdir "$C") || {{ echo "the session temp folder could not be created" >&2; echo 1 > exitcode; exit 1; }}; '
+            'export CLAUDE_CONFIG_DIR="$S/config" CLAUDE_CODE_TMPDIR="$C"; '
             f"{bash_env}"
             f"{nix_step}"
             f"{'$NIX ' if self._nix else ''}timeout {max(int(deadline), 1)}s claude -p {model}--tools {available} --allowedTools {approved} "
@@ -616,7 +643,7 @@ class HcDispatchHarness:
             'echo $? > exitcode; rm -f "$P"'
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", session,
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(sb.unit, session),
             step="start the session",
         )  # fmt: skip
         sb.started = True
@@ -704,7 +731,7 @@ class HcDispatchHarness:
             f"timeout {int(deadline)}s bash .claude/preflight.sh worker > out 2>&1; echo $? > exitcode"
         )
         await self._hc_call(
-            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", script,
+            "run", "--on", self._machine, "--bg", "--name", n, "--cwd", sb.dir, "sh", "-c", _in_scope(sb.unit, script),
             step="start the preflight",
         )  # fmt: skip
         sb.started = True
@@ -720,8 +747,15 @@ class HcDispatchHarness:
             await self._rx(f"cat {d}/out 2>/dev/null || true", step="read the preflight")
         ).decode(errors="replace")
         if died:
+            # A launcher that failed (a scope systemd refused) leaves its message here, not in the script's `out`.
+            tail = await self._rx(
+                f"tail -c {ERROR_TAIL} {d}/stderr 2>/dev/null || true", step="read stderr"
+            )
+            message = tail.decode(errors="replace").strip()
             return _failed(
-                "harness_error", "the preflight ended without a result", log_tail=text[-1500:]
+                "harness_error",
+                "the preflight ended without a result" + (f": {message}" if message else ""),
+                log_tail=text[-1500:],
             )
         code = (await self._rx(f"cat {d}/exitcode", step="read the exit code")).decode().strip()
         if code == "0":
@@ -783,16 +817,34 @@ class HcDispatchHarness:
         ws = shlex.quote(self._template)
         # The staged files go first: they are the only thing of value in the sandbox.
         script = (
-            f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; '
+            f'cd "$XDG_RUNTIME_DIR" && rm -f {n}.tok {n}.prompt; rm -rf "{SESSION_TMP}/{n}"; '
             f"{f'git -C {ws} worktree remove --force {shlex.quote(sb.dir)} 2>/dev/null; rm -rf {shlex.quote(sb.dir)}; ' if sb.dir else ''}"
-            f"git -C {ws} worktree prune 2>/dev/null; git -C {ws} branch -D run/{n} >/dev/null 2>&1; true"
+            # Only an empty run folder goes: another job of the run may still hold its own folder in it.
+            f"{f'rmdir {shlex.quote(sb.run_dir)} 2>/dev/null; ' if sb.dir else ''}"
+            f"git -C {ws} worktree prune 2>/dev/null; git -C {ws} branch -D run/{sb.branch} >/dev/null 2>&1; true"
         )
         await self._quiet(self._rx(script, step="clean up the sandbox"))
 
 
+def _session_name(run_id: str, step: str, n: str, attempt: str) -> str:
+    """The `hc` session name. `hc run --name` takes 1 to 32 characters of a-z 0-9 - _ ., and a run id's ticket key can
+    hold capitals, so `sfct-<job_id>-<attempt>` is not always a valid name and is usually too long. The session carries
+    the last 8 characters of the run id (its lowercase hex suffix) and the step is cut to fit. The full job id stays
+    in the scope, the folder and the branch, which is where the sampler reads the run."""
+    head, tail = f"sfct-{run_id[-8:]}-", f"-{n}-{attempt}"
+    return head + step[: max(32 - len(head) - len(tail), 1)] + tail
+
+
 class _Sandbox:
-    def __init__(self, name: str) -> None:
-        self.name = name
+    def __init__(self, name: str, run_id: str, folder: str, session: str) -> None:
+        # `unit` is `sfct-<job_id>-<attempt>`, the scope's name without `.scope`; `name` is the `hc` session.
+        self.unit = name
+        self.name = session
+        self.run_id = run_id
+        # The job's own folder under the run's, and the branch `<job_id>-<attempt>`.
+        self.folder = folder
+        self.branch = name.removeprefix("sfct-")
+        self.run_dir = ""
         self.dir = ""
         self.started = False
         # `.workspace-build.json` read from the sandbox once it is cut, None when the copy holds none.
@@ -808,6 +860,24 @@ def _build(raw: bytes) -> dict | None:
     if not isinstance(data, dict) or not data.get("layer") or not data.get("commit"):
         return None
     return data
+
+
+def _in_scope(name: str, script: str) -> str:
+    """Wraps a session's script so it runs in one transient scope named `<name>.scope` where the user has a service
+    manager, which is what the sampler reads a run's CPU and memory from. Where there is none, the script runs as
+    the terminal `hc` starts, which leads its own process group, and the pid it writes is that group's root.
+    The wrapper writes the pid before the launcher runs, because `_probe` reads a missing pid file as a live session:
+    a launcher that fails (a scope systemd refuses) would otherwise hold the job until its timeout. `systemd-run
+    --scope` execs the script in the wrapper's own process, so the pid stays right, and the launcher's stderr goes to
+    the sandbox's stderr file, which the harness reads when the session ends without a result.
+    The script goes through a file, not the command line: `systemd-run` reads `$$` and `$VAR` in its arguments as its
+    own substitutions, which would turn the script's `$$` into `$` and empty its variables."""
+    return (
+        f"J={shlex.quote(script)}; printf '%s\\n' \"$J\" > .session.sh; echo $$ > pid; "
+        "if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then "
+        f"exec systemd-run --user --scope --quiet --collect --unit={name} sh .session.sh 2>> stderr; "
+        "else exec sh .session.sh; fi"
+    )
 
 
 def _probe(d: str) -> str:

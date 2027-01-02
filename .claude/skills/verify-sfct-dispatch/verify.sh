@@ -5,6 +5,8 @@
 #     gate with the fake claude's plan, and after approval stops at the MR gate with the fake claude's edit on the branch
 #   - the run asks for the haiku alias, and its plan and implement steps record the model id the session reported, and
 #     the plan step its turns and the tool calls its trace holds
+#   - while the first run's plan and implement sessions run, their worktree, branch and hc session carry the run id and a
+#     per-attempt suffix, and the session shell leads its own process group
 #   - the first run's workspace build is pinned at the clone's HEAD it started from
 #   - the run's run.json names the layer and commit of its workspace build, and the agent of its plan and implement steps
 #   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and
@@ -45,6 +47,7 @@ start_run() { # starts a run on the ticket, with a new secret handle for the dum
 	echo "run $RUN_ID on ticket $TICKET_ID"
 }
 
+on_host sh -c 'mkdir -p /home/lab/.lab/verify && rm -f /home/lab/.lab/verify/sightings.jsonl'
 curl -fsS -m 30 -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null
 for id in $(curl -fsS "$SFCT_N8N_URL/webhook/runs" | jq -r '.[]? | select(.state | IN("COMPLETED","CANCELLED") | not) | .run_id'); do
 	curl -fsS -X POST "$SFCT_N8N_URL/webhook/run-action" -H 'Content-Type: application/json' -d "{\"run_id\":\"$id\",\"action\":\"cancel\"}" >/dev/null
@@ -100,6 +103,20 @@ check "run.json names the clone's HEAD the workspace was built from" "$(jq -r '.
 check "run.json holds the workspace's tool inventory" "$(jq -r '(.workspace.inventory.agents | index("worker")) != null and .workspace.inventory.guard_patterns > 0' <<<"$record")" "true"
 check "run.json gives the plan and implement steps the agent their pipeline names" "$(jq -r '[.steps[] | select(.step == "plan" or .step == "implement") | .agent] | unique | join(",")' <<<"$record")" "worker"
 check "run.json gives the implement step its tool_use, with the fake claude's Edit call counted" "$(jq -r '[.steps[] | select(.step == "implement") | .tool_use.calls.Edit] | map(. // 0) | max' <<<"$record")" "1"
+
+echo "== the names the first run's sessions had on the stand-in"
+sightings="$(on_host cat /home/lab/.lab/verify/sightings.jsonl)"
+check "the fake claude ran twice for the run, once for the plan and once for the implement step" "$(jq -s 'length' <<<"$sightings")" "2"
+for step in plan implement; do
+	seen="$(jq -c --arg p "/home/lab/.lab/worktrees/$RUN_A/$step-1-" 'select(.cwd | startswith($p))' <<<"$sightings")"
+	attempt="$(jq -r '.cwd | split("-") | last' <<<"$seen")"
+	job="$RUN_A-$step-1"
+	check "the $step session's worktree is ~/.lab/worktrees/<run_id>/$step-1-<attempt>" "$(jq -r '.cwd' <<<"$seen")" "/home/lab/.lab/worktrees/$RUN_A/$step-1-$attempt"
+	check "the $step session's branch is run/<job_id>-<attempt>" "$(jq -r '.branch' <<<"$seen")" "run/$job-$attempt"
+	check "the $step hc session is sfct-<run id's last 8>-$step-1-<attempt> (hc allows 32 characters, so not the whole job id)" "$(jq -r --arg n "sfct-${RUN_A: -8}-$step-1-$attempt" '.sessions | index($n) != null' <<<"$seen")" "true"
+	check "the $step session runs as its own process-group leader on this host, which has no user service manager" "$(jq -r '.root_pgrp == .root_pid' <<<"$seen")" "true"
+done
+check "the two steps have different attempt suffixes" "$(jq -s '[.[].cwd | split("-") | last] | unique | length' <<<"$sightings")" "2"
 
 echo "== the stand-in host after the first run"
 host_is_clean
