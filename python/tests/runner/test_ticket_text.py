@@ -32,7 +32,12 @@ TICKET = {
 def _implement(ticket):
     task = Task(ticket=ticket, plan_md="1. Edit login.py")
     inp = AdapterInput(
-        workspace=Path("."), task=task, limits=Limits(1, 1), model="m", base_url="", progress=lambda p: None
+        workspace=Path("."),
+        task=task,
+        limits=Limits(1, 1),
+        model="m",
+        base_url="",
+        progress=lambda p: None,
     )
     return build_prompt(inp, test_command=None)
 
