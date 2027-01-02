@@ -86,6 +86,7 @@ async def main() -> None:
             "title": "Run the tests",
             "body": "Change nothing.",
         }
+        run_id = f"run-bash-sandbox-{secrets.token_hex(4)}"
         inp = AdapterInput(
             work,
             Task(ticket, "1. Run the tests."),
@@ -97,7 +98,8 @@ async def main() -> None:
             run_token=TOKEN,
             claude_model="claude-haiku-5-5",
             verify=(UV_VERIFY,) if MODE == "uv" else (),
-            run_id=f"bash-sandbox-{secrets.token_hex(4)}",
+            run_id=run_id,
+            job_id=f"{run_id}-implement-1",
         )
         out = await harness.run(inp)
         # What the workspace mirror would see: it refuses a new symlink, and `uv run` leaves python/.venv/lib64.

@@ -64,7 +64,7 @@ result="$(bash_result <<<"$on")"
 printf 'the Bash call returned:\n%s\n' "$result"
 check "the package's tests and the token probe all pass" "$(grep -Eqx '[0-9]+ passed in [0-9.]+s' <<<"$result" && ! grep -q failed <<<"$result" && echo true || echo false)" "true"
 check "the session's next call writes a new file under work/project" \
-	"$(jq -r '.calls[1].summary // "no call" | test("^Write /.+/\\.lab/worktrees/[^/]+/work/project/written-after-the-tests\\.txt$")' <<<"$on")" "true"
+	"$(jq -r '.calls[1].summary // "no call" | test("^Write /.+/\\.lab/worktrees/[^/]+/[^/]+/work/project/written-after-the-tests\\.txt$")' <<<"$on")" "true"
 check "that write is approved, with the test command's cd behind it" "$(jq -r '.results[1] | if .ok then "written" else (.result // "no result") end' <<<"$on")" "written"
 
 echo "== a job whose target lists the repo's own test command, uv run --frozen pytest, on this repo's python/ at HEAD"

@@ -2004,3 +2004,89 @@ async def test_cleanup_of_one_job_leaves_a_sibling_job_of_the_same_run(tmp_path,
     await h.run(job_of(tmp_path, run_id))
 
     assert not (Path(host.base) / run_id).exists()
+
+
+def scope_host(tmp_path: Path, systemd_run: str | None, systemctl: str | None = "exit 0") -> dict:
+    """A PATH holding only stand-ins for the user service manager's two commands, with sh and the basics from this machine."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in (("systemd-run", systemd_run), ("systemctl", systemctl)):
+        if body is not None:
+            (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+            (bin_dir / name).chmod(0o755)
+    return {"PATH": f"{bin_dir}:/usr/bin:/bin"}
+
+
+def launch(
+    tmp_path: Path, env: dict, unit="sfct-run-7-0123abcd-plan-1-beef"
+) -> subprocess.CompletedProcess:
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    inner = "echo $$ > pid; echo ran > ran"
+    return subprocess.run(
+        ["sh", "-c", hc_dispatch._in_scope(unit, inner)], cwd=sandbox, env=env, capture_output=True
+    )
+
+
+# Stand-in for `systemd-run --user --scope`: records the unit and execs the command, as the real one does in the same process.
+RUN_SCOPE = (
+    'for a in "$@"; do case "$a" in --unit=*) echo "${a#--unit=}" > ../unit;; esac; done; '
+    'while [ "$1" != sh ]; do shift; done; exec "$@"'
+)
+
+
+def test_a_session_on_a_host_with_a_user_service_manager_runs_in_the_job_scope(tmp_path):
+    """Intent: issue #191, one transient scope sfct-<job_id>-<attempt>.scope per job where a user service manager exists."""
+    launch(tmp_path, scope_host(tmp_path, RUN_SCOPE))
+
+    assert (tmp_path / "unit").read_text().strip() == "sfct-run-7-0123abcd-plan-1-beef"
+    assert (tmp_path / "sandbox" / "ran").exists()
+    assert (tmp_path / "sandbox" / "pid").read_text().strip().isdigit()
+
+
+def test_a_host_without_a_user_service_manager_runs_the_session_in_its_own_shell(tmp_path):
+    """Intent: issue #191, where no scope can be made the session starts as its own process-group leader."""
+    done = launch(tmp_path, scope_host(tmp_path, RUN_SCOPE, systemctl="exit 1"))
+
+    assert done.returncode == 0 and not (tmp_path / "unit").exists()
+    assert (tmp_path / "sandbox" / "ran").exists()
+
+
+def test_a_scope_systemd_refuses_leaves_a_pid_and_its_message_for_the_harness_to_read(tmp_path):
+    """Intent: a launcher that fails must not look like a live session. `_probe` reads a missing pid file as alive and
+    would hold the job for its whole timeout, so the pid is written before the launcher and its stderr is kept."""
+    launch(tmp_path, scope_host(tmp_path, 'echo "Failed to start transient scope" >&2; exit 1'))
+    sandbox = tmp_path / "sandbox"
+
+    assert not (sandbox / "ran").exists()
+    assert (sandbox / "pid").read_text().strip().isdigit()
+    assert "Failed to start transient scope" in (sandbox / "stderr").read_text()
+    probe = subprocess.run(["sh", "-c", _probe(str(sandbox))], capture_output=True, text=True)
+    assert probe.stdout.strip() == "dead"
+
+
+needs_user_service_manager = pytest.mark.skipif(
+    subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True).returncode != 0
+    if shutil.which("systemctl") and shutil.which("systemd-run")
+    else True,
+    reason="no user service manager on this machine",
+)
+
+
+@needs_user_service_manager
+def test_the_scope_is_a_real_transient_scope_the_sampler_reads_back_to_its_run(tmp_path):
+    """Intent: issue #191, with a real user service manager the session's processes sit in the cgroup
+    sfct-<job_id>-<attempt>.scope, the name the sampler's `read_scopes` finds, and the pid file is the session's own."""
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    unit = "sfct-run-7-0123abcd-plan-1-beef"
+    inner = "echo $$ > pid; cat /proc/self/cgroup > cgroup"
+
+    done = subprocess.run(
+        ["sh", "-c", hc_dispatch._in_scope(unit, inner)], cwd=sandbox, capture_output=True
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert (sandbox / "cgroup").read_text().strip().endswith(f"/{unit}.scope")
+    assert run_id_of_scope(f"{unit}.scope") == "run-7-0123abcd"
+    assert (sandbox / "pid").read_text().strip().isdigit()

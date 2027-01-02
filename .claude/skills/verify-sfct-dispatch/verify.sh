@@ -5,6 +5,8 @@
 #     gate with the fake claude's plan, and after approval stops at the MR gate with the fake claude's edit on the branch
 #   - the run asks for the haiku alias, and its plan and implement steps record the model id the session reported, and
 #     the plan step its turns and the tool calls its trace holds
+#   - while the first run's plan and implement sessions run, their worktree, branch and hc session carry the run id and a
+#     per-attempt suffix, and the session shell leads its own process group
 #   - the first run's workspace build is pinned at the clone's HEAD it started from
 #   - the run's run.json names the layer and commit of its workspace build, and the agent of its plan and implement steps
 #   - the clone then moves on, and a second run builds the newer HEAD and gets its own pin, while the first run's pin and

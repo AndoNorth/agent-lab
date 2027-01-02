@@ -809,20 +809,21 @@ class HcDispatchHarness:
 
 
 def _session_name(run_id: str, step: str, n: str, attempt: str) -> str:
-    """The `hc` session name. `hc` refuses a name over 32 characters, which `sfct-<job_id>-<attempt>` always is, so the
-    session carries the last 8 characters of the run id (its hex suffix) and the step is cut to fit. The full job id
-    stays in the scope, the folder and the branch, which is where the sampler reads the run."""
+    """The `hc` session name. `hc run --name` takes 1 to 32 characters of a-z 0-9 - _ ., and a run id's ticket key can
+    hold capitals, so `sfct-<job_id>-<attempt>` is not always a valid name and is usually too long. The session carries
+    the last 8 characters of the run id (its lowercase hex suffix) and the step is cut to fit. The full job id stays
+    in the scope, the folder and the branch, which is where the sampler reads the run."""
     head, tail = f"sfct-{run_id[-8:]}-", f"-{n}-{attempt}"
     return head + step[: max(32 - len(head) - len(tail), 1)] + tail
 
 
 class _Sandbox:
     def __init__(self, name: str, run_id: str, folder: str, session: str) -> None:
-        # The scope's unit name without its suffix, the branch's name and the job's full tag.
+        # `unit` is `sfct-<job_id>-<attempt>`, the scope's name without `.scope`; `name` is the `hc` session.
         self.unit = name
         self.name = session
         self.run_id = run_id
-        # The job's own folder under the run's, and the branch: both end in the attempt suffix of the name.
+        # The job's own folder under the run's, and the branch `<job_id>-<attempt>`.
         self.folder = folder
         self.branch = name.removeprefix("sfct-")
         self.run_dir = ""
@@ -845,15 +846,19 @@ def _build(raw: bytes) -> dict | None:
 
 def _in_scope(name: str, script: str) -> str:
     """Wraps a session's script so it runs in one transient scope named `<name>.scope` where the user has a service
-    manager, which is what the sampler reads a run's CPU and memory from. Where there is none, the script runs as its
-    own process-group leader (setsid -w keeps the wrapper alive so `hc` still sees the session run), and the pid the
-    script writes is the group's root."""
+    manager, which is what the sampler reads a run's CPU and memory from. Where there is none, the script runs as
+    the terminal `hc` starts, which leads its own process group, and the pid it writes is that group's root.
+    The wrapper writes the pid before the launcher runs, because `_probe` reads a missing pid file as a live session:
+    a launcher that fails (a scope systemd refuses) would otherwise hold the job until its timeout. `systemd-run
+    --scope` execs the script in the wrapper's own process, so the pid stays right, and the launcher's stderr goes to
+    the sandbox's stderr file, which the harness reads when the session ends without a result.
+    The script goes through a file, not the command line: `systemd-run` reads `$$` and `$VAR` in its arguments as its
+    own substitutions, which would turn the script's `$$` into `$` and empty its variables."""
     return (
-        f"J={shlex.quote(script)}; "
+        f"J={shlex.quote(script)}; printf '%s\\n' \"$J\" > .session.sh; echo $$ > pid; "
         "if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then "
-        f'exec systemd-run --user --scope --quiet --collect --unit={name} sh -c "$J"; '
-        'elif command -v setsid >/dev/null 2>&1; then exec setsid -w sh -c "$J"; '
-        'else exec sh -c "$J"; fi'
+        f"exec systemd-run --user --scope --quiet --collect --unit={name} sh .session.sh 2>> stderr; "
+        "else exec sh .session.sh; fi"
     )
 
 
