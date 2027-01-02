@@ -8,6 +8,8 @@
 - The Board item in the header counts the runs that wait on a person and shows nothing at zero.
 - Done keeps ended runs of the last 7 days, with a 24 hour and a 30 day choice.
 - A card opens its run page.
+- A card shows only the actions of its state (`cardActionsFor` in `web/src/lib/actions.ts`). Start opens a panel with a budget preset that has no default, the earlier-run mark and second-start warning, and a link to the Start page. An approval opens a peek with the gate panel's content and a pre-focused Approve; Send back, Reject and Request changes open the run page's feedback dialog; Answer opens the run page at the question; Pause, Resume, Restart and Extend budget use the run page's calls; Cancel asks once.
+- A refused action (409) shows `actionError`'s message on the card and the list refreshes.
 
 ## How to get to it (user POV)
 
@@ -15,12 +17,13 @@ Open Board from the navigation.
 
 ## Driving it with Playwright and chrome-devtools-axi
 
-Playwright: the test "The board: a run on HOOK-102 moves through Running, Waiting on you, Review and Done", with a screenshot of each column state.
+Playwright: the tests "The board actions: ..." (Start panel, plan peek, approve, 409, Cancel) and "The board: a run on HOOK-102 moves through Running, Waiting on you, Review and Done", with a screenshot of each column state.
 A model outage (`failUntilCleared("llm", "503")`) holds the run in its plan step, so the Running card stays long enough to read.
 The run list's `step_started_at` is compared with the started_at of the current step row of `GET /webhook/run`.
 chrome-devtools-axi: `drive.sh` opens the board and reads the columns.
 
 ## Gotchas
 
-- The board is read-only: the run moves on the run page, and the board follows on its next poll (5 seconds).
+- A run moves on the board or on the run page, and the board follows on its next poll (5 seconds).
+- The 409 is made by approving behind an open peek through `actOnRun`; a card's own refusal text is kept on the page after the card moves column.
 - The run list shows runs of the whole copy, so the journey cancels open runs first and finds its own card by ticket key.

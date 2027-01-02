@@ -2,7 +2,13 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
+import {
+  actionError,
+  feedbackCopy,
+  gateActionsFor,
+  waitingOnWhat,
+  type ActionSpec,
+} from '@/lib/actions'
 import { splitFrontMatter } from '@/lib/frontMatter'
 import { useAct, useArtifact } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
@@ -75,7 +81,7 @@ function InvestigationGate({
   )
 }
 
-function GateContent({
+export function GateContent({
   view,
   size,
   onSize,
@@ -230,17 +236,7 @@ export function ActionPanel({ view }: { view: RunView }) {
 
 function ApprovalPanel({ view }: { view: RunView }) {
   const gate = view.gate
-  // After the last rework the findings can only be approved, so the send back action goes.
-  const actions = actionsFor(view.state).filter(
-    (spec) =>
-      !(
-        spec.action === 'request_changes' &&
-        gate?.kind === 'investigation' &&
-        gate.reworks_left === 0
-      ) &&
-      !(spec.action === 'request_changes' && gate?.kind === 'spec' && gate.revisions_left === 0) &&
-      !(spec.action === 'approve_spec' && gate?.kind === 'spec' && gate.problems.length > 0),
-  )
+  const actions = gateActionsFor(view.state, gate)
   const act = useAct(view.run_id)
   const [size, setSize] = useState<Size | null>(null)
   const investigating = view.state === 'AWAITING_INVESTIGATION_APPROVAL'
@@ -250,14 +246,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
   if (actions.length === 0) return null
 
   const failed = view.state === 'FAILED'
-  const speccing = view.state === 'AWAITING_SPEC_APPROVAL'
-  const waitingOn = investigating
-    ? 'investigation'
-    : speccing
-      ? 'spec'
-      : view.state === 'AWAITING_PLAN_APPROVAL'
-        ? 'plan'
-        : 'merge request'
+  const waitingOn = waitingOnWhat(view.state)
 
   function close() {
     setOpen(null)
@@ -310,24 +299,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
       </CardContent>
       {open ? (
         <FeedbackDialog
-          title={
-            speccing
-              ? 'Send the spec back'
-              : investigating
-                ? 'Send the findings back'
-                : open.action === 'reject_plan'
-                  ? 'Reject the plan'
-                  : 'Request changes'
-          }
-          submitLabel={
-            speccing
-              ? 'Send and revise the spec'
-              : investigating
-                ? 'Send and investigate again'
-                : open.action === 'reject_plan'
-                  ? 'Send and re-plan'
-                  : 'Send and rework'
-          }
+          {...feedbackCopy(view.state, open.action)}
           pending={act.isPending}
           error={act.isError ? actionError(act.error) : null}
           onSubmit={(feedback) => send(open, feedback)}

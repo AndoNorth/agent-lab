@@ -1,6 +1,7 @@
 import { RefreshCw } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, useLocation, useParams } from 'react-router-dom'
 import { Meter } from '@/components/Meter'
 import { StateBadge } from '@/components/StateBadge'
 import { StepsAccordion, StepTimeline } from '@/components/StepTimeline'
@@ -63,6 +64,13 @@ export function RunPage() {
   // A run whose workflow is gone answers 404 here, but an ended one is still in the metrics index.
   const metrics = useRunMetrics(id, gone && !run.data)
   const peak = useRunPeak(id, run.data?.state)
+
+  // The board's Answer button opens the page at the question, which is not drawn until the run has loaded.
+  const { hash } = useLocation()
+  const loaded = run.data !== undefined
+  useEffect(() => {
+    if (hash === '#action' && loaded) document.getElementById('action')?.scrollIntoView()
+  }, [hash, loaded])
 
   if (gone && !run.data) {
     if (metrics.isPending) return <p className="text-muted-foreground">Loading run...</p>
@@ -202,7 +210,10 @@ export function RunPage() {
 
         <div className="flex flex-col gap-6">
           <GuardrailPanel view={view} />
-          <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+          {/* The board's Answer button links here (#action). */}
+          <div id="action" className="empty:hidden">
+            <ActionPanel key={`${view.state}-${view.steps.length}`} view={view} />
+          </div>
           {narrow && !view.degraded ? (
             <StepsAccordion
               steps={view.steps}

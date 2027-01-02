@@ -117,6 +117,17 @@ export async function startRun(ticketId: string, preset: string, pipeline?: stri
 	return { status: res.status, body: await res.json() };
 }
 
+/** Sends a gate action through the product's own webhook, as the run page's buttons do, and returns the status and body. */
+export async function actOnRun(runId: string, action: string): Promise<{ status: number; body: { state?: string; error?: string } }> {
+	const res = await fetch(`${base()}/webhook/run-action`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({ run_id: runId, action }),
+		signal: AbortSignal.timeout(30_000),
+	});
+	return { status: res.status, body: await res.json() };
+}
+
 /** Cancels every run that has not ended (a FAILED run waits for a restart, so it is open), so nothing this journey started holds a ticket afterwards. */
 export async function cancelOpenRuns(): Promise<void> {
 	for (let attempt = 0; attempt < 30; attempt++) {
