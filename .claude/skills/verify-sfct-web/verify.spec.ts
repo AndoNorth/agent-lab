@@ -22,11 +22,24 @@ function watch(page: Page): void {
 
 // Polls the product's API, the second view beside the page, until the run is in the state.
 async function apiReaches(runId: string, state: string, seconds = 90) {
+	let last: Awaited<ReturnType<typeof runView>> | undefined;
 	// The API answers 503 while Temporal cannot be reached for a moment, as it can around a cancel; that is not a state yet.
+	// The view that reached the state is the one returned, so no second read can meet the same 503.
 	await expect
-		.poll(async () => (await runView(runId).catch((err: Error) => (/answered 503$/.test(err.message) ? { state: "unreachable" } : Promise.reject(err)))).state, { timeout: seconds * 1000, intervals: [1000] })
+		.poll(
+			async () => {
+				try {
+					last = await runView(runId);
+					return last.state;
+				} catch (err) {
+					if (/answered 503$/.test((err as Error).message)) return "unreachable";
+					throw err;
+				}
+			},
+			{ timeout: seconds * 1000, intervals: [1000] },
+		)
 		.toBe(state);
-	return runView(runId);
+	return last as Awaited<ReturnType<typeof runView>>;
 }
 
 async function noHorizontalScroll(page: Page): Promise<number> {
