@@ -1,4 +1,5 @@
 import { RefreshCw } from 'lucide-react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { Meter } from '@/components/Meter'
 import { StateBadge } from '@/components/StateBadge'
@@ -55,33 +56,43 @@ export function RunPage() {
   const { id = '' } = useParams()
   const run = useRun(id)
   const narrow = useNarrow()
-  const gone = run.error instanceof ApiError && run.error.status === 404
+  // useRun keeps polling a 404, and TanStack Query drops the error of a query with no data while it refetches, so the
+  // first 404 is latched: the page must not swap between the not-found alert and the loading line every poll.
+  const [gone, setGone] = useState(false)
+  if (!gone && run.error instanceof ApiError && run.error.status === 404) setGone(true)
   // A run whose workflow is gone answers 404 here, but an ended one is still in the metrics index.
-  const metrics = useRunMetrics(id, run.isError && !run.data && gone)
+  const metrics = useRunMetrics(id, gone && !run.data)
+
+  if (gone && !run.data) {
+    if (metrics.isPending) return <p className="text-muted-foreground">Loading run...</p>
+    return (
+      <div className="flex flex-col gap-4">
+        <Breadcrumb current={id} />
+        {metrics.data ? (
+          <>
+            <h1 className="text-[15px] font-bold">{id}</h1>
+            <p role="status" className="text-[11px] text-muted-foreground">
+              This run has ended and its workflow is gone, so only its recorded steps are shown.
+            </p>
+            <BreakdownPanel source={metrics.data} />
+          </>
+        ) : (
+          <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
+            Run {id} was not found.
+          </p>
+        )}
+      </div>
+    )
+  }
 
   if (run.isPending) return <p className="text-muted-foreground">Loading run...</p>
 
   if (run.isError && !run.data) {
-    const notFound = gone
-    if (notFound && metrics.data) {
-      return (
-        <div className="flex flex-col gap-4">
-          <Breadcrumb current={id} />
-          <h1 className="text-[15px] font-bold">{id}</h1>
-          <p role="status" className="text-[11px] text-muted-foreground">
-            This run has ended and its workflow is gone, so only its recorded steps are shown.
-          </p>
-          <BreakdownPanel source={metrics.data} />
-        </div>
-      )
-    }
     return (
       <div className="flex flex-col gap-4">
         <Breadcrumb current={id} />
         <p role="alert" className="rounded-lg border border-s-fail bg-s-fail/10 p-4 text-s-fail">
-          {notFound
-            ? `Run ${id} was not found.`
-            : `Could not load the run: ${errorMessage(run.error)}`}
+          Could not load the run: {errorMessage(run.error)}
         </p>
       </div>
     )

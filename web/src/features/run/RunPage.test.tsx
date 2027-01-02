@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
@@ -17,6 +17,9 @@ vi.mock('@/lib/api', async (importActual) => {
 beforeEach(() => {
   vi.mocked(api.run).mockReset()
   vi.mocked(api.act).mockReset()
+  vi.mocked(api.runMetrics)
+    .mockReset()
+    .mockRejectedValue(new ApiError(404, { error: 'not_found' }))
   vi.mocked(api.runs).mockReset().mockResolvedValue([])
 })
 
@@ -533,11 +536,28 @@ describe('the Runs count after a run action', () => {
     expect(screen.queryByText(/was not found/)).not.toBeInTheDocument()
   })
 
+  it('shows no not-found alert while the metrics of a gone run are still being read', async () => {
+    vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
+    let answer: (value: RunMetrics) => void = () => {}
+    vi.mocked(api.runMetrics).mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    renderAt('/runs/run-2-6f163494')
+
+    expect(await screen.findByText('Loading run...')).toBeInTheDocument()
+    await waitFor(() => expect(api.run).toHaveBeenCalled())
+    await act(async () => {})
+    expect(screen.getByText('Loading run...')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    answer(metrics)
+    expect(await screen.findByTestId('breakdown-time-largest')).toBeInTheDocument()
+    expect(api.runMetrics).toHaveBeenCalledTimes(1)
+  })
+
   it('still says not found when the metrics do not know the run either', async () => {
     vi.mocked(api.run).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
     vi.mocked(api.runMetrics).mockRejectedValue(new ApiError(404, { error: 'not_found' }))
     renderAt('/runs/run-9-deadbeef')
 
     expect(await screen.findByText('Run run-9-deadbeef was not found.')).toBeInTheDocument()
+    expect(api.runMetrics).toHaveBeenCalledWith('run-9-deadbeef')
   })
 })

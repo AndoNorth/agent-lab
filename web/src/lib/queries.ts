@@ -161,6 +161,7 @@ export function useRunMetrics(id: string, enabled = true) {
     queryKey: ['run-metrics', id],
     queryFn: () => api.runMetrics(id),
     enabled,
+    staleTime: Infinity,
     retry: retryNetworkErrors,
   })
 }
