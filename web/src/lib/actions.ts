@@ -43,6 +43,64 @@ export function actionsFor(state: RunState): ActionSpec[] {
   return BY_STATE[state] ?? []
 }
 
+/** What pressing a button on a board card does. Nothing here approves or starts with the press itself. */
+export type CardAction =
+  | { kind: 'start'; label: string }
+  /** Opens the side panel with the gate's content and a pre-focused action. */
+  | { kind: 'peek'; label: string; action: GateAction }
+  | { kind: 'feedback'; label: string; action: GateAction }
+  | { kind: 'answer'; label: string }
+  | { kind: 'act'; label: string; action: GateAction }
+  /** Asks once, then cancels. */
+  | { kind: 'cancel'; label: string }
+  | { kind: 'extend'; label: string }
+
+/**
+ * The buttons of a board card, from the design's table (docs/system-design/ops-ui.md, "The actions on a card").
+ * The gate states take theirs from `actionsFor`, so a card and the run page never disagree about a gate. A state
+ * with no run (`null`) is a Ready issue.
+ */
+export function cardActionsFor(state: RunState | null): CardAction[] {
+  if (state === null) return [{ kind: 'start', label: 'Start' }]
+  const cancel: CardAction = { kind: 'cancel', label: 'Cancel' }
+  switch (state) {
+    case 'RUNNING':
+      return [{ kind: 'act', label: 'Pause', action: 'pause' }, cancel]
+    case 'PAUSED':
+      return [{ kind: 'act', label: 'Resume', action: 'resume' }, cancel]
+    case 'AWAITING_ANSWER':
+    case 'AWAITING_DECISIONS':
+      return [{ kind: 'answer', label: 'Answer' }]
+    case 'BUDGET_EXCEEDED':
+      return [{ kind: 'extend', label: 'Extend budget' }, cancel]
+    case 'FAILED':
+      return [{ kind: 'act', label: 'Restart', action: 'restart' }, cancel]
+    case 'UNKNOWN':
+    case 'COMPLETED':
+    case 'CANCELLED':
+      return []
+    default:
+      return actionsFor(state).map((spec) =>
+        spec.feedback
+          ? { kind: 'feedback', label: spec.label, action: spec.action }
+          : { kind: 'peek', label: spec.label, action: spec.action },
+      )
+  }
+}
+
+/** The wording of the feedback dialog for a gate, shared by the run page and the board. */
+export function feedbackCopy(
+  state: RunState,
+  action: GateAction,
+): { title: string; submitLabel: string } {
+  if (state === 'AWAITING_SPEC_APPROVAL')
+    return { title: 'Send the spec back', submitLabel: 'Send and revise the spec' }
+  if (state === 'AWAITING_INVESTIGATION_APPROVAL')
+    return { title: 'Send the findings back', submitLabel: 'Send and investigate again' }
+  if (action === 'reject_plan') return { title: 'Reject the plan', submitLabel: 'Send and re-plan' }
+  return { title: 'Request changes', submitLabel: 'Send and rework' }
+}
+
 export const FEEDBACK_CHIPS = ['Too vague', 'Wrong scope', 'Missing tests']
 
 /** The answer that hands a question back to the agent. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { actionsFor, canCancel } from '@/lib/actions'
+import { actionsFor, canCancel, cardActionsFor } from '@/lib/actions'
 import type { RunState } from '@/lib/types'
 
 describe('actionsFor', () => {
@@ -51,5 +51,41 @@ describe('canCancel', () => {
 
   it.each<RunState>(['FAILED', 'CANCELLED', 'COMPLETED', 'UNKNOWN'])('is false in %s', (state) => {
     expect(canCancel(state)).toBe(false)
+  })
+})
+
+// The design's table (docs/system-design/ops-ui.md, "The actions on a card"), typed out state by state as kind:label.
+const CARD: Record<RunState, string[]> = {
+  RUNNING: ['act:Pause', 'cancel:Cancel'],
+  PAUSED: ['act:Resume', 'cancel:Cancel'],
+  UNKNOWN: [],
+  AWAITING_ANSWER: ['answer:Answer'],
+  AWAITING_DECISIONS: ['answer:Answer'],
+  AWAITING_INVESTIGATION_APPROVAL: ['peek:Approve', 'feedback:Send back'],
+  AWAITING_SPEC_APPROVAL: ['peek:Approve spec', 'feedback:Send back'],
+  AWAITING_PLAN_APPROVAL: ['peek:Approve', 'feedback:Reject'],
+  BUDGET_EXCEEDED: ['extend:Extend budget', 'cancel:Cancel'],
+  FAILED: ['act:Restart', 'cancel:Cancel'],
+  AWAITING_MR_REVIEW: ['peek:Approve', 'feedback:Request changes'],
+  COMPLETED: [],
+  CANCELLED: [],
+}
+
+describe('cardActionsFor', () => {
+  it.each(Object.entries(CARD))('shows on a %s card: %j', (state, expected) => {
+    expect(cardActionsFor(state as RunState).map((a) => `${a.kind}:${a.label}`)).toEqual(expected)
+  })
+
+  it('shows Start on a Ready card, which has no run', () => {
+    expect(cardActionsFor(null).map((a) => `${a.kind}:${a.label}`)).toEqual(['start:Start'])
+  })
+
+  it('never lets one press approve: an approval opens a peek and the gate actions keep their run page actions', () => {
+    for (const state of Object.keys(CARD) as RunState[]) {
+      for (const action of cardActionsFor(state)) {
+        if (action.kind === 'peek') expect(action.action).toMatch(/^approve_/)
+        if (action.kind === 'act') expect(action.action).not.toMatch(/^approve_/)
+      }
+    }
   })
 })

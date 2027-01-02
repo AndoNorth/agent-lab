@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { actionError, actionsFor, type ActionSpec } from '@/lib/actions'
+import { actionError, actionsFor, feedbackCopy, type ActionSpec } from '@/lib/actions'
 import { splitFrontMatter } from '@/lib/frontMatter'
 import { useAct, useArtifact } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
@@ -75,7 +75,7 @@ function InvestigationGate({
   )
 }
 
-function GateContent({
+export function GateContent({
   view,
   size,
   onSize,
@@ -310,24 +310,7 @@ function ApprovalPanel({ view }: { view: RunView }) {
       </CardContent>
       {open ? (
         <FeedbackDialog
-          title={
-            speccing
-              ? 'Send the spec back'
-              : investigating
-                ? 'Send the findings back'
-                : open.action === 'reject_plan'
-                  ? 'Reject the plan'
-                  : 'Request changes'
-          }
-          submitLabel={
-            speccing
-              ? 'Send and revise the spec'
-              : investigating
-                ? 'Send and investigate again'
-                : open.action === 'reject_plan'
-                  ? 'Send and re-plan'
-                  : 'Send and rework'
-          }
+          {...feedbackCopy(view.state, open.action)}
           pending={act.isPending}
           error={act.isError ? actionError(act.error) : null}
           onSubmit={(feedback) => send(open, feedback)}

@@ -1,0 +1,79 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { actionError } from '@/lib/actions'
+import { useAct, useRun } from '@/lib/queries'
+import type { GateAction, RunView, Size } from '@/lib/types'
+import { GateContent } from '@/features/run/ActionPanel'
+import { GuardrailPanel } from '@/features/run/GuardrailPanel'
+
+/**
+ * What a person reads before approving: the run page's gate content, and the approval as the pre-focused button.
+ * Opening the peek never approves. A refused approval (409, the run moved on) is shown here and on the card.
+ */
+export function ApprovePeek({
+  runId,
+  action,
+  label,
+  onDone,
+  onError,
+}: {
+  runId: string
+  action: GateAction
+  label: string
+  onDone: () => void
+  onError: (message: string) => void
+}) {
+  const run = useRun(runId)
+  const act = useAct(runId)
+  const [size, setSize] = useState<Size | null>(null)
+  // The peek keeps showing what the person opened it to read, so a run that moves on meanwhile is refused by the
+  // engine on Approve (409) and not quietly swapped for other content.
+  const [read, setRead] = useState<RunView | null>(null)
+  if (run.data?.gate && run.data !== read) setRead(run.data)
+  const view = read
+  const gate = view?.gate
+  // The engine refuses an approval while the factory block has problems, so the button says so first.
+  const blocked = action === 'approve_spec' && gate?.kind === 'spec' && gate.problems.length > 0
+
+  if (run.isError && !view) {
+    return (
+      <p role="alert" className="text-s-fail">
+        The run could not be loaded. Close this panel and try again.
+      </p>
+    )
+  }
+  if (!view) return <p className="text-muted-foreground">Loading the details...</p>
+  return (
+    <div className="flex flex-col gap-4">
+      <GateContent view={view} size={size} onSize={setSize} />
+      {act.isError ? (
+        <p role="alert" className="text-s-fail">
+          {actionError(act.error)}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          autoFocus
+          disabled={act.isPending || blocked}
+          onClick={() =>
+            act.mutate(
+              { action, ...(size && action === 'approve_investigation' ? { size } : {}) },
+              { onSuccess: onDone, onError: (error) => onError(actionError(error)) },
+            )
+          }
+        >
+          {act.isPending ? 'Sending...' : label}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** The budget gate of a run, with the amount filled from the preset size as the run page does. */
+export function ExtendPeek({ runId }: { runId: string }) {
+  const run = useRun(runId)
+  if (!run.data) return <p className="text-muted-foreground">Loading the details...</p>
+  if (run.data.state !== 'BUDGET_EXCEEDED')
+    return <p role="status">The run moved on, and is no longer waiting on its budget.</p>
+  return <GuardrailPanel view={run.data} />
+}

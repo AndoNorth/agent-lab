@@ -16,6 +16,8 @@ import {
   useTrackerViews,
 } from '@/lib/queries'
 import { STEP_LABELS, stepPosition } from '@/lib/steps'
+import { Mark, StartWarning } from './marks'
+import { runsByTicket, startWarningFor } from '@/lib/startWarning'
 import {
   CLAUDE_EFFORTS,
   CLAUDE_MODELS,
@@ -92,17 +94,6 @@ function details(ticket: TicketSummary): string {
 // On a narrow screen the first line is the ticket and its state, and an open run's second line is its step and link.
 const ROW = 'grid items-center gap-x-2 rounded-md border border-transparent px-2 py-1.5'
 
-function Mark({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <span
-      title={title}
-      className="whitespace-nowrap rounded-[3px] border border-s-retry/50 px-1 text-[10px] font-bold uppercase tracking-[0.04em] text-s-retry"
-    >
-      {children}
-    </span>
-  )
-}
-
 function Ticket({ ticketKey, title }: { ticketKey: string; title: string | undefined }) {
   return (
     <span className="order-2 min-w-0 truncate md:order-none">
@@ -175,15 +166,7 @@ export function StartPage() {
     () => rows.filter((r): r is Extract<HomeRow, { kind: 'ready' }> => r.kind === 'ready'),
     [rows],
   )
-  // Runs that ended for a ticket still offered for a new one, newest first: the page warns before a second start.
-  const earlier = useMemo(() => {
-    const byTicket = new Map<string, RunSummary[]>()
-    for (const run of runs.data ?? [])
-      byTicket.set(run.ticket_id, [...(byTicket.get(run.ticket_id) ?? []), run])
-    for (const list of byTicket.values())
-      list.sort((a, b) => (b.updated_at ?? '').localeCompare(a.updated_at ?? ''))
-    return byTicket
-  }, [runs.data])
+  const earlier = useMemo(() => runsByTicket(runs.data ?? []), [runs.data])
   const open = rows.filter((r): r is Extract<HomeRow, { kind: 'run' }> => r.kind === 'run')
   const groups = useMemo(
     () => groupByProject(ready.slice(0, LIST_CAP).map((r) => r.ticket)),
@@ -221,10 +204,7 @@ export function StartPage() {
     ...(effective?.shapes && autoSpec ? { autoSpec: true } : {}),
   }
   const pickedTicket = ready.find((r) => r.ticket.id === selected)?.ticket
-  const pickedWarning =
-    pickedTicket && (pickedTicket.stale || earlier.has(pickedTicket.id))
-      ? { cacheOnly: pickedTicket.stale === true, runs: earlier.get(pickedTicket.id) ?? [] }
-      : null
+  const pickedWarning = pickedTicket ? startWarningFor(pickedTicket, earlier) : null
   const canStart =
     selected !== null &&
     preset !== null &&
@@ -752,29 +732,7 @@ export function StartPage() {
               Runs this hour: {rate.used} of {rate.cap}
             </p>
           ) : null}
-          {pickedWarning ? (
-            <div
-              role="alert"
-              aria-label="Start warning"
-              className="flex flex-col gap-1 text-s-retry"
-            >
-              {pickedWarning.cacheOnly ? (
-                <p>
-                  This ticket is not confirmed by the tracker (it comes from the cache), so it might
-                  already have been executed. You can still start it.
-                </p>
-              ) : null}
-              {pickedWarning.runs.length > 0 ? (
-                <p>
-                  Already run {pickedWarning.runs.length}{' '}
-                  {pickedWarning.runs.length === 1 ? 'time' : 'times'}.{' '}
-                  <Link to={`/runs/${pickedWarning.runs[0].run_id}`} className="underline">
-                    Latest run
-                  </Link>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
+          {pickedWarning ? <StartWarning warning={pickedWarning} /> : null}
           <Button onClick={onStart} disabled={!canStart}>
             {start.isPending ? 'Starting...' : 'Start run'}
           </Button>
