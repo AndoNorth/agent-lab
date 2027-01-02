@@ -963,6 +963,7 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 	test.setTimeout(240_000);
 	const ev = evidenceFor(test.info());
 	watch(page);
+	const seen = problems.length;
 	await resetMock();
 	await cancelOpenRuns();
 	let runId = "";
@@ -982,10 +983,7 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		const frame = page.locator("iframe[title^='Picture for']");
 		await expect(frame).toHaveCount(1);
 		ev.check("the decision picture sits in a frame with no permissions", await frame.getAttribute("sandbox"), "");
-		const seen = problems.length;
 		await expect(page.frameLocator("iframe[title^='Picture for']").locator("svg")).toBeVisible();
-		// Playwright's probe runs script in the frame and Chrome logs the sandbox refusing it: the permission holding, not a fault.
-		problems.splice(seen, problems.length, ...problems.slice(seen).filter((m) => !m.includes("Blocked script execution in 'about:srcdoc'")));
 		ev.json("run-shaping", view);
 		await ev.shot(page, "decisions-desktop", { fullPage: true });
 		const wide = page.viewportSize() as { width: number; height: number };
@@ -1043,6 +1041,11 @@ test("A run that shapes first: decisions are answered as cards beside the draft 
 		const view = await apiReaches(runId, "AWAITING_MR_REVIEW");
 		ev.check("steps in order, with no plan step", view.steps.map((r) => r.step).slice(0, 10).join(","), "fetch_ticket,shape,answer_decisions,shape,approve_spec,shape,answer_decisions,shape,approve_spec,implement");
 	});
+	// Chrome logs the sandbox refusing script in the decision picture's frame: on Playwright's probe above, and again at times
+	// when the second round draws the frame anew. That is the permission holding, not a fault. It is filtered and checked at
+	// the end, because the next journey's check reads the same list and would fail on what this page logged late.
+	problems.splice(seen, problems.length, ...problems.slice(seen).filter((m) => !m.includes("Blocked script execution in 'about:srcdoc'")));
+	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
 test("A figure in the spec: opens fitted then at actual size, a note redraws it, and the pair downloads", async ({ page }) => {
