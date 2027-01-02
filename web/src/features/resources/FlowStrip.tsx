@@ -18,13 +18,13 @@ export function FlowStrip() {
 
   return (
     <nav aria-label="Flow strip" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <Link to="/resources" aria-label="Runs in flight" className="block">
+      <Link to="/resources" aria-label="Runs in flight" className="block h-full">
         <InFlightTile flow={flow} />
       </Link>
-      <Link to="/resources" aria-label="First-pass success" className="block">
+      <Link to="/resources" aria-label="First-pass success" className="block h-full">
         <FirstPassTile flow={flow} label={`First-pass success, ${WINDOW}`} />
       </Link>
-      <Link to="/resources" aria-label="Factory CPU and memory share" className="block">
+      <Link to="/resources" aria-label="Factory CPU and memory share" className="block h-full">
         <Tile
           label="Factory CPU and memory"
           value={
@@ -42,7 +42,7 @@ export function FlowStrip() {
           }
         />
       </Link>
-      <Link to="/resources" aria-label="Claude share" className="block">
+      <Link to="/resources" aria-label="Claude share" className="block h-full">
         {/* A partial share has an unread other side, so it would read near 100%: the factory's tokens stand alone. */}
         <Tile
           label="Claude share"

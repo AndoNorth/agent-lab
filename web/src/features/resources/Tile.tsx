@@ -13,7 +13,7 @@ export function Tile({
   note?: string | null
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5">
+    <div className="flex h-full min-w-0 flex-col gap-1 rounded-md border border-border bg-card px-3 py-2.5">
       <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-muted-foreground">
         {label}
       </span>
