@@ -155,11 +155,11 @@ def test_cost_per_merged_pr_on_the_cost_route_is_the_snapshots_for_the_same_runs
     assert served["partial"] is False
 
 
-def test_cost_per_merged_pr_with_no_merged_run_is_a_gap_not_zero():
+def test_cost_per_merged_pr_with_no_merged_run_is_null_not_zero():
     store = seeded(**{r: {"outcome": "CANCELLED"} for r in SEEDED})
 
     served = store.cost("90d")["cost_per_merged_pr"]
 
     assert served["value"] is None
-    assert served["partial"] is True
+    assert served["partial"] is False
     assert served["merged_prs"] == 0

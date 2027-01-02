@@ -246,13 +246,12 @@ def metric(value, unit: str, better: str, source: str, partial: bool = False, **
 
 def cost_per_merged_pr(costs: list[float]) -> dict:
     """The mean cost of the runs that merged, given each one's cost. A completed run is a merged one, and with none
-    the value is a gap (partial, null), never zero."""
+    the value is null, never zero."""
     return metric(
         round(sum(costs) / len(costs), 6) if costs else None,
         "usd",
         "down",
         "run_json",
-        partial=not costs,
         merged_prs=len(costs),
     )
 

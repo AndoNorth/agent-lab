@@ -2,13 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api } from '@/lib/api'
-import type {
-  Metric,
-  MetricsCost,
-  MetricsFlow,
-  MetricsResources,
-  MetricsSummary,
-} from '@/lib/types'
+import type { Metric, MetricsCost, MetricsFlow, MetricsResources } from '@/lib/types'
 import { restoreDefaults } from '@/test/mockApi'
 import { renderAt } from '@/test/render'
 
@@ -26,28 +20,14 @@ const m = (value: number | null, partial = false, unit = 'count'): Metric => ({
   partial,
 })
 
-const summary = (window: string): MetricsSummary => ({
-  window,
-  flow: {
-    runs_in_flight: { ...m(5), window },
-    first_pass_success: { ...m(0.5, true, 'share'), window },
-    send_backs_per_run: { ...m(0.5), window },
-  },
-  cost: {
-    tokens: { ...m(1000), window },
-    cost_usd: { ...m(1.5), window },
-    cost_per_run: { ...m(0.5), window },
-  },
-})
-
 const flow = (window: string): MetricsFlow => ({
   window,
   runs: m(4),
   runs_in_flight: {
-    running: m(2),
+    running: m(1),
     waiting_on_you: m(2),
     in_review: m(1),
-    unknown: m(0),
+    unknown: m(1),
     total: m(5),
   },
   first_pass_success: m(0.5, true, 'share'),
@@ -62,7 +42,7 @@ const cost = (window: string, perPr: number | null): MetricsCost => ({
   window,
   cost_usd: m(1.5),
   cost_per_run: m(0.5),
-  cost_per_merged_pr: { ...m(perPr, perPr === null), merged_prs: perPr === null ? 0 : 3 },
+  cost_per_merged_pr: { ...m(perPr), merged_prs: perPr === null ? 0 : 3 },
 })
 
 const online = (window: string): MetricsResources => ({
@@ -83,7 +63,6 @@ const offline = (window: string): MetricsResources => ({
 
 function serve(resources: (w: string) => MetricsResources, perPr: number | null = 0.6) {
   vi.mocked(api.metrics).mockImplementation((async (group: string, window: string) => {
-    if (group === 'summary') return summary(window)
     if (group === 'flow') return flow(window)
     if (group === 'cost') return cost(window, perPr)
     return resources(window)
@@ -109,6 +88,40 @@ describe('the flow strip on the board', () => {
     const links = within(strip).getAllByRole('link')
     expect(links).toHaveLength(4)
     links.forEach((l) => expect(l).toHaveAttribute('href', '/resources'))
+  })
+
+  it('counts a run the engine cannot place as running, as the board does, so the split adds up', async () => {
+    serve(online)
+    renderAt('/board')
+
+    const strip = await screen.findByRole('navigation', { name: 'Flow strip' })
+    expect(
+      await within(strip).findByText('2 running, 2 waiting on you, 1 in review'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the factory Claude tokens alone, not a percent, while the Claude share is partial', async () => {
+    serve((w) => ({
+      ...online(w),
+      claude_share: { ...m(1, true, 'share'), factory_tokens: 12_345, other_tokens: 0 },
+    }))
+    renderAt('/board')
+
+    const strip = await screen.findByRole('navigation', { name: 'Flow strip' })
+    expect(await within(strip).findByText('12,345 tokens')).toBeInTheDocument()
+    expect(within(strip).queryByText('100%')).toBeNull()
+    expect(
+      within(strip).getByText("The share is not measured: the factory's Claude usage alone"),
+    ).toBeInTheDocument()
+  })
+
+  it('does not say no run ended while the flow group is still loading', async () => {
+    vi.mocked(api.metrics).mockImplementation((() => new Promise(() => {})) as never)
+    renderAt('/board')
+
+    const strip = await screen.findByRole('navigation', { name: 'Flow strip' })
+    expect(within(strip).queryByText('No run has ended in the window')).toBeNull()
+    expect(within(strip).getAllByText('Loading').length).toBeGreaterThan(0)
   })
 
   it('says the host has not reported on the two share tiles and keeps the flow tiles while the sampler is offline', async () => {

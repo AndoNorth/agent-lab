@@ -1,22 +1,21 @@
 import { useState } from 'react'
 import { errorMessage } from '@/lib/api'
-import { dollars, formatWait, METRICS_WINDOWS, percent } from '@/lib/metricsView'
+import { dollars, formatWait, METRICS_WINDOWS } from '@/lib/metricsView'
 import { useMetrics } from '@/lib/queries'
 import { STEP_LABELS } from '@/lib/steps'
 import type { MetricsWindow } from '@/lib/types'
+import { FirstPassTile, InFlightTile } from './FlowTiles'
 import { Tile } from './Tile'
 
 const DEFAULT_WINDOW: MetricsWindow = '24h'
 
 export function ResourcesPage() {
   const [window, setWindow] = useState<MetricsWindow>(DEFAULT_WINDOW)
-  const summary = useMetrics('summary', window)
   const flow = useMetrics('flow', window)
   const cost = useMetrics('cost', window)
-  const error = summary.error ?? flow.error ?? cost.error
-  const split = flow.data?.runs_in_flight
-  const pass = summary.data?.flow.first_pass_success
+  const error = flow.error ?? cost.error
   const perPr = cost.data?.cost_per_merged_pr
+  const sendBacks = flow.data?.send_backs.per_run.value
   const gates = (flow.data?.gate_waits ?? []).filter((g) => g.p90_ms.value !== null)
   const longest = Math.max(1, ...gates.map((g) => g.p90_ms.value ?? 0))
 
@@ -48,52 +47,17 @@ export function ResourcesPage() {
       <section aria-label="Flow" className="flex flex-col gap-2">
         <h2 className="text-[11px] font-bold uppercase tracking-[0.04em]">Flow</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Tile
-            label="Runs in flight"
-            value={
-              summary.data?.flow.runs_in_flight.value === null || !summary.data
-                ? null
-                : String(summary.data.flow.runs_in_flight.value)
-            }
-            detail={
-              split
-                ? `${split.running.value ?? '?'} running, ${split.waiting_on_you.value ?? '?'} waiting on you, ${split.in_review.value ?? '?'} in review`
-                : null
-            }
-            note={
-              summary.data?.flow.runs_in_flight.partial ? 'The live runs could not be read' : null
-            }
-          />
-          <Tile
-            label="First-pass success"
-            value={percent(pass)}
-            note={
-              pass && pass.value === null
-                ? 'No run has ended in the window'
-                : pass?.partial
-                  ? 'Partly measured: a retry that succeeded is not counted'
-                  : null
-            }
-          />
+          <InFlightTile flow={flow} />
+          <FirstPassTile flow={flow} label="First-pass success" />
           <Tile
             label="Cost per merged PR"
             value={dollars(perPr)}
             detail={perPr ? `${perPr.merged_prs} merged` : null}
-            note={
-              perPr && perPr.value === null
-                ? 'No run merged in the window'
-                : perPr?.partial
-                  ? 'Partly measured'
-                  : null
-            }
+            note={perPr && perPr.value === null ? 'No run merged in the window' : null}
           />
           <Tile
             label="Send-backs per run"
-            value={
-              summary.data?.flow.send_backs_per_run.value == null
-                ? null
-                : summary.data.flow.send_backs_per_run.value.toFixed(2)
-            }
+            value={sendBacks == null ? null : sendBacks.toFixed(2)}
           />
         </div>
       </section>

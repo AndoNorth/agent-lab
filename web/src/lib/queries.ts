@@ -409,7 +409,7 @@ export function useDevActions() {
 }
 
 /** One metrics group over a window, re-read every 30 seconds because the flow numbers move as runs do. */
-export function useMetrics<G extends 'summary' | 'flow' | 'cost' | 'resources'>(
+export function useMetrics<G extends 'flow' | 'cost' | 'resources'>(
   group: G,
   window: MetricsWindow,
 ) {

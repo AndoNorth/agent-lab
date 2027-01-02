@@ -14,7 +14,6 @@ import type {
   MetricsCost,
   MetricsFlow,
   MetricsResources,
-  MetricsSummary,
   MetricsWindow,
   RunMetrics,
   RunState,
@@ -57,7 +56,6 @@ const SECRET_USES = 8
 const SECRET_TTL_S = 3600
 
 interface MetricGroups {
-  summary: MetricsSummary
   flow: MetricsFlow
   cost: MetricsCost
   resources: MetricsResources

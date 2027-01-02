@@ -23,7 +23,7 @@ Open Board from the navigation.
 Playwright: the tests "The board actions: ..." (Start panel, plan peek, approve, 409, Cancel) and "The board: a run on HOOK-102 moves through Running, Waiting on you, Review and Done", with a screenshot of each column state.
 A model outage (`failUntilCleared("llm", "503")`) holds the run in its plan step, so the Running card stays long enough to read.
 The run list's `step_started_at` is compared with the started_at of the current step row of `GET /webhook/run`.
-The test "The flow strip and /resources" compares the strip, the page's flow tiles, cost per merged PR and gate bars with `GET /webhook/metrics` (`group=flow`, `summary`, `cost`) and reads the share tiles while the sampler is offline. Run `scripts/seed-runs.sh` first so the numbers are not empty.
+The test "The flow strip and /resources" compares the strip, the page's flow tiles, cost per merged PR and gate bars with `GET /webhook/metrics` (`group=flow`, `summary`, `cost`) and reads the share tiles while the sampler is offline. The 30 day window must hold a gate wait and a merged run, so the journey fails on an empty stack: run it after the other journeys, or start the copy with `session.sh --seed` (`scripts/seed-runs.sh`) first.
 chrome-devtools-axi: `drive.sh` opens the board and reads the columns.
 
 ## Gotchas

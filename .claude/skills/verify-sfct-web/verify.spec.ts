@@ -1,4 +1,5 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
+import { formatWait } from "../../../web/src/lib/metricsView";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
@@ -525,7 +526,7 @@ test("The flow strip and /resources: the tiles and blocks equal the metrics API,
 		await page.goto("/board");
 		await expect(strip).toBeVisible();
 		const split = flow.runs_in_flight;
-		await expect(strip.getByRole("link", { name: "Runs in flight" })).toContainText(`${split.running.value} running, ${split.waiting_on_you.value} waiting on you, ${split.in_review.value} in review`);
+		await expect(strip.getByRole("link", { name: "Runs in flight" })).toContainText(`${split.running.value + split.unknown.value} running, ${split.waiting_on_you.value} waiting on you, ${split.in_review.value} in review`);
 		ev.check("runs in flight on the tile equal group=summary", await tileValue("Runs in flight").textContent(), String(summary.flow.runs_in_flight.value));
 		ev.check("first-pass success on the tile equals group=summary", await tileValue("First-pass success").textContent(), pct(summary.flow.first_pass_success.value));
 		for (const name of ["Runs in flight", "First-pass success", "Factory CPU and memory share", "Claude share"]) {
@@ -560,13 +561,27 @@ test("The flow strip and /resources: the tiles and blocks equal the metrics API,
 			ev.json(`metrics-flow-${window}`, flow);
 			ev.json(`metrics-cost-${window}`, cost);
 			const block = page.getByRole("region", { name: "Flow", exact: true });
+			const tileOf = (label: string) => block.locator("div", { has: page.getByText(label, { exact: true }) }).last();
+			const split = flow.runs_in_flight;
+			await expect(tileOf("Runs in flight")).toContainText(`${split.total.value}`);
+			await expect(tileOf("Runs in flight")).toContainText(`${split.running.value + split.unknown.value} running, ${split.waiting_on_you.value} waiting on you, ${split.in_review.value} in review`);
+			await expect(tileOf("First-pass success")).toContainText(pct(flow.first_pass_success.value));
+			await expect(tileOf("Send-backs per run")).toContainText(flow.send_backs.per_run.value === null ? "No data" : flow.send_backs.per_run.value.toFixed(2));
 			const perPr = cost.cost_per_merged_pr;
-			const tile = block.locator("div", { has: page.getByText("Cost per merged PR", { exact: true }) }).last();
-			await expect(tile).toContainText(usd(perPr.value));
-			if (perPr.value === null) await expect(tile).toContainText("No run merged in the window");
-			else await expect(tile).toContainText(`${perPr.merged_prs} merged`);
-			const gates = (flow.gate_waits as { step: string; p90_ms: { value: number | null } }[]).filter((g) => g.p90_ms.value !== null);
+			const perPrTile = tileOf("Cost per merged PR");
+			await expect(perPrTile).toContainText(usd(perPr.value));
+			if (perPr.value === null) await expect(perPrTile).toContainText("No run merged in the window");
+			else await expect(perPrTile).toContainText(`${perPr.merged_prs} merged`);
+			const gates = (flow.gate_waits as { step: string; p50_ms: { value: number | null }; p90_ms: { value: number | null } }[]).filter((g) => g.p90_ms.value !== null);
+			if (window === "30d") {
+				// Empty data equals empty data, so the seeded or earlier-journey runs must have left something to compare.
+				ev.check("the 30 day window holds a gate wait", gates.length > 0, true);
+				ev.check("the 30 day window holds a merged run", perPr.merged_prs > 0, true);
+			}
 			await expect(page.locator("[data-gate]")).toHaveCount(gates.length);
+			for (const g of gates) {
+				await expect(page.locator(`[data-gate="${g.step}"]`)).toContainText(`median ${formatWait(g.p50_ms.value)}, 90th percentile ${formatWait(g.p90_ms.value)}`);
+			}
 			ev.check(`gate bars of ${label} equal the gates of group=flow`, await page.locator("[data-gate]").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.gate)), gates.map((g) => g.step));
 			await ev.shot(page, `resources-${window}`, { fullPage: true });
 		});

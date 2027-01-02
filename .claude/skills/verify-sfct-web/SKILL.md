@@ -1,6 +1,6 @@
 ---
 name: verify-sfct-web
-description: Prove a change to the web app works by driving it in a real browser against the isolated mock stack - home and ticket list, Start, the plan gate, the merge request gate, the run page, the run list and the board - with Playwright and with chrome-devtools-axi, keeping screenshots and the run's API state as evidence. Use after any change under web/, or to a webhook the web app reads. Needs verify-sfct-shared.
+description: Prove a change to the web app works by driving it in a real browser against the isolated mock stack - home and ticket list, Start, the plan gate, the merge request gate, the run page, the run list, the board and its flow strip, and the /resources page - with Playwright and with chrome-devtools-axi, keeping screenshots and the run's API state as evidence. Use after any change under web/, or to a webhook the web app reads. Needs verify-sfct-shared.
 ---
 
 # verify-sfct-web
@@ -12,7 +12,7 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first.
 ## When to use
 
 - You changed anything under `web/`.
-- You changed a webhook the web app reads (`runs`, `tickets`, `rate`, the gate actions).
+- You changed a webhook the web app reads (`runs`, `tickets`, `rate`, `metrics`, the gate actions).
 
 ## Run
 
@@ -36,7 +36,7 @@ The two drivers are independent: Playwright is scripted and fast, and chrome-dev
 
 ## What it covers
 
-The home page and its ticket list, the repo and working directory selects of run targets, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, the board (a run moving through its five columns) and its card actions (the Start panel, the plan peek and approve, a stale card's 409, Cancel to Done), border colours (a colour class wins over the default border colour), a narrow window, a failed run that waits for Restart or Cancel, a run that investigates first (Playwright only), the read-only tracker journey, a ticket by someone outside the repo (shown with its reason, not pickable, its start refused), and a clean console.
+The home page and its ticket list, the repo and working directory selects of run targets, the Start button's states, the plan gate with reject and re-plan, the merge request gate, the finished run, the runs list and its filters, the board (a run moving through its five columns), its flow strip and the /resources page (compared with `GET /webhook/metrics`) and its card actions (the Start panel, the plan peek and approve, a stale card's 409, Cancel to Done), border colours (a colour class wins over the default border colour), a narrow window, a failed run that waits for Restart or Cancel, a run that investigates first (Playwright only), the read-only tracker journey, a ticket by someone outside the repo (shown with its reason, not pickable, its start refused), and a clean console.
 The map is in [features/README.md](features/README.md).
 
 ## Evidence

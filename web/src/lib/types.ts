@@ -567,26 +567,8 @@ export interface ResourcePeak {
   methods: string[]
 }
 
-/** A metric that also names the window it covers, as `GET /webhook/metrics?group=summary` answers it. */
-export type WindowedMetric = Metric & { window: string }
-
 /** The five windows `GET /webhook/metrics` accepts. */
 export type MetricsWindow = '1h' | '24h' | '7d' | '30d' | '90d'
-
-/** `GET /webhook/metrics?group=summary`: the headline numbers of the flow and cost groups. */
-export interface MetricsSummary {
-  window: string
-  flow: {
-    runs_in_flight: WindowedMetric
-    first_pass_success: WindowedMetric
-    send_backs_per_run: WindowedMetric
-  }
-  cost: {
-    tokens: WindowedMetric
-    cost_usd: WindowedMetric
-    cost_per_run: WindowedMetric
-  }
-}
 
 /** One gate's or step's duration over the window. */
 export interface StepDuration {
