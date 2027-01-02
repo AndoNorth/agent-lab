@@ -13,7 +13,6 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from ticket_agent.sampler import run_id_of_folder, run_id_of_scope
 from agent_runner.harness import AdapterInput, HarnessUnavailable, Limits, Task, hc_dispatch
 from agent_runner.harness.hc_dispatch import (
     HcDispatchHarness,
@@ -23,6 +22,7 @@ from agent_runner.harness.hc_dispatch import (
     factory,
 )
 from targets import load as load_targets
+from ticket_agent.sampler import run_id_of_folder, run_id_of_scope
 
 TOKEN = "sk-ant-oat01-SECRET-TOKEN-VALUE"
 BASE = "/home/u/.lab/worktrees"
@@ -1951,8 +1951,12 @@ async def test_every_name_of_a_job_parses_back_to_its_run_and_two_attempts_diffe
     assert len({names[2] for names in seen}) == 2
 
 
-@pytest.mark.parametrize("step", ["preflight", "plan", "implement", "investigate", "shape", "baseline"])
-async def test_the_hc_session_name_fits_the_32_characters_hc_allows_and_names_its_run(tmp_path, step):
+@pytest.mark.parametrize(
+    "step", ["preflight", "plan", "implement", "investigate", "shape", "baseline"]
+)
+async def test_the_hc_session_name_fits_the_32_characters_hc_allows_and_names_its_run(
+    tmp_path, step
+):
     """Intent: issue #191. `hc run --name` refuses over 32 characters (seen on the stand-in host: `bad name`), and the
     full `sfct-<job_id>-<attempt>` is longer, so the session carries the run id's hex suffix."""
     fake = FakeHc()

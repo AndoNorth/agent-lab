@@ -529,7 +529,11 @@ class HcDispatchHarness:
             # The lock wait and the build both fall inside this one call.
             timeout: float | None = LOCK_WAIT_S + STEP_TIMEOUT_S
         else:
-            prepare, cut, timeout = "", f"{snapshot}{g} worktree add -q -b run/{sb.branch} {d}", None
+            prepare, cut, timeout = (
+                "",
+                f"{snapshot}{g} worktree add -q -b run/{sb.branch} {d}",
+                None,
+            )
         await self._rx(
             f"set -e; mkdir -p {shlex.quote(sb.run_dir)}; {prepare}cd {ws}; "
             f"( flock -w {LOCK_WAIT_S} 9 || {{ echo 'template repo lock busy' >&2; exit 1; }}; set -e; "
