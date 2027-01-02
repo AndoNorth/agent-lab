@@ -373,6 +373,26 @@ async def test_a_second_run_on_a_running_ticket_is_busy_and_a_finished_one_is_no
     assert again != run_id
 
 
+async def test_the_run_list_carries_the_current_steps_started_at_for_an_open_run(
+    local_env, n8n_results, job_result, eventually
+):
+    # Intent: issue #212, a board card counts its wait from the current step row's started_at.
+    n8n = FakeIntegrationClient(results=n8n_results)
+    async with worker(local_env, n8n, FakeRunner(job_result)):
+        service = RunService(local_env.client, QUEUE, check_worker=False)
+        run_id = await waiting_run(service, eventually)
+
+        view = await service.get(run_id)
+        rows = await service.list()
+
+    row = next(r for r in rows if r.run_id == run_id)
+    current = [s for s in view.steps if s.step == view.current_step][-1]
+    assert view.state == RunState.AWAITING_PLAN_APPROVAL
+    assert current.started_at is not None
+    assert row.step_started_at == current.started_at
+    assert row.step_started_at != row.updated_at
+
+
 async def test_the_run_list_is_capped_but_keeps_running_runs(local_env, eventually, monkeypatch):
     monkeypatch.setattr("ticket_agent.service.LIST_RECENT", 2)
     service = RunService(local_env.client, QUEUE, check_worker=False, query_timeout_s=0.2)

@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, Route, Routes } from 'react-router-dom'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Button } from '@/components/ui/button'
+import { BoardPage } from '@/features/board/BoardPage'
 import { DevDrawer } from '@/features/dev/DevDrawer'
 import { RunPage } from '@/features/run/RunPage'
 import { RunListPage } from '@/features/runs/RunListPage'
 import { StartPage } from '@/features/start/StartPage'
 import { formatClock, profileLabel } from '@/lib/format'
+import { waitingCount } from '@/lib/board'
 import { isOpenRun } from '@/lib/homeRows'
 import { useProfile, useRate, useRuns } from '@/lib/queries'
 import { engineVersion } from '@/lib/version'
@@ -50,9 +52,42 @@ function Banners() {
   )
 }
 
+function NavItem({
+  to,
+  label,
+  count,
+  countLabel,
+}: {
+  to: string
+  label: string
+  count: number
+  countLabel: string
+}) {
+  return (
+    <NavLink
+      to={to}
+      className={({ isActive }) =>
+        `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
+      }
+    >
+      {label}
+      {count > 0 ? (
+        <span
+          aria-label={countLabel}
+          className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
+        >
+          {count}
+        </span>
+      ) : null}
+    </NavLink>
+  )
+}
+
 function Layout() {
   const [dev, setDev] = useState(false)
-  const open = (useRuns().data ?? []).filter(isOpenRun).length
+  const runs = useRuns().data ?? []
+  const open = runs.filter(isOpenRun).length
+  const waiting = waitingCount(runs)
   return (
     <div className="min-h-screen">
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-nav px-4 py-2.5 md:px-6">
@@ -60,22 +95,13 @@ function Layout() {
           <Link to="/" className="whitespace-nowrap font-bold">
             <span className="text-primary">&gt;_</span> agent-lab
           </Link>
-          <NavLink
-            to="/runs"
-            className={({ isActive }) =>
-              `text-[11px] font-semibold uppercase tracking-[0.04em] hover:text-foreground ${isActive ? 'text-primary' : 'text-muted-foreground'}`
-            }
-          >
-            Runs
-            {open > 0 ? (
-              <span
-                aria-label={`${open} open`}
-                className="ml-1.5 rounded-[3px] bg-muted px-1.5 py-0.5 text-[10.5px] text-foreground"
-              >
-                {open}
-              </span>
-            ) : null}
-          </NavLink>
+          <NavItem
+            to="/board"
+            label="Board"
+            count={waiting}
+            countLabel={`${waiting} waiting on you`}
+          />
+          <NavItem to="/runs" label="Runs" count={open} countLabel={`${open} open`} />
         </nav>
         <div className="flex items-center gap-3">
           <span
@@ -107,6 +133,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<StartPage />} />
+        <Route path="board" element={<BoardPage />} />
         <Route path="runs" element={<RunListPage />} />
         <Route path="runs/:id" element={<RunPage />} />
       </Route>

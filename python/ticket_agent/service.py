@@ -754,7 +754,16 @@ def _summarize(run_id, view: RunView | None, started, closed) -> RunSummary:
         cost_usd=view.budget.cost_usd,
         started_at=started_at,
         updated_at=updated_at,
+        step_started_at=_step_started_at(view),
     )
+
+
+def _step_started_at(view: RunView) -> str | None:
+    # A step that loops has one row per iteration, and the latest one is the current one.
+    for row in reversed(view.steps):
+        if row.step == view.current_step:
+            return row.started_at
+    return None
 
 
 def _seconds_until(iso: str) -> int:

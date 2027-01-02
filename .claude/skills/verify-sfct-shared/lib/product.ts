@@ -38,7 +38,7 @@ export const runView = (id: string): Promise<RunView> => getJson(`${base()}/webh
 /** The artifacts a run stored, each with its newest version. */
 export const runArtifacts = (id: string): Promise<{ artifacts: { name: string; current: number }[] }> =>
 	getJson(`${base()}/webhook/run-artifact?id=${encodeURIComponent(id)}`);
-export const runList = (): Promise<{ run_id: string; state: string }[]> => getJson(`${base()}/webhook/runs`);
+export const runList = (): Promise<{ run_id: string; state: string; step_started_at?: string | null }[]> => getJson(`${base()}/webhook/runs`);
 export const runSync = (id: string): Promise<{ in_sync: boolean; mr: { state: string; ci?: string; in_sync: boolean } | null }> =>
 	getJson(`${base()}/webhook/run-sync?id=${encodeURIComponent(id)}`);
 export interface TargetList {

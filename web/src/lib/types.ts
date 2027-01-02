@@ -335,6 +335,8 @@ export interface RunSummary {
   cost_usd: number | null
   started_at: string | null
   updated_at: string | null
+  /** When the current step began. `updated_at` is the start time of an open run, so a wait is counted from this. */
+  step_started_at: string | null
 }
 
 /** The neutral ticket every tracker maps to. What a tracker does not have is absent, and the UI hides it. */

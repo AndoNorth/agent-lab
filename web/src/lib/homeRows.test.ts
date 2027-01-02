@@ -24,6 +24,7 @@ function run(id: string, state: RunState, updated = '2026-10-16T12:00:00Z'): Run
     cost_usd: 0,
     started_at: updated,
     updated_at: updated,
+    step_started_at: null,
   }
 }
 

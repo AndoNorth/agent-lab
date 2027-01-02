@@ -10,5 +10,6 @@ The app calls `GET /webhook/tickets` to list tickets.
 It calls `POST /webhook/runs` to start a run.
 The Start page (Home) lists each ticket once: a ticket with an open run shows its state and an Open run link instead of being offered for a new run, and the `Runs` link in the header carries the open count.
 The Runs screen keeps the full history, and a run page has a Start > Runs > ticket breadcrumb.
+The Board screen (`/board`) shows issues and runs in five columns, Ready, Running, Waiting on you, Review and Done, read-only; the `Board` link in the header carries the count of runs waiting on you.
 It calls `GET /webhook/run?id=<run_id>` to poll one run until it is Completed or Cancelled.
 A Failed run waits for a restart or a cancel, so it keeps polling.

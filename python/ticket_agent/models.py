@@ -197,6 +197,9 @@ class RunSummary:
     cost_usd: float | None
     started_at: str | None
     updated_at: str | None
+    # The current step row's started_at: the run's own `updated_at` is its start time while it is open, so
+    # this is what says how long a run has sat at a step or gate. None when no step row has started yet.
+    step_started_at: str | None = None
 
 
 # The neutral TicketStatus vocabulary a tracker maps to its own mechanism.

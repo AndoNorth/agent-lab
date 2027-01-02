@@ -35,6 +35,7 @@ beforeEach(() => {
       cost_usd: 0,
       started_at: null,
       updated_at: null,
+      step_started_at: null,
     },
   ])
 })

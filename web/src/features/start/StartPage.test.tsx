@@ -51,6 +51,7 @@ function openRun(key: string, state: RunState, overrides: Partial<RunSummary> = 
     cost_usd: 0,
     started_at: '2026-10-16T12:00:00Z',
     updated_at: '2026-10-16T12:05:00Z',
+    step_started_at: null,
     ...overrides,
   }
 }
