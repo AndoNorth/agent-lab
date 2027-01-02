@@ -151,7 +151,7 @@ export async function whileSampling(runId: string, body: () => Promise<void>): P
 		"uv",
 		["run", "--frozen", "python", "-m", "ticket_agent.sampler", "--worktrees", root, "--claude-logs", join(root, "no-claude-logs"), "--interval", "2"],
 		{
-			cwd: resolve(process.env.SFCT_VERIFY_REPO_ROOT as string, "python"),
+			cwd: resolve(process.cwd(), "python"),
 			env: { ...process.env, SFCT_WRAPPER_URL: `http://localhost:${process.env.SFCT_WRAPPER_PORT}` },
 			stdio: "ignore",
 		},
