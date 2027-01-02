@@ -20,7 +20,7 @@ Read [verify-sfct-shared](../verify-sfct-shared/SKILL.md) first.
 S=.claude/skills/verify-sfct-shared/scripts
 (cd web && npm ci)      # once
 $S/setup.sh             # once: the pinned Playwright
-$S/run.sh web both      # Playwright, then chrome-devtools-axi, about three minutes
+$S/run.sh web both      # Playwright, then chrome-devtools-axi, about six minutes; includes the board journey
 $S/run.sh web playwright
 $S/run.sh web axi
 $S/run.sh web both -- --codehost gitlab   # also the merge request row of the strip on the mock GitLab
