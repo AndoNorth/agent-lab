@@ -115,6 +115,13 @@ axi_wait_for "[...document.querySelectorAll('ul[aria-label=Runs] a')].some((a) =
 axi_check "the run is listed as Completed" "$(axi_js "[...document.querySelectorAll('ul[aria-label=Runs] a')].find((a) => a.textContent.includes('$run_id')).textContent.includes('Completed')")" "true"
 axi_shot run-list
 
+# The board: the completed run is a card in Done, and the Board item is in the header.
+axi_click 'nav[aria-label=Main] a[href="/board"]'
+axi_wait_for "location.pathname === '/board'"
+axi_wait_for "document.querySelector('section[aria-label=Done] li[data-card=\"HOOK-102\"]') !== null"
+axi_check "the run is a card in Done" "$(axi_js "document.querySelector('section[aria-label=Done]').textContent.includes('Completed')")" "true"
+axi_shot board
+
 # A failed run: a pull request outage that outlasts the five attempts fails it at Open MR, and it waits for the person.
 dev_failures() { curl -fs -X POST "$SFCT_N8N_URL/webhook/dev/failures" -H 'Content-Type: application/json' -d "$1" >/dev/null; }
 curl -fs -X POST "$SFCT_MOCK_ADMIN_DIRECT_URL/reset" >/dev/null

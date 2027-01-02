@@ -203,6 +203,88 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 	ev.check("console errors, page errors and failed requests", problems, []);
 });
 
+test("The board: a run on HOOK-102 moves through Running, Waiting on you, Review and Done, and the header counts what waits", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	test.setTimeout(300_000);
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+	let runId = "";
+	const column = (name: string) => page.getByRole("region", { name, exact: true });
+	const card = (name: string) => column(name).getByRole("link").filter({ hasText: "HOOK-102" });
+
+	await ev.step("Ready lists the issue, and a run held in its first step is a card in Running", async () => {
+		await page.goto("/board");
+		await expect(page.getByRole("heading", { name: "Board", exact: true })).toBeVisible();
+		for (const name of ["Ready", "Running", "Waiting on you", "Review", "Done"]) await expect(column(name)).toBeVisible();
+		await expect(column("Ready").getByText("HOOK-102")).toBeVisible();
+		await ev.shot(page, "board-ready");
+		// A model outage keeps the run retrying its plan step, which is a Running card, long enough to look at it.
+		await failUntilCleared("llm", "503");
+		const hook = (await ticketList()).find((t) => t.key === "HOOK-102");
+		const started = await startRun(hook?.id as string, "100k");
+		runId = started.body.run_id as string;
+		ev.check("the run started", started.status, 200);
+		await expect(card("Running")).toBeVisible({ timeout: 30_000 });
+		ev.check("the issue left Ready", await column("Ready").getByText("HOOK-102").count(), 0);
+		ev.check("API state", (await runView(runId)).state, "RUNNING");
+		await expect(card("Running")).toContainText("At Plan");
+		await ev.shot(page, "board-running");
+	});
+
+	await ev.step("At the plan gate the card is in Waiting on you, counted on the Board item, with its wait from the step's start", async () => {
+		await clearFailures();
+		await expect(card("Waiting on you")).toBeVisible({ timeout: 180_000 });
+		const view = await apiReaches(runId, "AWAITING_PLAN_APPROVAL");
+		const row = (await runList()).find((r) => r.run_id === runId);
+		const current = view.steps.filter((s) => s.step === view.current_step).pop() as { started_at?: string };
+		ev.check("the run list carries the current step's started_at", row?.step_started_at, current.started_at);
+		await expect(card("Waiting on you")).toContainText("At Approve plan");
+		await expect(card("Waiting on you")).toContainText(/In column (just now|\d+ min)/);
+		ev.check("Board item count", await page.getByRole("navigation", { name: "Main" }).getByLabel(/ waiting on you$/).getAttribute("aria-label"), "1 waiting on you");
+		ev.json("run-at-plan-gate", row);
+		await ev.shot(page, "board-waiting");
+	});
+
+	await ev.step("Approving the plan on the run page moves the card to Review", async () => {
+		await card("Waiting on you").click();
+		await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`));
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Waiting for your approval of the merge request")).toBeVisible({ timeout: 120_000 });
+		await apiReaches(runId, "AWAITING_MR_REVIEW", 120);
+		await page.getByRole("link", { name: "Board", exact: true }).click();
+		await expect(card("Review")).toBeVisible({ timeout: 30_000 });
+		ev.check("the card left Waiting on you", await card("Waiting on you").count(), 0);
+		await ev.shot(page, "board-review");
+	});
+
+	await ev.step("Approving the merge request moves the card to Done with its outcome", async () => {
+		await card("Review").click();
+		await page.getByRole("button", { name: "Approve" }).click();
+		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 90_000 });
+		await apiReaches(runId, "COMPLETED");
+		await page.getByRole("link", { name: "Board", exact: true }).click();
+		await expect(card("Done")).toBeVisible({ timeout: 30_000 });
+		await expect(card("Done")).toContainText("Completed");
+		ev.check("the issue is in Ready again", await column("Ready").getByText("HOOK-102").count(), 1);
+		ev.check("no Board count once nothing waits", await page.getByRole("navigation", { name: "Main" }).getByLabel(/ waiting on you$/).count(), 0);
+		await page.getByLabel("Show done from the last").selectOption("24h");
+		await expect(card("Done")).toBeVisible();
+		await ev.shot(page, "board-done");
+	});
+
+	await ev.step("A narrow window keeps the board inside the window", async () => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await page.goto("/board");
+		await expect(card("Done")).toBeVisible();
+		ev.check("horizontal overflow at 390px on /board", await noHorizontalScroll(page), 0);
+		await ev.shot(page, "narrow-board");
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
 // Tickets 7 and 8 of the mock are not sim:large, so a run on 7 reaches the merge request on its first implement job.
 // `beforeStart` runs once the ticket is chosen, for a failure rule that would also fail the ticket list.
 async function startFromHome(page: Page, ticketId: string, beforeStart?: () => Promise<void>): Promise<string> {

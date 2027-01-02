@@ -42,3 +42,16 @@ export function formatStarted(iso: string | null): string {
     minute: '2-digit',
   })
 }
+
+/** How long ago `iso` was at `now` (ms), as `just now`, `4 min`, `2 h 5 min` or `3 d 4 h`; empty when `iso` is unknown. */
+export function formatAge(iso: string | null, now: number): string {
+  if (!iso) return ''
+  const ms = now - new Date(iso).getTime()
+  if (Number.isNaN(ms)) return ''
+  const minutes = Math.floor(Math.max(ms, 0) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`
+  return hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : `${Math.floor(hours / 24)} d`
+}

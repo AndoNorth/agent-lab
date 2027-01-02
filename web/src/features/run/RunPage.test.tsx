@@ -470,6 +470,7 @@ function summary(state: RunSummary['state']): RunSummary {
     cost_usd: null,
     started_at: '2026-10-10T12:00:00Z',
     updated_at: '2026-10-10T12:00:00Z',
+    step_started_at: null,
   }
 }
 
