@@ -53,6 +53,7 @@ describe('BoardPage', () => {
     expect(card).toHaveTextContent('$0.42')
     expect(card).toHaveTextContent('5,500 of 200,000 tokens')
     expect(card).toHaveTextContent('In column 12 min')
+    expect(card).toHaveStyle({ borderColor: 'var(--s-wait)' })
     expect(
       within(await screen.findByRole('region', { name: 'Ready' })).getByText('HOOK-101'),
     ).toBeInTheDocument()
@@ -62,5 +63,13 @@ describe('BoardPage', () => {
     renderAt('/board')
 
     expect(await screen.findByLabelText('1 waiting on you')).toBeInTheDocument()
+  })
+
+  it('draws no column until the run list answers, so no issue shows in Ready by mistake', async () => {
+    vi.mocked(api.runs).mockReturnValue(new Promise(() => {}))
+    renderAt('/board')
+
+    expect(await screen.findByText('Loading the board...')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Ready' })).not.toBeInTheDocument()
   })
 })

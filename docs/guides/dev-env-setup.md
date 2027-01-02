@@ -441,7 +441,7 @@ vp test run
 The `Runs` link in the header opens the run list (`/runs`): every open run and the 50 most recent, with a state filter (`Needs you`, `Running`, `Paused`, `Completed`, `Failed`, `Cancelled`, and `Offline` while the worker is down).
 A run waiting at a gate is found and reopened there after the tab was closed.
 The Start page shows the run state per ticket: a ticket with an open run (going, waiting, paused or failed) is listed with its state and an `Open run` link, and is not offered for a new run.
-The `Runs` link shows the count of open runs, and a run page has a `Start > Runs > ticket` breadcrumb.
+The `Board` link opens the read-only board (`/board`) and shows how many runs wait on you. The `Runs` link shows the count of open runs, and a run page has a `Start > Runs > ticket` breadcrumb.
 Below 720 px the layout is one column: the action panel comes first, the steps fold into a one-line summary, Pause and Cancel stay in a bar at the bottom of the window, and the Dev drawer is full screen.
 Both themes follow the system colour mode until the header button picks one.
 To show the app to someone, follow [demo-script.md](demo-script.md).

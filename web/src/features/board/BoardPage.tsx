@@ -52,7 +52,7 @@ function CardBody({ card, now }: { card: BoardCard; now: number }) {
           </span>
         </>
       ) : (
-        <span className="text-[11px] text-muted-foreground">No run yet</span>
+        <span className="text-[11px] text-muted-foreground">No open run</span>
       )}
     </>
   )
@@ -61,12 +61,16 @@ function CardBody({ card, now }: { card: BoardCard; now: number }) {
 function BoardCardView({ card, now }: { card: BoardCard; now: number }) {
   const className = cn(
     'flex flex-col gap-1.5 rounded-md border bg-card px-3 py-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-    card.column === 'waiting' ? 'border-s-wait' : 'border-border',
   )
   return (
     <li data-card={card.key} data-column={card.column}>
       {/* A Ready issue has no run page, so its card opens the Start page, where a run begins. */}
-      <Link to={card.run ? `/runs/${card.run.run_id}` : '/'} className={className}>
+      <Link
+        to={card.run ? `/runs/${card.run.run_id}` : '/'}
+        className={className}
+        // Inline because the unlayered border-color rule in index.css beats every Tailwind border colour.
+        style={card.column === 'waiting' ? { borderColor: 'var(--s-wait)' } : undefined}
+      >
         <CardBody card={card} now={now} />
       </Link>
     </li>
@@ -104,50 +108,53 @@ export function BoardPage() {
           Could not load the board: {errorMessage(error)}
         </p>
       ) : null}
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-        {BOARD_COLUMNS.map((col) => (
-          <section
-            key={col.key}
-            aria-label={col.label}
-            data-column={col.key}
-            className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-2"
-          >
-            <header className="flex items-center justify-between gap-2 px-1">
-              <h2 className="text-[11px] font-bold uppercase tracking-[0.04em]">
-                {col.label}{' '}
-                <span
-                  aria-label={`${columns[col.key].length} cards`}
-                  className="text-muted-foreground"
-                >
-                  {columns[col.key].length}
-                </span>
-              </h2>
-              {col.key === 'done' ? (
-                <select
-                  aria-label="Show done from the last"
-                  value={window}
-                  onChange={(e) => setWindow(e.target.value as DoneWindow)}
-                  className="h-6 rounded-md border border-border bg-card px-1 text-[11px]"
-                >
-                  {DONE_WINDOWS.map((w) => (
-                    <option key={w.key} value={w.key}>
-                      {w.label}
-                    </option>
-                  ))}
-                </select>
+      {/* Tickets alone would draw every issue in Ready, so the columns wait for the run list. */}
+      {runs.data ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+          {BOARD_COLUMNS.map((col) => (
+            <section
+              key={col.key}
+              aria-label={col.label}
+              data-column={col.key}
+              className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/30 p-2"
+            >
+              <header className="flex items-center justify-between gap-2 px-1">
+                <h2 className="text-[11px] font-bold uppercase tracking-[0.04em]">
+                  {col.label}{' '}
+                  <span
+                    aria-label={`${columns[col.key].length} cards`}
+                    className="text-muted-foreground"
+                  >
+                    {columns[col.key].length}
+                  </span>
+                </h2>
+                {col.key === 'done' ? (
+                  <select
+                    aria-label="Show done from the last"
+                    value={window}
+                    onChange={(e) => setWindow(e.target.value as DoneWindow)}
+                    className="h-6 rounded-md border border-border bg-card px-1 text-[11px]"
+                  >
+                    {DONE_WINDOWS.map((w) => (
+                      <option key={w.key} value={w.key}>
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+              </header>
+              <ul aria-label={`${col.label} cards`} className="flex flex-col gap-2">
+                {columns[col.key].map((card) => (
+                  <BoardCardView key={card.id} card={card} now={now} />
+                ))}
+              </ul>
+              {columns[col.key].length === 0 ? (
+                <p className="px-1 text-[11px] text-muted-foreground">Nothing here.</p>
               ) : null}
-            </header>
-            <ul aria-label={`${col.label} cards`} className="flex flex-col gap-2">
-              {columns[col.key].map((card) => (
-                <BoardCardView key={card.id} card={card} now={now} />
-              ))}
-            </ul>
-            {columns[col.key].length === 0 ? (
-              <p className="px-1 text-[11px] text-muted-foreground">Nothing here.</p>
-            ) : null}
-          </section>
-        ))}
-      </div>
+            </section>
+          ))}
+        </div>
+      ) : null}
     </div>
   )
 }
