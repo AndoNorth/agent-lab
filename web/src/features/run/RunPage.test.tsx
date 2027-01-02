@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { api, ApiError } from '@/lib/api'
@@ -543,8 +543,7 @@ describe('the Runs count after a run action', () => {
     renderAt('/runs/run-2-6f163494')
 
     expect(await screen.findByText('Loading run...')).toBeInTheDocument()
-    await waitFor(() => expect(api.run).toHaveBeenCalled())
-    await act(async () => {})
+    await waitFor(() => expect(api.runMetrics).toHaveBeenCalled())
     expect(screen.getByText('Loading run...')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     answer(metrics)
