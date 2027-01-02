@@ -113,7 +113,10 @@ function CardFeedback({
 }) {
   const run = panel.card.run!
   const act = useAct(run.run_id)
-  const view = useRun(run.run_id).data
+  const read = useRun(run.run_id)
+  // Only a view read after the dialog opened and while no send is in flight: a send sets the next state in the
+  // cache before its refetch, and a view cached from an earlier peek may be stale.
+  const view = read.isFetchedAfterMount && !act.isPending ? read.data : undefined
   // The run page hides Send back after the last rework, and a card cannot know that until the run is read.
   if (view && !gateActionsFor(view.state, view.gate).some((a) => a.action === panel.action)) {
     return (

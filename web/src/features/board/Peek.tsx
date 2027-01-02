@@ -79,7 +79,9 @@ export function ApprovePeek({
 /** The budget gate of a run, with the amount filled from the preset size as the run page does. */
 export function ExtendPeek({ runId }: { runId: string }) {
   const run = useRun(runId)
-  if (!run.data) return <p className="text-muted-foreground">Loading the details...</p>
+  // A view cached before the panel opened may be stale, so the panel waits for its own read.
+  if (!run.data || !run.isFetchedAfterMount)
+    return <p className="text-muted-foreground">Loading the details...</p>
   if (run.data.state !== 'BUDGET_EXCEEDED')
     return <p role="status">The run moved on, and is no longer waiting on its budget.</p>
   return <GuardrailPanel view={run.data} />

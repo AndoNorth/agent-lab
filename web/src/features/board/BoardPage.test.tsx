@@ -338,5 +338,21 @@ describe('BoardPage', () => {
       expect(await screen.findByText(/default repo is read only/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Start run' })).toBeDisabled()
     })
+
+    it('keeps the feedback dialog, not a moved-on panel, while a successful send back refetches', async () => {
+      let release: (view: ReturnType<typeof awaitingPlan>) => void = () => {}
+      vi.mocked(api.act).mockResolvedValue({ state: 'RUNNING' })
+      const user = userEvent.setup()
+      renderAt('/board')
+      await user.click(await screen.findByRole('button', { name: 'Reject HOOK-102' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Reject the plan' })
+      await user.type(within(dialog).getByLabelText('Feedback'), 'Wrong scope')
+      // The refetch after the send is slow, as on a busy engine.
+      vi.mocked(api.run).mockReturnValue(new Promise((resolve) => (release = resolve)))
+      await user.click(within(dialog).getByRole('button', { name: 'Send and re-plan' }))
+
+      expect(screen.queryByText(/has moved on/)).not.toBeInTheDocument()
+      release(plan)
+    })
   })
 })
