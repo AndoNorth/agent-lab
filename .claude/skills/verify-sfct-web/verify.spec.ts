@@ -1,4 +1,4 @@
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
@@ -280,6 +280,52 @@ test("The board: a run on HOOK-102 moves through Running, Waiting on you, Review
 		await expect(card("Done")).toBeVisible();
 		ev.check("horizontal overflow at 390px on /board", await noHorizontalScroll(page), 0);
 		await ev.shot(page, "narrow-board");
+	});
+
+	ev.check("console errors, page errors and failed requests", problems, []);
+});
+
+// A colour token as the page resolves it in its current theme, in the rgb() form getComputedStyle reports.
+async function tokenColour(page: Page, token: string): Promise<string> {
+	return page.evaluate((name) => {
+		const probe = document.createElement("span");
+		probe.style.color = `var(${name})`;
+		document.body.append(probe);
+		const colour = getComputedStyle(probe).color;
+		probe.remove();
+		return colour;
+	}, token);
+}
+
+async function borderColour(locator: Locator): Promise<string> {
+	return locator.evaluate((element) => getComputedStyle(element).borderTopColor);
+}
+
+// The app's default border colour outside a cascade layer would beat every Tailwind border colour utility, and each
+// coloured border would draw the default grey. This test holds both sides: a utility's colour wins, and a border with
+// no colour class keeps the default.
+test("Border colours: a chosen ticket row is outlined in the primary colour, and a board card with a plain border keeps the default", async ({ page }) => {
+	test.skip(readOnlyTracker, "the stack runs the JIRA tracker: see the read-only tracker journey");
+	const ev = evidenceFor(test.info());
+	watch(page);
+	await resetMock();
+	await cancelOpenRuns();
+
+	await ev.step("The chosen ticket's row on the Start page draws its border in the primary colour", async () => {
+		await page.goto("/");
+		const radio = page.getByRole("radio", { name: TICKET_TITLE });
+		await radio.check();
+		const row = page.locator("label").filter({ has: radio });
+		ev.check("the chosen row's border is the primary colour", await borderColour(row), await tokenColour(page, "--pri"));
+		await ev.shot(page, "border-chosen-row");
+	});
+
+	await ev.step("A Ready card on the board keeps the default border colour", async () => {
+		await page.goto("/board");
+		const readyCard = page.getByRole("region", { name: "Ready", exact: true }).locator("a").first();
+		await expect(readyCard).toBeVisible();
+		ev.check("a Ready card's border is the default border colour", await borderColour(readyCard), await tokenColour(page, "--bd"));
+		await ev.shot(page, "border-board-ready");
 	});
 
 	ev.check("console errors, page errors and failed requests", problems, []);

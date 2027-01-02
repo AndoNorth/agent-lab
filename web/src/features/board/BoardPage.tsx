@@ -66,7 +66,6 @@ function BoardCardView({ card, now }: { card: BoardCard; now: number }) {
       <Link
         to={card.run ? `/runs/${card.run.run_id}` : '/'}
         className={className}
-        // Inline because the unlayered border-color rule in index.css beats every Tailwind border colour.
         style={card.column === 'waiting' ? { borderColor: 'var(--s-wait)' } : undefined}
       >
         <CardBody card={card} now={now} />

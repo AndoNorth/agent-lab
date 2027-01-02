@@ -92,8 +92,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-* {
-  border-color: var(--bd);
+/* In the base layer so every border colour utility, which Tailwind puts in the later utilities layer, wins over it.
+   Outside any layer it would beat them all, since unlayered rules outrank every layer. */
+@layer base {
+  * {
+    border-color: var(--bd);
+  }
 }
 
 .label {
