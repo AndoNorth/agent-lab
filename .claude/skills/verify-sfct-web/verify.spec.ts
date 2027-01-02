@@ -2,7 +2,7 @@ import { type Locator, type Page, expect, test } from "@playwright/test";
 import { STEP_LABELS } from "../../../web/src/lib/steps";
 import type { Step } from "../../../web/src/lib/types";
 import { evidenceFor } from "../verify-sfct-shared/lib/evidence";
-import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runSync, runView, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
+import { cancelOpenRuns, clearFailures, failUntilCleared, makeMockIssue, profile, resetMock, runArtifacts, runList, runMetrics, runSync, runView, whileSampling, setMockGitlabMr, startRun, targetList, ticketList } from "../verify-sfct-shared/lib/product";
 
 test.describe.configure({ mode: "serial" });
 
@@ -170,6 +170,28 @@ test("Home, Start and the run page: a run from a ticket to a merge request, thro
 		ev.check("the tokens bar names the largest step of the API's rows", ((await page.getByTestId("breakdown-tokens-largest").textContent()) ?? "").startsWith(`${STEP_LABELS[biggest as Step]} took `), true);
 		ev.json("run-final", view);
 		await ev.shot(page, "completed", { fullPage: true });
+	});
+
+	await ev.step("The run page shows the run's CPU and memory peak once the sampler reports a process working in its folder", async () => {
+		await page.reload();
+		await expect(page.getByTestId("breakdown-time-largest")).toBeVisible();
+		ev.check("no peak line while no sample names the run", await page.getByTestId("breakdown-peak").count(), 0);
+		ev.check("the API's resource_peak is null without samples", (await runMetrics(runId)).resource_peak, null);
+		await whileSampling(runId, async () => {
+			await expect.poll(async () => (await runMetrics(runId)).resource_peak !== null, { timeout: 60_000, intervals: [1000] }).toBe(true);
+			const api = await runMetrics(runId);
+			ev.json("run-metrics-with-peak", api);
+			ev.check("the sampler is online on the run metrics", api.sampler, "online");
+			ev.check("the process is sampled by its folder", api.resource_peak?.methods, ["workdir"]);
+			await page.reload();
+			const peak = page.getByTestId("breakdown-peak");
+			await expect(peak).toBeVisible();
+			const text = (await peak.textContent()) ?? "";
+			ev.check("the peak line names the sampling method", text.includes("Sampled by workdir"), true);
+			expect(api.resource_peak?.cpu_pct.value).toBeGreaterThan(0);
+			ev.check("the CPU on the page is the API's peak, to one decimal", text.includes(`${api.resource_peak?.cpu_pct.value.toFixed(1)}% CPU`), true);
+			await ev.shot(page, "run-peak", { fullPage: true });
+		});
 	});
 
 	await ev.step("The run list shows the run, and its filter finds it", async () => {

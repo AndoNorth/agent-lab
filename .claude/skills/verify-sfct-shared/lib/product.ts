@@ -2,6 +2,11 @@
  * The product's own HTTP API through this copy's n8n, read as a second view beside the page: what a verifier saw on
  * screen is only proof when the API agrees. Every call goes to SFCT_N8N_URL, the isolated stack, never to a default port.
  */
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
 const base = (): string => process.env.SFCT_N8N_URL as string;
 const mockAdmin = (): string => process.env.SFCT_MOCK_ADMIN_DIRECT_URL as string;
 
@@ -125,5 +130,37 @@ export async function cancelOpenRuns(): Promise<void> {
 			});
 		}
 		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+}
+
+/** `GET /webhook/run-metrics`: one run's metrics, the answer the run page reads its resource peak from. */
+export const runMetrics = (id: string): Promise<{ resource_peak: { cpu_pct: { value: number }; mem_bytes: { value: number }; methods: string[] } | null; sampler: string }> =>
+	getJson(`${base()}/webhook/run-metrics?id=${encodeURIComponent(id)}`);
+
+/**
+ * Runs `body` while the real host sampler reports to this copy's wrapper and a real process works in a folder named
+ * for the run under the sampler's worktree root, as the factory's runs do. The sampler, the process and the folder are
+ * stopped and removed afterwards, whatever `body` does.
+ */
+export async function whileSampling(runId: string, body: () => Promise<void>): Promise<void> {
+	const root = mkdtempSync(join(tmpdir(), "sfct-verify-worktrees-"));
+	const folder = join(root, runId);
+	mkdirSync(folder);
+	const busy = spawn("sh", ["-c", "while :; do :; done"], { cwd: folder, stdio: "ignore" });
+	const sampler = spawn(
+		"uv",
+		["run", "--frozen", "python", "-m", "ticket_agent.sampler", "--worktrees", root, "--claude-logs", join(root, "no-claude-logs"), "--interval", "2"],
+		{
+			cwd: resolve(__dirname, "../../../python"),
+			env: { ...process.env, SFCT_WRAPPER_URL: `http://localhost:${process.env.SFCT_WRAPPER_PORT}` },
+			stdio: "ignore",
+		},
+	);
+	try {
+		await body();
+	} finally {
+		busy.kill("SIGKILL");
+		sampler.kill("SIGTERM");
+		rmSync(root, { recursive: true, force: true });
 	}
 }
